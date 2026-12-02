@@ -103,9 +103,6 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         'domains.discover': '_adapter_discover_domain_tools',
         'domains.execute': '_adapter_execute_domain_tool',
         'parsing.values': '_adapter_parse_command_values',
-        'jarvis.switch_mode': '_adapter_switch_jarvis_mode',
-        'jarvis.get_mode': '_adapter_get_jarvis_mode',
-        'jarvis.sync_branch': '_adapter_sync_jarvis_branch',
         'system_update': '_adapter_system_update',
         'system.update': '_adapter_system_update',
         'applications.list': '_adapter_list_applications',
@@ -2816,48 +2813,6 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             await self._file_worker.run(restart_services)
         except Exception as error:
             log.warning("Deferred service restart error: %s", type(error).__name__)
-
-    async def _adapter_get_jarvis_mode(self):
-        """Query active JARVIS mode (production on main vs test on dev)."""
-        try:
-            from scripts.jarvis_mode import current_mode
-            return await self._file_worker.run(current_mode)
-        except Exception as error:
-            raise SkillError(f"Failed to query JARVIS mode: {error}") from None
-
-    async def _adapter_switch_jarvis_mode(self, mode, sync=False):
-        """Switch JARVIS between production and test modes and schedule service restart."""
-        norm = str(mode).lower().strip()
-        if norm in ("dev", "test"):
-            target_mode = "test"
-        elif norm in ("prod", "production"):
-            target_mode = "production"
-        else:
-            raise SkillError("mode must be 'production' or 'test'")
-        try:
-            from scripts.jarvis_mode import schedule_mode_switch
-            return await self._file_worker.run(schedule_mode_switch, target_mode)
-        except Exception as error:
-            raise SkillError(f"Failed to switch JARVIS mode: {error}") from None
-
-    async def _adapter_sync_jarvis_branch(self):
-        """Sync active branch with latest git commits and restart."""
-        try:
-            from scripts.jarvis_mode import current_mode, sync_branch
-            cur = await self._file_worker.run(current_mode)
-            root = Path(cur["root"])
-            branch = cur["branch"]
-            sync_res = await self._file_worker.run(sync_branch, root, branch)
-            asyncio.create_task(self._deferred_service_restart(delay=2.0))
-            return {
-                "status": "synced",
-                "mode": cur["mode"],
-                "branch": branch,
-                "sync_result": sync_res.get("status"),
-                "message": f"Branch {branch} synced with git. Restarting JARVIS service in two seconds.",
-            }
-        except Exception as error:
-            raise SkillError(f"Failed to sync JARVIS branch: {error}") from None
 
     async def _learning_call(self, method, *args, **kwargs):
         if self.learning_service is None:

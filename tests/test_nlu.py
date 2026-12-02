@@ -156,23 +156,6 @@ def test_troubleshooting_with_embedded_action_stays_conversational():
     assert result.is_conversational_inquiry
 
 
-@pytest.mark.parametrize('text,expected_action', [
-    ('actavtethe testing mood', 'switch_to_test_mode'),
-    ('activate the testing mood', 'switch_to_test_mode'),
-    ('activate testing mode', 'switch_to_test_mode'),
-    ('switch to dev mode', 'switch_to_test_mode'),
-    ('activate production mode', 'switch_to_production_mode'),
-    ('switch to production mode', 'switch_to_production_mode'),
-    ('what mode are you in', 'get_jarvis_mode'),
-    ('jarvis mode status', 'get_jarvis_mode'),
-    ('check mode', 'get_jarvis_mode'),
-])
-def test_jarvis_mode_voice_phrases(text, expected_action):
-    result = NLUEngine.analyze(text)
-    assert result.category == IntentCategory.SYSTEM_CONTROL
-    assert result.suggested_action == expected_action
-
-
 def test_validate_tool_intent_redirects_website_for_platform_connect():
     user_text = "Jarvis, connect to LinkedIn"
     allowed, guidance = NLUEngine.validate_tool_intent("open_website", {"url": "https://linkedin.com"}, user_text)

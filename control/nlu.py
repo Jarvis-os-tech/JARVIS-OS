@@ -253,32 +253,6 @@ class NLUEngine:
                 suggested_action="phone_pair",
             )
 
-        # 4. Check JARVIS Mode Intent (test mode / production mode / mode status)
-        if re.search(r'\b(activate (the )?test(ing)? mode|switch to (the )?test(ing)? mode|enter test(ing)? mode|test(ing)? mode|dev mode|switch to (the )?dev(elopment)? mode)\b', lower):
-            return NLUResult(
-                raw_text=text,
-                normalized_text=normalized,
-                category=IntentCategory.SYSTEM_CONTROL,
-                confidence=0.95,
-                suggested_action="switch_to_test_mode",
-            )
-        if re.search(r'\b(activate (the )?production mode|switch to (the )?production mode|enter production mode|production mode|prod mode|switch to (the )?prod mode)\b', lower):
-            return NLUResult(
-                raw_text=text,
-                normalized_text=normalized,
-                category=IntentCategory.SYSTEM_CONTROL,
-                confidence=0.95,
-                suggested_action="switch_to_production_mode",
-            )
-        if re.search(r'\b(what mode are you in|check (jarvis )?mode|current (jarvis )?mode|jarvis mode status|which mode)\b', lower):
-            return NLUResult(
-                raw_text=text,
-                normalized_text=normalized,
-                category=IntentCategory.SYSTEM_CONTROL,
-                confidence=0.95,
-                suggested_action="get_jarvis_mode",
-            )
-
         # Check explicit confirmation / cancellation of held actions
         stripped_short = lower.strip(' .!')
         if re.fullmatch(r'\b(yes|confirm|proceed|do it|sure|yeah|yep|go ahead|affirmative|yes please)\b', stripped_short):

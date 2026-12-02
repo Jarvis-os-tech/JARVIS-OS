@@ -276,16 +276,6 @@ case "$cmd" in
         fi
         exec "$PYTHON" "${SCRIPT_DIR}/scripts/jarvis_release.py" list "$@"
         ;;
-    mode)
-        shift || true
-        PYTHON="python3"
-        if [[ -x "${HOME}/.local/share/jarvis-runtime/venv/bin/python" ]]; then
-            PYTHON="${HOME}/.local/share/jarvis-runtime/venv/bin/python"
-        elif [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
-            PYTHON="${SCRIPT_DIR}/.venv/bin/python"
-        fi
-        exec "$PYTHON" "${SCRIPT_DIR}/scripts/jarvis_mode.py" "$@"
-        ;;
     shutdown|poweroff)
         shift || true
         PYTHON="python3"

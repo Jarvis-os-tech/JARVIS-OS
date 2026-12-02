@@ -43,7 +43,7 @@ QUERY_KINDS = {
 # Read-only tools still run under --dry-run so the planner can see the desktop.
 READ_ONLY_TOOLS = {"hypr_query", "read_screen", "omarchy_help", "system_query",
                    "read_terminal", "list_terminals", "task_list", "task_status", "task_read",
-                   "read_url", "fetch_web_page", "get_jarvis_mode",
+                   "read_url", "fetch_web_page",
                    "reach_search", "reach_transcript", "reach_read", "reach_status",
                    "memory_recall", "memory_status",
                    "confirm_system_action", "cancel_system_action",
@@ -1225,45 +1225,6 @@ SYSTEM_UPDATE_SCHEMA = {
 }
 TOOL_SCHEMAS.append(SYSTEM_UPDATE_SCHEMA)
 
-JARVIS_MODE_SCHEMA = {
-    'name': 'switch_jarvis_mode',
-    'description': (
-        'Switch JARVIS operating mode between production mode (standalone compiled runtime) '
-        'and testing mode (local development workspace). Use when the user says "activate testing mode", '
-        '"testing mood", "test mode", "switch to dev mode", "switch to testing mode", '
-        '"activate production mode", "switch to production mode", or asks to test changes in the current folder.'
-    ),
-    'input_schema': {
-        'type': 'object',
-        'properties': {
-            'mode': {
-                'type': 'string',
-                'enum': ['production', 'test'],
-                'description': "Target mode: 'test' for local workspace testing, 'production' for standalone runtime."
-            }
-        },
-        'required': ['mode'],
-        'additionalProperties': False
-    }
-}
-TOOL_SCHEMAS.append(JARVIS_MODE_SCHEMA)
-
-GET_JARVIS_MODE_SCHEMA = {
-    'name': 'get_jarvis_mode',
-    'description': (
-        'Check whether JARVIS is currently connected to production mode (standalone runtime) '
-        'or testing mode (local development workspace), and inspect the active folder path and service state. '
-        'Use when the user asks "what mode are you in?", "check mode", or "are you in test mode?".'
-    ),
-    'input_schema': {
-        'type': 'object',
-        'properties': {},
-        'required': [],
-        'additionalProperties': False
-    }
-}
-TOOL_SCHEMAS.append(GET_JARVIS_MODE_SCHEMA)
-
 SYSTEM_POWER_SCHEMA = {
     'name': 'system_power',
     'description': (
@@ -2224,10 +2185,6 @@ class Executor:
 
     @staticmethod
     def describe(name: str, args: dict) -> str:
-        if name == "switch_jarvis_mode":
-            return f"switch mode: {args.get('mode', '')}"
-        if name == "get_jarvis_mode":
-            return "check jarvis mode"
         if name == "system_update":
             return f"system update: {args.get('action', 'check')}"
         if name == "system_power":
@@ -4600,22 +4557,6 @@ class Executor:
             return Result(False, f"Unknown action: {action}")
         except Exception as e:
             return Result(False, f"System update failed: {e}")
-
-    def _tool_switch_jarvis_mode(self, mode: str) -> Result:
-        try:
-            from scripts.jarvis_mode import schedule_mode_switch
-            res = schedule_mode_switch(mode)
-            return Result(True, res.get("message", f"Switched to {mode} mode."))
-        except Exception as e:
-            return Result(False, f"Failed to switch mode: {e}")
-
-    def _tool_get_jarvis_mode(self) -> Result:
-        try:
-            from scripts.jarvis_mode import current_mode
-            res = current_mode()
-            return Result(True, f"JARVIS is currently running in {res['mode'].upper()} mode connected to {res['root']}.")
-        except Exception as e:
-            return Result(False, f"Failed to get mode: {e}")
 
     def _tool_system_power(self, action: str) -> Result:
         norm = action.lower().strip().replace("-", "_")
