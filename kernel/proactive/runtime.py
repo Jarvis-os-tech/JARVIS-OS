@@ -60,7 +60,7 @@ class ProactiveRuntime:
                 continue
             identifier = str(item.get('id') or hashlib.sha256(
                 str(item.get('title', '')).encode()).hexdigest()[:16])
-            event_id = 'todo:' + identifier[:120]
+            event_id = identifier[:120]
             if self.bus.get(event_id):
                 continue
             title = str(item.get('title', '')).strip()
@@ -256,7 +256,7 @@ class ProactiveRuntime:
                     for job_id in record['jobs']:
                         try:
                             await self.orchestrator.cancel(job_id)
-                        except Exception:
+                        except Exception as e:
                             record.setdefault('cancellation_errors', []).append(job_id)
                     await self.call(self.ledger.save_execution, activity.id, record)
                 await self.call(self.bus.transition, event.id, EventStatus.FAILED, error=type(error).__name__)

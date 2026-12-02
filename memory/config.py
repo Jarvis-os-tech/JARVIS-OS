@@ -128,7 +128,7 @@ def load_config(path: Path | str | None = None) -> Config:
             if p.suffix in (".toml", ""):
                 try:
                     data = tomllib.loads(content)
-                except Exception:
+                except Exception as e:
                     data = json.loads(content)
             else:
                 data = json.loads(content)

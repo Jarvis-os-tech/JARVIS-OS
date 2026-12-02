@@ -1308,7 +1308,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
                 if await proc.wait() == 0:
                     await self._launch('/usr/bin/python3', overlay_script, url)
                     return {'status': 'opened', 'accepts': ['text', 'image', 'audio', 'pdf', 'file']}
-            except Exception:
+            except Exception as e:
                 pass
         await self._launch(self._command('omarchy-launch-webapp'), url)
         return {'status': 'opened', 'accepts': ['text', 'image', 'audio', 'pdf', 'file']}
@@ -1528,7 +1528,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             # fall back to executing multi-step workflow via BackgroundTaskManager
             try:
                 parsed = json.loads(plan_json)
-            except Exception:
+            except Exception as e:
                 raise SkillError(str(error)) from None
             if not isinstance(parsed, list):
                 raise SkillError(str(error)) from None
@@ -1838,6 +1838,11 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
                 return await web_search.duckduckgo_lite_search(query)
             except Exception as error:
                 log.warning('DuckDuckGo background search unavailable: %s', error)
+        if hasattr(web_search, 'bing_search'):
+            try:
+                return await web_search.bing_search(query)
+            except Exception as error:
+                log.warning('Bing background search unavailable: %s', error)
         if web_search.encyclopedia_eligible(query):
             try:
                 return await web_search.wikipedia_search(query)
@@ -1880,7 +1885,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
                 res = await get_client().read(url)
                 if res.get("ok"):
                     return {'status': 'success', 'url': url, 'content': res.get("text", "")}
-            except Exception:
+            except Exception as e:
                 pass
 
         from control.web_text import bounded_page_text, PageReadError
@@ -1893,7 +1898,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
                 res = await get_client().read(url)
                 if res.get("ok"):
                     return {'status': 'success', 'url': url, 'content': res.get("text", "")}
-            except Exception:
+            except Exception as e:
                 pass
             return {'status': 'error', 'url': url, 'error': str(error)}
 

@@ -85,14 +85,14 @@ class FsWatcher:
         if self._loop and self._fd is not None:
             try:
                 self._loop.remove_reader(self._fd)
-            except Exception:
+            except Exception as e:
                 pass
             self._fd = None
 
         if self._inotify:
             try:
                 self._inotify.close()
-            except Exception:
+            except Exception as e:
                 pass
             self._inotify = None
         self._watch_descriptors.clear()

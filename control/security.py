@@ -92,7 +92,7 @@ def child_env():
     try:
         from kernel.desktop_session import recover_desktop_environment
         env.update(recover_desktop_environment(env))
-    except Exception:
+    except Exception as e:
         pass
     return env
 

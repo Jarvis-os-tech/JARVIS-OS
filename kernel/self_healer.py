@@ -87,7 +87,7 @@ class AutoHealer:
             try:
                 proc.kill()
                 await proc.wait()
-            except Exception:
+            except Exception as e:
                 pass
             return 124, "", f"Command timed out after {timeout}s"
         except Exception as exc:
@@ -645,7 +645,7 @@ class AutoHealer:
                                 from harness.personas import get_fallback_candidates
                                 fallbacks = get_fallback_candidates(agent)
                                 rec_target = next((f for f in fallbacks if f != agent), "opencode")
-                            except Exception:
+                            except Exception as e:
                                 rec_target = "opencode"
 
                             if not job.get("healed"):
@@ -679,7 +679,7 @@ class AutoHealer:
                     try:
                         from harness.agent_orchestrator import detect_failover_reason
                         reason = detect_failover_reason(out, ojob.get("exit_code"))
-                    except Exception:
+                    except Exception as e:
                         reason = None
                     if reason:
                         fallback = None
@@ -745,7 +745,7 @@ class AutoHealer:
                         from datetime import datetime
                         dt = datetime.fromisoformat(created_at_str)
                         elapsed = (datetime.now().astimezone() - dt).total_seconds()
-                    except Exception:
+                    except Exception as e:
                         pass
 
                     if elapsed > max_duration_seconds:
@@ -754,7 +754,7 @@ class AutoHealer:
                         if proc is not None:
                             try:
                                 proc.kill()
-                            except Exception:
+                            except Exception as e:
                                 pass
                             processes.pop(jid, None)
                         results.append(HealResult(
@@ -793,7 +793,7 @@ class AutoHealer:
                                 from datetime import datetime
                                 dt = datetime.fromisoformat(updated_at)
                                 elapsed = (datetime.now().astimezone() - dt).total_seconds()
-                            except Exception:
+                            except Exception as e:
                                 pass
 
                         if elapsed > max_duration_seconds or state in ("running", "queued"):

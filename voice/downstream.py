@@ -158,7 +158,9 @@ class DownstreamRouter:
             chunk = bytes(self.residual[:self.frame_bytes])
             del self.residual[:self.frame_bytes]
             if self.engine is not None and hasattr(self.engine, 'enqueue_output'):
-                self.engine.enqueue_output(generation, chunk)
+                # Capture generation at enqueue time to handle barge-in correctly
+                current_generation = self._generation()
+                self.engine.enqueue_output(current_generation, chunk)
 
     def _crossfade_ducking(self, gemini_bytes: bytearray) -> bytearray:
         """Apply Raised-Cosine ducking window to transition from local filler to Gemini voice."""

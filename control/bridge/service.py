@@ -184,7 +184,7 @@ class BridgeService:
                 s.settimeout(0.2)
                 s.connect(str(CONTROL_SOCKET_PATH))
                 s.sendall(msg.encode("utf-8"))
-        except Exception:
+        except Exception as e:
             pass
 
 

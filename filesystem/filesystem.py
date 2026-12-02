@@ -73,7 +73,7 @@ def _open_regular_nonblocking(path: Path, *, follow_symlinks: bool = False) -> i
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise FileOperationError(f'path is not a regular file: {path}')
-    except Exception:
+    except Exception as e:
         os.close(fd)
         raise
     return fd
@@ -200,7 +200,7 @@ def inspect_path(value: str) -> dict:
             fd = _open_regular_nonblocking(path, follow_symlinks=False)
             with os.fdopen(fd, 'r', encoding='utf-8', errors='ignore') as stream:
                 item['line_count'] = sum(1 for _ in stream)
-        except Exception:
+        except Exception as e:
             pass
     return item
 
@@ -231,7 +231,7 @@ def _python_extract_pdf_stream_text(data: bytes) -> str:
         chunk = match.group(1)
         try:
             decompressed = zlib.decompress(chunk)
-        except Exception:
+        except Exception as e:
             decompressed = chunk
         for bt in re.finditer(rb'BT(.*?)ET', decompressed, re.DOTALL):
             for tj in re.finditer(rb'\((.*?)\)\s*Tj', bt.group(1)):
@@ -239,7 +239,7 @@ def _python_extract_pdf_stream_text(data: bytes) -> str:
                     t = tj.group(1).decode('utf-8', errors='ignore')
                     if t.strip():
                         texts.append(t)
-                except Exception:
+                except Exception as e:
                     pass
             for tj in re.finditer(rb'\[(.*?)\]\s*TJ', bt.group(1)):
                 for sub in re.finditer(rb'\((.*?)\)', tj.group(1)):
@@ -247,7 +247,7 @@ def _python_extract_pdf_stream_text(data: bytes) -> str:
                         t = sub.group(1).decode('utf-8', errors='ignore')
                         if t.strip():
                             texts.append(t)
-                    except Exception:
+                    except Exception as e:
                         pass
     if not texts and (b'stream' in data or b'BT' in data):
         raw_strings = re.findall(rb'[a-zA-Z0-9.,;:!? \'\"]{4,}', data)
@@ -273,7 +273,7 @@ def _extract_pdf_text(path: Path) -> tuple[str, int]:
             )
             if proc.returncode == 0 and proc.stdout.strip():
                 pdf_text = proc.stdout.strip()
-        except Exception:
+        except Exception as e:
             pass
 
         if not pdf_text:
@@ -284,7 +284,7 @@ def _extract_pdf_text(path: Path) -> tuple[str, int]:
                 )
                 if proc.returncode == 0 and proc.stdout.strip():
                     pdf_text = proc.stdout.strip()
-            except Exception:
+            except Exception as e:
                 pass
 
     if not pdf_text:
@@ -310,14 +310,14 @@ def _extract_pdf_text(path: Path) -> tuple[str, int]:
                                 ocr_pages.append(f"--- Page {idx} (OCR) ---\n" + t_proc.stdout.strip())
                         if ocr_pages:
                             pdf_text = '\n\n'.join(ocr_pages)
-            except Exception:
+            except Exception as e:
                 pass
 
     if not pdf_text:
         try:
             raw_bytes = path.read_bytes()
             pdf_text = _python_extract_pdf_stream_text(raw_bytes)
-        except Exception:
+        except Exception as e:
             pass
 
     if pdf_text:
@@ -499,7 +499,7 @@ def _inspect_image(path: Path) -> tuple[str, int]:
                         val = str(tag_map[k]).strip()
                         if val:
                             exif_details.append(f"{label}: {val}")
-    except Exception:
+    except Exception as e:
         pass
 
     # 2. Fallback to ImageMagick identify
@@ -515,7 +515,7 @@ def _inspect_image(path: Path) -> tuple[str, int]:
                         img_type, dims = parts[0], parts[1]
                     elif len(parts) == 1:
                         dims = parts[0]
-            except Exception:
+            except Exception as e:
                 pass
 
     # 3. OCR text extraction via tesseract
@@ -527,7 +527,7 @@ def _inspect_image(path: Path) -> tuple[str, int]:
                                  capture_output=True, text=True, timeout=10)
             if res.returncode == 0:
                 ocr_text = res.stdout.strip()
-        except Exception:
+        except Exception as e:
             pass
 
     details_parts = [x for x in [dims, f"format: {img_type}", color_mode] if x]
@@ -596,7 +596,7 @@ def _inspect_video(path: Path) -> tuple[str, int]:
                                 num, den = map(int, r_frame.split('/'))
                                 if den > 0:
                                     fps_str = f"{round(num / den, 2)} fps"
-                            except Exception:
+                            except Exception as e:
                                 pass
                         streams_summary.append(f"Video: {c_name.upper()} ({res_str}{', ' + fps_str if fps_str else ''})")
                     elif c_type == 'audio' and not acodec:
@@ -610,7 +610,7 @@ def _inspect_video(path: Path) -> tuple[str, int]:
                     elif c_type == 'subtitle':
                         lang = s.get('tags', {}).get('language', 'und')
                         streams_summary.append(f"Subtitles: {c_name} ({lang})")
-        except Exception:
+        except Exception as e:
             pass
 
     # Extract embedded subtitles/dialogue transcript if available
@@ -632,7 +632,7 @@ def _inspect_video(path: Path) -> tuple[str, int]:
                     clean_lines.append(line)
                 if clean_lines:
                     subtitles_text = '\n'.join(clean_lines[:200])
-        except Exception:
+        except Exception as e:
             pass
 
     # Sample keyframes and run visual OCR extraction
@@ -660,14 +660,14 @@ def _inspect_video(path: Path) -> tuple[str, int]:
                                                    input=kf_bytes, capture_output=True, text=True, timeout=6)
                             if ocr_p.returncode == 0 and ocr_p.stdout.strip():
                                 scene_ocr = ocr_p.stdout.strip()
-                        except Exception:
+                        except Exception as e:
                             pass
                     pct = int((ts / duration_secs) * 100) if duration_secs > 0 else 0
                     scene_desc = f"Scene {idx} at {ts_label} ({pct}%): sampled keyframe ({res_str})"
                     if scene_ocr:
                         scene_desc += f"\n  [Visual Text (OCR)]: {scene_ocr}"
                     ocr_scenes.append(scene_desc)
-        except Exception:
+        except Exception as e:
             pass
 
     lines = [f"[Video File: {name} ({res_str}, duration: {duration_str}, size: {file_size:,} bytes)]"]
@@ -737,7 +737,7 @@ def _inspect_audio(path: Path) -> tuple[str, int]:
                         ch_layout = s.get('channel_layout', '')
                         channels_str = f"{ch_layout or (str(ch) + ' ch')}"
                         break
-        except Exception:
+        except Exception as e:
             pass
 
     details = [x for x in [duration_str, sample_rate_str, channels_str, codec, bitrate_str] if x and x != "unknown"]
@@ -765,7 +765,7 @@ def _inspect_binary_or_archive(path: Path) -> tuple[str, int]:
                 if len(infolist) > 100:
                     lines.append(f"  ... and {len(infolist) - 100} more files")
                 return '\n'.join(lines), file_size
-        except Exception:
+        except Exception as e:
             pass
 
     if ext in ('.tar', '.tgz', '.tar.gz', '.tar.bz2'):
@@ -779,7 +779,7 @@ def _inspect_binary_or_archive(path: Path) -> tuple[str, int]:
                 if len(members) > 100:
                     lines.append(f"  ... and {len(members) - 100} more files")
                 return '\n'.join(lines), file_size
-        except Exception:
+        except Exception as e:
             pass
 
     file_bin = shutil.which('file')
@@ -789,7 +789,7 @@ def _inspect_binary_or_archive(path: Path) -> tuple[str, int]:
             res = subprocess.run([file_bin, '-b', str(path)], capture_output=True, text=True, timeout=5)
             if res.returncode == 0 and res.stdout.strip():
                 detected_type = res.stdout.strip()
-        except Exception:
+        except Exception as e:
             pass
 
     return f"[Binary File: {name} ({file_size:,} bytes, type: {detected_type})]", file_size

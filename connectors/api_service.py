@@ -112,8 +112,9 @@ class ApiService:
                               'error': 'API deadline exceeded; final effect is unknown'}
         except (ValueError, TypeError, asyncio.TimeoutError):
             result = {'ok': False, 'status': 'rejected', 'error': 'Invalid API service request'}
-        except Exception:
-            result = {'ok': False, 'status': 'unknown', 'completed': False, 'error': 'API execution failed; inspect service status'}
+        except Exception as exc:
+            log.error("Unexpected API service error: %s", exc)
+            result = {"ok": False, "status": "unknown", "completed": False, "error": "API execution failed; inspect service status"}
         finally:
             if admitted:
                 self.active -= 1

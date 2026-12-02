@@ -34,7 +34,7 @@ class AgentReachClient:
             async with httpx.AsyncClient(timeout=2.0) as client:
                 res = await client.get(f"{self.base_url}/health")
                 return res.status_code == 200 and res.json().get("status") == "ok"
-        except Exception:
+        except (httpx.HTTPError, httpx.TimeoutException, ValueError, OSError):
             return False
 
     async def read(self, url: str, backend: Optional[str] = None) -> Dict[str, Any]:

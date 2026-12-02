@@ -150,7 +150,7 @@ class EventBus:
         for callback in listeners:
             try:
                 callback(event)
-            except Exception:
+            except Exception as e:
                 continue
         return event
 

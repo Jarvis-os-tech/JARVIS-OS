@@ -47,7 +47,7 @@ class ConnectionRecovery:
         for attr in ('code', 'status_code'):
             try:
                 value = getattr(error, attr, None)
-            except Exception:
+            except Exception as e:
                 continue
             if isinstance(value, int) and not isinstance(value, bool):
                 return value

@@ -86,7 +86,7 @@ class SystemPowerManager:
         try:
             from widgets import backend
             backend.shell_call("manage", {"id": "jarvis-power-confirm", "action": "dismiss"})
-        except Exception:
+        except Exception as e:
             pass
 
     def _get_action_command(self, action: str) -> list[str]:

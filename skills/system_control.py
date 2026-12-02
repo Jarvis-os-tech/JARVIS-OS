@@ -2592,7 +2592,7 @@ async def take_screenshot(region: str = "full") -> dict[str, Any]:
                     at = win.get("at", [0, 0])
                     size = win.get("size", [1920, 1080])
                     args.extend(["-g", f"{at[0]},{at[1]} {size[0]}x{size[1]}"])
-                except Exception:
+                except Exception as e:
                     pass
 
     args.append(filename)

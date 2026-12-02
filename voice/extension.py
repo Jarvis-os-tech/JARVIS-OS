@@ -116,7 +116,7 @@ class AudioExtensionRegistry:
                 break
             try:
                 result = getattr(processor, method)(current)
-            except Exception:
+            except Exception as e:
                 self.processor_errors += 1
                 continue
             if result is not None and (not isinstance(result, bytes) or len(result) != len(frame)):
@@ -129,28 +129,28 @@ class AudioExtensionRegistry:
         for hook in tuple(self._hooks):
             try:
                 hook.on_state_change(state)
-            except Exception:
+            except Exception as e:
                 continue
 
     def dispatch_barge_in(self) -> None:
         for hook in tuple(self._hooks):
             try:
                 hook.on_barge_in()
-            except Exception:
+            except Exception as e:
                 continue
 
     def dispatch_turn_started(self) -> None:
         for hook in tuple(self._hooks):
             try:
                 hook.on_turn_started()
-            except Exception:
+            except Exception as e:
                 continue
 
     def dispatch_turn_completed(self) -> None:
         for hook in tuple(self._hooks):
             try:
                 hook.on_turn_completed()
-            except Exception:
+            except Exception as e:
                 continue
 
 
@@ -229,7 +229,7 @@ class ExtendedAudioEngine:
         try:
             if callable(self._on_state_change):
                 self._on_state_change(state)
-        except Exception:
+        except Exception as e:
             pass
         self.registry.dispatch_state_change(state)
 
@@ -244,7 +244,7 @@ class ExtendedAudioEngine:
         try:
             if callable(self._on_barge_in):
                 self._on_barge_in()
-        except Exception:
+        except Exception as e:
             pass
         self._notify_barge_hooks()
 
@@ -295,6 +295,14 @@ class ExtendedAudioEngine:
         if processed is None or generation != curr_gen or muted:
             return
         self._engine.enqueue_output(generation, processed)
+
+    def get_base_engine_generation(self) -> int:
+        """Get the base engine's active generation for cross-layer sync."""
+        return getattr(self._engine, "active_generation", 0)
+
+    def get_last_barge_generation(self) -> int:
+        """Get the base engine's last barge generation."""
+        return getattr(self._engine, "_last_barge_generation", -1)
 
     def handle_barge_in(self) -> None:
         self._engine.handle_barge_in()

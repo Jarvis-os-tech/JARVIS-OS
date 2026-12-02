@@ -100,7 +100,7 @@ class ReleaseManager:
                 )
                 if res.returncode == 0 and res.stdout.strip():
                     return res.stdout.strip()
-            except Exception:
+            except Exception as e:
                 pass
         return ""
 
@@ -217,7 +217,7 @@ class ReleaseManager:
             for py_file in staging_dir.rglob("*.py"):
                 try:
                     py_file.chmod(0o444)
-                except Exception:
+                except Exception as e:
                     pass
 
             # 4. Strip development/test artifacts not needed in operational runtime
@@ -252,7 +252,7 @@ class ReleaseManager:
             staging_dir.rename(final_dir)
             return final_dir
 
-        except Exception:
+        except Exception as e:
             if staging_dir.exists():
                 shutil.rmtree(staging_dir)
             raise
@@ -277,7 +277,7 @@ class ReleaseManager:
                 try:
                     data = json.loads(manifest.read_text(encoding="utf-8"))
                     created_at = float(data.get("created_at", created_at))
-                except Exception:
+                except Exception as e:
                     pass
             releases.append((created_at, path))
 
@@ -320,7 +320,7 @@ class ReleaseManager:
             if manifest.is_file():
                 try:
                     meta.update(json.loads(manifest.read_text(encoding="utf-8")))
-                except Exception:
+                except Exception as e:
                     pass
 
             is_curr = bool(current_target and path.resolve() == current_target)

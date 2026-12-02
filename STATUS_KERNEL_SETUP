@@ -1,0 +1,9 @@
+kernel_version: 7.2.15-1-omarchy
+status: complete
+default_boot_entry: 1 (Limine)
+uki_path: /boot/EFI/Linux/omarchy_linux-omarchy.efi
+changes: 
+  - verified kernel package linux-omarchy 7.2.15-1 installed
+  - confirmed UKI available at /boot/EFI/Linux/omarchy_linux-omarchy.efi
+  - updated /boot/limine.conf to set default_entry: 1
+  - hp_uefi_variables: present from firmware (HPAmiTse, HPC_SUPPORT, etc.) but not related to kernel task

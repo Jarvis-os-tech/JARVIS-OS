@@ -89,7 +89,7 @@ class PrintService:
                             if state in mapping:
                                 await self.db('update', job['id'], status=mapping[state], error=status.get('message') if state=='error' else None)
             except asyncio.CancelledError: raise
-            except Exception:
+            except Exception as e:
                 logger.exception('Printer monitoring interrupted')
                 self.cached = {'connected':False,'ready':False,'state':'offline','message':'Printer monitoring interrupted; reconnecting.'}
             await asyncio.sleep(3)
@@ -200,7 +200,7 @@ class PrintService:
             try:
                 if slot: await printer.start_cfs(filename, slot)
                 else: await printer.start(filename)
-            except Exception:
+            except Exception as e:
                 return await self.db('update', job_id, status='start_unknown', error='Start outcome is unknown. Check the printer; Jarvis will not resend it.')
             return await self.db('get', job_id)
 
@@ -231,7 +231,7 @@ class PrintService:
             await self.db('update', job_id, status='uploading', filename=filename)
             try:
                 await printer.upload(filename, data)
-            except Exception:
+            except Exception as e:
                 await self.db('update', job_id, status='ready', error='Upload failed. Nothing was started.')
                 raise
             return await self.db('update', job_id, status='uploaded', error=None)

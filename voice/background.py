@@ -53,6 +53,6 @@ async def monitor(voice, control, interval=2.0) -> None:
         try:
             await deliver_once(voice, control)
             await announce_progress(voice, control, progress)
-        except Exception:
+        except Exception as e:
             # A missing supervisor/notification bus must not disconnect audio.
             log.warning('Background result delivery failed', exc_info=True)

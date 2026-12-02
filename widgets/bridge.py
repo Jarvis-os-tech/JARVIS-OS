@@ -56,7 +56,7 @@ def is_shell_ready() -> bool:
     try:
         status = backend.shell_call("status")
         return bool(status and status.get("ok"))
-    except Exception:
+    except Exception as e:
         return False
 
 
@@ -85,7 +85,7 @@ def dismiss_widget(widget_id: str) -> bool:
     try:
         backend.shell_call("manage", {"id": widget_id, "action": "dismiss"})
         return True
-    except Exception:
+    except Exception as e:
         return False
 
 
@@ -108,7 +108,7 @@ def check_mandatory_events(active_alerts: dict[str, str]) -> None:
     if STATE_FILE.is_file():
         try:
             data = json.loads(STATE_FILE.read_text())
-        except Exception:
+        except Exception as e:
             data = {}
 
         mic = data.get("microphone") or {}

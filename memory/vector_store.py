@@ -87,7 +87,7 @@ class VectorStore:
             connection.execute("PRAGMA busy_timeout = 30000")
             connection.execute(_SCHEMA)
             connection.commit()
-        except Exception:
+        except Exception as e:
             connection.close()
             raise
         return connection
@@ -165,7 +165,7 @@ class VectorStore:
                     )
             connection.commit()
             return {"embedded": len(changed_ids), "removed": len(stale), "total": len(prepared)}
-        except Exception:
+        except Exception as e:
             connection.rollback()
             raise
         finally:

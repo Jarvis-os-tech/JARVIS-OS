@@ -157,7 +157,7 @@ class JarvisIPCServer:
             else:
                 writer.write((json.dumps({"status": "error", "error": f"Unknown command: {cmd}"}) + "\n").encode("utf-8"))
                 await writer.drain()
-        except Exception:
+        except Exception as e:
             pass
         finally:
             if is_subscriber:
@@ -165,7 +165,7 @@ class JarvisIPCServer:
             try:
                 writer.close()
                 await writer.wait_closed()
-            except Exception:
+            except Exception as e:
                 pass
 
     def broadcast_state(self, state_payload: dict[str, Any]) -> None:
@@ -174,7 +174,7 @@ class JarvisIPCServer:
         for writer in list(self._subscribers):
             try:
                 writer.write(msg)
-            except Exception:
+            except Exception as e:
                 stale.append(writer)
         for writer in stale:
             self._subscribers.discard(writer)
@@ -183,7 +183,7 @@ class JarvisIPCServer:
         for writer in list(self._subscribers):
             try:
                 writer.close()
-            except Exception:
+            except Exception as e:
                 pass
         self._subscribers.clear()
         if self._server:

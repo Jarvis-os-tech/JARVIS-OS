@@ -38,7 +38,7 @@ def open_pairing_qr():
                 'ep': creds['endpoint'], 'exec': 'http://127.0.0.1:8766', 'key': ''
             }
             content = json.dumps(payload, separators=(',', ':'))
-        except Exception:
+        except Exception as e:
             content = session
     else:
         content = session
@@ -56,11 +56,11 @@ def open_pairing_qr():
             try:
                 if status(session) != 'pending':
                     break
-            except Exception:
+            except Exception as e:
                 break
         try:
             backend.shell_call("manage", {"id": "jarvis-pairing-qr", "action": "dismiss"})
-        except Exception:
+        except Exception as e:
             pass
 
     thread = threading.Thread(target=_auto_dismiss, daemon=True)

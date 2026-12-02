@@ -27,7 +27,7 @@ async def execute_corpus_call(corpus, call, *, capture=None):
             capture.action_end(episode, call.id, {'state': 'cancelled', 'effect': 'unknown'},
                                (time.perf_counter() - started) * 1000)
         raise
-    except Exception:
+    except Exception as e:
         body = {'error': 'desktop skill failed unexpectedly'}
     if episode is not None:
         capture.action_end(episode, call.id, body, (time.perf_counter() - started) * 1000)
@@ -94,7 +94,7 @@ class GeminiBackend:
             if not response.candidates or not response.candidates[0].content:
                 raise ValueError('Model returned no candidate content')
             return response.candidates[0].content
-        except Exception:
+        except Exception as e:
             record['state'] = 'failed'
             raise
         finally:

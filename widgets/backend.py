@@ -228,7 +228,7 @@ def make_widget(kind, title, data, *, widget_id="", presentation="floating", exp
             subprocess.run([binary, "-t", "PNG", "-l", "M", "-s", "8", "-o", filename],
                            input=clean["content"], text=True, check=True,
                            capture_output=True, timeout=3)
-        except Exception:
+        except Exception as e:
             Path(filename).unlink(missing_ok=True)
             raise
         clean = {"source": Path(filename).as_uri()}

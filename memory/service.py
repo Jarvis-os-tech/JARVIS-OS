@@ -159,7 +159,7 @@ class MemoryService:
                 break
             try:
                 self._process(job)
-            except Exception:  # noqa: BLE001 — a bad job must not kill the worker
+            except Exception as e:  # noqa: BLE001 — a bad job must not kill the worker
                 logger.debug("Memory extraction job failed", exc_info=True)
             finally:
                 self._queue.task_done()
@@ -301,7 +301,7 @@ def _build_scanner() -> Any:
         from .scanner import InjectionScanner
 
         return InjectionScanner()
-    except Exception:  # noqa: BLE001 — scanner is an optional defence layer
+    except Exception as e:  # noqa: BLE001 — scanner is an optional defence layer
         logger.debug(
             "Injection scanner unavailable; memory capture unguarded", exc_info=True
         )

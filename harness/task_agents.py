@@ -218,7 +218,7 @@ class TaskAgents:
         try:
             result = await asyncio.wait_for(self.bridge.cancel(job['session_id']), 40)
             return result.get('acknowledged') is True
-        except Exception:
+        except Exception as e:
             return False
 
     async def _run(self, key):

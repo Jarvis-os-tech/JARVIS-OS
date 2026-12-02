@@ -20,7 +20,7 @@ def _load_env_file(env_path: Path) -> dict[str, str]:
                     if "=" in line:
                         k, v = line.split("=", 1)
                         env_vars[k.strip()] = v.strip().strip("\"'")
-        except Exception:
+        except Exception as e:
             pass
     return env_vars
 

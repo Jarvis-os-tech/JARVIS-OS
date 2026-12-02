@@ -397,7 +397,7 @@ class HyprlandMonitor:
             if not raw:
                 return None
             return json.loads(raw.decode("utf-8", errors="replace"))
-        except Exception:
+        except Exception as e:
             return None
 
     async def refresh_snapshot(self) -> bool:

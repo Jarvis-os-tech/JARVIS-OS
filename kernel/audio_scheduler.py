@@ -72,8 +72,9 @@ class AudioSendScheduler:
     def should_choke_video(self):
         ordered = sorted(self._audio_waits)
         p95 = ordered[int((len(ordered) - 1) * .95)] if ordered else 0
-        self.video_choke = (p95 > self.latency_threshold_ms or self._audio_backlog > 1 or
-                            any(priority < self.VIDEO for priority, _, _ in self._waiters))
+        # Only choke video if there's backpressure from AUDIO or CONTROL priority waiters
+        has_higher_priority_waiters = any(priority < self.VIDEO for priority, _, _ in self._waiters)
+        self.video_choke = (p95 > self.latency_threshold_ms or self._audio_backlog > 1 or has_higher_priority_waiters)
         return self.video_choke
 
     def _drop_video(self, reason):
@@ -92,7 +93,8 @@ class AudioSendScheduler:
         if priority == self.VIDEO:
             if generation != self._active_generation:
                 self._drop_video('Video generation became obsolete')
-            # Video never joins a queue behind required traffic.
+            # Video never joins a queue behind required traffic (AUDIO=0, CONTROL=1).
+            # If there's any higher-priority waiter or backpressure, drop video immediately.
             if self._locked or self._waiters or self.should_choke_video():
                 self._drop_video('Video deferred for audio/control backpressure')
         started = time.monotonic()
@@ -158,7 +160,7 @@ class AudioSendScheduler:
             if priority == self.VIDEO and self._owner_generation < self._active_generation:
                 raise SendStalled('Video write interrupted by a newer audio generation') from None
             raise
-        except Exception:
+        except Exception as e:
             self.fail()
             raise
         finally:

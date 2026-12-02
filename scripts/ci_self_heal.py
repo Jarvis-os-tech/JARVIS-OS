@@ -148,7 +148,7 @@ class AiHealer:
                     text = path.read_text(encoding="utf-8")
                     if len(text) < 40000:
                         relevant_files[rel_file] = text
-                except Exception:
+                except Exception as e:
                     continue
 
         if not relevant_files:
@@ -227,13 +227,13 @@ Do not include any conversational explanation before or after the JSON block. Re
 
         try:
             fixes = json.loads(clean_json)
-        except Exception:
+        except Exception as e:
             # Fallback regex extraction of JSON array
             match = re.search(r'\[\s*\{.*\}\s*\]', response_text, re.DOTALL)
             if match:
                 try:
                     fixes = json.loads(match.group(0))
-                except Exception:
+                except Exception as e:
                     return []
             else:
                 return []

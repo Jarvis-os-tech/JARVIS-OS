@@ -163,7 +163,7 @@ async def main():
                 raise ValueError('Invalid key format')
             if await conversation(ws, key):
                 finished.set()
-        except Exception:
+        except Exception as e:
             # Provider exceptions can contain credentials; never send or log them.
             with contextlib.suppress(Exception):
                 await ws.send(json.dumps({'state': 'error', 'text':

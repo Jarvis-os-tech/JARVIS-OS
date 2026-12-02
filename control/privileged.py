@@ -120,7 +120,7 @@ def run_privileged_action(
         try:
             from kernel.desktop_session import recover_desktop_environment
             env.update(recover_desktop_environment(env))
-        except Exception:
+        except Exception as e:
             pass
         if ASKPASS_BIN.exists():
             env["SUDO_ASKPASS"] = str(ASKPASS_BIN)
@@ -295,7 +295,7 @@ def execute_manage_packages(
             try:
                 from kernel.desktop_session import recover_desktop_environment
                 env_yay.update(recover_desktop_environment(env_yay))
-            except Exception:
+            except Exception as e:
                 pass
             if ASKPASS_BIN.exists():
                 env_yay["SUDO_ASKPASS"] = str(ASKPASS_BIN)
@@ -418,7 +418,7 @@ def execute_modify_system_config(
             if append and target_path.exists():
                 try:
                     tmp.write(target_path.read_text(encoding="utf-8", errors="ignore"))
-                except Exception:
+                except Exception as e:
                     pass
             tmp.write(patch_or_content)
 

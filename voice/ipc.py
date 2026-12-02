@@ -118,7 +118,7 @@ class ControlServer:
         if self._owns_speak_socket:
             try:
                 unlink_owned_socket(SPEAK_SOCKET_PATH, self._owns_speak_socket)
-            except Exception:
+            except Exception as e:
                 pass
             self._owns_speak_socket = False
         if self._owns_socket:
@@ -127,7 +127,7 @@ class ControlServer:
         if getattr(self, '_legacy_symlink', None) and self._legacy_symlink.is_symlink():
             try:
                 unlink_owned_socket(self._legacy_symlink, self._legacy_identity)
-            except Exception:
+            except Exception as e:
                 pass
 
     def broadcast_state(self, status: dict):
@@ -342,7 +342,7 @@ class ControlServer:
             if isinstance(raw_data, str) and raw_data:
                 try:
                     file_bytes = base64.b64decode(raw_data, validate=True)
-                except Exception:
+                except Exception as e:
                     file_bytes = raw_data.encode('utf-8')
             elif isinstance(raw_data, bytes):
                 file_bytes = raw_data
@@ -354,7 +354,7 @@ class ControlServer:
                     if p.is_file() and p.stat().st_size <= 40 * 1024 * 1024:
                         try:
                             file_bytes = p.read_bytes()
-                        except Exception:
+                        except Exception as e:
                             pass
                     elif p.is_dir() or not file_bytes:
                         name = str(p)
@@ -528,7 +528,7 @@ class ControlServer:
                             remaining.append(tokens[idx])
                             idx += 1
                     clean_text = ' '.join(remaining).strip()
-                except Exception:
+                except Exception as e:
                     pass
 
             if file_arg:
@@ -540,7 +540,7 @@ class ControlServer:
                 if p.is_file() and p.stat().st_size <= 40 * 1024 * 1024:
                     try:
                         p_bytes = p.read_bytes()
-                    except Exception:
+                    except Exception as e:
                         pass
                 res = self.send_input_cb({'text': clean_text, 'data': p_bytes, 'mime': '', 'name': p_name})
                 if asyncio.iscoroutine(res):

@@ -404,7 +404,7 @@ class GoalWorker:
                 if type(generation) is int:
                     return (await self.bridge.cancel(job['session_id'], expected_generation=generation)).get('acknowledged') is True
             return (await self.bridge.cancel(job['session_id'])).get('acknowledged') is True
-        except Exception:
+        except Exception as e:
             return False
 
     def prompt(self, job):

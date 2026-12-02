@@ -101,7 +101,7 @@ def _http_json(url, method="GET", body=None, headers=None, timeout=15):
             return json.loads(raw) if raw else {}
     except urllib.error.HTTPError as exc:
         return {"error": f"HTTP {exc.code}"}
-    except Exception:
+    except Exception as e:
         return {"error": "Google request failed"}
 
 
@@ -130,7 +130,7 @@ def _refresh(tokens):
             refreshed = json.loads(response.read(100_000))
     except urllib.error.HTTPError as exc:
         raise RuntimeError(f"Google authorization failed (HTTP {exc.code}).") from None
-    except Exception:
+    except Exception as e:
         raise RuntimeError("Google authorization request failed.") from None
     if not isinstance(refreshed, dict) or not refreshed.get("access_token"):
         raise RuntimeError("Google authorization response was invalid.")
@@ -264,7 +264,7 @@ def _api_text(url):
         return {"text": raw[:20_000].decode("utf-8", errors="replace"), "truncated": len(raw) > 20_000}
     except urllib.error.HTTPError as exc:
         return {"error": f"HTTP {exc.code}"}
-    except Exception:
+    except Exception as e:
         return {"error": "Google request failed"}
 
 
@@ -389,7 +389,7 @@ def _extract_body(payload):
         if data:
             try:
                 return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode("utf-8", errors="replace")
-            except Exception:
+            except Exception as e:
                 return ""
     for part in payload.get("parts", []):
         result = _extract_body(part)
@@ -784,7 +784,7 @@ def google_authorize():
                     tokens["client_secret"] = client_secret
                     credentials.save_tokens(tokens)
                     success = True
-            except Exception:
+            except Exception as e:
                 success = False
 
             self.send_response(200)
@@ -804,7 +804,7 @@ def google_authorize():
                         capture_output=True,
                         timeout=5,
                     )
-                except Exception:
+                except Exception as e:
                     pass
             else:
                 self.wfile.write(
@@ -822,7 +822,7 @@ def google_authorize():
         if _auth_server is not None:
             try:
                 _auth_server.server_close()
-            except Exception:
+            except Exception as e:
                 pass
             _auth_server = None
 
@@ -844,7 +844,7 @@ def google_authorize():
                     if _auth_server == server:
                         try:
                             server.server_close()
-                        except Exception:
+                        except Exception as e:
                             pass
                         _auth_server = None
 
@@ -930,5 +930,5 @@ async def dispatch(tool, arguments):
         return result
     except KeyError as exc:
         return {"success": False, "error": f"Missing required argument: {exc.args[0]}"}
-    except Exception:
+    except Exception as e:
         return {"success": False, "error": "Google connector request failed"}

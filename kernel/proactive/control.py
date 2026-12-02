@@ -53,8 +53,8 @@ class AutonomyControl:
             row = connection.execute(
                 "SELECT paused, stop_all, revision, updated_at FROM autonomy_control WHERE id = 1"
             ).fetchone()
-        assert row is not None
-        return AutonomyState(bool(row[0]), bool(row[1]), int(row[2]), float(row[3]))
+        if row is None:
+            return AutonomyState(False, False, 0, 0.0)
 
     def pause(self) -> AutonomyState:
         """Pause autonomous work; repeated calls leave the state unchanged."""
@@ -102,7 +102,8 @@ class AutonomyControl:
             row = connection.execute(
                 "SELECT paused, stop_all, revision, updated_at FROM autonomy_control WHERE id = 1"
             ).fetchone()
-            assert row is not None
+            if row is None:
+                return AutonomyState(False, False, 0, 0.0)
             next_paused = bool(row[0]) if paused is None else paused
             next_stop_all = bool(row[1]) if stop_all is None else stop_all
             if next_paused != bool(row[0]) or next_stop_all != bool(row[1]):

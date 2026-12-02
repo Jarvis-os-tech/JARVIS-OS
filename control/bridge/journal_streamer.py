@@ -59,10 +59,10 @@ class JournalStreamer:
             try:
                 self._proc.terminate()
                 await asyncio.wait_for(self._proc.wait(), timeout=2.0)
-            except Exception:
+            except Exception as e:
                 try:
                     self._proc.kill()
-                except Exception:
+                except Exception as e:
                     pass
             self._proc = None
 
@@ -125,7 +125,7 @@ class JournalStreamer:
                     try:
                         entry = json.loads(line.decode("utf-8", errors="replace").strip())
                         self._analyze_entry(entry)
-                    except Exception:
+                    except Exception as e:
                         continue
 
             except asyncio.CancelledError:

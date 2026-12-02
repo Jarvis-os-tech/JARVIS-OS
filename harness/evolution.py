@@ -136,7 +136,7 @@ class EvolutionManager:
         try:
             fcntl.flock(self._lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self._load()
-        except Exception:
+        except Exception as e:
             os.close(self._lock_fd)
             self._lock_fd = None
             raise

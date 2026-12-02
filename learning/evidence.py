@@ -202,7 +202,7 @@ class EpisodeCapture:
             try:
                 await self.worker.run(self.store.append, episode, 'capture_health', sanitize(
                     {'incomplete': True, 'dropped_events': self.dropped, 'failed_events': self.failed}))
-            except Exception:
+            except Exception as e:
                 log.warning('Could not persist incomplete learning capture status')
             else:
                 self.incomplete.discard(episode)

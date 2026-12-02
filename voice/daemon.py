@@ -775,7 +775,7 @@ class LiveVoice:
                     env=env,
                 )
                 await asyncio.wait_for(proc.communicate(), timeout=2.0)
-            except Exception:
+            except Exception as e:
                 pass
 
         wtype = shutil.which('wtype')
@@ -882,7 +882,7 @@ class LiveVoice:
                 screen_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 screen_file.write_bytes(stdout)
                 return stdout
-        except Exception:
+        except Exception as e:
             pass
         return None
 
@@ -913,7 +913,7 @@ class LiveVoice:
                 data = cam_file.read_bytes()
                 if data.startswith(b'\xff\xd8'):
                     return data
-        except Exception:
+        except Exception as e:
             pass
         return None
 
@@ -1214,7 +1214,7 @@ class LiveVoice:
             try:
                 flag_path.parent.mkdir(parents=True, exist_ok=True)
                 flag_path.touch()
-            except Exception:
+            except Exception as e:
                 pass
             log.info('Startup greeting skipped: active conversation within last 15 minutes')
             return
@@ -1223,7 +1223,7 @@ class LiveVoice:
         try:
             flag_path.parent.mkdir(parents=True, exist_ok=True)
             flag_path.touch()
-        except Exception:
+        except Exception as e:
             pass
 
         self._greeting_active = True
@@ -1579,7 +1579,7 @@ class LiveVoice:
                                     if p_proc.returncode == 0 and p_proc.stdout:
                                         p_data = json.loads(p_proc.stdout)
                                         dur_secs = float(p_data.get('format', {}).get('duration', 0))
-                                except Exception:
+                                except Exception as e:
                                     pass
 
                             if ffmpeg_bin:
@@ -1675,7 +1675,7 @@ class LiveVoice:
                     if not pdf_text:
                         try:
                             pdf_text = fs._python_extract_pdf_stream_text(data)
-                        except Exception:
+                        except Exception as e:
                             pass
 
                     # If pages were rendered from a scanned PDF, send images to Gemini Live
@@ -2453,7 +2453,7 @@ class LiveVoice:
                 self._play_reply_notice('reply_unavailable')
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as e:
             self.last_local_outcome = 'failed'
             if token == (self.gate.accepted_turns, self.player.generation):
                 self._play_reply_notice('reply_unavailable')
@@ -2470,7 +2470,7 @@ class LiveVoice:
         try:
             from skills.system_power import POWER_MANAGER
             return POWER_MANAGER.get_pending() is not None
-        except Exception:
+        except Exception as e:
             return False
 
     async def _handle_decision_gate(self, pcm_data, token, buffered, forwarded, session):
@@ -2893,7 +2893,7 @@ async def _run_voice(args, key: str, config, skills):
             payload = json.dumps({'mode': mode})
             cmd = ['/usr/share/omarchy/bin/omarchy-shell', '-q', 'vision-pip', 'setState', payload]
             subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except Exception:
+        except Exception as e:
             pass
 
     voice.on_vision_mode_broadcast = _broadcast_vision_mode

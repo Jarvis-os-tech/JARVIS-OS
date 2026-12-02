@@ -118,6 +118,62 @@ async def brave_search(query: str, *, api_key: str | None = None) -> dict:
             'provider': 'Brave Search'}
 
 
+async def bing_search(query: str) -> dict:
+    """Search Bing HTML for live web results as fallback."""
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        raise SearchProviderError("unmocked network call prohibited during test", retryable=False)
+    url = "https://www.bing.com/search"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    }
+    params = {"q": query}
+    try:
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
+            resp = await client.get(url, params=params, headers=headers)
+            if resp.status_code != 200:
+                raise SearchProviderError(f"Bing returned status {resp.status_code}")
+            html = resp.text
+    except Exception as exc:
+        raise SearchProviderError(f"Bing search failed: {exc}") from exc
+
+    # Parse Bing results
+    links = re.findall(r'<li[^>]*class=[\'"]b_algo[\'"][^>]*>.*?<h2[^>]*>.*?<a[^>]*href=[\'"]([^\'"]+)[\'"]', html, re.DOTALL)
+    titles = re.findall(r'<li[^>]*class=[\'"]b_algo[\'"][^>]*>.*?<h2[^>]*>.*?<a[^>]*>(.*?)</a>', html, re.DOTALL)
+    snippets = re.findall(r'<li[^>]*class=[\'"]b_algo[\'"][^>]*>.*?<div[^>]*class=[\'"]b_caption[\'"][^>]*>.*?<p[^>]*>(.*?)</p>', html, re.DOTALL)
+
+    results = []
+    answers = []
+    seen = set()
+    for i in range(min(len(links), len(titles), len(snippets))):
+        u = links[i]
+        t = _clean(titles[i], 200)
+        s = _clean(snippets[i], 500)
+        # Decode Bing redirect URLs
+        if u.startswith('/ck/a?!'):
+            # Extract actual URL from Bing redirect
+            import urllib.parse
+            parsed = urllib.parse.parse_qs(urllib.parse.urlparse(u).query)
+            if 'u' in parsed:
+                u = urllib.parse.unquote(parsed['u'][0])
+        if not u or not _public_url(u) or u in seen:
+            continue
+        seen.add(u)
+        results.append({"title": t, "url": u, "snippet": s})
+        answers.append(f"{t}: {s}")
+        if len(results) >= 5:
+            break
+
+    if not results:
+        raise SearchProviderError("Bing returned no usable results")
+
+    return {
+        "answer": "\n\n".join(answers),
+        "sources": results,
+        "provider": "Bing Search",
+        "model": "bing-html",
+    }
+
+
 async def duckduckgo_lite_search(query: str) -> dict:
     """Search DuckDuckGo Lite for live web results when API quota is exhausted."""
     if os.environ.get("PYTEST_CURRENT_TEST"):
@@ -131,11 +187,18 @@ async def duckduckgo_lite_search(query: str) -> dict:
     try:
         async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
             resp = await client.post(url, content=data, headers=headers)
+            if resp.status_code == 202:
+                # DuckDuckGo returns 202 with CAPTCHA challenge page
+                raise SearchProviderError("DuckDuckGo CAPTCHA challenge", retryable=False)
             if resp.status_code != 200:
                 raise SearchProviderError(f"DuckDuckGo returned status {resp.status_code}")
             html = resp.text
     except Exception as exc:
         raise SearchProviderError(f"DuckDuckGo search failed: {exc}") from exc
+
+    # Check for CAPTCHA challenge in response
+    if "anomaly-modal" in html or "bots use DuckDuckGo too" in html:
+        raise SearchProviderError("DuckDuckGo CAPTCHA challenge", retryable=False)
 
     links = re.findall(r'<a[^>]*href=[\'"]([^\'"]+)[\'"][^>]*class=[\'"]result-link[\'"][^>]*>(.*?)</a>', html)
     snippets = re.findall(r'<td[^>]*class=[\'"]result-snippet[\'"][^>]*>(.*?)</td>', html, re.DOTALL)

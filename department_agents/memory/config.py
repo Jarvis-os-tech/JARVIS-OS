@@ -20,7 +20,7 @@ def _load_env_file(env_path: Path) -> dict[str, str]:
                     if "=" in line:
                         k, v = line.split("=", 1)
                         env_vars[k.strip()] = v.strip().strip("\"'")
-        except Exception:
+        except Exception as e:
             pass
     return env_vars
 
@@ -109,7 +109,7 @@ class MemoryConfig:
                             if cfg_vault and Path(cfg_vault).exists():
                                 vault_path = Path(cfg_vault).resolve()
                                 break
-                    except Exception:
+                    except Exception as e:
                         pass
 
         # 3. Fallback to local repo memory dir

@@ -25,7 +25,7 @@ def _load_env_file(path: Path) -> None:
             val = val.strip().strip("'\"")
             if key and key not in os.environ:
                 os.environ[key] = val
-    except Exception:
+    except Exception as e:
         pass
 
 _load_env_file(ROOT / ".env")

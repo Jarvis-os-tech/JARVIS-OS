@@ -81,7 +81,7 @@ class DecisionRouter:
         if self._client is not None and not self._provided_client and hasattr(self._client, 'aio'):
             try:
                 await self._client.aio.aclose()
-            except Exception:
+            except Exception as e:
                 pass
             self._client = None
 

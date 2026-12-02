@@ -87,7 +87,7 @@ class ControlSkills:
             if getattr(self, "_worker", None) is not None:
                 try:
                     self._worker.shutdown(wait=False)
-                except Exception:
+                except Exception as e:
                     pass
             self._worker = ThreadPoolExecutor(max_workers=4, thread_name_prefix='jarvis-control')
         return self._worker
@@ -125,7 +125,7 @@ class ControlSkills:
                     worker.shutdown(wait=True, cancel_futures=True)
                     try:
                         self.executor.vision.stop_owned()
-                    except Exception:
+                    except Exception as e:
                         log.warning("Could not stop the owned camera during shutdown")
 
                 await asyncio.to_thread(drain_and_close)

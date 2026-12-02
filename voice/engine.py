@@ -226,6 +226,7 @@ class NativeAudioEngine:
         self._fade_out_pending: bool = False
         self._fade_out_audio: bytes | None = None
         self._last_output_sample: np.int16 = np.int16(0)
+        self._last_barge_generation: int = -1
         self._state_lock = threading.Lock()
 
         # Precompute vectorized FFT frequency bin mask (300Hz - 3400Hz @ 16kHz)
@@ -298,7 +299,7 @@ class NativeAudioEngine:
                     loop.call_soon_threadsafe(cb, new_state)
                 else:
                     cb(new_state)
-            except Exception:
+            except Exception as e:
                 pass
 
 
@@ -353,7 +354,7 @@ class NativeAudioEngine:
                     continue
                 try:
                     self._safe_enqueue_input(raw_bytes, captured_at=captured_at)
-                except Exception:
+                except Exception as e:
                     log.warning('Capture frame processing failed', exc_info=True)
         finally:
             with self._capture_lock:
@@ -434,7 +435,7 @@ class NativeAudioEngine:
                 if self.on_barge_in is not None:
                     try:
                         self.on_barge_in()
-                    except Exception:
+                    except Exception as e:
                         pass
         else:
             self._quiet_frames += 1
@@ -573,6 +574,10 @@ class NativeAudioEngine:
                                     self.playback_rebuffers,
                                     self._playback_prebuffer_frames * self.output_frame_ms,
                                     packet_age_ms)
+                    else:
+                        # Turn is complete but we still have audio in the queue
+                        # Don't reset prebuffer - just let it drain naturally
+                        pass
                 self._last_output_sample = np.int16(0)
                 self.output_rms = 0.0
                 finished = False
@@ -660,7 +665,7 @@ class NativeAudioEngine:
                     outdata[:fade_len, 0] = fade
                 else:
                     outdata[:fade_len] = fade
-            except Exception:
+            except Exception as e:
                 outdata.fill(0)
             self._last_output_sample = np.int16(0)
             self._playback_primed = False
@@ -881,6 +886,8 @@ class NativeAudioEngine:
             self._playback_primed = False
             self._playback_need_fade_in = True
             self._playback_prebuffer_frames = self._playback_initial_prebuffer_frames
+            # Mark that a barge-in happened at this generation boundary
+            self._last_barge_generation = previous_generation
         self._set_state('barged_in')
 
 
@@ -893,7 +900,7 @@ class NativeAudioEngine:
                     self.loop.call_soon_threadsafe(self.on_barge_in)
                 else:
                     self.on_barge_in()
-            except Exception:
+            except Exception as e:
                 pass
 
     def set_muted(self, muted: bool) -> bool:
@@ -935,11 +942,11 @@ class NativeAudioEngine:
             if stream is not None:
                 try:
                     stream.stop()
-                except Exception:
+                except Exception as e:
                     log.warning('Failed to stop audio stream', exc_info=True)
                 finally:
                     try:
                         stream.close()
-                    except Exception:
+                    except Exception as e:
                         log.warning('Failed to close audio stream', exc_info=True)
         log.info('Native audio engine terminated')

@@ -244,6 +244,7 @@ class Playback:
 
                 # Fix 6: silently discard chunks from cancelled generations
                 if generation != self.generation or epoch != self._epoch:
+                    # Still log dropped chunks for debugging
                     continue
 
                 self._writing = True

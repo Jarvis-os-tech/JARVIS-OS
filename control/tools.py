@@ -2748,7 +2748,7 @@ class Executor:
                 if addr:
                     try:
                         self._dispatch_lua(f'hl.dsp.focus({{ window = "address:{addr}" }})')
-                    except Exception:
+                    except Exception as e:
                         pass
                 return Result(True, json.dumps({'status': 'opened', 'verified': True, 'app': app,
                     'windows': [{key: client.get(key) for key in ('address', 'pid', 'class', 'workspace')}
@@ -4128,7 +4128,7 @@ class Executor:
                 res = asyncio.run(get_client().read(url))
                 if res.get("ok"):
                     return Result(True, res.get("text", ""))
-            except Exception:
+            except Exception as e:
                 pass
 
         from .web_text import bounded_page_text, PageReadError
@@ -4142,7 +4142,7 @@ class Executor:
                 res = asyncio.run(get_client().read(url))
                 if res.get("ok"):
                     return Result(True, res.get("text", ""))
-            except Exception:
+            except Exception as e:
                 pass
             return Result(False, f"could not read page {url}: {err}")
         except Exception as err:
@@ -4993,7 +4993,7 @@ class Executor:
                     try:
                         clients = json.loads(clients_res.output)
                         nautilus = next((c for c in clients if 'nautilus' in c.get('class', '').lower()), None)
-                    except Exception:
+                    except Exception as e:
                         pass
                 env = os.environ.copy()
                 env.update({'WAYLAND_DISPLAY': 'wayland-1', 'XDG_RUNTIME_DIR': os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')})
@@ -5027,7 +5027,7 @@ class Executor:
                                 os.kill(int(p), 15)
                             except (ProcessLookupError, PermissionError):
                                 pass
-        except Exception:
+        except Exception as e:
             pass
 
         from .privileged import execute_manage_packages

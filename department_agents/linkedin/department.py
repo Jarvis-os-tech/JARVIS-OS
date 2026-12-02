@@ -181,7 +181,7 @@ class LinkedInDepartment:
                 data = json.loads(file.read_text(encoding="utf-8"))
                 if data.get("status") == "PENDING_JARVIS_USER_REVIEW":
                     pending.append(data)
-            except Exception:
+            except Exception as e:
                 pass
         return pending
 

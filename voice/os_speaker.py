@@ -36,7 +36,7 @@ if not GROQ_API_KEY:
                 if line.startswith("GROQ_API_KEY_1="):
                     GROQ_API_KEY = line.split("=", 1)[1].strip().strip('"\'')
                     break
-        except Exception:
+        except Exception as e:
             pass
 
 
@@ -276,7 +276,7 @@ async def watch_dbus_notifications(arbiter: SpeechArbiter):
                     elif in_notify and 'byte ' in line:
                         try:
                             current_urgency = int(line.split('byte ')[1].strip())
-                        except Exception:
+                        except Exception as e:
                             pass
 
                     # End of Notify message (method return or new call)
@@ -322,7 +322,7 @@ async def watch_upower_and_hardware(arbiter: SpeechArbiter):
                     intro_line = await bus.introspect('org.freedesktop.UPower', '/org/freedesktop/UPower/devices/line_power_ADP1')
                     proxy_line = bus.get_proxy_object('org.freedesktop.UPower', '/org/freedesktop/UPower/devices/line_power_ADP1', intro_line)
                     props_line = proxy_line.get_interface('org.freedesktop.DBus.Properties')
-                except Exception:
+                except Exception as e:
                     props_line = None
 
                 # Battery
@@ -330,7 +330,7 @@ async def watch_upower_and_hardware(arbiter: SpeechArbiter):
                     intro_bat = await bus.introspect('org.freedesktop.UPower', '/org/freedesktop/UPower/devices/battery_BAT0')
                     proxy_bat = bus.get_proxy_object('org.freedesktop.UPower', '/org/freedesktop/UPower/devices/battery_BAT0', intro_bat)
                     props_bat = proxy_bat.get_interface('org.freedesktop.DBus.Properties')
-                except Exception:
+                except Exception as e:
                     props_bat = None
 
                 while True:
@@ -485,7 +485,7 @@ async def watch_systemd_health(arbiter: SpeechArbiter):
                             unit_name = unit.replace('.service', '').replace('jarvis-', '')
                             alert = f"System alert: Service {unit_name} encountered an error: {msg}."
                             await arbiter.handle_event(alert, priority="critical", source="systemd", dedup_key=f"systemd_{unit}")
-                except Exception:
+                except Exception as e:
                     pass
 
         except asyncio.CancelledError:

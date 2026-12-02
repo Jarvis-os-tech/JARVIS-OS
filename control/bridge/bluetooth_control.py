@@ -210,7 +210,7 @@ class BluetoothController:
         finally:
             try:
                 await adapter.call_stop_discovery()
-            except Exception:
+            except Exception as e:
                 pass
 
         # Return updated device list

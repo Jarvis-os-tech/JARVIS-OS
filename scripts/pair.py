@@ -41,7 +41,7 @@ def get_or_create_credentials() -> dict:
                 if "auth_token" in data and "device_id" in data:
                     PAIRING_FILE.chmod(0o600)
                     return data
-        except Exception:
+        except Exception as e:
             pass
 
     # Generate new pairing credential
@@ -92,7 +92,7 @@ def get_gemini_api_key() -> str:
                     key = cfg.get("gemini", {}).get("api_key") or cfg.get("api_key")
                     if key:
                         return key
-            except Exception:
+            except Exception as e:
                 pass
     return ""
 
@@ -167,7 +167,7 @@ def main():
                     config_png.touch(mode=0o600, exist_ok=True)
                     config_png.chmod(0o600)
                     img.save(str(config_png))
-                except Exception:
+                except Exception as e:
                     pass
         except Exception as e:
             print(f"[WARNING] Could not save PNG image: {e}")
@@ -207,7 +207,7 @@ def main():
         )
         backend.shell_call("present", widget)
         print("Surfaced floating pairing card on desktop HUD.")
-    except Exception:
+    except Exception as e:
         pass
 
     if args.view and png_path.exists():
@@ -217,7 +217,7 @@ def main():
                 subprocess.Popen([viewer, str(png_path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 print(f"Opened QR code using {viewer}")
                 break
-            except Exception:
+            except Exception as e:
                 continue
 
 if __name__ == "__main__":

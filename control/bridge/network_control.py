@@ -261,7 +261,7 @@ class NetworkController:
                             "band": "5GHz" if frequency > 4000 else "2.4GHz",
                             "security": security,
                         }
-                except Exception:
+                except Exception as e:
                     continue
 
             sorted_aps = sorted(results_by_ssid.values(), key=lambda x: x["signal_percent"], reverse=True)

@@ -791,7 +791,7 @@ class MemoryBridge:
         for s in self._device_sessions.values():
             try:
                 s.close()
-            except Exception:
+            except Exception as e:
                 pass
         self._device_sessions.clear()
         self._device_knowledge.clear()

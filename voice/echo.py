@@ -93,7 +93,7 @@ class MonitorEchoCancellation:
                     self.active = True
                     try:
                         await pactl('set-source-volume', self.source, '100%')
-                    except Exception:
+                    except Exception as e:
                         pass
                     log.info('PipeWire Monitor AEC active: mic=%s target=%s speaker=%s',
                              source, self.source, self.sink)

@@ -52,7 +52,7 @@ class DeviceWatcher:
         if self._loop and self._fd is not None:
             try:
                 self._loop.remove_reader(self._fd)
-            except Exception:
+            except Exception as e:
                 pass
             self._fd = None
             self._monitor = None
@@ -137,7 +137,7 @@ class DeviceWatcher:
                     )
                     if res.returncode == 0 and res.stdout.strip():
                         mount_point = res.stdout.strip().splitlines()[0]
-                except Exception:
+                except Exception as e:
                     pass
 
                 usb_devices.append({

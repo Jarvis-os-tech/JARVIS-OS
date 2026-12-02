@@ -382,7 +382,7 @@ class LiveVoice:
                      '-c', 'exposure_dynamic_framerate=1'],
                     capture_output=True, timeout=1.0, check=False,
                 )
-            except Exception:
+            except Exception as e:
                 pass
 
         ffmpeg = shutil.which('ffmpeg')
@@ -588,7 +588,7 @@ class LiveVoice:
                     try:
                         proc.kill()
                         await proc.wait()
-                    except Exception:
+                    except Exception as e:
                         pass
             except Exception as err:
                 log.debug('Realtime screen capture failed: %s', err)
@@ -596,7 +596,7 @@ class LiveVoice:
                     try:
                         proc.kill()
                         await proc.wait()
-                    except Exception:
+                    except Exception as e:
                         pass
         return None
 
@@ -667,7 +667,7 @@ class LiveVoice:
                     try:
                         proc.kill()
                         await proc.wait()
-                    except Exception:
+                    except Exception as e:
                         pass
             except Exception as err:
                 log.debug('Realtime camera capture failed: %s', err)
@@ -675,7 +675,7 @@ class LiveVoice:
                     try:
                         proc.kill()
                         await proc.wait()
-                    except Exception:
+                    except Exception as e:
                         pass
         return None
 
@@ -1502,7 +1502,7 @@ class LiveVoice:
                 self.learning.action_end(episode, call.id, {'state': 'cancelled',
                     'effect': 'unknown'}, (time.perf_counter() - t0) * 1000)
             raise
-        except Exception:
+        except Exception as e:
             elapsed_ms = (time.perf_counter() - t0) * 1000
             log.exception('Desktop skill %s failed unexpectedly after %.1fms', call.name, elapsed_ms)
             body = {'error': 'desktop skill failed unexpectedly'}
@@ -1996,7 +1996,7 @@ async def run(args, key, *, config=None, semantic_api_keys=None):
                     payload = json.dumps({'mode': mode})
                     cmd = ['/usr/share/omarchy/bin/omarchy-shell', '-q', 'vision-pip', 'setState', payload]
                     subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                except Exception:
+                except Exception as e:
                     pass
 
             voice.on_vision_mode_broadcast = _broadcast_vision_mode

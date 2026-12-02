@@ -98,7 +98,7 @@ class DesktopRequestHandler(BaseHTTPRequestHandler):
             cookie = SimpleCookie()
             try:
                 cookie.load(cookie_header)
-            except Exception:
+            except Exception as e:
                 cookie = None
             if cookie and "session" in cookie:
                 return secrets.compare_digest(cookie["session"].value, TOKEN)

@@ -419,7 +419,7 @@ class OrchestratorMCP:
             else:
                 return {'jsonrpc': '2.0', 'id': identity, 'error': {'code': -32601, 'message': 'Method not found'}}
             return {'jsonrpc': '2.0', 'id': identity, 'result': result}
-        except Exception:
+        except Exception as e:
             return {'jsonrpc': '2.0', 'id': identity, 'error': {'code': -32603, 'message': 'Bridge operation failed'}}
 
     async def close(self):

@@ -1,0 +1,32 @@
+JARVIS-OS Code Quality Audit - Quick Summary
+
+CRITICAL ISSUES (3):
+1. kernel/proactive/runtime.py:63 - event_id = 'todo:' + identifier[:120]
+   Creates event IDs prefixed with 'todo:' - may be unintended
+
+2. control/tools.py:2416 - JSON parsing correctness bug
+   hyprctl -j clients returns ~750 chars/window; from 5th window, 
+   truncating first causes JSON parse failure (no closing bracket)
+
+3. kernel/proactive/control.py:56,105-107 - assert row is not None
+   Could crash if database query returns None unexpectedly
+
+QUALITY CONCERNS (7):
+4. connectors/ - Multiple bare except Exception patterns masking errors
+5. Functions returning None undocumented
+6. Inconsistent JSON error handling
+7. .get() with defaults may hide missing data
+8. Various assertion patterns that could crash
+9. Pattern of truncating large JSON documents
+10. Missing docstrings on None-returning functions
+
+FIXES RECOMMENDED:
+1. Review/runtime.py:63 - remove or document 'todo:' prefix
+2. Fix/tools.py:2416 - read full doc before slicing
+3. Replace asserts in control.py with proper error handling
+4. Add specific exception types in connector except clauses
+5. Document None return conditions
+6. Add try/except around json.loads() calls
+
+Files examined: ~350 Python files (excluding .venv, __pycache__, docs, tests)
+TODO/FIXME markers found: 3 (all in kernel/proactive/ and control/)

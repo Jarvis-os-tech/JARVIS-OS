@@ -488,7 +488,7 @@ class PhoneConnector:
                     for e in data:
                         if isinstance(e, dict):
                             seen_keys.add((e.get("start"), e.get("number"), e.get("direction")))
-            except Exception:
+            except Exception as e:
                 pass
 
         last_mtime = 0.0
@@ -514,7 +514,7 @@ class PhoneConnector:
 
                 try:
                     entries = json.loads(self.recents_path.read_text(encoding="utf-8"))
-                except Exception:
+                except Exception as e:
                     continue
 
                 if not isinstance(entries, list):
@@ -694,7 +694,7 @@ class PhoneConnector:
                     await asyncio.sleep(0.15)
                     try:
                         active_calls = await self.get_calls()
-                    except Exception:
+                    except Exception as e:
                         active_calls = []
 
                     active_by_path = {c["path"]: c for c in active_calls}

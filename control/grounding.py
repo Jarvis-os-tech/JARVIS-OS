@@ -53,7 +53,7 @@ def _public_url(value: object) -> bool:
     try:
         parsed = urlsplit(value)
         hostname = parsed.hostname
-    except Exception:
+    except Exception as e:
         return False
     if parsed.scheme not in ("https", "http") or not hostname or parsed.username:
         return False
