@@ -41,6 +41,10 @@ Item {
   }
 
   readonly property bool notch: setting("style", "notch") !== "island"
+  readonly property string appearance: {
+    var a = String(setting("appearance", "black"));
+    return ["glass", "black", "graphite", "theme"].indexOf(a) !== -1 ? a : "black";
+  }
   readonly property bool blackBackground: setting("background", "theme") === "black"
   readonly property bool idleHidden: setting("idle", "pill") === "hidden"
   readonly property real scaleFactor: Math.max(0.6, Math.min(2, Number(setting("scale", 1)) || 1))
@@ -48,6 +52,7 @@ Item {
   readonly property bool reserveSpace: setting("reserveSpace", true) !== false
   readonly property string monitorSetting: String(setting("monitor", "primary"))
   readonly property bool expandOnHover: setting("expandOnHover", false) === true
+  readonly property bool reducedMotion: setting("reducedMotion", false) === true
   readonly property string clockFormat: String(setting("clockFormat", "h:mm AP"))
   readonly property bool showVolume: setting("volume", true) !== false
   readonly property bool showBrightness: setting("brightness", true) !== false
@@ -55,6 +60,7 @@ Item {
   readonly property bool showTrackChange: setting("trackChange", true) !== false
   readonly property bool showRecording: setting("recording", true) !== false
   readonly property bool showMic: setting("mic", true) !== false
+  readonly property bool showRam: setting("ram", true) !== false
   // Match a real display cutout (MacBook notch): its size in pixels.
   readonly property var notchSize: ({
     w: Math.max(0, Number(setting("notchWidth", 0)) || 0),
@@ -66,10 +72,18 @@ Item {
     return ["jarvis", "ticker", "clock", "lens", "none"].indexOf(f) !== -1 ? f : "jarvis"
   }
   readonly property bool artworkTint: setting("visualizerColor", "accent") === "artwork"
-  readonly property bool reducedMotion: setting("reducedMotion", false) === true
   readonly property bool reactiveGlow: setting("reactiveGlow", true) !== false
   readonly property bool glowEnabled: setting("glow", false) === true
   readonly property int mediaLingerMs: Math.max(0, Number(setting("mediaLingerSeconds", 30))) * 1000
+  // Offset to cancel out the top bar's exclusive zone so the island sits flush against the top edge of the display
+  readonly property int topBarOffset: {
+    var pos = shell && shell.bar && shell.bar.position ? shell.bar.position : "top";
+    if (pos !== "top")
+      return 0;
+    if (shell && shell.bar && typeof shell.bar.barSize === "number" && shell.bar.barSize > 0)
+      return shell.bar.barSize;
+    return Style.bar ? Style.bar.sizeHorizontal : 26;
+  }
 
   property var disabledPlugins: []
   property bool configLoaded: false
@@ -109,22 +123,49 @@ Item {
   }
 
   readonly property color surface: blackBackground ? "#000000" : Color.background
-  readonly property color fg: blackBackground ? "#f5f5f7" : Color.foreground
-  readonly property color fgDim: Util.alpha(fg, 0.6)
+  readonly property color fg: (blackBackground || root.appearance !== "theme") ? "#f5f5f7" : Color.foreground
+  readonly property color fgDim: Util.alpha(fg, 0.66)
   readonly property color accentColor: Color.accent
   readonly property color urgentColor: Color.urgent
   readonly property color greenColor: themeColors.color2 || Color.accent
   readonly property color orangeColor: themeColors.color3 || Color.urgent
-  readonly property color outline: blackBackground ? "transparent" : Util.alpha(Color.foreground, 0.1)
-  // Obsidian body: lit a touch from above, deepening toward the lip, with a
-  // hairline rim. All derived from the theme, all vector (stays crisp).
-  readonly property color surfaceTop: Qt.tint(surface, Util.alpha(Color.foreground, blackBackground ? 0.05 : 0.055))
-  readonly property color surfaceBottom: blackBackground ? "#000000" : Qt.darker(surface, 1.28)
-  function bodyAt(t) {
-    var a = surfaceTop, b = surfaceBottom
-    return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1)
+  readonly property color outline: (blackBackground || root.appearance !== "theme") ? "transparent" : Util.alpha(Color.foreground, 0.1)
+  // Surface gradients & rim highlights:
+  // "glass": smoked blue glass with a quiet, translucent rim
+  // "black": opaque OLED surface, with a quiet white hairline
+  // "graphite": matte slate, rim #2d3340
+  // "theme": dynamic system theme tokens
+  readonly property color surfaceTop: {
+    if (root.appearance === "glass")
+      return "#ee252b38";
+    if (root.appearance === "black")
+      return "#09090b";
+    if (root.appearance === "graphite")
+      return "#f21c2029";
+    return Qt.tint(surface, Util.alpha(Color.foreground, blackBackground ? 0.05 : 0.055));
   }
-  readonly property color rim: Util.alpha(Color.foreground, blackBackground ? 0.08 : 0.1)
+  readonly property color surfaceBottom: {
+    if (root.appearance === "glass")
+      return "#f510141d";
+    if (root.appearance === "black")
+      return "#000000";
+    if (root.appearance === "graphite")
+      return "#f21c2029";
+    return blackBackground ? "#000000" : Qt.darker(surface, 1.28);
+  }
+  function bodyAt(t) {
+    var a = surfaceTop, b = surfaceBottom;
+    return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t);
+  }
+  readonly property color rim: {
+    if (root.appearance === "glass")
+      return Util.alpha("#c3d5f0", 0.22);
+    if (root.appearance === "black")
+      return Util.alpha("#ffffff", 0.09);
+    if (root.appearance === "graphite")
+      return "#2d3340";
+    return Util.alpha(Color.foreground, blackBackground ? 0.08 : 0.1);
+  }
   // Numbers, time and icons in the theme's (Nerd) monospace; words in iA
   // Writer Quattro, which Omarchy ships and which sits well beside a mono.
   // "textFont": "theme" keeps everything in the theme font.
@@ -744,6 +785,105 @@ Item {
   readonly property var activity: activitySource.current
   readonly property var bridge: bridge
 
+  // ------------------------------------------------------------------
+  // Audio (PipeWire): mic monitoring for voice waveform
+  // ------------------------------------------------------------------
+  readonly property var pwSource: Pipewire.defaultAudioSource
+  PwObjectTracker { objects: root.pwSource ? [root.pwSource] : [] }
+
+  readonly property bool micMuted: root.pwSource && root.pwSource.audio ? root.pwSource.audio.muted : false
+
+  function toggleMicMute() {
+    if (root.pwSource && root.pwSource.audio) {
+      root.pwSource.audio.muted = !root.pwSource.audio.muted;
+    }
+  }
+
+  readonly property var pwNodes: Pipewire.nodes ? Pipewire.nodes.values : []
+  readonly property bool micActive: {
+    for (var i = 0; i < pwNodes.length; i++)
+      if (Model.isMicStream(pwNodes[i]))
+        return true;
+    return false;
+  }
+
+  property double callStartTime: 0
+  property int callDurationSeconds: 0
+  readonly property string callDurationText: micActive ? Model.formatCallDuration(callDurationSeconds) : ""
+  onMicActiveChanged: {
+    if (micActive) {
+      callStartTime = Date.now();
+      callDurationSeconds = 0;
+      callTimer.restart();
+    } else {
+      callTimer.stop();
+      callDurationSeconds = 0;
+      callStartTime = 0;
+    }
+  }
+  Timer {
+    id: callTimer
+    interval: 1000
+    repeat: true
+    running: root.micActive
+    onTriggered: {
+      if (root.callStartTime <= 0 && root.micActive)
+        root.callStartTime = Date.now();
+      if (root.callStartTime > 0)
+        root.callDurationSeconds = Math.max(0, Math.floor((Date.now() - root.callStartTime) / 1000));
+    }
+  }
+
+  PwNodePeakMonitor {
+    id: micPeakMonitor
+    node: Pipewire.defaultAudioSource
+    enabled: root.showMic && !root.micMuted
+  }
+
+  property real micFloor: 0.20
+  property bool speechActive: false
+
+  readonly property real micRawPeak: (micPeakMonitor.node && !root.micMuted) ? micPeakMonitor.peak : 0.0
+  readonly property real voiceLevel: Model.normalizeVoiceLevel(root.micRawPeak, root.micFloor)
+
+  Timer {
+    id: speechDecayTimer
+    interval: 1200
+    repeat: false
+    onTriggered: {
+      root.speechActive = false;
+    }
+  }
+
+  onMicRawPeakChanged: {
+    if (root.micMuted) {
+      root.speechActive = false;
+      speechDecayTimer.stop();
+      return;
+    }
+    var active = Model.isSpeechActive(root.micRawPeak, root.micFloor, root.micMuted);
+    if (active) {
+      root.speechActive = true;
+      speechDecayTimer.restart();
+    }
+  }
+
+  onMicMutedChanged: {
+    if (root.micMuted) {
+      root.speechActive = false;
+      speechDecayTimer.stop();
+    }
+  }
+
+  Timer {
+    interval: 1000
+    repeat: true
+    running: root.showMic && !root.micMuted
+    onTriggered: {
+      root.micFloor = Model.updateNoiseFloor(root.micFloor, root.micRawPeak, root.speechActive);
+    }
+  }
+
   function endActivity(id) { activitySource.end(id, "") }
 
   // ---- Tab navigation & views
@@ -1138,6 +1278,37 @@ Item {
   function slotSize(name) { return Model.sizeFor(name, viewCounts, notchSize) }
   readonly property bool showBubble: secondary !== "" && !userExpanded && hud === null
 
+  property string requestedSubView: "media"
+
+  function switchExpandedView(sub) {
+    requestedSubView = (sub === "controls") ? "controls" : "media";
+    if (!userExpanded)
+      userExpanded = true;
+  }
+
+  readonly property string view: {
+    if (userExpanded && requestedSubView === "controls" && !inboxOpen && !outputsOpen && !calendarOpen && !weatherOpen && !jarvisOpen) {
+      return "controls";
+    }
+    return Model.viewFor({
+      hasApproval: approvalActivity,
+      userExpanded: userExpanded,
+      inboxOpen: inboxOpen,
+      outputsOpen: outputsOpen,
+      calendarOpen: calendarOpen,
+      weatherOpen: weatherOpen,
+      jarvisOpen: jarvisOpen,
+      focus: openFocus,
+      hasMedia: hasMedia,
+      recording: recordingActivity,
+      hud: hud,
+      notification: notification !== null,
+      notificationActions: notification !== null && notification.actions.length > 0,
+      primary: primary,
+      idleHidden: idleHidden,
+      hovered: hovered
+    });
+  }
   function showHud(next) {
     hud = next
     hudTimer.interval = Math.max(600, Number(next.duration) || 1600)
@@ -1501,15 +1672,21 @@ Item {
       id: stage
       anchors.fill: parent
 
-      // The spring: each dimension chases the current view's target with a
-      // little overshoot, which is most of what makes it feel like iOS.
-      property real w: root.s(root.viewSize.w)
-      property real h: root.s(root.viewSize.h)
-      property real r: root.s(root.viewSize.r)
-
-      Behavior on w { enabled: !root.reducedMotion; SpringAnimation { spring: 4.2; damping: 0.38; mass: 0.85; epsilon: 0.25 } }
-      Behavior on h { enabled: !root.reducedMotion; SpringAnimation { spring: 4.2; damping: 0.38; mass: 0.85; epsilon: 0.25 } }
-      Behavior on r { enabled: !root.reducedMotion; SpringAnimation { spring: 4.2; damping: 0.38; mass: 0.85; epsilon: 0.25 } }
+      // Keep the silhouette and its hit area attached during every morph.
+      readonly property real w: morph.w
+      readonly property real h: morph.h
+      readonly property real r: morph.r
+      IslandMotion {
+        id: morph
+        targetWidth: root.s(root.viewSize.w)
+        targetHeight: root.s(root.viewSize.h)
+        targetRadius: root.s(root.viewSize.r)
+        pressed: islandPress.pressed && !root.userExpanded
+        hovered: root.hovered
+        expanded: root.userExpanded
+        reducedMotion: root.reducedMotion
+        hoverGrowth: root.s(4)
+      }
 
       readonly property real earSize: root.s(9)
 
@@ -1849,6 +2026,12 @@ Item {
             active: root.showing("jarvis-expanded")
             width: root.s(root.slotSize("jarvis-expanded").w); height: root.s(root.slotSize("jarvis-expanded").h)
             JarvisHud { anchors.fill: parent; island: root }
+          }
+
+          ViewSlot {
+            active: root.showing("controls")
+            width: root.s(root.slotSize("controls").w); height: root.s(root.slotSize("controls").h)
+            QuickControlsView { anchors.fill: parent; island: root }
           }
         }
       }

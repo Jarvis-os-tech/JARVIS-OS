@@ -24,6 +24,7 @@ Item {
     anchors.right: parent.right
     anchors.rightMargin: island.s(13)
     anchors.verticalCenter: parent.verticalCenter
+    reducedMotion: island.reducedMotion === true
     playing: island.mediaPlaying
     color: island.mediaTint
     barWidth: island.s(3)
@@ -41,7 +42,7 @@ Item {
     fontFamily: island.textFamily
     pixelSize: island.f(12)
     bold: true
-    moving: island.mediaPlaying
+    moving: island.mediaPlaying && !island.reducedMotion
     speed: island.s(30)
     gap: island.s(40)
     fadeColor: island.surface

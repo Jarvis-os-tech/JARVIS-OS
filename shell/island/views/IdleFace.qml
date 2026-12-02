@@ -5,11 +5,12 @@ import qs.Commons
 import ".."
 
 // What the resting island shows (the "idleFace" setting):
-//   jarvis - Companion, Date/Day/Time, Battery, and Music Visualizer
-//   ticker - a glance that flips through the time, date, battery, next meeting, today's festival
-//   clock  - just the time
-//   lens   - a camera lens, like the hardware island
-//   none   - the plain pill
+//   jarvis - Companion, Date/Day/Time, Battery, and Music Visualizer (JARVIS-specific)
+//   ticker - a glance that flips through the time, date, battery, next
+//            meeting, today's festival and silenced state (default);
+//   clock  - just the time;
+//   lens   - a camera lens, like the hardware island;
+//   none   - the plain pill.
 Item {
   id: face
 
@@ -34,7 +35,7 @@ Item {
     // 1. Animated Companion
     Item {
       Layout.preferredWidth: island ? island.s(22) : 22
-      Layout.preferredHeight: island ? island.s(22) : 22
+      Layout.pPreferredHeight: island ? island.s(22) : 22
 
       Companion {
         anchors.fill: parent
@@ -103,7 +104,7 @@ Item {
     }
   }
 
-  // ── TICKER & CLOCK MODES (From reference repo) ──────────────────────────────
+  // ── TICKER & CLOCK MODES (From upstream) ────────────────────────────────────
   Flip {
     anchors.fill: parent
     visible: face.mode === "ticker" || face.mode === "clock"
@@ -113,7 +114,7 @@ Item {
     pixelSize: island ? island.f(12) : 12
   }
 
-  // ── LENS MODE ───────────────────────────────────────────────────────────────
+  // ── LENS MODE (From upstream) ───────────────────────────────────────────────
   Item {
     visible: face.mode === "lens"
     anchors.right: parent.right

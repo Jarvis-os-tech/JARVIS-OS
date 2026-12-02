@@ -1,24 +1,32 @@
 import QtQuick
 
+// The little equalizer on the trailing edge of the media activity. Bars drift
+// to new random heights while something plays and settle flat when paused.
 // level >= 0 displays measured input; -1 is an activity animation, not a meter.
 Row {
   id: viz
+
   property bool playing: false
   property bool reducedMotion: false
   property real level: -1
   property color color: "white"
   property int bars: 5
   property real barWidth: 3
-  property real maxHeight: 18
+  property real maxHeight: 14
   property real phase: 0
-  spacing: Math.max(1, barWidth * 0.85)
+
+  spacing: Math.max(1, Math.round(barWidth * 0.75))
   height: maxHeight
+
   NumberAnimation on phase {
     from: 0; to: Math.PI * 2; duration: 1100; loops: Animation.Infinite
     running: viz.playing && viz.visible && !viz.reducedMotion && viz.level < 0
   }
+
   Repeater {
+    id: repeater
     model: viz.bars
+
     Rectangle {
       required property int index
       readonly property real envelope: viz.level >= 0
@@ -35,6 +43,20 @@ Row {
       }
       Behavior on height { NumberAnimation { duration: viz.reducedMotion ? 0 : 130; easing.type: Easing.OutCubic } }
       Behavior on opacity { NumberAnimation { duration: 180 } }
+    }
+  }
+
+  Timer {
+    interval: 160
+    repeat: true
+    running: viz.playing && viz.visible && !viz.reducedMotion
+    onTriggered: {
+      if (viz.level < 0) {
+        for (var i = 0; i < repeater.count; i++) {
+          var bar = repeater.itemAt(i)
+          if (bar) bar.level = 0.25 + Math.random() * 0.75
+        }
+      }
     }
   }
 }

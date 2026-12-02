@@ -7,8 +7,8 @@
 // these; `r` is the corner radius, which for the compact views is half the
 // height so the shape stays a true capsule.
 var sizes = {
-  "idle":          { w: 340, h: 32, r: 16 },
-  "idle-hover":    { w: 350, h: 34, r: 17 },
+  "idle":          { w: 126, h: 32, r: 16 },
+  "idle-hover":    { w: 138, h: 34, r: 17 },
   "hidden":        { w: 0,   h: 32, r: 16 },
   "jarvis":        { w: 350, h: 42, r: 21 },
   "approval":      { w: 420, h: 150, r: 36 },
@@ -22,10 +22,13 @@ var sizes = {
   "media-expanded": { w: 404, h: 186, r: 42 },
   "recording-expanded": { w: 392, h: 76, r: 34 },
   "recording-media-expanded": { w: 404, h: 145, r: 40 },
-  "idle-expanded": { w: 424, h: 150, r: 40 },
+  "idle-expanded": { w: 432, h: 160, r: 40 },
   "jarvis-expanded": { w: 580, h: 295, r: 32 },
   "weather-expanded": { w: 540, h: 240, r: 38 },
   "notification":  { w: 404, h: 78, r: 34 },
+  "notification-expanded": { w: 424, h: 140, r: 40 },
+  "notification-actions": { w: 404, h: 118, r: 38 },
+  "notification-actions-expanded": { w: 424, h: 180, r: 40 },
   "inbox":         { w: 200, h: 32, r: 16 },
   "timer":         { w: 236, h: 32, r: 16 },
   "stopwatch":     { w: 236, h: 32, r: 16 },
@@ -34,12 +37,9 @@ var sizes = {
   "clock-expanded": { w: 380, h: 132, r: 40 },
   "activity-expanded": { w: 392, h: 104, r: 38 },
   "calendar-expanded": { w: 500, h: 262, r: 40 },
-  "notification-actions": { w: 404, h: 118, r: 38 }
-}
-
 // Compact activities in priority order. The first one present owns the pill;
 // the second one, if any, gets the detached bubble on the right.
-var activityOrder = ["approval", "jarvis", "recording", "timer", "activity", "media", "stopwatch", "calendar", "mic", "inbox"]
+var activityOrder = ["approval", "jarvis", "recording", "mic", "timer", "activity", "media", "stopwatch", "calendar", "inbox"]
 
 function activities(flags) {
   var out = []
@@ -58,6 +58,12 @@ function viewFor(state) {
   if (state.userExpanded && state.calendarOpen) return "calendar-expanded"
   if (state.userExpanded && state.weatherOpen) return "weather-expanded"
   if (state.userExpanded && state.jarvisOpen) return "jarvis-expanded"
+  if (state.hud && state.hud.layout === "progress") return "hud-progress"
+  if (state.notification) {
+    var isExpanded = !!(state.hovered || state.userExpanded)
+    if (isExpanded) return state.notificationActions ? "notification-actions-expanded" : "notification-expanded"
+    return state.notificationActions ? "notification-actions" : "notification"
+  }
   if (state.userExpanded) {
     // Recording takes the top of an opened island so it can be stopped from
     // there; music, if any, rides along underneath.
@@ -71,10 +77,8 @@ function viewFor(state) {
     if (focus === "weather") return "weather-expanded"
     if (focus === "media" && state.hasMedia) return "media-expanded"
     if (focus === "jarvis") return "jarvis-expanded"
-    return "jarvis-expanded"
+    return state.hasMedia && focus !== "calendar" ? "media-expanded" : "idle-expanded"
   }
-  if (state.hud && state.hud.layout === "progress") return "hud-progress"
-  if (state.notification) return state.notificationActions ? "notification-actions" : "notification"
   if (state.hud) return state.hud.layout === "progress" ? "hud-progress"
     : (state.hud.layout === "track" ? "hud-track"
       : (state.hud.layout === "toast" ? "hud-toast" : "hud-label"))
@@ -108,6 +112,8 @@ function sizeFor(view, counts, notch) {
   var base
   if (view === "inbox-expanded") base = inboxSize(counts && counts.inbox || 0)
   else if (view === "outputs-expanded") base = outputsSize(counts && counts.outputs || 0)
+  else if (view === "controls") base = sizes["controls"]
+  else if (view === "aifleet") base = sizes["aifleet"]
   else base = sizes[view] || sizes["idle"]
   if (!notch || !(notch.w > 0) || compactViews.indexOf(view) === -1) return base
   var h = Math.max(base.h, notch.h > 0 ? notch.h : base.h)
@@ -118,6 +124,7 @@ function sizeFor(view, counts, notch) {
   // 60px of content either side of the cutout.
   return { w: Math.max(base.w, notch.w + 120), h: h, r: h / 2 }
 }
+
 
 // "25", "25m", "90s", "1h30m", "1:30" (m:s) or "1:30:00" (h:m:s) -> seconds.
 function parseDuration(text) {
