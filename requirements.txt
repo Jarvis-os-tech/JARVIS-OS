@@ -1,26 +1,10 @@
-# JARVIS Core Runtime Dependencies
-google-genai>=3.2.0
-sounddevice>=0.5.1
-numpy>=1.26.0
-openwakeword>=0.4.0,<0.5
-vosk==0.3.45
-httpx>=0.27.0
-cli-anything-hub>=0.4.0
+# Jarvis Framework dependencies
+# System tools required (install via pacman):
+# hyprland, wireplumber, pipewire, systemd, upower, brightnessctl
+# networkmanager, bluez, bluez-utils
+# fd, ripgrep, plocate, trash-cli
+# ydotool, wtype
+# notify-send (libnotify), dunst/mako
+# pacman, paru/yay
+# python packages:
 pydantic>=2.0
-websockets>=13.0
-msgpack>=1.0.7
-scipy>=1.10.0
-scikit-learn>=1.3.0
-onnxruntime>=1.16.0
-qrcode>=8.0
-pillow>=10.0.0
-# Public span API evaluated against the collected OVOS source.
-ovos-number-parser==0.24.3a1
-quebra-frases==0.3.7
-unicode-rbnf==2.4.1
-jsonschema==4.26.0
-# OS Bridge & Deep Hardware Integration
-dbus-fast>=2.24.0
-pyudev>=0.24.3
-inotify-simple>=1.3.5
-
