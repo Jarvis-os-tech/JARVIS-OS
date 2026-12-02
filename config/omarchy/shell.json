@@ -93,9 +93,9 @@
       "expandOnHover": true,
       "glow": true,
       "holidays": "auto",
-      "id": "omarchy-dynamic-island",
+      "id": "omarchy-jarvis-island",
       "idle": "pill",
-      "idleFace": "ticker",
+      "idleFace": "jarvis",
       "inbox": true,
       "keybind": "SUPER + ALT + I",
       "layer": "top",
@@ -113,13 +113,13 @@
       "reserveSpace": true,
       "scale": 1,
       "style": "notch",
-      "textFont": "Inter",
+      "textFont": "iA Writer Quattro V",
       "timerSound": true,
-      "topMargin": 10,
+      "topMargin": 6,
       "trackChange": true,
-      "visualizerColor": "artwork",
+      "visualizerColor": "accent",
       "volume": true
-    },
+    }
     {
       "id": "omarchy-ai.vision-pip"
     },
