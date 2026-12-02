@@ -712,6 +712,36 @@ class NativeAudioEngine:
     # ------------------------------------------------------------------
 
     @staticmethod
+    def _lookup_pipewire_descriptions(source_name: str, sink_name: str) -> tuple[str, str]:
+        """Resolve PipeWire node.description strings for PortAudio device matching."""
+        import json
+        source_desc = ''
+        sink_desc = ''
+        for kind, target, is_source in (('sources', source_name, True), ('sinks', sink_name, False)):
+            if not target:
+                continue
+            try:
+                out = subprocess.check_output(
+                    ['pactl', '--format=json', 'list', kind],
+                    stderr=subprocess.DEVNULL,
+                    timeout=1.5,
+                ).decode('utf-8', errors='ignore')
+                items = json.loads(out)
+                if isinstance(items, list):
+                    for item in items:
+                        if isinstance(item, dict) and item.get('name') == target:
+                            desc = item.get('description') or (item.get('properties') or {}).get('node.description', '')
+                            if isinstance(desc, str) and desc:
+                                if is_source:
+                                    source_desc = desc
+                                else:
+                                    sink_desc = desc
+                            break
+            except Exception:
+                pass
+        return source_desc, sink_desc
+
+    @staticmethod
     def resolve_aec_devices(
         source_name: str,
         sink_name: str,
@@ -719,27 +749,35 @@ class NativeAudioEngine:
         retries: int = 3,
         delay: float = 0.5,
     ) -> tuple[int | None, int | None]:
-        """Match PipeWire virtual AEC nodes by name substring."""
-        source_lower = source_name.lower()
-        sink_lower = sink_name.lower()
+        """Match PipeWire virtual AEC nodes by node name or description."""
+        source_lower = (source_name or '').lower()
+        sink_lower = (sink_name or '').lower()
+        source_desc, sink_desc = NativeAudioEngine._lookup_pipewire_descriptions(source_name, sink_name)
+        source_keys = [k for k in (source_lower, source_desc.lower()) if k]
+        if source_lower.startswith('jarvis_aec_'):
+            source_keys.append('jarvis echo-cancelled microphone')
+        sink_keys = [k for k in (sink_lower, sink_desc.lower()) if k]
+
         for attempt in range(retries):
             devices = sd.query_devices()
             in_idx: int | None = None
             out_idx: int | None = None
             for idx, dev in enumerate(devices):
                 name = dev.get('name', '').lower()
-                if source_lower in name:
-                    if dev.get('max_input_channels', 0) > 0:
+                if in_idx is None and dev.get('max_input_channels', 0) > 0:
+                    if any(key in name for key in source_keys):
                         in_idx = idx
-                if sink_lower in name:
-                    if dev.get('max_output_channels', 0) > 0:
+                if out_idx is None and dev.get('max_output_channels', 0) > 0:
+                    if any(key in name for key in sink_keys):
                         out_idx = idx
-            if in_idx is not None and out_idx is not None:
+            if (not source_keys or in_idx is not None) and (not sink_keys or out_idx is not None):
                 log.info(
-                    'AEC devices resolved: input=%s (idx %d), output=%s (idx %d)',
+                    'AEC devices resolved: input=%s (idx %s), output=%s (idx %s)',
                     source_name, in_idx, sink_name, out_idx,
                 )
-                return in_idx, out_idx
+                defaults = sd.default.device
+                return (in_idx if in_idx is not None else defaults[0],
+                        out_idx if out_idx is not None else defaults[1])
             if attempt < retries - 1:
                 time.sleep(delay)
 
@@ -817,9 +855,12 @@ class NativeAudioEngine:
             os.environ['PULSE_SINK'] = sink_name
 
         in_id, out_id = self.resolve_aec_devices(source_name, sink_name)
+        in_dev_name = sd.query_devices(in_id).get('name', '').lower() if in_id is not None else ''
         self._aec_input_bound = bool(
-            source_name and source_name.lower() in
-            sd.query_devices(in_id).get('name', '').lower())
+            source_name and (
+                source_name.lower() in in_dev_name
+                or (source_name.lower().startswith('jarvis_aec_') and 'jarvis echo-cancelled microphone' in in_dev_name)
+            ))
 
         try:
             self.input_stream = sd.InputStream(

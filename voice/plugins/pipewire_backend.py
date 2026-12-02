@@ -11,8 +11,8 @@ import json
 import struct
 import time
 
-from audio.engine import StreamLostError
-from audio.plugins.native_backend import CaptureQueue
+from voice.engine import StreamLostError
+from voice.plugins.native_backend import CaptureQueue
 from kernel.secret_env import sanitized_subprocess_env
 
 

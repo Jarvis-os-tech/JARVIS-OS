@@ -38,12 +38,12 @@ from kernel.harness_config import live_config
 from kernel.tool_dispatch import run_skill_call
 from voice.echo import EchoCancellation
 from skills import DesktopSkills, SkillError
-from audio.engine import NativeAudioEngine, StreamLostError
-from audio.downstream import DownstreamRouter
-from audio.extension import ExtendedAudioEngine
-from audio.plugins.standby import StandbyController
-from audio.plugins.native_backend import NativeCompanionEngine
-from audio.plugins.pipewire_backend import PipeWireProcessEngine
+from voice.engine import NativeAudioEngine, StreamLostError
+from voice.downstream import DownstreamRouter
+from voice.extension import ExtendedAudioEngine
+from voice.plugins.standby import StandbyController
+from voice.plugins.native_backend import NativeCompanionEngine
+from voice.plugins.pipewire_backend import PipeWireProcessEngine
 from harness.groq_tool_router import (
     GroqToolRouter, ROUTER_DECLARATION, configured_groq_api_keys,
     partition_declarations_for_router, is_local_tool)
@@ -1834,14 +1834,21 @@ async def run(args, key, *, config=None, semantic_api_keys=None):
             volume_percent=config.audio.mic_volume_percent,
             noise_suppression=config.audio.noise_suppression)
         loop = asyncio.get_running_loop()
+        backend = config.audio.backend
+        if backend == 'native':
+            from voice.plugins.native_backend import HELPER
+            if not HELPER.is_file() or not os.access(HELPER, os.X_OK):
+                fallback = 'pipewire' if all(shutil.which(n) for n in ('pw-record', 'pw-play', 'pw-dump')) else 'legacy'
+                log.warning('Native audio helper %s is missing; falling back to %s backend', HELPER, fallback)
+                backend = fallback
         engine_factory = {'native': NativeCompanionEngine, 'legacy': NativeAudioEngine,
-                          'pipewire': PipeWireProcessEngine}[config.audio.backend]
+                          'pipewire': PipeWireProcessEngine}[backend]
         backend_options = ({'native_cushion_s': config.audio.native_cushion_s,
                             'queue_max_seconds': config.audio.queue_max_seconds,
                             'native_webrtc_gain': config.audio.native_webrtc_gain}
-                           if config.audio.backend == 'native' else
+                           if backend == 'native' else
                            {'queue_max_seconds': min(60, config.audio.queue_max_seconds)}
-                           if config.audio.backend == 'pipewire' else {})
+                           if backend == 'pipewire' else {})
         base_audio_engine = engine_factory(
             loop,
             **backend_options,
@@ -1867,7 +1874,7 @@ async def run(args, key, *, config=None, semantic_api_keys=None):
         if config.audio.start_muted:
             audio_engine.set_muted(True)
         audio_engine.start(echo.source, echo.sink)
-        if config.audio.backend in ('native', 'pipewire'):
+        if backend in ('native', 'pipewire'):
             await audio_engine.wait_ready(echo.source, echo.sink)
         skills = (None if getattr(args, 'no_skills', False) or not config.skills.enabled else
                   DesktopSkills(getattr(args, 'skill_dir', None) or None, config=config,
@@ -2258,23 +2265,24 @@ def main():
             if missing:
                 raise ValueError('PipeWire audio requires: ' + ', '.join(missing))
         if cfg.audio.backend == 'native':
-            from audio.plugins.native_backend import HELPER
+            from voice.plugins.native_backend import HELPER
             if not HELPER.is_file() or not os.access(HELPER, os.X_OK):
-                parser.error('Build native audio first: make -C audio/plugins/native')
-            if shutil.which('pw-dump') is None:
-                parser.error('Native audio requires pw-dump for graph verification')
-            if cfg.audio.native_webrtc_gain:
-                try:
-                    capabilities = subprocess.run(
-                        [str(HELPER), '--capabilities'], capture_output=True,
-                        text=True, check=True, timeout=3)
-                    supported = json.loads(capabilities.stdout)
-                    if not isinstance(supported, dict) or supported.get('webrtc_gain') is not True:
-                        raise ValueError('WebRTC gain processing is unavailable')
-                except (OSError, subprocess.SubprocessError, ValueError) as error:
-                    raise ValueError(
-                        'Native WebRTC gain was requested but the helper does not support it; '
-                        'rebuild with: make -C audio/plugins/native clean jarvis-audio') from error
+                log.warning('Native audio helper %s not found; kernel runtime will fall back to pipewire/legacy.', HELPER)
+            else:
+                if shutil.which('pw-dump') is None:
+                    parser.error('Native audio requires pw-dump for graph verification')
+                if cfg.audio.native_webrtc_gain:
+                    try:
+                        capabilities = subprocess.run(
+                            [str(HELPER), '--capabilities'], capture_output=True,
+                            text=True, check=True, timeout=3)
+                        supported = json.loads(capabilities.stdout)
+                        if not isinstance(supported, dict) or supported.get('webrtc_gain') is not True:
+                            raise ValueError('WebRTC gain processing is unavailable')
+                    except (OSError, subprocess.SubprocessError, ValueError) as error:
+                        raise ValueError(
+                            'Native WebRTC gain was requested but the helper does not support it; '
+                            'rebuild with: make -C voice/plugins/native clean jarvis-audio') from error
         check_skills = None if not cfg.skills.enabled else DesktopSkills(args.skill_dir or None, config=cfg)
         types.LiveConnectConfig.model_validate(live_config(cfg.agent.voice, skills=check_skills, config=cfg))
     except ImportError:

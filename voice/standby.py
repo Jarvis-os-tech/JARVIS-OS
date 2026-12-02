@@ -30,6 +30,8 @@ class LocalPhraseDetector:
                 from vosk import Model, KaldiRecognizer
                 path = Path(model_path or os.environ.get('JARVIS_WAKE_MODEL',
                     str(Path(__file__).with_name('assets') / 'wake-model'))).expanduser()
+                if not path.is_dir() or not any(path.iterdir()):
+                    raise FileNotFoundError(str(path))
                 # An explicit local path prevents Vosk from downloading a model.
                 self._model = Model(str(path))
                 grammar = [*self.phrases, 'hey', 'hello', 'jarvis', 'hey there',
@@ -300,6 +302,9 @@ class StandbyController:
                     log.info('Wake listener active (peak confidence %.3f, threshold %.3f)',
                              self.detector.peak_score, self.threshold)
                     self.detector.peak_score = 0.0
+                    for sub in getattr(self.detector, 'detectors', ()):
+                        if hasattr(sub, 'peak_score'):
+                            sub.peak_score = 0.0
         finally:
             self.active = False
             # An old listener must not erase a newer standby request.

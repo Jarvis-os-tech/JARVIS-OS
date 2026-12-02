@@ -53,13 +53,13 @@ INPUT_BYTES = 640  # 20ms at 16kHz mono s16le (320 samples)
 
 
 def _standby_release_sound() -> bytes:
-    """Short local wake chime, independent of the cloud voice session."""
-    rate = 48000
+    """Short local wake chime at 24 kHz mono PCM16 matching Playback."""
+    rate = 24000
     samples = []
     for frequency, duration in ((660, 0.10), (990, 0.14)):
         count = int(rate * duration)
         for index in range(count):
-            envelope = min(1.0, index / 240.0, (count - index) / 960.0)
+            envelope = min(1.0, index / 120.0, (count - index) / 480.0)
             samples.append(struct.pack('<h', int(10500 * envelope * math.sin(2 * math.pi * frequency * index / rate))))
     return b''.join(samples)
 CAPTURE_QUEUE_FRAMES = 200
@@ -2905,6 +2905,14 @@ async def _run_voice(args, key: str, config, skills):
     voice.echo_cancellation_active = echo.active
     mic_target = echo.source if echo.active else device
 
+    async def ensure_echo_active():
+        nonlocal mic_target
+        if not echo.is_alive():
+            await echo.close()
+            await echo.start(microphone=device, speaker=config.output_device)
+            voice.echo_cancellation_active = echo.active
+            mic_target = echo.source if echo.active else device
+
     recovery = ConnectionRecovery(retry_budget=getattr(args, 'retries', 5))
     live_keys = live_api_keys(key) or (key,)
     live_key_index = 0
@@ -2942,11 +2950,16 @@ async def _run_voice(args, key: str, config, skills):
 
     def start_offline():
         nonlocal offline_worker
+        if offline_worker is not None and offline_worker.done():
+            if not offline_worker.cancelled() and offline_worker.exception() is not None:
+                log.warning('Offline listener exited (%s); restarting', offline_worker.exception())
+            offline_worker = None
         if voice.local_speech.ready and offline_worker is None and not voice.standby.engaged:
             offline_worker = asyncio.create_task(offline_listener())
 
     try:
         while True:
+            await ensure_echo_active()
             start_offline()
             started = time.monotonic()
             session_opened = False
@@ -3009,7 +3022,10 @@ async def _run_voice(args, key: str, config, skills):
                             voice.monitor_standby(),
                         )
             except EnterStandby:
-                # Suspend offline capture during active standby
+                # Close active capture stream immediately before opening standby listener.
+                if microphone is not None:
+                    await stop_process(microphone)
+                    microphone = None
                 await stop_offline()
                 session_opened = False
                 voice.connected = False
@@ -3021,29 +3037,41 @@ async def _run_voice(args, key: str, config, skills):
                     voice.broadcast(voice.status())
                 log.info('STANDBY — cloud voice stopped; say “Hey Jarvis” or “Hello Jarvis” to resume.')
 
-                mic_args = ['pw-record', '--rate', '16000', '--channels', '1',
-                            '--format', 's16', '--latency', '20ms',
-                            '--properties', 'application.id=jarvis-standby node.name=jarvis-wake-listener']
-                if mic_target:
-                    mic_args.extend(['--target', mic_target])
-                mic_args.extend(['-a', '-'])
+                while voice.standby.engaged:
+                    await ensure_echo_active()
+                    mic_args = ['pw-record', '--rate', '16000', '--channels', '1',
+                                '--format', 's16', '--latency', '20ms',
+                                '--properties', 'application.id=jarvis-standby node.name=jarvis-wake-listener']
+                    if mic_target:
+                        mic_args.extend(['--target', mic_target])
+                    mic_args.extend(['-a', '-'])
 
-                standby_mic = await asyncio.create_subprocess_exec(
-                    *mic_args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-                    env=audio_environment())
-                try:
-                    await supervise(
-                        voice.standby.listen_for_wake_word(standby_mic.stdout),
-                        voice.publish_status(),
-                        voice.monitor_microphone(echo),
-                    )
-                finally:
-                    await stop_process(standby_mic)
+                    standby_mic = await asyncio.create_subprocess_exec(
+                        *mic_args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                        env=audio_environment())
+                    try:
+                        await supervise(
+                            voice.standby.listen_for_wake_word(standby_mic.stdout),
+                            voice.publish_status(),
+                            voice.monitor_microphone(echo),
+                        )
+                        break
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as standby_error:
+                        if not voice.standby.engaged:
+                            break
+                        log.warning('Standby audio stream error (%s); recovering listener', standby_error)
+                        await asyncio.sleep(1.0)
+                    finally:
+                        await stop_process(standby_mic)
 
                 log.info('Wake phrase matched! Resuming live conversation')
                 voice.standby_active = False
                 try:
+                    voice.player.begin_reply()
                     voice.player.enqueue(_standby_release_sound())
+                    voice.player.finish_reply()
                 except Exception as err:
                     log.debug('Could not play standby release sound: %s', err)
                 voice.confirm_wake()

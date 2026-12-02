@@ -15,7 +15,7 @@ import struct
 import subprocess
 import time
 
-from audio.engine import StreamLostError
+from voice.engine import StreamLostError
 
 log = logging.getLogger('jarvis.audio.native')
 MAGIC = 0x3141564A
@@ -138,7 +138,7 @@ class NativeCompanionEngine:
         if self._process is not None:
             raise RuntimeError('native companion already started')
         if not self.helper.is_file():
-            raise RuntimeError('Build native audio first: make -C audio/plugins/native')
+            raise RuntimeError('Build native audio first: make -C voice/plugins/native')
         self._failed = None
         self._ready.clear()
         self._nodes = None

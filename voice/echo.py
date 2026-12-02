@@ -26,14 +26,14 @@ async def pactl(*args: str) -> str:
     return out.decode().strip()
 
 
-def monitor_properties(source: str, sink: str, name: str) -> dict:
+def monitor_properties(source: str, sink: str, name: str, *, noise_suppression: bool = False) -> dict:
     return {
         'monitor.mode': True,
         'audio.rate': 48000,
         'audio.channels': 1,
         'audio.position': ['MONO'],
         'aec.args': {
-            'webrtc.noise_suppression': False,
+            'webrtc.noise_suppression': bool(noise_suppression),
             'webrtc.gain_control': False,
             'webrtc.high_pass_filter': True,
         },
@@ -59,10 +59,27 @@ class MonitorEchoCancellation:
         self.process: Optional[asyncio.subprocess.Process] = None
         self.active = False
 
-    async def start(self, microphone: Optional[str] = None, speaker: Optional[str] = None) -> bool:
+    def is_alive(self) -> bool:
+        """Return True when the owned AEC pw-cli process is still active."""
+        return bool(self.active and self.process is not None and self.process.returncode is None)
+
+    async def start(
+        self,
+        microphone: Optional[str] = None,
+        speaker: Optional[str] = None,
+        *,
+        volume_percent: Optional[int] = None,
+        noise_suppression: Optional[bool] = None,
+    ) -> bool:
+        fallback_source = str(microphone) if microphone else ''
+        fallback_sink = str(speaker) if speaker else ''
         try:
+            self.name = f'jarvis_aec_{uuid.uuid4().hex[:8]}'
+            self.source = self.name
             source = str(microphone) if microphone else await pactl('get-default-source')
             sink = str(speaker) if speaker else await pactl('get-default-sink')
+            fallback_source = source
+            fallback_sink = sink
             self.sink = sink
             self.microphone = source
             if source.endswith('.monitor'):
@@ -73,7 +90,12 @@ class MonitorEchoCancellation:
                 stderr=asyncio.subprocess.DEVNULL, env=audio_environment())
 
             command = 'load-module libpipewire-module-echo-cancel ' + json.dumps(
-                monitor_properties(source, sink, self.source)) + '\n'
+                monitor_properties(
+                    source,
+                    sink,
+                    self.source,
+                    noise_suppression=bool(noise_suppression) if noise_suppression is not None else False,
+                )) + '\n'
             self.process.stdin.write(command.encode())
             await self.process.stdin.drain()
 
@@ -91,8 +113,9 @@ class MonitorEchoCancellation:
                         await pactl('set-source-mute', self.source, '1' if physical['mute'] else '0')
                         self._physical_muted = physical['mute']
                     self.active = True
+                    target_vol = 100 if volume_percent is None else max(1, min(100, int(volume_percent)))
                     try:
-                        await pactl('set-source-volume', self.source, '100%')
+                        await pactl('set-source-volume', self.source, f'{target_vol}%')
                     except Exception as e:
                         pass
                     log.info('PipeWire Monitor AEC active: mic=%s target=%s speaker=%s',
@@ -101,10 +124,14 @@ class MonitorEchoCancellation:
                 await asyncio.sleep(0.05)
             log.warning('Timed out waiting for PipeWire AEC virtual source')
             await self.close()
+            self.source = fallback_source
+            self.sink = fallback_sink
             return False
         except Exception as exc:
             log.warning('Unable to start PipeWire AEC: %s (falling back to direct microphone)', exc)
             await self.close()
+            self.source = fallback_source
+            self.sink = fallback_sink
             return False
 
     async def sync_microphone_mute(self):

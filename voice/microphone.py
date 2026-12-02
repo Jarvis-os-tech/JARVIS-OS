@@ -63,6 +63,10 @@ async def read_microphone_state():
             matches = [stream for stream in streams
                        if isinstance(stream.get('properties'), dict)
                        and stream['properties'].get('application.id') == 'jarvis-voice']
+            if not matches:
+                matches = [stream for stream in streams
+                           if isinstance(stream.get('properties'), dict)
+                           and stream['properties'].get('application.id') == 'jarvis-standby']
             if len(matches) != 1:
                 return state
             stream = matches[0]

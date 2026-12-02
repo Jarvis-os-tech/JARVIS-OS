@@ -217,9 +217,13 @@ class Playback:
             if generation != self.generation or epoch != self._epoch:
                 return False
             if self.process is None or getattr(self.process, 'returncode', None) is not None:
+                cmd = ['pw-play', '--rate', '24000', '--channels', '1', '--format', 's16',
+                       '--latency', PLAYBACK_LATENCY]
+                if self.sink and self.sink != 'default':
+                    cmd.extend(['--target', self.sink])
+                cmd.extend(['-a', '-'])
                 process = await asyncio.create_subprocess_exec(
-                    'pw-play', '--rate', '24000', '--channels', '1', '--format', 's16',
-                    '--latency', PLAYBACK_LATENCY, '--target', self.sink, '-a', '-',
+                    *cmd,
                     stdin=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
                     env=audio_environment())
                 if process not in self._spawned_processes:
@@ -257,20 +261,41 @@ class Playback:
                         continue
                     process = self.process
                     if process.returncode is not None:
-                        raise RuntimeError(f'Audio output process exited (code={process.returncode})')
-                    try:
-                        process.stdin.write(data)
-                        self.reference.add(data)
-                        await asyncio.wait_for(process.stdin.drain(), 2)
-                    except TimeoutError as error:
-                        # Fix 6: check generation before raising
-                        if generation != self.generation or epoch != self._epoch:
+                        if self.process is process:
+                            self.process = None
+                        if process in self._spawned_processes:
+                            self._spawned_processes.remove(process)
+                        await stop_process(process)
+                        if not await self.prepare(generation, epoch) or generation != self.generation or epoch != self._epoch:
                             continue
-                        raise PlaybackBacklogError('PipeWire playback stopped accepting PCM') from error
-                    except (BrokenPipeError, ConnectionResetError):
-                        if generation != self.generation or epoch != self._epoch:
-                            continue
-                        raise
+                        process = self.process
+                        if process.returncode is not None:
+                            raise RuntimeError(f'Audio output process exited (code={process.returncode})')
+                    for attempt in range(2):
+                        try:
+                            process.stdin.write(data)
+                            await asyncio.wait_for(process.stdin.drain(), 2)
+                            self.reference.add(data)
+                            break
+                        except TimeoutError as error:
+                            # Fix 6: check generation before raising
+                            if generation != self.generation or epoch != self._epoch:
+                                break
+                            raise PlaybackBacklogError('PipeWire playback stopped accepting PCM') from error
+                        except (BrokenPipeError, ConnectionResetError, OSError):
+                            if generation != self.generation or epoch != self._epoch:
+                                break
+                            if attempt == 0:
+                                if self.process is process:
+                                    self.process = None
+                                if process in self._spawned_processes:
+                                    self._spawned_processes.remove(process)
+                                await stop_process(process)
+                                if not await self.prepare(generation, epoch) or generation != self.generation or epoch != self._epoch:
+                                    break
+                                process = self.process
+                                continue
+                            raise
                     if generation != self.generation or epoch != self._epoch:
                         continue
                     now = time.monotonic()

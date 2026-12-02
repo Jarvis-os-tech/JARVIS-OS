@@ -173,6 +173,12 @@ if [[ -f "$CURRENT_LINK/bin/jarvis-monitor" ]]; then
     ln -sf "$CURRENT_LINK/bin/jarvis-monitor" "$BIN_DIR/jarvis-monitor"
 fi
 
+# Install sound earcons if bundled
+if [[ -d "$REPO_DIR/voice/assets/sounds" ]]; then
+    mkdir -p "$INSTALL_HOME/.local/share/jarvis/sounds"
+    cp -f "$REPO_DIR/voice/assets/sounds/"*.wav "$INSTALL_HOME/.local/share/jarvis/sounds/" 2>/dev/null || true
+fi
+
 # Install systemd services
 cp "$REPO_DIR/systemd/jarvis-voice.service" "$SERVICE_DIR/"
 if [[ -f "$REPO_DIR/systemd/jarvis-monitor.service" ]]; then
