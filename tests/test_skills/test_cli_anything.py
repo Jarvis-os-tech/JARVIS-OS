@@ -1,6 +1,8 @@
 import asyncio
 import json
 import unittest
+from pathlib import Path
+import tempfile
 from unittest.mock import AsyncMock, patch
 
 from skills.skills import DesktopSkills, SkillError
@@ -8,7 +10,9 @@ from skills.skills import DesktopSkills, SkillError
 
 class CLIAnythingSkillTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        # Instantiate skills with mock commands so cli-hub is considered present
+        self.entries = {'cli-hub': '/usr/bin/cli-hub', 'cli-anything-gimp': 'cli-anything-gimp'}
+        self.enterContext(patch.object(DesktopSkills, '_resolve_cli_entrypoint',
+                                      side_effect=lambda name: self.entries.get(name)))
         with patch.object(DesktopSkills, '_discover_commands', return_value={'cli-hub': '/usr/bin/cli-hub'}):
             self.skills = DesktopSkills()
             self.skills._commands['cli-hub'] = '/usr/bin/cli-hub'
@@ -161,10 +165,104 @@ class CLIAnythingSkillTests(unittest.IsolatedAsyncioTestCase):
 
     def test_skills_excluded_when_cli_hub_missing(self):
         """Verify graceful degradation when cli-hub is not installed."""
-        with patch.object(DesktopSkills, '_discover_commands', return_value={'cli-hub': None}):
-            skills = DesktopSkills(exclude_unavailable=True)
-            for skill_name, spec in skills._skills.items():
-                self.assertFalse(spec['adapter'].startswith('cli_hub.'))
+        with patch.object(DesktopSkills, '_discover_commands', return_value={'cli-hub': None}), \
+                patch.object(DesktopSkills, '_resolve_cli_entrypoint', return_value=None):
+            for exclude in (False, True):
+                skills = DesktopSkills(exclude_unavailable=exclude)
+                for skill_name, spec in skills._skills.items():
+                    self.assertFalse(spec['adapter'].startswith('cli_hub.'))
+
+    async def test_missing_cli_is_not_discoverable_or_accepted_in_tasks(self):
+        del self.entries['cli-hub']
+        self.assertNotIn('cli_hub_launch', {item['name'] for item in self.skills.declarations})
+        self.assertFalse(self.skills._valid_task_step('cli_hub_launch', {'name': 'gimp'}))
+        catalog = await self.skills._adapter_list_capabilities(query='cli_hub_launch')
+        launch = next(item for item in catalog['capabilities'] if item['name'] == 'cli_hub_launch')
+        self.assertFalse(launch['available'])
+        self.assertEqual(launch['missing_commands'], ['cli-hub'])
+        self.entries['cli-hub'] = '/usr/bin/cli-hub'
+        self.assertIn('cli_hub_launch', {item['name'] for item in self.skills.declarations})
+
+    async def test_launch_rejects_unstructured_arguments_without_executing(self):
+        with patch.object(self.skills, '_run', new_callable=AsyncMock) as run:
+            for args in ('--json; touch /tmp/no', {'command': 'help'}, [7]):
+                with self.assertRaises(SkillError):
+                    self.skills.resolve_domain_call('cli_anything', 'cli_hub_launch',
+                                                    json.dumps({'name': 'gimp', 'args': args}))
+                with self.assertRaises(SkillError):
+                    await self.skills._adapter_cli_hub_launch('gimp', args=args)
+            run.assert_not_awaited()
+
+    async def test_launch_uses_declared_entrypoint_and_preserves_argument_boundaries(self):
+        self.entries['alternate-cli'] = '/isolated/venv/bin/alternate-cli'
+        with patch.object(self.skills, '_run', new_callable=AsyncMock,
+                          side_effect=[json.dumps([{'name': 'gimp', 'entry_point': 'alternate-cli'}]),
+                                       '{"ok":true}']) as run:
+            name, arguments = self.skills.resolve_domain_call('cli_anything', 'cli_hub_launch',
+                json.dumps({'name': 'gimp', 'args': ['open', 'a file; $(false).png'], 'json_output': True}))
+            result = await self.skills.execute(name, arguments)
+        self.assertEqual(result, {'ok': True})
+        self.assertEqual(run.call_args.args,
+                         ('/isolated/venv/bin/alternate-cli', 'open', 'a file; $(false).png', '--json'))
+
+    async def test_missing_harness_never_reports_launch_success(self):
+        del self.entries['cli-anything-gimp']
+        with patch.object(self.skills, '_run', new_callable=AsyncMock,
+                          return_value=json.dumps([{'name': 'gimp', 'entry_point': 'cli-anything-gimp'}])) as run:
+            with self.assertRaisesRegex(SkillError, 'cli-anything-gimp is not installed'):
+                await self.skills._adapter_cli_hub_launch('gimp', args=['open'])
+            self.assertEqual(run.await_count, 1)
+
+
+class CLIEntrypointDiscoveryTests(unittest.TestCase):
+    def test_existing_install_layouts_are_found_without_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            root = home / 'release'
+            owner = DesktopSkills.__new__(DesktopSkills)
+            owner._command_overrides = {}
+            for relative in ('release/.venv/bin/cli-hub', 'release/venv/bin/cli-hub',
+                             '.local/share/jarvis-integrations/venv/bin/cli-hub'):
+                with self.subTest(layout=relative):
+                    executable = home / relative
+                    executable.parent.mkdir(parents=True, exist_ok=True)
+                    executable.write_text('')
+                    executable.chmod(0o755)
+                    with patch('skills.skills.__file__', str(root / 'skills/skills.py')), \
+                            patch.object(Path, 'home', return_value=home), \
+                            patch('skills.skills.shutil.which', return_value=None):
+                        self.assertEqual(owner._resolve_command('cli-hub'), str(executable))
+                        executable.chmod(0o644)
+                        self.assertIsNone(owner._resolve_command('cli-hub'))
+                    executable.unlink()
+
+    def test_valid_explicit_command_override_has_priority(self):
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / 'custom-hub'
+            executable.write_text('')
+            executable.chmod(0o755)
+            owner = DesktopSkills.__new__(DesktopSkills)
+            owner._command_overrides = {'cli-hub': str(executable)}
+            with patch.object(owner, '_resolve_cli_entrypoint') as discover:
+                self.assertEqual(owner._resolve_command('cli-hub'), str(executable))
+                discover.assert_not_called()
+
+    def test_runtime_release_finds_shared_symlinked_venv(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'release'
+            root.mkdir()
+            venv = Path(directory) / 'shared-venv'
+            (venv / 'bin').mkdir(parents=True)
+            executable = venv / 'bin/cli-hub'
+            executable.touch()
+            executable.chmod(0o755)
+            (root / '.venv').symlink_to(venv, target_is_directory=True)
+            owner = DesktopSkills.__new__(DesktopSkills)
+            owner._command_overrides = {}
+            with patch('skills.skills.__file__', str(root / 'skills/skills.py')), \
+                    patch.object(Path, 'home', return_value=Path(directory)), \
+                    patch('skills.skills.shutil.which', return_value=None):
+                self.assertEqual(owner._resolve_command('cli-hub'), str(root / '.venv/bin/cli-hub'))
 
 
 if __name__ == '__main__':

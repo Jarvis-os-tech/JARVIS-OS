@@ -15,7 +15,7 @@ function state(raw, muted, standby) {
 
 function label(value) {
   var labels = { offline: "Offline", connecting: "Connecting", error: "Needs attention",
-    muted: "Mic muted", standby: "Local standby", idle: "Ready", listening: "Listening",
+    muted: "Mic muted", standby: "", idle: "Ready", listening: "Listening",
     speaking: "Speaking", thinking: "Thinking", processing: "Working" }
   return labels[value] || "Ready"
 }

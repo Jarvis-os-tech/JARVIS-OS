@@ -13,26 +13,13 @@ from typing import Any
 from urllib.parse import quote, urlencode, urlsplit
 
 import httpx
+from connectors import internet_search as web_search
 
 log = logging.getLogger(__name__)
 
-# Upstream models from JARVIS-OMA. Gemini 2.5 uses a separate grounding allowance,
-# allowing it to function even if the shared Gemini 3.x allowance fails.
-GROUNDING_MODELS = (
-    "gemini-3.8-flash",
-    "gemini-3.7-flash",
-    "gemini-3.6-flash",
-    "gemini-3.5-flash-lite",
-    "gemini-2.5-flash",
-)
-
-_search_key_cooldown: dict[str, float] = {}
-
-
-class SearchProviderError(Exception):
-    def __init__(self, message: str, *, retryable: bool = True):
-        super().__init__(message)
-        self.retryable = retryable
+GROUNDING_MODELS = web_search.GROUNDING_MODELS
+SearchProviderError = web_search.SearchProviderError
+_search_key_cooldown: dict = {}
 
 
 def get_key_cooldown(key: str) -> float:
@@ -150,17 +137,9 @@ async def brave_search(query: str, *, api_key: str | None = None) -> dict[str, A
     }
 
 
-_TIME_SENSITIVE = re.compile(
-    r"\b(today|tonight|tomorrow|yesterday|latest|current|currently|recent|now|news|"
-    r"price|stock|share|market|weather|forecast|score|schedule|election|president|"
-    r"ceo|exchange rate|live|20[0-9][0-9])\b",
-    re.IGNORECASE,
-)
-
-
 def encyclopedia_eligible(query: str) -> bool:
     """Wikipedia is useful for stable background, never for live/current facts."""
-    return not bool(_TIME_SENSITIVE.search(query))
+    return web_search.encyclopedia_eligible(query)
 
 
 async def wikipedia_search(query: str) -> dict[str, Any]:
@@ -209,74 +188,30 @@ async def wikipedia_search(query: str) -> dict[str, Any]:
     }
 
 
-async def duckduckgo_lite_search(query: str) -> dict[str, Any]:
-    """Search DuckDuckGo Lite for live web results when API quota is exhausted."""
-    if os.environ.get("PYTEST_CURRENT_TEST"):
-        raise SearchProviderError("unmocked network call prohibited during test", retryable=False)
-    url = "https://lite.duckduckgo.com/lite/"
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "Content-Type": "application/x-www-form-urlencoded",
-    }
-    data = urlencode({"q": query})
-    try:
-        async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
-            resp = await client.post(url, content=data, headers=headers)
-            if resp.status_code != 200:
-                raise SearchProviderError(f"DuckDuckGo returned status {resp.status_code}")
-            html = resp.text
-    except Exception as exc:
-        raise SearchProviderError(f"DuckDuckGo search failed: {exc}") from exc
-
-    links = re.findall(r'<a[^>]*href=[\'"]([^\'"]+)[\'"][^>]*class=[\'"]result-link[\'"][^>]*>(.*?)</a>', html)
-    snippets = re.findall(r'<td[^>]*class=[\'"]result-snippet[\'"][^>]*>(.*?)</td>', html, re.DOTALL)
-
-    results = []
-    answers = []
-    seen = set()
-    for i in range(min(len(links), len(snippets))):
-        u, t = links[i]
-        s = _clean_text(snippets[i], 500)
-        t = _clean_text(t, 200)
-        if not u or not _public_url(u) or u in seen:
-            continue
-        seen.add(u)
-        results.append({"title": t, "url": u, "snippet": s})
-        answers.append(f"{t}: {s}")
-        if len(results) >= 5:
-            break
-
-    if not results:
-        raise SearchProviderError("DuckDuckGo returned no usable results")
-
-    return {
-        "ok": True,
-        "answer": "\n\n".join(answers),
-        "sources": results,
-        "search_queries": [query],
-        "provider": "DuckDuckGo Search",
-        "model": "duckduckgo-lite",
-    }
 
 
-async def fallback_background_search(query: str, error: str = "") -> dict[str, Any]:
-    """Lightweight background web search using Brave Search, DuckDuckGo Lite, or Wikipedia REST API."""
+async def fallback_background_search(
+    query: str, error: str = "", *, deadline: float | None = None,
+) -> dict[str, Any]:
+    """Try public providers under a single deadline without reusing old answers."""
+    if deadline is None:
+        deadline = time.monotonic() + 12
+    providers = []
     if brave_available():
-        try:
-            return await brave_search(query)
-        except SearchProviderError as exc:
-            log.warning("Brave Search fallback unavailable: %s", exc)
-
-    try:
-        return await duckduckgo_lite_search(query)
-    except Exception as exc:
-        log.warning("DuckDuckGo Lite fallback unavailable: %s", exc)
-
+        providers.append(('brave', brave_search))
+    providers.extend([('duckduckgo', web_search.duckduckgo_lite_search),
+                      ('bing', web_search.bing_search)])
     if encyclopedia_eligible(query):
+        providers.append(('wikipedia', wikipedia_search))
+    for index, (name, provider) in enumerate(providers):
+        remaining = deadline - time.monotonic()
         try:
-            return await wikipedia_search(query)
+            result = await web_search.run_provider(
+                provider, query, _search_key_cooldown,
+                time.monotonic() + max(0, remaining) / (len(providers) - index), name=name)
+            return {**result, 'ok': True, 'search_queries': [query]}
         except SearchProviderError as exc:
-            log.warning("Wikipedia fallback unavailable: %s", exc)
+            log.warning("%s fallback unavailable: %s", name, exc)
 
     note = "Google search quota cooling down" if ("429" in error or "RESOURCE_EXHAUSTED" in error) else (error[:100] if error else "")
     return {
@@ -302,110 +237,26 @@ async def background_google_grounding(
     Falls back to Brave Search or Wikipedia REST API if the API key is exhausted or unavailable.
     """
     configured_key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-    if not configured_key:
-        return await fallback_background_search(query, error="No GEMINI_API_KEY configured")
-
-    keys = [configured_key] if isinstance(configured_key, str) else list(configured_key)
-    for k in ('GEMINI_API_KEY_1', 'GEMINI_API_KEY_4', 'GEMINI_API_KEY_3', 'GEMINI_API_KEY_5'):
-        val = os.environ.get(k)
-        if val and val not in keys:
-            keys.append(val)
+    keys = [configured_key] if isinstance(configured_key, str) else list(configured_key or [])
+    for name in ('GEMINI_API_KEY_1', 'GEMINI_API_KEY_4', 'GEMINI_API_KEY_3', 'GEMINI_API_KEY_5'):
+        key = os.environ.get(name)
+        if key and key not in keys:
+            keys.append(key)
+    error = "No GEMINI_API_KEY configured"
     deadline = time.monotonic() + timeout
-    last_error = ""
-
-    from google import genai
-    from google.genai import types
-
-    for key in keys:
-        if time.monotonic() >= deadline:
-            last_error = "Grounding timed out"
-            break
-        if _search_key_cooldown.get(key, 0.0) > time.monotonic():
-            last_error = "Google search quota cooling down"
-            continue
-
-        skip_key = False
-        for model in GROUNDING_MODELS:
-            remaining = deadline - time.monotonic()
-            if remaining <= 1.0:
-                last_error = "Grounding timed out"
-                break
-
-            try:
-                async with genai.Client(api_key=key).aio as client:
-                    res = await asyncio.wait_for(
-                        client.models.generate_content(
-                            model=model,
-                            contents=query,
-                            config=types.GenerateContentConfig(
-                                tools=[types.Tool(google_search=types.GoogleSearch())],
-                                temperature=0.0,
-                                automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
-                            ),
-                        ),
-                        timeout=min(remaining, 8.0),
-                    )
-
-                answer = _clean_text(getattr(res, "text", "") or "")
-                candidates = getattr(res, "candidates", []) or []
-                grounding = (
-                    getattr(candidates[0], "grounding_metadata", None)
-                    if candidates
-                    else None
-                )
-
-                sources: list[dict[str, str]] = []
-                seen_urls = set()
-                for chunk in getattr(grounding, "grounding_chunks", []) or []:
-                    web = getattr(chunk, "web", None)
-                    uri = getattr(web, "uri", None)
-                    title = getattr(web, "title", "") or uri or "Source"
-                    if uri and _public_url(uri) and uri not in seen_urls:
-                        seen_urls.add(uri)
-                        sources.append({"title": _clean_text(title, 120), "url": uri})
-                    if len(sources) >= 5:
-                        break
-
-                search_queries = list(getattr(grounding, "web_search_queries", []) or [])
-
-                if answer:
-                    return {
-                        "ok": True,
-                        "answer": answer,
-                        "sources": sources,
-                        "search_queries": search_queries,
-                        "provider": "Google Search Grounding",
-                        "model": model,
-                    }
-            except TimeoutError:
-                last_error = "Grounding timed out"
-                skip_key = True
-                break
-            except Exception as exc:
-                err_msg = str(exc)
-                last_error = err_msg
-                code = getattr(exc, "code", getattr(exc, "status_code", None))
-                if code == 429 or "429" in err_msg or "RESOURCE_EXHAUSTED" in err_msg:
-                    log.info("Grounding quota exhausted for %s, cooling down key for 300s", model)
-                    set_key_cooldown(key, 300.0)
-                    skip_key = True
-                    break
-                elif code in (401, 403) or "401" in err_msg or "403" in err_msg or "UNAUTHENTICATED" in err_msg or "PERMISSION_DENIED" in err_msg:
-                    log.warning("Grounding credentials rejected for key, cooling down for 300s")
-                    set_key_cooldown(key, 300.0)
-                    skip_key = True
-                    break
-                elif code in (400, 404) or "404" in err_msg or "NOT_FOUND" in err_msg:
-                    log.info("Model %s unavailable, trying next model", model)
-                    continue
-                log.warning("Grounding failed on %s: %s", model, exc)
-                skip_key = True
-                break
-
-        if skip_key:
-            continue
-
-    return await fallback_background_search(query, error=last_error)
+    try:
+        async with asyncio.timeout(timeout):
+            if keys:
+                try:
+                    result = await web_search.gemini_search(
+                        query, keys, _search_key_cooldown, time.monotonic() + timeout / 2)
+                    return {**result, 'ok': True}
+                except SearchProviderError as exc:
+                    error = str(exc)
+            return await fallback_background_search(query, error=error, deadline=deadline)
+    except TimeoutError:
+        return {'ok': False, 'answer': 'Background grounding timed out.',
+                'sources': [], 'search_queries': [query], 'provider': 'None', 'model': 'none'}
 
 
 def format_grounding_result(res: dict[str, Any]) -> str:

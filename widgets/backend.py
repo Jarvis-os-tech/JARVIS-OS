@@ -18,10 +18,12 @@ try:
     from widgets.view_schema import validate_view
     from widgets.native_cards import view as native_view, objects, line_chart
     from widgets.workspace import compile_workspace, legacy_view
+    from widgets.environment import omarchy_environment
 except ModuleNotFoundError:
     from native_cards import view as native_view, objects, line_chart
     from view_schema import validate_view  # Installed shell's short-lived input helper.
     from workspace import compile_workspace, legacy_view
+    from environment import omarchy_environment
 
 KINDS = {"workspace", "metric", "list", "actions", "form", "choices", "view", "text", "qr", "image", "pip", "table", "chart", "progress", "3d"}
 FIELDS = {
@@ -306,7 +308,7 @@ def shell_call(method, payload=None):
             payload = dict(payload, kind="view", data=legacy_view(payload["data"]))
     if payload is not None:
         command.append(compact(payload) if isinstance(payload, dict) else str(payload))
-    process = subprocess.run(command, capture_output=True, text=True, timeout=4)
+    process = subprocess.run(command, capture_output=True, text=True, timeout=4, env=omarchy_environment())
     if process.returncode:
         raise RuntimeError(process.stderr.strip() or "The selected JARVIS widget shell is unavailable")
     try:

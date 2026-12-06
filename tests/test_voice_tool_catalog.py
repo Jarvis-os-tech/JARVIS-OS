@@ -24,7 +24,7 @@ async def test_voice_catalog_keeps_native_controls_and_specialist_discovery():
             'take_screenshot', 'clipboard', 'move_path', 'trash_path', 'manage_app_stage',
             'audio_list_devices', 'audio_set_device', 'control_display', 'screen_record',
             'recent_files', 'enter_standby', 'open_input_bar', 'control_vision_mode',
-            'parse_command_values', 'discover_domain_tools', 'execute_domain_tool',
+            'parse_command_values', 'discover_domain_tools', 'execute_domain_tool', 'jarvis_follow_up',
         } <= names
         # Overlapping legacy aliases are deduplicated from live_declarations but still executable
         for legacy in ('launch_app', 'web_search', 'open_page', 'remember', 'send_shortcut',

@@ -21,6 +21,8 @@ from pathlib import Path
 from typing import Any
 from kernel.secret_env import sanitized_subprocess_env
 from kernel.desktop_session import recover_desktop_environment
+from control.keys import normalise_key
+from widgets.environment import omarchy_environment
 
 log = logging.getLogger(__name__)
 
@@ -63,9 +65,7 @@ def _desktop_env() -> dict[str, str]:
     """Preserve essential desktop session and Wayland environment variables."""
     env = sanitized_subprocess_env(os.environ)
     env.update(recover_desktop_environment(env))
-    if "OMARCHY_PATH" not in env:
-        env["OMARCHY_PATH"] = "/usr/share/omarchy"
-    return env
+    return omarchy_environment(env)
 
 
 async def _run_command(*args: str, timeout: float = _TIMEOUT, env: dict[str, str] | None = None) -> tuple[int, str, str]:
@@ -641,24 +641,24 @@ async def press_key(key: str, modifiers: str | list[str] | None = None, target_w
     If target_window is provided, focuses and verifies the target window before
     pressing the key. Keystrokes are rejected if focus verification fails.
     """
-    if not key:
-        return {"status": "error", "message": "no key provided"}
+    if not isinstance(key, str):
+        return {"status": "error", "message": "key must be a string"}
+    key, error = normalise_key(key)
+    if error:
+        return {"status": "error", "message": error}
 
     wtype = shutil.which("wtype")
     if not wtype:
         return {"status": "error", "message": "wtype is not installed"}
 
-    if target_window:
-        focused, reason, _ = await _focus_window_target(target_window)
-        if not focused:
-            return {"status": "error", "message": reason}
-
     if isinstance(modifiers, str):
         mods_list = [m.strip() for m in re.split(r"[,+\s]+", modifiers) if m.strip()]
-    elif isinstance(modifiers, list):
+    elif isinstance(modifiers, list) and all(isinstance(mod, str) for mod in modifiers):
         mods_list = modifiers
-    else:
+    elif modifiers is None:
         mods_list = []
+    else:
+        return {"status": "error", "message": "modifiers must be text or a list of strings"}
 
     normalized_mods = []
     for mod in mods_list:
@@ -668,6 +668,11 @@ async def press_key(key: str, modifiers: str | list[str] | None = None, target_w
         if m not in _WTYPE_MODIFIERS:
             return {"status": "error", "message": f"unknown modifier '{mod}'"}
         normalized_mods.append(m)
+
+    if target_window:
+        focused, reason, _ = await _focus_window_target(target_window)
+        if not focused:
+            return {"status": "error", "message": reason}
 
     argv = [wtype]
     for m in normalized_mods:
@@ -1488,6 +1493,20 @@ async def control_night_light(action: str = "status", temperature: int | None = 
         if before["status"] == "success" and before["nightlight"]["enabled"] == enabled:
             return {**before, "action": action, "changed": False}
         target = 4000 if enabled else 6500
+    if (action == "on" and temperature is None and before["status"] != "success"
+            and ".hyprsunset.sock" in before.get("message", "")
+            and (running := shutil.which("omarchy-runs-hyprsunset"))
+            and (restart := shutil.which("omarchy-restart-hyprsunset"))):
+        if (await _control_exec(running))["status"] != "success":
+            started = await _control_exec(restart)
+            if started["status"] != "success":
+                return started
+        for _ in range(10):
+            if (await _nightlight_state())["status"] == "success":
+                break
+            await asyncio.sleep(0.2)
+        else:
+            return _observation_error("hyprsunset did not become ready")
     script = get_control_panel_script("display-control.sh")
     binary = shutil.which("hyprctl")
     if script:

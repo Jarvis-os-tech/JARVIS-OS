@@ -16,7 +16,10 @@ from urllib.parse import parse_qs, urlsplit
 ROOT = Path(__file__).resolve().parent
 ASSETS = ROOT / "frontend"
 os.umask(0o077)
-os.environ["JARVIS_PROJECTS_DIR"] = str(Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share")) / "jarvis/ada-projects")
+os.environ.setdefault(
+    "JARVIS_PROJECTS_DIR",
+    str(Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share")) / "jarvis/ada-projects"),
+)
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -323,6 +326,18 @@ def sample():
         store.execute("save_card", {"project_id": pid, "kind": kind, "title": title})
 
 
+def start_http_server(
+    host: str = "127.0.0.1", port: int | None = None
+) -> tuple[ThreadingHTTPServer, threading.Thread]:
+    if port is None:
+        port = int(os.getenv("JARVIS_ADA_PORT", "8899"))
+    server = ThreadingHTTPServer((host, port), DesktopRequestHandler)
+    server.host = f"{host}:{server.server_port}"
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, thread
+
+
 def main():
     if os.getenv("JARVIS_ADA_SAMPLE", "1") == "1":
         try:
@@ -331,16 +346,12 @@ def main():
             print(f"[Warning] Failed to seed sample project: {e}", file=sys.stderr)
 
     port = int(os.getenv("JARVIS_ADA_PORT", "8899"))
-    server = ThreadingHTTPServer(("127.0.0.1", port), DesktopRequestHandler)
-    server.host = f"127.0.0.1:{server.server_port}"
+    server, thread = start_http_server("127.0.0.1", port)
     print(f"============================================================")
     print(f"  JARVIS ADA Desktop & Widget Engine Active")
     print(f"  URL: http://{server.host}/{TOKEN}")
     print(f"  Directory: {ROOT}")
     print(f"============================================================")
-
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
 
     has_display = bool(os.getenv("WAYLAND_DISPLAY") or os.getenv("DISPLAY"))
     serve_only = "--serve-only" in sys.argv or "--headless" in sys.argv

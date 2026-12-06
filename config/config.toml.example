@@ -1,3 +1,4 @@
+# Voice config: copy to $XDG_CONFIG_HOME/jarvis-voice/config.toml (default ~/.config/jarvis-voice/config.toml).
 model = "gemini-3.8-live"
 voice = "Aoede"
 device = ""  # Microphone source
@@ -38,6 +39,8 @@ confirm_words = ["confirm", "yes do it", "go ahead"]
 
 
 [control.tasks]
+# provider = "responses"              # OPENAI_API_KEY required
+# model = "gpt-6-astra"
 max_active = 1
 # root = "/absolute/path/to/task-data"
 
@@ -77,8 +80,7 @@ arming_delay = 0.1                       # Brief delay (seconds) before arming t
 # Enable instant local reflex loops bypassing cloud round-trip times
 enable_local_fillers = false
 
-# The directory holding pre-rendered or cached PCM snippets of your specific voice model
-filler_audio_dir = "~/.local/share/jarvis-oma/audio/fillers/"
+filler_audio_dir = "~/.local/share/jarvis/audio/fillers/"
 
 # Allowed variations for the token classifier to pick from randomly based on task categorization
 phrases = [

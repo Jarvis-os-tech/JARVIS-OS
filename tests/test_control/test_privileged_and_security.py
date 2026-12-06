@@ -394,3 +394,130 @@ def test_jarvis_askpass_graceful_exit_without_display():
     proc = subprocess.run([sys.executable, str(askpass_path)], env=env, capture_output=True, text=True)
     assert proc.returncode == 1
     assert "failed initializing display dialog" in proc.stderr
+
+
+def test_askpass_bash_syntax_and_clean_privileged_resolution():
+    import subprocess
+    from pathlib import Path
+    from control import privileged
+
+    repo_root = Path(__file__).parent.parent.parent
+    askpass = repo_root / "bin" / "askpass"
+    jarvis_askpass = repo_root / "bin" / "jarvis-askpass"
+
+    bash_check = subprocess.run(
+        ["bash", "-n", str(askpass), str(jarvis_askpass)],
+        capture_output=True,
+        text=True,
+    )
+    assert bash_check.returncode == 0, bash_check.stderr
+    assert "/home/g0pi" not in askpass.read_text(encoding="utf-8")
+    assert "JARVIS OS" not in askpass.read_text(encoding="utf-8")
+    assert "/home/g0pi" not in str(privileged._resolve_askpass_bin())
+    assert privileged._resolve_askpass_bin().name == "jarvis-askpass"
+
+
+def test_askpass_unreachable_display_fails_fast_without_hanging():
+    import os
+    from pathlib import Path
+    from control import askpass_dialog
+
+    askpass_path = Path(__file__).parent.parent.parent / "bin" / "askpass"
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "DISPLAY": ":999",
+    }
+    proc = subprocess.run(
+        [str(askpass_path)],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=3,
+    )
+    assert proc.returncode == 1
+    assert "failed initializing display dialog" in proc.stderr
+    assert askpass_dialog._is_x11_reachable(":999") is False
+    assert askpass_dialog._is_wayland_reachable("wayland-nonexistent-999") is False
+
+
+
+@pytest.mark.parametrize("unit,action,scope", [
+    ("--all", "stop", "user"),
+    ("*", "stop", "system"),
+    ("foo.service bar.service", "stop", "user"),
+    ("foo\nbar", "start", "system"),
+    ("foo", "edit", "system"),
+    ("foo", "daemon-reexec", "user"),
+    ("foo", "--global", "user"),
+    ("foo", "start", "unexpected"),
+    (None, "start", "user"),
+])
+def test_service_controller_rejects_invalid_targets_before_dispatch(unit, action, scope):
+    with patch("control.privileged.subprocess.run") as run, \
+            patch("control.privileged.run_privileged_action") as privileged:
+        result = execute_manage_system_service(unit, action, scope)
+        assert result["ok"] is False
+        run.assert_not_called()
+        privileged.assert_not_called()
+
+
+@pytest.mark.parametrize("action", ["stop", "disable", "mask"])
+def test_protected_user_service_cannot_bypass_system_scope_guard(action):
+    with patch("control.privileged.subprocess.run") as run, \
+            patch("control.privileged.run_privileged_action") as privileged:
+        result = execute_manage_system_service("jarvis-voice", action, "user")
+        assert result["ok"] is False
+        assert "protected core system service" in result["output"]
+        run.assert_not_called()
+        privileged.assert_not_called()
+
+
+@pytest.mark.parametrize("command,requires_sudo", [
+    ("id", True),
+    ("pacman -S example", True),
+    ("printf test", "false"),
+    (["id"], False),
+])
+def test_general_command_cannot_open_an_unrestricted_privileged_shell(command, requires_sudo):
+    with patch("control.privileged.subprocess.run") as run, \
+            patch("control.privileged.run_privileged_action") as privileged:
+        result = execute_general_command(command, requires_sudo)
+        assert result["ok"] is False
+        run.assert_not_called()
+        privileged.assert_not_called()
+
+
+def test_nonprivileged_shell_disables_setuid_privilege_escalation():
+    with patch("control.privileged.subprocess.run",
+               return_value=MagicMock(returncode=0, stdout="ok", stderr="")) as run:
+        result = execute_general_command("printf ok")
+        assert result["ok"] is True
+        run.assert_called_once_with(
+            ["/usr/bin/setpriv", "--no-new-privs", "--", "bash", "-c", "printf ok"],
+            capture_output=True, text=True, timeout=120,
+        )
+
+
+@pytest.mark.parametrize("code", [1, 126])
+def test_sudo_authentication_denial_never_reports_success_or_retries(code):
+    with patch("control.privileged.subprocess.run",
+               return_value=MagicMock(returncode=code, stdout="", stderr="")) as run, \
+            patch("control.privileged.speak_explanation"), \
+            patch("control.privileged.set_voice_listening_paused"):
+        result = run_privileged_action(["systemctl", "start", "disposable-test.service"])
+        assert result["ok"] is False
+        assert result["code"] == code
+        run.assert_called_once()
+        assert run.call_args.args[0][:2] == ["sudo", "-A"]
+
+
+def test_privileged_timeout_is_a_failure_and_is_not_replayed():
+    with patch("control.privileged.subprocess.run",
+               side_effect=subprocess.TimeoutExpired("sudo", 1)) as run, \
+            patch("control.privileged.speak_explanation"), \
+            patch("control.privileged.set_voice_listening_paused"):
+        result = run_privileged_action(["systemctl", "start", "disposable-test.service"], timeout=1)
+        assert result["ok"] is False
+        assert result["code"] == 124
+        run.assert_called_once()

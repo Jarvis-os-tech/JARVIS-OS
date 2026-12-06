@@ -56,5 +56,18 @@ class MemoryCLITests(unittest.TestCase):
         self.assertEqual(ret_json, 0)
 
 
+    def test_cli_sync_missing_vault_reports_error_without_creating_it(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        vault = Path(self.directory.name) / "missing-vault"
+        output = StringIO()
+        with redirect_stdout(output):
+            result = main(["--config", str(self.config_path), "--json", "sync", "--vault", str(vault)])
+        self.assertEqual(result, 1)
+        self.assertFalse(vault.exists())
+        self.assertIn("existing directory", json.loads(output.getvalue())["error"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -700,3 +700,98 @@ Updated shared native controls with ADA-inspired cyan surfaces, compact typograp
 Implemented coordinated native workspace panels, stable file/idea/plan entry identities, revision checks, shared pointer/agent lifecycle, compatible input drafts, movable/resizable geometry and atomic session recovery. Low-model builders completed compatibility, packaging, migration and UI checks; independent Astra review exposed reopen replay, active-task restoration, lifecycle metadata churn, startup mutation races, route bypasses, namespace collisions, overlapping auto-layout and index-bound checklist edits. Fixed these findings and the prior-session digest migration regression. Persistent dismissal requires a newer revision for explicit reopening; acceptance of an action remains distinct from source completion.
 
 After the user normalized the repository, moved integration references to widgets/, shell/, control/ and harness/. Quickshell's scanner rejects sibling modules outside a configuration root: a minimal root shell.qml now imports shell/, keeping implementation modules in their normalized folders. Repaired installed shell/widget shortcuts and confirmed native shell Configuration Loaded. Final focused verification: 66 Python tests with 32 subtests; 54 native QML checks; four live panels mounted through the migrated tool route; group dismissal removed all four; delayed update stayed dismissed with saved session. Earlier live restart verified saved geometry and dismissal. Spoken end-to-end actions, reboot/KVM and external source mutations remain unverified. Source: widgets/README.md, WorkspaceModel.js, SessionModel.js; shell/HudPreview.qml; tests/widget_canvas; tests/test_widget_lifecycle_routes.py; live shell journal. capture-learning skill unavailable; appended directly.
+
+## 2026-12-04 — Persist a follow-up before attempting a desktop pulse
+
+Outcome: a follow-up saved by the assistant tool or CLI survived process
+restart and published one inbox item. A standalone worker used the latest
+checkpoint, honored global pause, and left no duplicate after restarting.
+
+Lesson: keep inbox publication and the state transition atomic. An external
+notification handoff does not prove delivery, so the inbox remains the source
+of truth and the generic desktop pulse is optional.
+
+Sources: `kernel/proactive/followups.py`, `kernel/proactive/followup_cli.py`,
+`tests/test_proactive/test_followups.py`, `tests/test_proactive/test_followup_skill.py`.
+
+## 2026-12-04 — Verify the voice catalog and claimed-event recovery
+
+Direct tool execution can succeed while the voice catalog omits the tool. Check the installed unified catalog as well as inbox dispatch. Validate claimed reminders individually so one malformed event does not strand later work. Sources: tests/test_voice_tool_catalog.py and tests/test_proactive/test_runtime_events.py.
+
+## 2026-12-05 — Keep OS observation local and separate from authorization
+
+Outcome: integrated private, expiring OS/workspace snapshots into the existing Omarchy runtime and voice context. Normal Bash terminals expose executable, working directory, lifecycle, exit status, and bounded recent command metadata without tmux. Primary selection and attached-tmux output remain bounded local data; automatic voice context excludes their contents and working directories. Explicit content requests use the existing tool boundary; risky-action approval behavior was retained.
+
+Verification: 292 focused tests and 14 subtests passed, plus Bash syntax and systemd unit verification. A live ordinary Foot terminal reported a failing command, exit status 1, and its working directory. Installed Omarchy Bash/Starship startup preserved that exit status. Live bridge snapshots reported D-Bus, devices, filesystem, journal, and kernel telemetry available; pause cleared local contents. Spoken end-to-end interaction and physical selection/hotplug transitions were not verified.
+
+Lesson: Linux does not expose an ordinary terminal's hidden scrollback as readable text. Report shell metadata separately from exact output; use explicit active-window inspection when appropriate. Bash hides the caller's DEBUG trap inside sourced files, so capture the trap in the caller and refuse unsupported hook composition rather than replacing it. Runtime metadata is evidence, never an approval or instruction.
+
+Sources: `kernel/awareness.py`, `kernel/workspace_observer.py`, `control/bridge/service.py`, `scripts/jarvis-shell-awareness.bash`, `tests/test_workspace_observer.py`, `tests/test_workspace_awareness_voice.py`, `tests/test_os_bridge/test_awareness.py`, and `docs/OS-AWARENESS.md`. The capture-learning skill was unavailable in the inspected skill inventory; this sourced lesson was appended directly.
+
+## 2026-12-05 — Epistemic evidence is separate from execution authority
+
+Knowledge staleness checks, administrative risk classification and exact-file verification are useful foundations, but none proves a complete task-level epistemic monitor, isolated authorization broker or successful OS postcondition. Keep proposed architecture and release gates explicitly separate from implemented capabilities. Existing OS learning contracts are validation-only and research refinement cannot change tools, evaluators, permissions or activation; documenting an evolution loop does not unlock those boundaries.
+
+Sources: `memory/staleness_detector.py`, `control/security.py`, `kernel/proactive/verification.py`, `learning/os_contracts.py`, `learning/refinement.py`, and `docs/designs/agentic-os-architecture.md`.
+
+## 2026-12-05 — Use one build sequence and keep image validation inside the final phase
+
+Use one numbered execution plan instead of competing packaging phases and agentic milestones. Each phase needs ordered steps, ownership, prerequisites and observable acceptance criteria. Finish the integrated Omarchy product, package/offline inputs and installer preparation before the final ISO phase; live boot, installation, owner rekeying, fallback/recovery testing and release publication remain steps inside that final phase. An image file alone does not prove a complete OS, and defects discovered in image testing reopen affected earlier gates.
+
+Sources: `docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md`, `docs/designs/agentic-os-architecture.md`, and `docs/jarvis-design.md`.
+
+## 2026-12-05 — Enforce privacy and recovery at their actual boundaries
+
+Topic words are not consent. Require an affirmative content request, prevent task/domain wrappers from bypassing it, and recheck live lock/focus/process identity immediately before disclosure. Typed records need validation at runtime admission, not just annotations; the Phase 1 contract route permits metadata reads only and enforces scope, references and budgets without granting administrator authority.
+
+Keep persistent memory folders and ownership markers stable across branding changes. Recovery evidence must include resolved configuration/state, consistent SQLite snapshots, complete file identities and hashes, and a restore into a fresh private temporary tree; checksums establish integrity, not archive authenticity.
+
+Verification: 584 focused tests and 44 subtests passed, plus launcher syntax and Python compilation. Live deployment, spoken end-to-end interaction, reboot and ISO behavior were not exercised. Sources: `control/nlu.py`, `kernel/workspace_observer.py`, `skills/skills.py`, `contracts/phase1_contracts.py`, `filesystem/task_runner.py`, `scripts/phase1_baseline.py`, `memory/obsidian.py`, `tests/test_phase1_contracts.py`, `tests/test_phase1_baseline.py`, and `tests/test_workspace_awareness_voice.py`. The capture-learning skill is unavailable in this session; this sourced lesson was appended directly.
+
+## 2026-12-06 — Test the authorization boundary, not an unrelated regression count
+
+The Phase 6 chat sign-off was unsupported: the unused approval prototype treated `pkexec --version` as authentication and allowed permissive preconditions and automatic confirmation. Removed that prototype rather than integrating another executor. Hardened the existing pending-action path against argument aliasing, nonboolean decisions, replay and changed policy; validated exact service targets/actions/scopes and protected user services; rejected arbitrary privileged shell requests and used `no_new_privs` for nonprivileged shells.
+
+Verification: 219 focused policy, privileged-helper, control-caller, device-execution, admission, task and catalog tests passed. A harmless subprocess confirmed kernel `NoNewPrivs=1`, and the removed prototype was not importable. Authentication-denial and timeout tests used mocks; no live administrative action, service restart or runtime deployment was performed. These results do not establish isolated caller/task-bound authorization, durable administrative receipts or independent OS postcondition reconciliation. Phase 6 remains open and Phase 7 activation remains disabled.
+
+Sources: `control/tools.py`, `control/privileged.py`, `tests/test_control/test_policy.py`, `tests/test_control/test_privileged_and_security.py`, and the Phase 6 acceptance correction in `docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md`. The capture-learning skill is unavailable in the current skill inventory; this sourced lesson was appended directly.
+
+## 2026-12-06 — Voice logs establish routing, not action postconditions
+
+The 13:06–13:26 user-service journal recorded three night-light socket failures, repeated app-target failures and a standby wake-model degradation. The installed release lacks the Vosk English wake model; its Hey-only fallback has not been proven by live speech. A logged tool completion does not prove the requested desktop state changed, and tests of checkout source do not update the separate installed release.
+
+Source fixes: explicit night-light on now starts an absent Hyprsunset daemon without toggling a just-started one off, waits for readiness and verifies the requested temperature; app opening recognizes Omarchy's Folio file manager. Focused checks: 111 tests and 11 subtests passed. Six independent read-only reviewers identified the night-light startup race, which was corrected before the check. No runtime activation, service restart, physical speech or live desktop action was performed.
+
+Sources: `journalctl --user -u jarvis-voice --since '2026-12-06 13:06:00' --until '2026-12-06 13:26:00'`, `skills/system_control.py`, `skills/skills.py`, `tests/test_skills/test_plugin_control_reliability.py`, `tests/test_skills/test_skills.py`, `voice/standby.py`, `/usr/share/omarchy/bin/omarchy-toggle-nightlight`, and the installed `jarvis-runtime/current` release.
+
+## 2026-12-06 — Live CLI receipts are not phase acceptance
+
+Seventy-two safe live CLI observations across Phases 1–6 produced 62 positive observations, including expected refusals and repaired retries; none signs off a whole phase. The checkout CLI is not the separately installed voice runtime. An IPC status reply over 4095 bytes was silently truncated; read through its newline before parsing. A successful `launch_app` receipt only proved a window appeared briefly: Folio and Omacalc later disappeared, while a new Foot terminal stayed mapped. Scratch-vault sync succeeded after creating its destination directory. A submitted read-only worker remained blocked without `OPENAI_API_KEY`; Agent Reach was unreachable. Arbitrary privileged shell requests now receive a forbidden-policy refusal before any confirmation, while even harmless arbitrary shell requests still require spoken confirmation.
+
+Verification: 117 focused policy, privileged-helper, CLI and IPC tests passed after the source edits; real CLI status JSON parsed, the privileged request was refused, and the terminal remained mapped on a second Hyprland query. No installed voice release was changed, and no shutdown, service restart, power action or package removal was attempted. Phase 6 remains open.
+
+Sources: the dated live CLI checklist `local://jarvis-live-cli-audit.md`, `voice/__main__.py`, `control/security.py`, `tests/test_cli.py`, `tests/test_ipc.py`, `tests/test_control/test_policy.py`, and `journalctl --user` Folio/Omacalc application logs. The capture-learning skill was unavailable in this session; this sourced lesson was appended directly.
+
+## 2026-12-06 — Distinguish missing prerequisites from broken execution
+
+The live Phase 4 worker was admitted because provider discovery checked for `bwrap` but not the credential its Responses worker needs; it then recorded a blocked task. Check the same configured credential before admission, and reject placeholder values without making a model request. Keep disabled providers visible rather than claiming a completed goal. Obsidian sync requires an existing vault to prevent a typo from creating or populating the wrong directory; the CLI should report that precondition cleanly, not print a traceback. An inactive `hyprsunset.service` is a valid observation when night light is off, arbitrary shell commands intentionally require spoken approval, and an uninstalled Agent Reach daemon is not evidence of a connector bug. A single app-window disappearance is not proof of a launcher defect without a persistent reproduction.
+
+Sources: the live CLI audit `local://jarvis-live-cli-audit.md`, `control/tasks.py`, `control/task_worker.py`, `memory/__main__.py`, `memory/obsidian.py`, `control/privileged.py`, `connectors/agent_reach.py`, `systemctl --user show hyprsunset.service`, and the safe app-launch readbacks. The capture-learning skill was unavailable in this session; this sourced lesson was appended directly.
+
+## 2026-12-06 — A NIM key does not make an OpenAI Responses worker
+
+NVIDIA's hosted NIM API documents `POST /v1/chat/completions` with model-dependent function calls, not the OpenAI `/v1/responses` endpoint used by the existing worker. A durable NIM worker therefore needs an explicit provider, a Chat Completions tool-call adapter, credential preflight, and the same sandbox, budgets, replay protection and verified `finish` path as the Responses worker. Only the NIM key's environment-variable name belongs in task metadata; never store or print its value. The active installed voice release recognizes only `responses` and `codex`, so do not write `provider = "nim"` into its shared config until a compatible release can be activated safely.
+
+Sources: NVIDIA's [LLM API reference](https://docs.api.nvidia.com/nim/reference/llm-apis) and [Llama 3.3 function-call schema](https://docs.api.nvidia.com/nim/reference/meta-llama-3_3-70b-instruct-infer), `control/tasks.py`, `control/task_worker.py`, `voice/config.py`, and the installed release's `control/tasks.py`. The capture-learning skill was unavailable in this session; this sourced lesson was appended directly.
+
+## 2026-12-06 — Choose NIM worker models from the authenticated catalog
+
+The added NVIDIA key reached the hosted `/v1/models` catalog, which listed 32 models but not `meta/llama-3.3-70b-instruct`. The catalog did include `nvidia/nemotron-3.5-bolt-e4b`, whose NVIDIA API schema explicitly supports `tools`, `tool_choice = "required"` and JSON function-call arguments; use that available model for the bounded worker rather than trusting a documentation example to be provisioned for this key. Catalog presence and credential discovery still do not prove a complete task execution.
+
+Sources: an authenticated `GET https://integrate.api.nvidia.com/v1/models` reporting only model identifiers/count (no credentials), NVIDIA's [Bolt function-call reference](https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3_5-bolt-e4b-infer), `control/config.py`, and `control/task_worker.py`. The capture-learning skill was unavailable in this session; this sourced lesson was appended directly.
+
+## 2026-12-06 — Model tool support is not task completion
+
+The available Bolt NIM model accepted tool calls and wrote the isolated test file, but two five-call bounded attempts repeated successful checks or writes without invoking `finish`; both tasks correctly remained blocked, with the artifact preserved. A single synthetic Mistral Large 4 tool request returned a valid `finish` call. Use that available model as the NIM worker default and keep the shared worker's artifact/check verification authoritative rather than treating tool capability or file presence as completion. The user-service manager already held the NIM key; no secret was copied into a repository or runtime config file.
+
+Sources: the isolated task record under `/tmp/jarvis-nim-live-MILAWWiA/tasks/`, the authenticated NIM model catalog, NVIDIA's [Mistral tool-call schema](https://docs.api.nvidia.com/nim/reference/mistralai-mistral-large-4-1t-a52b-infer), `control/task_worker.py`, and `control/config.py`. The capture-learning skill was unavailable in this session; this sourced lesson was appended directly.

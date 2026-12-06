@@ -23,6 +23,7 @@ import threading
 import time
 import uuid
 import xml.etree.ElementTree as ET
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -77,14 +78,71 @@ class NeedsConfirmation(Exception):
 class Policy:
     config: Config
 
-    def check(self, description: str) -> None:
-        for pattern in self.config.deny_patterns:
-            if re.search(pattern, description, re.IGNORECASE):
-                raise Denied(f"blocked by deny rule /{pattern}/")
-        for pattern in self.config.confirm_patterns:
-            if re.search(pattern, description, re.IGNORECASE):
-                raise NeedsConfirmation(description)
+    @staticmethod
+    def _arg_strings(value) -> list[str]:
+        if isinstance(value, str):
+            return [value] if value else []
+        if isinstance(value, dict):
+            out: list[str] = []
+            for v in value.values():
+                out.extend(Policy._arg_strings(v))
+            return out
+        if isinstance(value, (list, tuple)):
+            out = []
+            for v in value:
+                out.extend(Policy._arg_strings(v))
+            return out
+        return []
 
+    def check(self, description: str, *, tool_name: str = "", args: dict | None = None) -> None:
+        texts = [description] if description else []
+        if args:
+            texts.extend(self._arg_strings(args))
+
+        # Check ALL deny patterns across description and args, plus TIER_FORBIDDEN
+        # admin actions, BEFORE confirm patterns so "sudo shutdown now" or a
+        # tier-3 forbidden tool with a confirm-matching description raises Denied.
+        for pattern in self.config.deny_patterns:
+            for text in texts:
+                if re.search(pattern, text, re.IGNORECASE):
+                    raise Denied(f"blocked by deny rule /{pattern}/")
+
+        tier: int | None = None
+        if tool_name:
+            from .security import TIER_DANGEROUS, TIER_ELEVATED, TIER_FORBIDDEN, get_admin_tier
+
+            tier = get_admin_tier(tool_name, args)
+            if tier >= TIER_FORBIDDEN:
+                raise Denied(f"Forbidden administrator action: {tool_name} (tier={tier})")
+
+        if args and tool_name.strip() in ("manage_packages", "uninstall_app"):
+            from .security import ProtectedPackageError, check_package_removal
+
+            packages = None
+            if tool_name.strip() == "manage_packages" and str(args.get("action", "")).strip().lower() == "remove":
+                packages = args.get("packages")
+            elif tool_name.strip() == "uninstall_app":
+                packages = [args.get("package_name", "")]
+            if packages is not None:
+                try:
+                    check_package_removal(packages)
+                except ProtectedPackageError as exc:
+                    raise Denied(str(exc)) from exc
+
+        for pattern in self.config.confirm_patterns:
+            for text in texts:
+                if re.search(pattern, text, re.IGNORECASE):
+                    raise NeedsConfirmation(description or text)
+
+        if tool_name and tier is not None:
+            if tier == TIER_DANGEROUS:
+                raise NeedsConfirmation(
+                    description or f"Administrator action required: {tool_name} (tier={tier})"
+                )
+            if tier == TIER_ELEVATED:
+                logging.getLogger("jarvis.policy").info(
+                    "ELEVATED admin action: %s args=%s", tool_name, args
+                )
 
 @dataclass
 class Result:
@@ -1627,14 +1685,14 @@ TOOL_SCHEMAS.append(MODIFY_SYSTEM_CONFIG_SCHEMA)
 EXECUTE_SYSTEM_COMMAND_SCHEMA = {
     'name': 'execute_system_command',
     'description': (
-        'Execute controlled system or bash commands with optional administrator (sudo) privileges. '
-        'Provides spoken voice reasoning and safety snapshots for destructive operations.'
+        'Execute an unprivileged shell command. Arbitrary privileged shell execution is disabled; '
+        'use the typed package, service, or system configuration tools for administrator actions.'
     ),
     'input_schema': {
         'type': 'object',
         'properties': {
             'command': {'type': 'string', 'description': 'Command string to execute in shell.'},
-            'requires_sudo': {'type': 'boolean', 'description': 'Whether the command requires root/sudo access.'},
+            'requires_sudo': {'type': 'boolean', 'description': 'Must be false. True is rejected: arbitrary privileged shell execution is disabled; use typed administrator tools.'},
             'reason': {'type': 'string', 'description': 'Spoken rationale for executing this command.'}
         },
         'required': ['command'],
@@ -2053,7 +2111,7 @@ class Executor:
         barrier even if the model puts it beside other calls in one response.
         """
         try:
-            self.policy.check(self.describe(name, args))
+            self.policy.check(self.describe(name, args), tool_name=name, args=args)
         except (Denied, NeedsConfirmation, TypeError, ValueError):
             return None
         if name in {"hypr_query", "omarchy_help", "system_query", "list_terminals", "read_terminal"}:
@@ -2073,6 +2131,7 @@ class Executor:
         return None
 
     def call(self, name: str, args: dict, *, parallel: bool = False) -> Result:
+        args = deepcopy(args)
         if parallel and self.parallel_key(name, args) is not None:
             with self._lock:
                 prepared = self._prepare_call(name, args)
@@ -2097,7 +2156,7 @@ class Executor:
 
     def hold_for_confirmation(self, name: str, args: dict) -> Result:
         with self._lock:
-            return self._prepare_call(name, args, force_confirmation=True)
+            return self._prepare_call(name, deepcopy(args), force_confirmation=True)
 
     def _prepare_call(self, name: str, args: dict, *, force_confirmation: bool = False):
         handler = getattr(self, f"_tool_{name}", None)
@@ -2120,7 +2179,7 @@ class Executor:
         )
         try:
             if not read_only:
-                self.policy.check(description)
+                self.policy.check(description, tool_name=name, args=args)
             if force_confirmation:
                 raise NeedsConfirmation(description)
         except Denied as exc:
@@ -2164,12 +2223,12 @@ class Executor:
                     self._pending_id = None
                     self.transcript.append(f"EXPIRED {held}")
                     return None
-            return self._pending
+            return deepcopy(self._pending)
 
     @pending.setter
     def pending(self, val: tuple[str, dict] | None) -> None:
         with self._lock:
-            self._pending = val
+            self._pending = deepcopy(val)
             self._pending_time = time.monotonic() if val is not None else None
             self._pending_id = uuid.uuid4().hex if val is not None else None
 
@@ -2187,6 +2246,8 @@ class Executor:
 
     def resolve_approval(self, request_id: str, approve: bool) -> Result:
         with self._lock:
+            if type(approve) is not bool:
+                return Result(False, "Approval must be a boolean")
             if not self.pending or request_id != self._pending_id:
                 return Result(False, "This approval is no longer pending")
             if approve:
@@ -2201,8 +2262,17 @@ class Executor:
                 return Result(False, "nothing was waiting for confirmation")
             name, args = item
             self.pending = None
-            handler = getattr(self, f"_tool_{name}")
+            handler = getattr(self, f"_tool_{name}", None)
+            if handler is None:
+                return Result(False, f"unknown tool {name!r}")
             description = self.describe(name, args)
+            try:
+                self.policy.check(description, tool_name=name, args=args)
+            except Denied as exc:
+                self.transcript.append(f"DENIED  {description} ({exc})")
+                return Result(False, f"refused: {exc}. Tell the user you will not do that.")
+            except NeedsConfirmation:
+                pass  # This exact request was just approved; only current denials still apply.
             self.transcript.append(f"CONFIRM {description}")
             self.on_action(name, description)
             if self.config.dry_run and name not in READ_ONLY_TOOLS:
@@ -3393,7 +3463,7 @@ class Executor:
             # Defence in depth: a pane is built from a fixed set of shapes, but
             # the deny list is the thing that is allowed to have the last word.
             try:
-                self.policy.check(" ".join(argv))
+                self.policy.check(" ".join(argv), tool_name="compose_windows", args={"argv": argv})
             except (Denied, NeedsConfirmation):
                 return Result(False, f"pane {index + 1} ({label}) is not allowed by policy")
 
@@ -4048,11 +4118,11 @@ class Executor:
                         res = pool.submit(asyncio.run, background_google_grounding(query)).result(timeout=14)
                 except RuntimeError:
                     res = asyncio.run(background_google_grounding(query))
-                if res.get("ok"):
+                if res.get("ok") and res.get("answer") and res.get("sources"):
                     return Result(True, format_grounding_result(res))
                 ans = res.get("answer") or "Background search grounding temporarily unavailable."
                 note = f"\n[{res['note']}]" if res.get("note") else ""
-                return Result(True, f"{ans}{note}".strip())
+                return Result(False, f"{ans}{note}".strip())
             except Exception as e:
                 return Result(False, f"Background search error: {e}")
 

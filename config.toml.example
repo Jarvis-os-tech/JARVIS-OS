@@ -1,5 +1,5 @@
 # Jarvis Configuration Example (TOML)
-# Copy this file to ~/.config/jarvis-oma/config.toml or ./config.toml
+# Copy to $XDG_CONFIG_HOME/jarvis/config.toml (default ~/.config/jarvis/config.toml) or ./config.toml
 
 [agent]
 name = "Jarvis"                          # Custom agent name (e.g. Jarvis, Friday, Nova)
@@ -90,7 +90,7 @@ semantic_min_score = 0.55               # Reject weak semantic-only matches
 enable_local_fillers = false
 
 # The directory holding pre-rendered or cached PCM snippets of your specific voice model
-filler_audio_dir = "~/.local/share/jarvis-oma/audio/fillers/"
+filler_audio_dir = "~/.local/share/jarvis/audio/fillers/"
 
 # Allowed variations for the token classifier to pick from randomly based on task categorization
 phrases = [

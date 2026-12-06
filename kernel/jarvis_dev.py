@@ -56,11 +56,37 @@ class JarvisSysmon(ctypes.Structure):
     ]
 
 
+JARVIS_POLICY_PATTERN_LEN = 128
+JARVIS_PATH_LEN = 256
+
+JARVIS_POLICY_SAFE = 0
+JARVIS_POLICY_ELEVATED = 1
+JARVIS_POLICY_DANGEROUS = 2
+JARVIS_POLICY_FORBIDDEN = 3
+
+_TIER_NAME_TO_INT = {
+    "safe": JARVIS_POLICY_SAFE,
+    "elevated": JARVIS_POLICY_ELEVATED,
+    "dangerous": JARVIS_POLICY_DANGEROUS,
+    "forbidden": JARVIS_POLICY_FORBIDDEN,
+}
+_INT_TO_TIER_NAME = {v: k for k, v in _TIER_NAME_TO_INT.items()}
+
+
+class JarvisPolicyEntry(ctypes.Structure):
+    _fields_ = [
+        ("pattern", ctypes.c_ubyte * JARVIS_POLICY_PATTERN_LEN),
+        ("tier", ctypes.c_uint32),
+        ("ratelimit_per_min", ctypes.c_uint32),
+        ("path_prefix", ctypes.c_ubyte * JARVIS_PATH_LEN),
+    ]
+
+
 class JarvisPolicyCheck(ctypes.Structure):
     _fields_ = [
-        ("server", ctypes.c_ubyte * 128),
-        ("tool", ctypes.c_ubyte * 128),
-        ("path", ctypes.c_ubyte * 256),
+        ("server", ctypes.c_ubyte * JARVIS_POLICY_PATTERN_LEN),
+        ("tool", ctypes.c_ubyte * JARVIS_POLICY_PATTERN_LEN),
+        ("path", ctypes.c_ubyte * JARVIS_PATH_LEN),
         ("tier", ctypes.c_uint32),
         ("allowed", ctypes.c_uint32),
     ]
@@ -71,7 +97,10 @@ IOC_SET_STATE = _ioc(_IOC_WRITE, 2, 4)
 IOC_SET_MODEL = _ioc(_IOC_WRITE, 3, 64)
 IOC_SET_PROVIDER = _ioc(_IOC_WRITE, 8, 4)
 IOC_SYSMON = _ioc(_IOC_READ, 10, ctypes.sizeof(JarvisSysmon))
+IOC_POLICY_ADD = _ioc(_IOC_WRITE, 20, ctypes.sizeof(JarvisPolicyEntry))
+IOC_POLICY_DEL = _ioc(_IOC_WRITE, 21, JARVIS_POLICY_PATTERN_LEN)
 IOC_POLICY_CHECK = _ioc(_IOC_READ | _IOC_WRITE, 22, ctypes.sizeof(JarvisPolicyCheck))
+IOC_POLICY_RESET = _ioc(_IOC_NONE, 23, 0)
 
 
 def _read_text(path: Path) -> Optional[str]:
@@ -86,8 +115,15 @@ def _cstr(buf: ctypes.Array[ctypes.c_ubyte]) -> str:
 
 
 def _fill_bytes(buf: ctypes.Array[ctypes.c_ubyte], text: str) -> None:
-    encoded = text.encode("utf-8")[: len(buf) - 1]
-    ctypes.memset(buf, 0, len(buf))
+    """Zero-clear and fill a ctypes ubyte array with NUL-terminated UTF-8 text."""
+    size = ctypes.sizeof(buf)
+    if size == 0:
+        return
+    ctypes.memset(buf, 0, size)
+    max_bytes = size - 1
+    encoded = text.encode("utf-8")
+    if len(encoded) > max_bytes:
+        encoded = encoded[:max_bytes].decode("utf-8", errors="ignore").encode("utf-8")
     for i, b in enumerate(encoded):
         buf[i] = b
 
@@ -173,7 +209,10 @@ def ioctl_sysmon(dev_path: Path = DEV_PATH) -> Optional[dict[str, Any]]:
             "mem_total_mb": sm.mem_total_mb,
             "mem_free_mb": sm.mem_free_mb,
             "mem_avail_mb": sm.mem_avail_mb,
-            "thermal_celsius": [sm.thermal_celsius[i] for i in range(min(sm.thermal_count, 16))],
+            "thermal_celsius": [
+                sm.thermal_celsius[i]
+                for i in range(min(max(int(sm.thermal_count), 0), 16))
+            ],
             "thermal_crit_c": sm.thermal_crit_c,
             "swap_total_mb": sm.swap_total_mb,
             "swap_free_mb": sm.swap_free_mb,
@@ -200,9 +239,8 @@ def set_daemon_state(
         if provider is not None:
             fcntl.ioctl(fd, IOC_SET_PROVIDER, struct.pack("I", provider))
         if model is not None:
-            buf = (ctypes.c_char * 64)()
-            encoded = model.encode("utf-8")[:63]
-            buf[: len(encoded)] = encoded
+            buf = (ctypes.c_ubyte * 64)()
+            _fill_bytes(buf, model)
             fcntl.ioctl(fd, IOC_SET_MODEL, buf)
         return True
     except OSError:
@@ -228,17 +266,108 @@ def policy_check(server: str, tool: str, path: str = "", dev_path: Path = DEV_PA
         return None
     finally:
         os.close(fd)
+def policy_add(
+    pattern: str,
+    tier: int,
+    ratelimit_per_min: int = 0,
+    path_prefix: str = "",
+    dev_path: Path = DEV_PATH,
+) -> bool:
+    """Add a policy rule to the kernel jarvis_policy engine via JARVIS_IOC_POLICY_ADD."""
+    fd = _open_rw(dev_path)
+    if fd is None:
+        return False
+    try:
+        clamped_tier = max(JARVIS_POLICY_SAFE, min(int(tier), JARVIS_POLICY_FORBIDDEN))
+        clamped_rate = max(0, min(int(ratelimit_per_min), 0xFFFFFFFF))
+        entry = JarvisPolicyEntry()
+        _fill_bytes(entry.pattern, pattern)
+        entry.tier = clamped_tier
+        entry.ratelimit_per_min = clamped_rate
+        if path_prefix:
+            _fill_bytes(entry.path_prefix, path_prefix)
+        fcntl.ioctl(fd, IOC_POLICY_ADD, entry, True)
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def policy_del(pattern: str, dev_path: Path = DEV_PATH) -> bool:
+    """Delete a policy rule matching pattern via JARVIS_IOC_POLICY_DEL."""
+    fd = _open_rw(dev_path)
+    if fd is None:
+        return False
+    try:
+        buf = (ctypes.c_ubyte * JARVIS_POLICY_PATTERN_LEN)()
+        _fill_bytes(buf, pattern)
+        fcntl.ioctl(fd, IOC_POLICY_DEL, buf, True)
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def policy_reset(dev_path: Path = DEV_PATH) -> bool:
+    """Reset the kernel policy table to built-in defaults via JARVIS_IOC_POLICY_RESET."""
+    fd = _open_rw(dev_path)
+    if fd is None:
+        return False
+    try:
+        fcntl.ioctl(fd, IOC_POLICY_RESET)
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def policy_list(sysfs_root: Path = SYSFS_PATH) -> Optional[list[dict[str, Any]]]:
+    """Read the current kernel policy table from sysfs policy/policy_table."""
+    raw = _read_text(sysfs_root / "policy" / "policy_table")
+    if raw is None:
+        return None
+    rules: list[dict[str, Any]] = []
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        parts = stripped.split()
+        if len(parts) < 4:
+            continue
+        pattern, tier_name, path_str, rate_str = parts[0], parts[1].lower(), parts[2], parts[3]
+        tier = _TIER_NAME_TO_INT.get(tier_name)
+        if tier is None:
+            continue
+        rate_digits = rate_str.removesuffix("/min")
+        ratelimit = int(rate_digits) if rate_digits.isdigit() else 0
+        rules.append(
+            {
+                "pattern": pattern,
+                "tier": tier,
+                "tier_name": _INT_TO_TIER_NAME[tier],
+                "path_prefix": "" if path_str == "*" else path_str,
+                "ratelimit_per_min": ratelimit,
+            }
+        )
+    return rules
 
 
 if __name__ == "__main__":
     assert ctypes.sizeof(JarvisStatus) == 144
     assert ctypes.sizeof(JarvisSysmon) == 120
+    assert ctypes.sizeof(JarvisPolicyEntry) == 392
     assert ctypes.sizeof(JarvisPolicyCheck) == 520
     assert IOC_STATUS == 0x80904A01
     assert IOC_SET_STATE == 0x40044A02
     assert IOC_SET_MODEL == 0x40404A03
     assert IOC_SET_PROVIDER == 0x40044A08
     assert IOC_SYSMON == 0x80784A0A
+    assert IOC_POLICY_ADD == 0x41884A14
+    assert IOC_POLICY_DEL == 0x40804A15
     assert IOC_POLICY_CHECK == 0xC2084A16
+    assert IOC_POLICY_RESET == 0x00004A17
     print("sysfs:", sysfs_snapshot())
     print("access:", device_access_status())

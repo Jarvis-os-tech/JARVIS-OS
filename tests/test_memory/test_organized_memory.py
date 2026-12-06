@@ -139,3 +139,75 @@ def test_clean_vault_has_six_sections_no_topic_nodes_and_resolves_links(memory):
         for target in re.findall(r'(?<!\\)\[\[([^\]]+)\]\]', note.read_text()):
             assert (vault / (target + '.md')).exists(), (note.name, target)
     assert memory.sync_obsidian()['written'] == 0
+
+
+@pytest.mark.parametrize('layout', ['legacy', 'organized', 'sovereign'])
+@pytest.mark.parametrize('marker', [
+    '<!-- jarvis-oma-memory-generated:v1 -->',
+    '<!-- jarvis-os-memory-generated:v1 -->',
+])
+def test_existing_owned_exports_update_forget_and_preserve_edits(memory, layout, marker):
+    import json
+    from memory.obsidian import digest
+
+    memory.config.obsidian_layout = layout
+    text = 'I prefer the DISTINCT-IDENTITY blue theme.'
+    saved = memory.remember(text, category='preferences')
+    memory.record_exchange('Original dialogue', 'Recorded original dialogue')
+    synced = memory.sync_obsidian()
+    vault = Path(synced['vault'])
+    root = Path(synced['memory_map']).parent
+    assert root == (vault / 'JARVIS-OMA Memory' if layout == 'legacy' else vault)
+    memory_notes = list(root.rglob('Memory-' + saved['memory_id'] + '.md'))
+    if layout != 'sovereign':
+        assert len(memory_notes) == 1
+    manifest_path = root / '.jarvis-sync.json'
+    manifest = json.loads(manifest_path.read_text())
+    for relative in manifest:
+        note = root / relative
+        content = note.read_text().replace('<!-- jarvis-oma-memory-generated:v1 -->', marker)
+        note.write_text(content)
+        manifest[relative] = digest(content)
+    # Prior generated notes which no longer exist in the authoritative memory.
+    for relative in ('Retired.md', 'Edited.md'):
+        content = marker + '\nOld generated note\n'
+        (root / relative).write_text(content)
+        manifest[relative] = digest(content)
+    manifest_path.write_text(json.dumps(manifest))
+    edited = root / 'Edited.md'
+    edited.write_text(edited.read_text() + 'Personal annotation\n')
+    unowned = root / 'Unowned.md'
+    unowned.write_text(marker + '\nNot in the manifest\n')
+
+    memory.record_exchange('Updated dialogue', 'Recorded updated dialogue')
+    memory.forget(text)
+    result = memory.sync_obsidian()
+    assert result['conflicts'] == ['Edited.md']
+    assert all(not note.exists() for note in memory_notes)
+    assert not (root / 'Retired.md').exists()
+    assert edited.read_text().endswith('Personal annotation\n')
+    assert unowned.exists()
+    generated = [root / relative for relative in json.loads(manifest_path.read_text())
+                 if relative != 'Edited.md']
+    assert all(text not in note.read_text() for note in generated)
+    assert any('Updated dialogue' in note.read_text() for note in generated)
+    assert all('<!-- jarvis-oma-memory-generated:v1 -->' in note.read_text() for note in generated)
+    for note in generated:
+        for target in re.findall(r'(?<!\\)\[\[([^\]]+)\]\]', note.read_text()):
+            target = target.split('|', 1)[0]
+            assert (vault / (target + '.md')).is_file(), (note.name, target)
+
+
+def test_sovereign_filters_supplied_managed_folder_only(tmp_path):
+    from types import SimpleNamespace
+    from memory.vault_layout import sovereign_notes
+
+    memory = SimpleNamespace(root=tmp_path, sessions=None)
+    notes = {'Conversations/2026-01-01 - Thursday.md':
+             '# Day\n\n## Conversation\n\nDialogue\n'
+             '[[Custom Managed Folder/Facts/example]]\n'
+             '[[User Notes/Reference]]\n'}
+    result = sovereign_notes(notes, {}, 'Custom Managed Folder', memory)
+    content = result['Conversations/2026-01-01 - Thursday.md']
+    assert 'Custom Managed Folder/' not in content
+    assert '[[User Notes/Reference]]' in content

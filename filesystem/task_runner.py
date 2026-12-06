@@ -5,9 +5,12 @@ import asyncio
 from datetime import datetime
 import json
 import uuid
+import time
 
 from control.outcomes import classify_result
 from control.execution_policy import requires_confirmation
+from contracts.phase1_contracts import admit_task_plan, decode_plan, read_only_step
+from control.nlu import task_allows_awareness
 
 
 FILE_TASK_TOOLS = frozenset({
@@ -29,9 +32,10 @@ def _now() -> str:
 
 
 class TaskRunner:
-    def __init__(self, execute, validate):
+    def __init__(self, execute, validate, *, scope="user"):
         self._execute = execute
         self._validate = validate
+        self._scope = scope
         self._jobs: dict[str, dict] = {}
         self._workers: dict[str, asyncio.Task] = {}
         self._cancel_requested: set[str] = set()
@@ -43,9 +47,16 @@ class TaskRunner:
         if not isinstance(plan_json, str) or len(plan_json) > 30000:
             raise TaskPlanError('task plan is too large')
         try:
-            plan = json.loads(plan_json)
-        except json.JSONDecodeError:
-            raise TaskPlanError('task plan must be a JSON array') from None
+            plan = decode_plan(plan_json)
+        except ValueError:
+            raise TaskPlanError('task plan must be a JSON array or validated contract envelope') from None
+        contract = None
+        if isinstance(plan, dict):
+            try:
+                contract = admit_task_plan(plan, expected_scope=self._scope)
+            except ValueError as error:
+                raise TaskPlanError(str(error)) from None
+            plan = contract['steps']
         if not isinstance(plan, list) or not 1 <= len(plan) <= MAX_STEPS:
             raise TaskPlanError(f'task plan must have 1 to {MAX_STEPS} steps')
         steps = []
@@ -55,6 +66,7 @@ class TaskRunner:
             tool, args = step['tool'], step['args']
             if (not isinstance(tool, str) or tool in TASK_CONTROL_TOOLS
                     or not isinstance(args, dict) or requires_confirmation(tool, args)
+                    or not task_allows_awareness(tool, args)
                     or not self._validate(tool, args)):
                 raise TaskPlanError(f'step {index} uses an unavailable tool or invalid arguments')
             steps.append({'tool': tool, 'args': args, 'status': 'pending'})
@@ -68,6 +80,9 @@ class TaskRunner:
         job = {'id': task_id, 'description': description.strip(), 'status': 'queued',
                'created_at': _now(), 'updated_at': _now(), 'completed_steps': 0,
                'total_steps': len(steps), 'steps': steps}
+        if contract is not None:
+            job['contract'] = contract
+            job['admitted_at'] = time.monotonic()
         self._jobs[task_id] = job
         worker = asyncio.create_task(self._run(task_id))
         self._workers[task_id] = worker
@@ -86,7 +101,19 @@ class TaskRunner:
                 step['status'] = 'running'
                 job['updated_at'] = _now()
                 try:
-                    result = await self._execute(step['tool'], step['args'])
+                    if not task_allows_awareness(step['tool'], step['args']):
+                        raise TaskPlanError('Workspace contents cannot be read by background tasks')
+                    contract = job.get('contract')
+                    if contract is not None:
+                        task = contract['task']
+                        remaining = min(task['deadline'] - time.time(),
+                                        task['budgets']['time_seconds'] - (time.monotonic() - job['admitted_at']))
+                        if (remaining <= 0 or not read_only_step(step['tool'], step['args'])
+                                or not self._validate(step['tool'], step['args'])):
+                            raise TaskPlanError('Contract task expired or its step is no longer permitted')
+                        result = await asyncio.wait_for(self._execute(step['tool'], step['args']), remaining)
+                    else:
+                        result = await self._execute(step['tool'], step['args'])
                     outcome = classify_result(result)
                     if not outcome.completed:
                         step['result'] = result

@@ -42,13 +42,11 @@ def _file_digest(path: Path) -> bytes:
 def source_digest():
     """Fingerprint covered source and test inputs, excluding collected upstreams and build artifacts."""
     digest = hashlib.sha256()
-    directories = ('audio', 'bin', 'core', 'connectors', 'departments', 'filesystem',
-                   'jarvis_control', 'jarvis_memory', 'learning', 'voice_layer',
-                   'orchestration', 'packaging', 'plugins', 'proactive', 'quickshell',
-                   'skills', 'systemd', 'ui', 'widget_engine', 'scripts',
-                   'skill_manifests', 'configs', 'contracts', 'tests',
-                   'kernel', 'control', 'voice', 'memory', 'harness', 'shell',
-                   'widgets', 'department_agents', 'display_server', 'youtube_brain')
+    directories = ('audio', 'bin', 'config', 'connectors', 'contracts', 'control',
+                   'department_agents', 'display_server', 'filesystem', 'harness',
+                   'kernel', 'learning', 'memory', 'packaging', 'scripts', 'shell',
+                   'skill_manifests', 'skills', 'systemd', 'tests', 'voice',
+                   'widgets', 'youtube_brain')
     paths = []
     for directory in directories:
         base = ROOT / directory

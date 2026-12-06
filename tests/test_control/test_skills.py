@@ -187,6 +187,10 @@ def test_direct_task_worker_imports_without_compatibility_shim(tmp_path):
     src_control = (root / 'control') if (root / 'control').exists() else (root / 'jarvis_control')
     shutil.copytree(src_control, tmp_path / 'control',
                     ignore=shutil.ignore_patterns('__pycache__'))
+    # groundin.py imports from connectors; copy it for direct-launch isolation
+    if (root / 'connectors').exists():
+        shutil.copytree(root / 'connectors', tmp_path / 'connectors',
+                        ignore=shutil.ignore_patterns('__pycache__'))
     # Match systemd's direct-file launch; run_name avoids starting a real task.
     code = "import runpy; runpy.run_path('control/task_worker.py', run_name='worker_import_check')"
     env = dict(os.environ)

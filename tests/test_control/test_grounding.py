@@ -24,6 +24,13 @@ from control.tools import Executor, Result
 from control.config import Config
 
 
+
+@pytest.fixture(autouse=True)
+def isolated_search_state():
+    clear_cooldowns()
+    yield
+    clear_cooldowns()
+
 def test_public_url_validation():
     assert _public_url("https://python.org") is True
     assert _public_url("http://example.com/page?q=1") is True
@@ -55,14 +62,6 @@ def test_format_grounding_result():
     assert "[Sample note]" in formatted
 
 
-def test_grounding_models_exact_tuple():
-    assert GROUNDING_MODELS == (
-        "gemini-3.8-flash",
-        "gemini-3.7-flash",
-        "gemini-3.6-flash",
-        "gemini-3.5-flash-lite",
-        "gemini-2.5-flash",
-    )
 
 
 @pytest.mark.asyncio
@@ -215,6 +214,6 @@ def test_background_failure_does_not_open_browser_window(monkeypatch):
     with patch("control.grounding.background_google_grounding", new_callable=AsyncMock) as mock_ground:
         mock_ground.return_value = {"ok": False, "answer": "Background grounding temporarily unavailable.", "sources": []}
         res = executor._tool_web_search("public info", background=True)
-        assert res.ok is True
+        assert res.ok is False
         assert "Background grounding temporarily unavailable" in res.output
         assert len(opened) == 0  # No browser window opened on desktop

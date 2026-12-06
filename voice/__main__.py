@@ -82,13 +82,23 @@ def _ipc_command(args):
         cmd = args.command
 
     try:
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.settimeout(3)
-        sock.connect(str(SOCKET_PATH))
-        sock.sendall((cmd + '\n').encode())
-        data = sock.recv(4096)
-        sock.close()
-        print(data.decode().strip())
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(3)
+            sock.connect(str(SOCKET_PATH))
+            sock.sendall((cmd + '\n').encode())
+            chunks = []
+            size = 0
+            while True:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    raise ConnectionError('incomplete IPC reply')
+                chunks.append(chunk)
+                size += len(chunk)
+                if size > 1_048_576:
+                    raise ValueError('IPC reply exceeds 1 MiB')
+                if b'\n' in chunk:
+                    break
+        print(b''.join(chunks).decode().split('\n', 1)[0])
         return 0
     except Exception as e:
         print(f'IPC error: {e}', file=sys.stderr)

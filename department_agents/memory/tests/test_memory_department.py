@@ -168,7 +168,7 @@ class TestMemoryDepartment(unittest.TestCase):
 
     def test_agent2_retry_repairs_fact_projection(self):
         candidate = MemoryCandidate("retry_fact", "semantic", "preference", "Editor", "I prefer Neovim")
-        with patch("departments.memory.agents.a2_consolidation_agent.write_private_text",
+        with patch("department_agents.memory.agents.a2_consolidation_agent.write_private_text",
                    side_effect=PermissionError):
             with self.assertRaises(PermissionError):
                 self.dept.a2_consolidation.consolidate(candidate)
@@ -271,6 +271,7 @@ class TestMemoryDepartment(unittest.TestCase):
         # Verify yesterday's file was compacted and noise scrubbed
         compacted_yesterday = yesterday_file.read_text(encoding="utf-8")
         self.assertIn("Executive Daily Summary", compacted_yesterday)
+        self.assertIn("<!-- jarvis-oma-memory-generated:v2 -->", compacted_yesterday)
         self.assertIn("Configure Quickshell top bar", compacted_yesterday)
         self.assertNotIn("Monitor eDP-1 (ID 0)", compacted_yesterday) # Code block scrubbed
 
@@ -278,6 +279,7 @@ class TestMemoryDepartment(unittest.TestCase):
         today_file = episodic_dir / f"{today_str}.md"
         self.assertTrue(today_file.exists())
         today_content = today_file.read_text(encoding="utf-8")
+        self.assertIn("<!-- jarvis-oma-memory-generated:v1 -->", today_content)
         self.assertIn("Implement PipeWire AEC filter repair", today_content)
         self.assertEqual(self.dept.compact_all_history(), [])
         self.assertEqual(yesterday_file.read_text(), compacted_yesterday)
@@ -322,7 +324,7 @@ class TestMemoryDepartment(unittest.TestCase):
                 raise PermissionError(path)
             write_private_text(path, content)
 
-        with patch("departments.memory.department.write_note", side_effect=fail_note_only):
+        with patch("department_agents.memory.department.write_note", side_effect=fail_note_only):
             with self.assertRaises(PermissionError):
                 self.dept.sync_sessions_to_vault(sessions)
         self.assertEqual(len(list(self.cfg.state_dir.glob("session-start-*.txt"))), 1)

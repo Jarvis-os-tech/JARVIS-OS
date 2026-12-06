@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 from html import unescape
 import ipaddress
 import json
 import os
+import time
 import re
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 import httpx
 from connectors import credentials
 
@@ -26,6 +29,91 @@ class SearchProviderError(Exception):
     def __init__(self, message: str, *, retryable: bool = True):
         super().__init__(message)
         self.retryable = retryable
+
+
+async def run_provider(provider, query: str, cooldowns: dict, deadline: float, *, name: str) -> dict:
+    """Bound a provider attempt and remember failures, never successful answers."""
+    if cooldowns.get(name, 0) > time.monotonic():
+        raise SearchProviderError('search provider is cooling down')
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise SearchProviderError('internet search timed out')
+    try:
+        result = await asyncio.wait_for(provider(query), timeout=remaining)
+        if not result.get('answer') or not result.get('sources') or result.get('ok') is False:
+            raise SearchProviderError('search provider returned no source-backed answer')
+        return result
+    except (SearchProviderError, TimeoutError) as error:
+        cooldowns[name] = time.monotonic() + (300 if not getattr(error, 'retryable', True) else 60)
+        raise SearchProviderError('search provider unavailable: ' + name) from error
+
+
+async def gemini_search(query: str, keys: list[str], cooldowns: dict, deadline: float) -> dict:
+    """Try available accounts/models within one budget, with scoped cooldowns."""
+    from google import genai
+
+    failure = 'internet search returned no source-backed answer'
+    for key in keys:
+        if cooldowns.get(key, 0) > time.monotonic():
+            continue
+        for model in GROUNDING_MODELS:
+            family = 'gemini-3' if model.startswith('gemini-3.') else model
+            if max(cooldowns.get((key, model), 0),
+                   cooldowns.get((key, family), 0)) > time.monotonic():
+                continue
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise SearchProviderError('internet search timed out')
+            try:
+                async with genai.Client(api_key=key).aio as client:
+                    result = await asyncio.wait_for(client.models.generate_content(
+                        model=model, contents=query,
+                        config={'tools': [{'google_search': {}}], 'temperature': 0,
+                                'automatic_function_calling': {'disable': True}}),
+                        timeout=min(8, remaining))
+            except TimeoutError:
+                cooldowns[key] = time.monotonic() + 60
+                failure = 'internet search timed out'
+                break
+            except Exception as error:
+                code = str(getattr(error, 'code', getattr(error, 'status_code', '')))
+                if code == '429':
+                    cooldowns[(key, family)] = time.monotonic() + 300
+                    failure = 'internet search quota is currently exhausted'
+                    if family == 'gemini-3':
+                        continue
+                    cooldowns[key] = time.monotonic() + 300
+                    break
+                if code in ('401', '403'):
+                    cooldowns[key] = time.monotonic() + 300
+                    failure = 'internet search API credentials cannot access Search'
+                    break
+                if code in ('400', '404'):
+                    cooldowns[(key, model)] = time.monotonic() + 3600
+                    failure = 'internet search model is unavailable for this account'
+                    continue
+                cooldowns[key] = time.monotonic() + 60
+                failure = 'internet search is temporarily unavailable'
+                break
+            answer = (getattr(result, 'text', '') or '').strip()
+            candidates = getattr(result, 'candidates', None) or []
+            grounding = getattr(candidates[0], 'grounding_metadata', None) if candidates else None
+            sources = []
+            seen = set()
+            for chunk in getattr(grounding, 'grounding_chunks', None) or []:
+                web = getattr(chunk, 'web', None)
+                uri = getattr(web, 'uri', None)
+                if _public_url(uri) and uri not in seen:
+                    seen.add(uri)
+                    sources.append({'title': _clean(getattr(web, 'title', '') or uri, 200),
+                                    'url': uri})
+                if len(sources) == 5:
+                    break
+            if answer and sources:
+                return {'answer': answer[:6000], 'sources': sources,
+                        'search_queries': list(getattr(grounding, 'web_search_queries', None) or []),
+                        'provider': 'Google Search Grounding', 'model': model}
+    raise SearchProviderError(failure)
 
 
 def brave_available() -> bool:
@@ -133,28 +221,32 @@ async def bing_search(query: str) -> dict:
             if resp.status_code != 200:
                 raise SearchProviderError(f"Bing returned status {resp.status_code}")
             html = resp.text
-    except Exception as exc:
-        raise SearchProviderError(f"Bing search failed: {exc}") from exc
+    except httpx.RequestError as exc:
+        raise SearchProviderError("Bing search failed") from exc
 
-    # Parse Bing results
-    links = re.findall(r'<li[^>]*class=[\'"]b_algo[\'"][^>]*>.*?<h2[^>]*>.*?<a[^>]*href=[\'"]([^\'"]+)[\'"]', html, re.DOTALL)
-    titles = re.findall(r'<li[^>]*class=[\'"]b_algo[\'"][^>]*>.*?<h2[^>]*>.*?<a[^>]*>(.*?)</a>', html, re.DOTALL)
-    snippets = re.findall(r'<li[^>]*class=[\'"]b_algo[\'"][^>]*>.*?<div[^>]*class=[\'"]b_caption[\'"][^>]*>.*?<p[^>]*>(.*?)</p>', html, re.DOTALL)
-
+    blocks = re.findall(r'<li\b[^>]*class=[\'"]b_algo[\'"][^>]*>(.*?)</li>',
+                        html, re.DOTALL)
     results = []
     answers = []
     seen = set()
-    for i in range(min(len(links), len(titles), len(snippets))):
-        u = links[i]
-        t = _clean(titles[i], 200)
-        s = _clean(snippets[i], 500)
-        # Decode Bing redirect URLs
-        if u.startswith('/ck/a?!'):
-            # Extract actual URL from Bing redirect
-            import urllib.parse
-            parsed = urllib.parse.parse_qs(urllib.parse.urlparse(u).query)
-            if 'u' in parsed:
-                u = urllib.parse.unquote(parsed['u'][0])
+    for block in blocks:
+        link = re.search(r'<h2\b[^>]*>.*?<a\b[^>]*href=[\'"]([^\'"]+)[\'"][^>]*>(.*?)</a>',
+                         block, re.DOTALL)
+        if not link:
+            continue
+        u = unescape(link[1])
+        t = _clean(link[2], 200)
+        snippet = re.search(r'<p\b[^>]*>(.*?)</p>', block, re.DOTALL)
+        s = _clean(snippet[1], 500) if snippet else ''
+        if u.startswith('/ck/a?') or u.startswith('https://www.bing.com/ck/a?'):
+            target = parse_qs(urlsplit(u).query).get('u', [''])[0]
+            if target.startswith('a1'):
+                try:
+                    encoded = target[2:]
+                    target = base64.urlsafe_b64decode(encoded + '=' * (-len(encoded) % 4)).decode('utf-8')
+                except (ValueError, UnicodeDecodeError, binascii.Error):
+                    continue
+            u = target
         if not u or not _public_url(u) or u in seen:
             continue
         seen.add(u)
@@ -193,8 +285,8 @@ async def duckduckgo_lite_search(query: str) -> dict:
             if resp.status_code != 200:
                 raise SearchProviderError(f"DuckDuckGo returned status {resp.status_code}")
             html = resp.text
-    except Exception as exc:
-        raise SearchProviderError(f"DuckDuckGo search failed: {exc}") from exc
+    except httpx.RequestError as exc:
+        raise SearchProviderError("DuckDuckGo search failed") from exc
 
     # Check for CAPTCHA challenge in response
     if "anomaly-modal" in html or "bots use DuckDuckGo too" in html:
@@ -232,7 +324,9 @@ async def duckduckgo_lite_search(query: str) -> dict:
 _TIME_SENSITIVE = re.compile(
     r'\b(today|tonight|tomorrow|yesterday|latest|current|currently|recent|now|news|'
     r'price|stock|share|market|weather|forecast|score|schedule|election|president|'
-    r'ceo|exchange rate|live|20[0-9][0-9])\b', re.IGNORECASE)
+    r'ceo|exchange rate|live|updates?|breaking|20[0-9][0-9]|'
+    r'(?:this|last|next)\s+(?:morning|afternoon|evening|night|week|month|year))\b',
+    re.IGNORECASE)
 
 
 def encyclopedia_eligible(query: str) -> bool:

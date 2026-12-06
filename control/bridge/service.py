@@ -1,22 +1,21 @@
 """JARVIS OS Deep Integration Bridge Daemon Service.
 
 Orchestrates DBusEventListener, DeviceWatcher, JournalStreamer, and FsWatcher.
-Dispatches critical spoken alerts to jarvis-voice-speak.sock and broadcasts
-structured UI events to jarvis/control.sock.
+Dispatches critical spoken alerts to jarvis-voice-speak.sock and publishes
+bounded OS event metadata through private awareness snapshots.
 """
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import json
 import logging
 import os
 import signal
 import socket
 import time
-from typing import Any, Dict, Optional
 
 from .constants import (
-    CONTROL_SOCKET_PATH,
     EVENT_DEVICE_DISPLAY_CHANGED,
     EVENT_DEVICE_USB_ADDED,
     EVENT_DEVICE_USB_REMOVED,
@@ -40,6 +39,7 @@ from .device_watcher import DeviceWatcher
 from .fs_watcher import FsWatcher
 from .journal_streamer import JournalStreamer
 from kernel import jarvis_dev
+from kernel.awareness import write_snapshot, source_health
 
 log = logging.getLogger("jarvis.bridge.service")
 
@@ -81,6 +81,31 @@ class BridgeService:
         self.fs_watcher = FsWatcher(on_event=self._on_bridge_event)
         self._running = False
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._events = deque(maxlen=10)
+        self._heartbeat_task = None
+
+    def _publish_awareness(self) -> None:
+        proc = self.journal_streamer._proc
+        sources = {
+            "dbus_system": bool(self.dbus_listener._system_bus and self.dbus_listener._system_bus.connected),
+            "dbus_session": bool(self.dbus_listener._session_bus and self.dbus_listener._session_bus.connected),
+            "devices": self.device_watcher._fd is not None,
+            "filesystem": bool(self.fs_watcher._watch_descriptors),
+            "journal": bool(proc and proc.returncode is None),
+        }
+        try:
+            telemetry = jarvis_dev.sysfs_snapshot()
+            health = source_health()
+            write_snapshot("os", {"available": self._running, "sources": sources,
+                                  "kernel": telemetry, "events": list(self._events),
+                                  "source_health": health})
+        except (OSError, ValueError) as err:
+            log.warning("Awareness publication unavailable: %s", err)
+
+    async def _heartbeat(self) -> None:
+        while self._running:
+            self._publish_awareness()
+            await asyncio.sleep(5)
 
     async def start(self) -> None:
         """Start all bridge subsystems."""
@@ -88,17 +113,23 @@ class BridgeService:
         self._loop = asyncio.get_running_loop()
         log.info("Starting JARVIS OS Deep Integration Bridge...")
 
-        # 1. DBus signals
-        await self.dbus_listener.start()
-
-        # 2. Hardware udev netlink watcher
-        self.device_watcher.start(loop=self._loop)
-
-        # 3. systemd journal anomaly streamer
-        await self.journal_streamer.start()
-
-        # 4. inotify filesystem watcher
-        self.fs_watcher.start(loop=self._loop)
+        for name, collector, asynchronous in (
+            ("dbus", self.dbus_listener, True),
+            ("devices", self.device_watcher, False),
+            ("journal", self.journal_streamer, True),
+            ("filesystem", self.fs_watcher, False),
+        ):
+            try:
+                if asynchronous:
+                    await collector.start()
+                else:
+                    collector.start(loop=self._loop)
+            except Exception:
+                log.exception("Bridge collector %s failed to start", name)
+                if asynchronous:
+                    await collector.close()
+                else:
+                    collector.close()
 
         # 5. linux-jarvisos kernel driver status registration (best-effort)
         access = jarvis_dev.device_access_status()
@@ -108,11 +139,19 @@ class BridgeService:
         elif access["device_exists"]:
             log.warning("/dev/jarvis present but not accessible (%s); run: sudo usermod -aG jarvis $USER", access["error"])
 
-        log.info("All JARVIS OS Bridge subsystems operational")
+        self._publish_awareness()
+        self._heartbeat_task = asyncio.create_task(self._heartbeat())
+        log.info("Bridge started; individual awareness sources report availability")
 
     async def stop(self) -> None:
         """Stop all bridge subsystems cleanly."""
         self._running = False
+        if self._heartbeat_task:
+            self._heartbeat_task.cancel()
+            try:
+                await self._heartbeat_task
+            except asyncio.CancelledError:
+                pass
         log.info("Stopping JARVIS OS Bridge...")
 
         jarvis_dev.set_daemon_state(jarvis_dev.JARVIS_STATE_OFFLINE)
@@ -120,12 +159,23 @@ class BridgeService:
         self.device_watcher.close()
         await self.journal_streamer.close()
         await self.dbus_listener.close()
+        self._publish_awareness()
 
         log.info("JARVIS OS Bridge stopped cleanly")
 
     def _on_bridge_event(self, event_name: str, payload: Dict[str, Any]) -> None:
-        """Handle incoming hardware/OS events and trigger voice alerts and IPC broadcasts."""
+        """Handle incoming hardware/OS events and publish local awareness."""
         log.info("Bridge event: %s -> %s", event_name, payload)
+        if event_name in {
+            EVENT_DEVICE_USB_ADDED, EVENT_DEVICE_USB_REMOVED, EVENT_DEVICE_DISPLAY_CHANGED,
+            EVENT_FS_CONFIG_CHANGED, EVENT_FS_DOWNLOAD_COMPLETED, EVENT_FS_THEME_CHANGED,
+            EVENT_JOURNAL_DISK_ERROR, EVENT_JOURNAL_OOM_KILL, EVENT_JOURNAL_SEGFAULT,
+            EVENT_JOURNAL_SERVICE_FAILED, EVENT_NETWORK_STATE_CHANGED,
+            EVENT_POWER_BATTERY_CHANGED, EVENT_POWER_LOW_BATTERY,
+            EVENT_SESSION_LOCKED, EVENT_SESSION_UNLOCKED, EVENT_SESSION_SLEEP_PREPARE,
+        }:
+            self._events.append({"event": event_name, "observed_at": time.time()})
+            self._publish_awareness()
 
         # 1. Hardware Removable Media
         if event_name == EVENT_DEVICE_USB_ADDED:
@@ -171,21 +221,6 @@ class BridgeService:
         elif event_name == EVENT_FS_THEME_CHANGED:
             log.info("Theme file updated: %s", payload.get("file"))
 
-        # Broadcast to control IPC
-        self._broadcast_to_ipc(event_name, payload)
-
-    def _broadcast_to_ipc(self, event_name: str, payload: Dict[str, Any]) -> None:
-        """Broadcast event to JARVIS control socket if accessible."""
-        if not CONTROL_SOCKET_PATH.exists():
-            return
-        msg = json.dumps({"command": "broadcast", "event": event_name, **payload}) + "\n"
-        try:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-                s.settimeout(0.2)
-                s.connect(str(CONTROL_SOCKET_PATH))
-                s.sendall(msg.encode("utf-8"))
-        except Exception as e:
-            pass
 
 
 async def run_daemon() -> None:

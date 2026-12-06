@@ -104,23 +104,44 @@ def test_desktop_js_voice_ui_action_and_web_audio():
 
 
 @pytest.fixture(scope="module")
-def desktop_server():
-    """Starts the Ada desktop server on an isolated test port."""
-    port = 8977
-    os.environ["JARVIS_ADA_PORT"] = str(port)
+def desktop_server(tmp_path_factory):
+    """Starts the Ada desktop server on an isolated ephemeral port and temp state."""
+    state_dir = tmp_path_factory.mktemp("ada_state")
+    projects_dir = state_dir / "projects"
+    settings_file = state_dir / "settings.json"
+    xdg_data_home = state_dir / "xdg_data"
+    projects_dir.mkdir(parents=True, exist_ok=True)
+    xdg_data_home.mkdir(parents=True, exist_ok=True)
+
+    mp = pytest.MonkeyPatch()
+    mp.setenv("XDG_DATA_HOME", str(xdg_data_home))
+    mp.setenv("JARVIS_PROJECTS_DIR", str(projects_dir))
+    mp.setenv("JARVIS_SETTINGS_FILE", str(settings_file))
     if str(ADA_DIR) not in sys.path:
         sys.path.insert(0, str(ADA_DIR))
-    import desktop
 
-    thread = threading.Thread(target=desktop.main, daemon=True)
-    thread.start()
-    time.sleep(1.2)
-    yield f"http://127.0.0.1:{port}"
+    import desktop
+    import backend.config as backend_config
+    import backend.projects as backend_projects
+
+    isolated_store = backend_projects.ProjectStore(projects_dir)
+    mp.setattr(desktop, "store", isolated_store)
+    mp.setattr(backend_projects, "store", isolated_store)
+    mp.setattr(backend_config, "SETTINGS_FILE", settings_file)
+
+    desktop.sample()
+    server, _thread = desktop.start_http_server("127.0.0.1", 0)
+    try:
+        yield f"http://127.0.0.1:{server.server_port}", server.server_port, desktop.TOKEN
+    finally:
+        server.shutdown()
+        server.server_close()
+        mp.undo()
 
 
 def test_desktop_server_http_endpoints(desktop_server):
     """Verify the desktop server answers workspace, voice, settings, and static requests."""
-    base = desktop_server
+    base, port, token = desktop_server
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
 
     # 1. GET / sets session cookie for browser/webview requests
@@ -194,10 +215,9 @@ def test_desktop_server_http_endpoints(desktop_server):
     exc.value.close()
 
     # 8. Localhost Host header and X-Jarvis-Token header are accepted consistently
-    import desktop
     localhost_req = urllib.request.Request(
         f"{base}/api/voice",
-        headers={"Host": "localhost:8977", "X-Jarvis-Token": desktop.TOKEN},
+        headers={"Host": f"localhost:{port}", "X-Jarvis-Token": token},
     )
     with urllib.request.urlopen(localhost_req) as res:
         assert res.status == 200
@@ -208,6 +228,7 @@ def test_voice_subsystem_lock_preservation():
     # Check git status for voice_layer changes
     result = subprocess.run(
         ["git", "diff", "--name-only", "voice/assets/"],
+        cwd=REPO_ROOT,
         capture_output=True,
         text=True,
         check=True

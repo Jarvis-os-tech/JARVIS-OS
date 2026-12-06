@@ -90,7 +90,8 @@ def sovereign_notes(notes, groups, old_folder, memory):
     from pathlib import Path
     from .categories import category_for
 
-    marker = '<!-- jarvis-oma-memory-generated:v1 -->'
+    from .obsidian import MARKER
+    marker = MARKER
     sovereign = {}
 
     # 1. Unified Conversations Folder
@@ -132,7 +133,7 @@ def sovereign_notes(notes, groups, old_folder, memory):
             if '\n\n' in transcript_body:
                 transcript_body = transcript_body.split('\n\n', 1)[1].strip()
 
-        transcript_body = re.sub(r'\[\[JARVIS-OMA Memory/[^\]]+\]\]', '', transcript_body).strip()
+        transcript_body = re.sub(r'(?<!\\)\[\[' + re.escape(old_folder) + r'/[^\]]+\]\]', '', transcript_body).strip()
 
         file_path = f"Conversations/{date_key}.md"
         unified = (

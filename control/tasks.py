@@ -23,15 +23,16 @@ from .workspace_files import open_file
 
 TERMINAL = {"completed", "failed", "blocked", "cancelled", "interrupted"}
 ACTIVE = {"queued", "running", "validating"}
-PROVIDERS = ("responses", "codex")
+PROVIDERS = ("responses", "codex", "nim")
 ROUTING = """
 Long-running work and coding:
 - For experiments, coding, benchmarks, data analysis or a multi-step task that
   needs files and programs, use task_submit with the WHOLE goal and explicit
   acceptance criteria. This is a general coding worker, not a particular experiment.
-- Choose provider=responses for OMA's own coding worker or codex when the user
-  requests Codex. Other named agents are not interchangeable: task_list reports
-  supported adapters. Do not silently substitute a different named provider.
+- Choose provider=responses for OMA's own OpenAI coding worker, codex for the
+  Codex CLI, or nim when the user requests NVIDIA NIM. Other named agents are
+  not interchangeable: task_list reports supported adapters. Do not silently
+  substitute a different named provider.
 - Use a stable request_key for a logical task; retries use the same key. List
   tasks before resubmitting uncertain work. A genuinely new run needs a new key.
 - Submission starts durable work in a new directory. Its ID, files and process
@@ -90,9 +91,10 @@ def validate_config(config):
     if type(config.tasks_enabled) is not bool:
         raise ValueError("tasks.enabled must be boolean")
     if config.tasks_provider not in PROVIDERS:
-        raise ValueError("tasks.provider must be responses or codex")
+        raise ValueError("tasks.provider must be responses, codex or nim")
     if not isinstance(config.tasks_model, str) or not config.tasks_model.strip():
         raise ValueError("tasks.model must be a model name")
+
     for name, low, high in (("max_active", 1, 8), ("timeout_seconds", 10, 86400),
                            ("max_model_calls", 1, 200), ("max_output_tokens", 1024, 65536),
                            ("command_timeout_seconds", 1, 86400), ("max_log_bytes", 1024, 64 * 1024 * 1024)):
@@ -248,9 +250,20 @@ class TaskManager:
         self.supervisor = supervisor or SystemdSupervisor()
 
     def providers(self):
-        return {"responses": {"available": bool(shutil.which("bwrap")), "model": self.config.tasks_model},
-                "codex": {"available": bool(shutil.which("codex") and shutil.which("bwrap")),
-                          "model": "Codex default with user config disabled"}}
+        from voice.config import load_env
+
+        key = os.environ.get(self.config.api_key_env, "")
+        nim_key = os.environ.get("NVIDIA_NIM_API_KEY", "")
+        if not key or key.startswith("PASTE_") or not nim_key or nim_key.startswith("PASTE_"):
+            load_env(self.config.api_key_env)
+            key = os.environ.get(self.config.api_key_env, "")
+            nim_key = os.environ.get("NVIDIA_NIM_API_KEY", "")
+        sandbox = bool(shutil.which("bwrap"))
+        return {"responses": {"available": bool(sandbox and key and not key.startswith("PASTE_")),
+                              "model": self.config.tasks_model},
+                "codex": {"available": bool(sandbox and shutil.which("codex")),
+                          "model": "Codex default with user config disabled"},
+                "nim": {"available": False, "model": ""}}
 
     def _check_capacity(self, db):
         active = sum(json.loads(x[0])["status"] in ACTIVE for x in db.execute("SELECT data FROM tasks"))
@@ -269,7 +282,7 @@ class TaskManager:
             raise ValueError("invalid request_key or network flag")
         provider = provider or self.config.tasks_provider
         if provider not in PROVIDERS:
-            raise ValueError("Unsupported provider; choose responses or codex")
+            raise ValueError("Unsupported provider; choose responses, codex or nim")
         spec = {"goal": goal, "criteria": criteria, "provider": provider, "network": network}
         fingerprint = hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()
         # Reconcile old units before enforcing capacity, but never launch during inspection.
@@ -283,12 +296,16 @@ class TaskManager:
                 return self.view(task)
             self._check_capacity(db)
             if not self.providers()[provider]["available"]:
-                raise ValueError("Provider runtime missing: install bwrap and, for Codex, its CLI")
-            identity = uuid.uuid4().hex
-            workspace = self.store.root / identity / "workspace"
-            workspace.mkdir(parents=True, mode=0o700)
+                if not shutil.which("bwrap"):
+                    raise ValueError("Provider runtime missing: install bwrap")
+                if provider == "responses":
+                    raise ValueError(f"Provider credential missing: configure {self.config.api_key_env}")
+                if provider == "nim":
+                    raise ValueError("NIM provider not configured")
+                raise ValueError("Provider runtime missing: install Codex CLI")
             settings = {k.removeprefix("tasks_"): v for k, v in vars(self.config).items() if k.startswith("tasks_")}
-            settings["api_key_env"] = self.config.api_key_env
+            settings["api_key_env"] = "NVIDIA_NIM_API_KEY" if provider == "nim" else self.config.api_key_env
+            # nim provider disabled; no model
             # Resolve the executable while the voice daemon still has its configured PATH.
             settings["codex_executable"] = shutil.which("codex")
             task = {"id": identity, "request_key": request_key, "fingerprint": fingerprint,

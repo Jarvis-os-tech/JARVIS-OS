@@ -27,17 +27,23 @@ CONTROL_SOCKET = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()
 COOLDOWN_SECONDS = 300.0  # 5 minutes anti-spam cooldown per dedup_key
 
 # Load Groq API Key if available
-GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY") or os.environ.get("GROQ_API_KEY_1")
 if not GROQ_API_KEY:
-    env_file = Path("/home/g0pi/JARVIS OS/.env")
-    if env_file.is_file():
-        try:
-            for line in env_file.read_text().splitlines():
-                if line.startswith("GROQ_API_KEY_1="):
-                    GROQ_API_KEY = line.split("=", 1)[1].strip().strip('"\'')
-                    break
-        except Exception as e:
-            pass
+    for env_file in (
+        Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "jarvis-voice" / ".env",
+        Path(__file__).resolve().parents[1] / ".env",
+    ):
+        if env_file.is_file():
+            try:
+                for line in env_file.read_text().splitlines():
+                    if line.startswith("GROQ_API_KEY_1=") or line.startswith("GROQ_API_KEY="):
+                        GROQ_API_KEY = line.split("=", 1)[1].strip().strip('"\'')
+                        if GROQ_API_KEY:
+                            break
+            except (OSError, UnicodeError):
+                pass
+        if GROQ_API_KEY:
+            break
 
 
 class SpeechClient:

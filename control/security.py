@@ -178,3 +178,139 @@ def validate_package_removal(packages: str | list[str]) -> str | None:
     except ProtectedPackageError as exc:
         return str(exc)
 
+
+# Tiers: 0=SAFE, 1=ELEVATED, 2=DANGEROUS, 3=FORBIDDEN
+TIER_SAFE = 0
+TIER_ELEVATED = 1
+TIER_DANGEROUS = 2
+TIER_FORBIDDEN = 3
+
+SENSITIVE_ADMIN_ACTIONS: dict[str, int] = {
+    # System lifecycle - DANGEROUS (voice confirm required)
+    "system_control:shutdown": 2,
+    "system_control:reboot": 2,
+    "system_power:shutdown": 2,
+    "system_power:restart": 2,
+    "system_power:reboot": 2,
+    "system_power:poweroff": 2,
+    "shutdown_system": 2,
+    "restart_system": 2,
+    "power.reboot": 2,
+    "power.poweroff": 2,
+    "power.suspend": 1,  # ELEVATED - notify after
+    "power.hibernate": 1,
+    "power.lock": 0,  # SAFE
+    
+    # Package management
+    "packages.install": 1,
+    "packages.install_aur": 1,
+    "packages.remove": 2,
+    "packages.upgrade": 1,
+    "packages.upgrade_aur": 2,
+    "packages.clean_cache": 1,
+    "manage_packages": 1,
+    "manage_packages:remove": 2,
+    
+    # Filesystem
+    "files.delete": 2,
+    "files.delete_directory": 2,
+    "files.mount": 2,
+    "files.unmount": 2,
+    "file_operation:delete": 2,
+    "file_operation:move": 1,
+    
+    # System config
+    "modify_system_config": 2,
+    "execute_system_command": 2,
+    "run_shell": 2,
+    
+    # Services
+    "manage_system_service:start": 1,
+    "manage_system_service:stop": 2,
+    "manage_system_service:restart": 1,
+    "manage_system_service:disable": 2,
+    "manage_system_service:enable": 1,
+    
+    # Network
+    "network.wifi_connect": 1,
+    "network.wifi_disconnect": 0,
+    "network.vpn_connect": 2,
+    "network.vpn_disconnect": 1,
+    "network.networking_toggle": 1,
+    "network.wifi_toggle": 1,
+    
+    # Bluetooth
+    "bluetooth.pair": 1,
+    "bluetooth.unpair": 1,
+    "bluetooth.connect": 1,
+    "bluetooth.disconnect": 0,
+    "bluetooth.trust": 1,
+    
+    # System control extension
+    "system_control_extension:bluetooth_power": 1,
+    "system_control_extension:bluetooth_pair": 1,
+    "system_control_extension:wifi_connect": 1,
+    "system_control_extension:wifi_disconnect": 0,
+    "system_control_extension:vpn_connect": 2,
+    "system_control_extension:vpn_disconnect": 1,
+    "system_control_extension:bt_pair": 1,
+    "system_control_extension:bt_connect": 1,
+    "system_control_extension:bt_disconnect": 0,
+    "system_control_extension:bt_audio_route": 1,
+    "system_control_extension:service_start": 1,
+    "system_control_extension:service_stop": 2,
+    "system_control_extension:service_restart": 1,
+    "system_control_extension:package_install": 1,
+    "system_control_extension:package_remove": 2,
+    "system_control_extension:package_upgrade": 1,
+    "system_control_extension:mount": 2,
+    "system_control_extension:unmount": 2,
+    "system_control_extension:reboot": 2,
+    "system_control_extension:shutdown": 2,
+}
+
+
+def get_admin_tier(action: str, args: dict | None = None) -> int:
+    """Get the policy tier for an admin action (0=SAFE, 1=ELEVATED, 2=DANGEROUS, 3=FORBIDDEN)."""
+    if not isinstance(action, str):
+        return TIER_SAFE
+    action = action.strip()
+    if not action:
+        return TIER_SAFE
+    sub = str(args.get("action") or "").strip() if isinstance(args, dict) else ""
+    if sub:
+        qualified = f"{action}:{sub}"
+        if qualified in SENSITIVE_ADMIN_ACTIONS:
+            return SENSITIVE_ADMIN_ACTIONS[qualified]
+    if action == "execute_system_command" and isinstance(args, dict) and args.get("requires_sudo"):
+        return TIER_FORBIDDEN
+    if action in SENSITIVE_ADMIN_ACTIONS:
+        return SENSITIVE_ADMIN_ACTIONS[action]
+    if action == "manage_system_service" and sub:
+        if sub in ("stop", "disable", "mask"):
+            return TIER_DANGEROUS
+        if sub in ("start", "restart", "enable"):
+            return TIER_ELEVATED
+    if action == "system_control_extension" and sub:
+        if sub in (
+            "stop", "disable", "remove", "reboot", "shutdown",
+            "process_kill", "wifi_forget", "bt_remove",
+        ):
+            return TIER_DANGEROUS
+    return TIER_SAFE
+
+
+def is_forbidden_admin_action(action: str, args: dict | None = None) -> bool:
+    """Check if action is FORBIDDEN (never allowed)."""
+    return get_admin_tier(action, args) >= TIER_FORBIDDEN
+
+
+def is_dangerous_admin_action(action: str, args: dict | None = None) -> bool:
+    """Check if action requires voice confirmation (DANGEROUS tier)."""
+    return get_admin_tier(action, args) == TIER_DANGEROUS
+
+
+def is_elevated_admin_action(action: str, args: dict | None = None) -> bool:
+    """Check if action is ELEVATED (execute + audit)."""
+    return get_admin_tier(action, args) == TIER_ELEVATED
+

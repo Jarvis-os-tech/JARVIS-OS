@@ -99,6 +99,69 @@ async def test_explicit_nightlight_on_can_initialize_missing_daemon(runtime):
 
 
 @pytest.mark.asyncio
+async def test_nightlight_on_starts_missing_hyprsunset_with_omarchy(runtime):
+    runtime.side_effect = [
+        (1, "", "Couldn't connect to .hyprsunset.sock. (3)"),
+        (1, "", ""),
+        (0, "", ""),
+        (0, "6500", ""),
+        (0, "", ""),
+        (0, "4000", ""),
+    ]
+    value = await controls.control_night_light("on")
+    assert value["status"] == "success" and value["nightlight"]["enabled"] is True
+    assert runtime.call_args_list[1].args == ("/bin/omarchy-runs-hyprsunset",)
+    assert runtime.call_args_list[2].args == ("/bin/omarchy-restart-hyprsunset",)
+    assert runtime.call_args_list[4].args == ("/plugin/display-control.sh", "set-nightlight-temp", "4000")
+
+
+@pytest.mark.asyncio
+async def test_nightlight_on_waits_when_daemon_is_already_starting(runtime):
+    runtime.side_effect = [
+        (1, "", "Couldn't connect to .hyprsunset.sock. (3)"),
+        (0, "", ""),
+        (1, "", "Couldn't connect to .hyprsunset.sock. (3)"),
+        (0, "6500", ""),
+        (0, "", ""),
+        (0, "4000", ""),
+    ]
+    value = await controls.control_night_light("on")
+    assert value["status"] == "success"
+    assert all("restart" not in call.args[0] for call in runtime.call_args_list)
+
+
+@pytest.mark.asyncio
+async def test_nightlight_on_does_not_claim_failed_start(runtime):
+    runtime.side_effect = [
+        (1, "", "Couldn't connect to .hyprsunset.sock. (3)"),
+        (1, "", ""),
+        (1, "", "launcher failed"),
+    ]
+    value = await controls.control_night_light("on")
+    assert value["status"] == "error" and value["verified"] is False
+
+
+@pytest.mark.asyncio
+async def test_nightlight_on_never_sets_temperature_before_daemon_is_ready(runtime):
+    runtime.side_effect = [
+        (1, "", "Couldn't connect to .hyprsunset.sock. (3)"),
+        (0, "", ""),
+        *[(1, "", "hyprsunset is starting")] * 10,
+    ]
+    value = await controls.control_night_light("on")
+    assert value["status"] == "error" and value["verified"] is False
+    assert runtime.await_count == 12
+
+
+@pytest.mark.asyncio
+async def test_nightlight_on_with_temperature_does_not_require_prior_state(runtime):
+    runtime.side_effect = [(0, "", ""), (0, "3500", "")]
+    value = await controls.control_night_light("on", temperature=3500)
+    assert value["status"] == "success" and value["nightlight"]["temperature"] == 3500
+
+
+
+@pytest.mark.asyncio
 async def test_nightlight_on_sets_and_reads_exact_temperature(runtime):
     runtime.side_effect = [(0, "6500", ""), (0, "", ""), (0, "4000", "")]
     value = await controls.control_night_light("on")

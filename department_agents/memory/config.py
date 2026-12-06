@@ -90,27 +90,38 @@ class MemoryConfig:
         vault_path = None
         # 1. Environment variable
         vault_env = os.getenv("JARVIS_OBSIDIAN_VAULT") or env_vars.get("JARVIS_OBSIDIAN_VAULT")
-        if vault_env and Path(vault_env).exists():
-            vault_path = Path(vault_env).resolve()
+        if vault_env and Path(vault_env).expanduser().is_dir():
+            vault_path = Path(vault_env).expanduser().resolve()
 
-        # 2. Check ~/.config/jarvis-voice/config.toml or ~/.config/jarvis-oma/config.toml
+        # 2. Explicit config, then XDG locations (new identity before legacy).
         if not vault_path:
-            for toml_path in [
-                Path.home() / ".config" / "jarvis-voice" / "config.toml",
-                Path.home() / ".config" / "jarvis-oma" / "config.toml",
+            config_home = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
+            explicit = os.getenv("JARVIS_CONFIG")
+            candidates = ([Path(explicit).expanduser()] if explicit else [
+                config_home / "jarvis" / "config.toml",
+                config_home / "jarvis" / "config.json",
+                config_home / "jarvis-oma" / "config.toml",
+                config_home / "jarvis-oma" / "config.json",
+                config_home / "jarvis-voice" / "config.toml",
                 self.base_dir.parent.parent / "config.toml",
-            ]:
-                if toml_path.exists():
+                self.base_dir.parent.parent / "config.json",
+            ])
+            for config_path in candidates:
+                if config_path.is_file():
                     try:
-                        import tomllib
-                        with open(toml_path, "rb") as f:
-                            data = tomllib.load(f)
-                            cfg_vault = data.get("memory", {}).get("obsidian_vault")
-                            if cfg_vault and Path(cfg_vault).exists():
-                                vault_path = Path(cfg_vault).resolve()
-                                break
-                    except Exception as e:
+                        if config_path.suffix == ".json":
+                            import json
+                            data = json.loads(config_path.read_text(encoding="utf-8"))
+                        else:
+                            import tomllib
+                            with config_path.open("rb") as f:
+                                data = tomllib.load(f)
+                        cfg_vault = data.get("memory", {}).get("obsidian_vault")
+                        if cfg_vault and Path(cfg_vault).expanduser().is_dir():
+                            vault_path = Path(cfg_vault).expanduser().resolve()
+                    except (OSError, ValueError, TypeError, AttributeError):
                         pass
+                    break
 
         # 3. Fallback to local repo memory dir
         if not vault_path:

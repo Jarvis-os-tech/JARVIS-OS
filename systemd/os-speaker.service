@@ -5,9 +5,9 @@ Wants=jarvis-voice.service
 
 [Service]
 Type=simple
-ExecStart="/home/g0pi/JARVIS OS/.venv/bin/python" -m voice.os_speaker
-WorkingDirectory=/home/g0pi/JARVIS OS
-Environment="PYTHONPATH=/home/g0pi/JARVIS OS"
+ExecStart=%h/.local/share/jarvis-runtime/current/bin/os-speaker
+WorkingDirectory=%h/.local/share/jarvis-runtime/current
+Environment="PYTHONPATH=%h/.local/share/jarvis-runtime/current"
 Environment="PYTHONUNBUFFERED=1"
 CPUAffinity=4-11
 Nice=5

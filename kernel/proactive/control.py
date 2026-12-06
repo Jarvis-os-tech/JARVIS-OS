@@ -55,6 +55,7 @@ class AutonomyControl:
             ).fetchone()
         if row is None:
             return AutonomyState(False, False, 0, 0.0)
+        return AutonomyState(bool(row[0]), bool(row[1]), int(row[2]), float(row[3]))
 
     def pause(self) -> AutonomyState:
         """Pause autonomous work; repeated calls leave the state unchanged."""

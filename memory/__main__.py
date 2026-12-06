@@ -106,6 +106,13 @@ def cmd_sync(bridge: MemoryBridge, args: argparse.Namespace) -> int:
     if not vault:
         print("Error: No Obsidian vault configured. Specify --vault <path> or set in config.")
         return 1
+    if not Path(vault).expanduser().is_dir():
+        error = f"Obsidian vault must be an existing directory: {vault}"
+        if args.json:
+            print(json.dumps({"status": "ERROR", "error": error}))
+        else:
+            print(f"Error: {error}", file=sys.stderr)
+        return 1
     res = bridge.sync_obsidian(vault_dir=vault)
     if args.json:
         print(json.dumps(res, indent=2))

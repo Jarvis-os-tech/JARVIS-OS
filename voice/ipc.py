@@ -182,7 +182,13 @@ class ControlServer:
         if cmd == 'tool_call':
             if not self.tool_call_cb:
                 return json.dumps({'error': 'Shared execution unavailable'}) + '\n'
-            return json.dumps(await self.tool_call_cb(req)) + '\n'
+            # Normalize client field names (tool/arguments) to executor expectations (name/args)
+            normalized_req = dict(req)
+            if 'tool' in normalized_req and 'name' not in normalized_req:
+                normalized_req['name'] = normalized_req.pop('tool')
+            if 'arguments' in normalized_req and 'args' not in normalized_req:
+                normalized_req['args'] = normalized_req.pop('arguments')
+            return json.dumps(await self.tool_call_cb(normalized_req)) + '\n'
         if cmd == 'sync_memory':
             records = req.get('records', [])
             user_text = req.get('user', '').strip()

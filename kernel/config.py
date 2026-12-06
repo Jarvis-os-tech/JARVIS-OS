@@ -7,7 +7,7 @@ environment variables, or CLI arguments.
 Priority (highest to lowest):
 1. Explicit keyword overrides (from CLI args)
 2. Environment variables (JARVIS_*)
-3. Config file (~/.config/jarvis-oma/config.toml, ./config.toml, or ./config.json)
+3. Config file ($XDG_CONFIG_HOME/jarvis/config.toml, legacy jarvis-oma, or ./config.toml/json)
 4. Built-in defaults
 """
 from __future__ import annotations
@@ -354,7 +354,7 @@ def _find_config_file() -> Path | None:
     # Explicit env var
     env_path = os.getenv('JARVIS_CONFIG')
     if env_path:
-        path = Path(env_path)
+        path = Path(env_path).expanduser()
         if path.is_file():
             return path
         log.warning('JARVIS_CONFIG points to %s which does not exist', env_path)
@@ -365,6 +365,8 @@ def _find_config_file() -> Path | None:
 
     # XDG config home
     xdg_config = os.getenv('XDG_CONFIG_HOME') or str(Path.home() / '.config')
+    candidates.append(Path(xdg_config) / 'jarvis' / 'config.toml')
+    candidates.append(Path(xdg_config) / 'jarvis' / 'config.json')
     candidates.append(Path(xdg_config) / 'jarvis-oma' / 'config.toml')
     candidates.append(Path(xdg_config) / 'jarvis-oma' / 'config.json')
 
@@ -418,6 +420,7 @@ def _apply_env_overrides(config: Config):
         'JARVIS_VAD_ACTIVITY_HANDLING': ('vad', 'activity_handling'),
         'JARVIS_MEMORY_ENABLED': ('memory', 'enabled'),
         'JARVIS_MEMORY_PATH': ('memory', 'path'),
+        'JARVIS_OBSIDIAN_VAULT': ('memory', 'obsidian_vault'),
     }
     for env_key, (section, attr) in env_map.items():
         value = os.getenv(env_key)

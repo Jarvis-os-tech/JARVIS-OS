@@ -356,6 +356,15 @@ class DynamicManifestTests(unittest.IsolatedAsyncioTestCase):
             launch.assert_awaited_once_with(
                 skills._commands['gtk-launch'], 'org.gnome.Nautilus.desktop')
 
+    async def test_files_prefers_installed_folio_over_ambiguous_desktop_label(self):
+        skills = self.make_desktop_skills()
+        with patch.object(skills, '_applications', return_value={
+                'folio.desktop': 'Files', 'other-files.desktop': 'Files'}), \
+             patch.object(skills, '_launch', new=AsyncMock()) as launch:
+            result = await skills.execute('open_application', {'name': 'file manager'})
+            self.assertEqual(result['application'], 'Files')
+            launch.assert_awaited_once_with(skills._commands['gtk-launch'], 'folio.desktop')
+
     async def test_notification_uses_custom_app_name(self):
         skills = self.make_desktop_skills(app_name='Friday')
         skills._run = AsyncMock(return_value='')

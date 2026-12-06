@@ -1,6 +1,0 @@
-kernel_version: 7.2.15-1-omarchy
-installed: true
-uki_path: /boot/EFI/Linux/omarchy_linux-omarchy.efi
-default_boot_entry: 1 (Limine)
-bootloader: limine
-status: complete

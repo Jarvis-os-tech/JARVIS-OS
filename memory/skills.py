@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 from pathlib import Path
 import sqlite3
@@ -121,7 +122,7 @@ class MemorySkills:
     async def _memory_operation(self, method: str, **kwargs: Any) -> Any:
         try:
             fn = getattr(self.memory, method)
-            if asyncio.iscoroutinefunction(fn):
+            if inspect.iscoroutinefunction(fn):
                 return await fn(**kwargs)
             if self._closed:
                 raise SkillError('Memory worker is closed')

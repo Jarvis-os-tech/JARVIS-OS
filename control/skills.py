@@ -53,16 +53,6 @@ class ControlSkills:
                     return await self._run(self.cancel, timeout=call_timeout)
                 except asyncio.TimeoutError:
                     return "ERROR: timed out"
-            elif name == "web_search" and args.get("background", False) and args.get("scope", "web") not in ("images", "videos"):
-                from .grounding import background_google_grounding, format_grounding_result
-                res = await background_google_grounding(str(args.get("query", "")))
-                if res.get("ok"):
-                    return format_grounding_result(res)
-                try:
-                    outcome = await self._run(self.executor.call, name, args, timeout=call_timeout)
-                    return outcome.as_tool_result()
-                except asyncio.TimeoutError:
-                    return "ERROR: timed out"
             else:
                 try:
                     outcome = await self._run(self.executor.call, name, args, timeout=call_timeout)

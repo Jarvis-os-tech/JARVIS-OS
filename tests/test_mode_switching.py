@@ -33,7 +33,24 @@ def mode_paths(tmp_path, monkeypatch):
 def test_installed_release_uses_real_workspace(monkeypatch, tmp_path):
     monkeypatch.setenv('HOME', str(tmp_path))
     monkeypatch.delenv('JARVIS_TEST_ROOT', raising=False)
-    assert jm.get_test_root() == tmp_path / 'JARVIS OS'
+    assert jm.get_test_root() == tmp_path / 'JARVIS-OS'
+
+
+def test_workspace_override_is_resolved(monkeypatch, tmp_path):
+    monkeypatch.setenv('JARVIS_TEST_ROOT', str(tmp_path / 'workspace/../custom'))
+    assert jm.get_test_root() == tmp_path / 'custom'
+
+
+def test_production_root_respects_data_home(monkeypatch, tmp_path):
+    monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path))
+    assert jm.get_production_root() == tmp_path / 'jarvis-runtime/current'
+
+
+@pytest.mark.parametrize('mode', ['status', 'test'])
+def test_cli_returns_zero_on_success(mode_paths, mode, capsys):
+    with patch.object(jm, '_service_state', return_value={'ActiveState': 'inactive'}):
+        assert jm.main([mode, '--no-restart']) == 0
+    assert capsys.readouterr().out
 
 
 def test_switch_roundtrip(mode_paths):

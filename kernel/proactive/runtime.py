@@ -185,29 +185,32 @@ class ProactiveRuntime:
             return {'status': 'paused'}
         results = []
         for event in await self.call(self.bus.claim, limit=4):
-            if event.type == 'calendar_reminder':
-                expired = datetime.fromisoformat(event.payload['expires_at']) <= datetime.now(timezone.utc)
-                await self.call(self.ledger.append, 'calendar_reminder',
-                                'Expired calendar reminder' if expired else 'Upcoming calendar event',
-                                event_id=event.id, details=event.payload)
-                await self.call(self.bus.transition, event.id, EventStatus.COMPLETED)
-                if not expired:
-                    results.append({'event_id': event.id, 'status': 'calendar_reminder',
-                                    'event': event.payload['event']})
-                continue
-            if event.type == 'focus_suggested':
-                await self.call(self.ledger.append, 'focus_suggested',
-                                'Daily focus suggestion', event_id=event.id, details=event.payload)
-                await self.call(self.bus.transition, event.id, EventStatus.COMPLETED)
-                results.append({'event_id': event.id, 'status': 'suggested',
-                                'tasks': event.payload['tasks'],
-                                'calendar': event.payload.get('calendar', [])})
-                continue
-            activity = await self.call(self.ledger.append, 'plan', 'Planning ' + event.type,
-                                          event_id=event.id, details=event.payload,
-                                          status=ActivityStatus.PLANNED)
             record = None
+            activity = None
             try:
+                if event.type == 'calendar_reminder':
+                    expired = datetime.fromisoformat(event.payload['expires_at']) <= datetime.now(timezone.utc)
+                    upcoming_event = None if expired else event.payload['event']
+                    await self.call(self.ledger.append, 'calendar_reminder',
+                                    'Expired calendar reminder' if expired else 'Upcoming calendar event',
+                                    event_id=event.id, details=event.payload)
+                    await self.call(self.bus.transition, event.id, EventStatus.COMPLETED)
+                    if not expired:
+                        results.append({'event_id': event.id, 'status': 'calendar_reminder',
+                                        'event': upcoming_event})
+                    continue
+                if event.type == 'focus_suggested':
+                    tasks = event.payload['tasks']
+                    await self.call(self.ledger.append, 'focus_suggested',
+                                    'Daily focus suggestion', event_id=event.id, details=event.payload)
+                    await self.call(self.bus.transition, event.id, EventStatus.COMPLETED)
+                    results.append({'event_id': event.id, 'status': 'suggested',
+                                    'tasks': tasks,
+                                    'calendar': event.payload.get('calendar', [])})
+                    continue
+                activity = await self.call(self.ledger.append, 'plan', 'Planning ' + event.type,
+                                              event_id=event.id, details=event.payload,
+                                              status=ActivityStatus.PLANNED)
                 plan = await self.call(self.planner.plan, {'event_id': event.id, 'event_type': event.type,
                                           'data': event.payload})
                 if plan.status != 'ready':
@@ -260,7 +263,8 @@ class ProactiveRuntime:
                             record.setdefault('cancellation_errors', []).append(job_id)
                     await self.call(self.ledger.save_execution, activity.id, record)
                 await self.call(self.bus.transition, event.id, EventStatus.FAILED, error=type(error).__name__)
-                await self.call(self.ledger.transition, activity.id, ActivityStatus.FAILED)
+                if activity is not None:
+                    await self.call(self.ledger.transition, activity.id, ActivityStatus.FAILED)
                 results.append({'event_id': event.id, 'status': 'failed', 'error': str(error)[:300]})
         return {'status': 'active', 'results': results}
 

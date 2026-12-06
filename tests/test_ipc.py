@@ -490,7 +490,13 @@ def test_cli_listen_dictation_and_toggle_script(tmp_path, monkeypatch):
             sent_cmds.append(data.decode().strip())
 
         def recv(self, n):
-            return b'{"status":"ok","active":true}'
+            return b'{"status":"ok","active":true}\n'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.close()
 
         def close(self):
             pass

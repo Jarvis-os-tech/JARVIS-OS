@@ -268,6 +268,7 @@ class Config:
     tasks_enabled: bool = True
     tasks_provider: str = "responses"
     tasks_model: str = "gpt-6-astra"
+    # tasks_nim_model removed; NIM provider not used
     tasks_root: str = ""  # default: STATE_DIR / tasks
     tasks_max_active: int = 1
     tasks_timeout_seconds: int = 1800

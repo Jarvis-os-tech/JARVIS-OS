@@ -16,6 +16,32 @@ from typing import Any, Optional
 log = logging.getLogger(__name__)
 
 
+def task_allows_awareness(name: str, arguments: dict, depth: int = 0) -> bool:
+    """Task plans cannot carry consent for reading workspace contents."""
+    if depth > 16 or not isinstance(arguments, dict):
+        return False
+    if name == 'workspace_awareness':
+        return arguments.get('action', 'status') in ('status', 'pause', 'resume')
+    if name not in ('execute_domain_tool', 'start_task'):
+        return True
+    payload = arguments.get('arguments_json' if name == 'execute_domain_tool' else 'plan_json')
+    if not isinstance(payload, str) or len(payload) > 65536:
+        return False
+    try:
+        parsed = json.loads(payload)
+    except (ValueError, RecursionError):
+        return False
+    if name == 'execute_domain_tool':
+        nested = arguments.get('tool_name')
+        return isinstance(nested, str) and task_allows_awareness(nested, parsed, depth + 1)
+    if isinstance(parsed, dict):
+        parsed = parsed.get('steps')
+    return isinstance(parsed, list) and all(
+        isinstance(step, dict) and isinstance(step.get('tool'), str)
+        and task_allows_awareness(step['tool'], step.get('args', {}), depth + 1)
+        for step in parsed)
+
+
 class IntentCategory(enum.Enum):
     CONVERSATIONAL = "conversational"
     SYSTEM_CONTROL = "system_control"
@@ -431,6 +457,8 @@ class NLUEngine:
 
         Returns (allowed: bool, guidance_message: str).
         """
+        if tool_name == 'start_task' and not task_allows_awareness(tool_name, arguments):
+            return False, 'Workspace content reads are not permitted in task plans; request them directly.'
         if tool_name == 'execute_domain_tool':
             nested_name = arguments.get('tool_name')
             payload = arguments.get('arguments_json', '{}')
@@ -444,6 +472,45 @@ class NLUEngine:
             if not isinstance(nested_args, dict):
                 return False, 'Domain tool arguments must be an object.'
             return cls.validate_tool_intent(nested_name, nested_args, user_text)
+        if tool_name == 'workspace_awareness':
+            action = arguments.get('action', 'status')
+            if not isinstance(action, str):
+                return False, 'Invalid workspace awareness action.'
+            text = re.sub(r"[^\w']+", " ", str(user_text or '').casefold().replace("\u2019", "'")).strip()
+            requested = {
+                'read_selection': r'\b(select(?:ed|ion)?|highlight(?:ed)?|marked text)\b',
+                'read_terminal': r'\b(terminal|console|command output|shell output)\b',
+                'pause': r'\b(pause|stop|disable)\b.*\b(observ\w*|awareness|watch\w*)\b',
+                'resume': r'\b(resume|start|enable)\b.*\b(observ\w*|awareness|watch\w*)\b',
+            }
+            if action == 'status':
+                return True, ''
+            if action not in requested or not re.search(requested[action], text):
+                return False, 'Workspace content access and collection changes require an explicit matching user request.'
+            if action in ('read_selection', 'read_terminal'):
+                denied = re.search(
+                    r"\b(?:do not|don't|dont|never|must not|should not|cannot|can't|stop|avoid|without)"
+                    r"\s+(?:you\s+|ever\s+|please\s+)?(?:read|reading|show|showing|explain|explaining|"
+                    r"inspect|inspecting|access|accessing|send|sending|share|sharing|upload|uploading|"
+                    r"transmit|transmitting|analy[sz]e|analy[sz]ing|summari[sz]e|summari[sz]ing)\b", text)
+                request = re.search(
+                    r"^(?:(?:please|jarvis)[,\s]+)*(?:(?:can|could|would|will)\s+you\s+)?"
+                    r"(?:please\s+)?(?:read|show|explain|inspect|analy[sz]e|summari[sz]e|help me understand)\b", text.strip())
+                if re.search(r"\b(?:explain|show)\s+(?:me\s+)?(?:how|which|whether)\b", text):
+                    request = None
+                if (request and action == 'read_terminal'
+                        and not re.search(r"\b(?:read|inspect)\b", request.group())
+                        and not re.search(r"\b(?:terminal|console|shell)\b.*\b(?:output|command|error|failure|history|contents?)\b"
+                                          r"|\b(?:command|shell) output\b", text)):
+                    request = None
+                question = re.search(
+                    (r"\bwhat (?:does|is in)\b.*\b(?:selected|highlighted|selection|marked text)\b"
+                     if action == 'read_selection' else
+                     r"\bwhy (?:did|does|is|has)\b.*\b(?:terminal|console|command|shell)\b.*"
+                     r"\b(?:fail(?:ed|ing)?|error|crash(?:ed|ing)?|not work(?:ing)?|exit(?:ed)?)\b"), text)
+                if denied or not (request or question):
+                    return False, 'Workspace content access requires an affirmative request to read or explain that content.'
+            return True, ''
 
         from .command_values import control_value_guidance
         guidance = control_value_guidance(tool_name, arguments, user_text)

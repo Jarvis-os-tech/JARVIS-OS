@@ -48,3 +48,38 @@ def test_journal_streamer_dedup():
     assert len(emitted) == 1
     assert emitted[0][0] == EVENT_JOURNAL_OOM_KILL
     assert emitted[0][1]["process"] == "rogue_proc"
+
+
+def test_journal_streamer_early_uptime_does_not_suppress_first_alert(monkeypatch):
+    """Unseen keys must emit even when system uptime (time.monotonic) < window_seconds."""
+    now = 5.0
+    monkeypatch.setattr("control.bridge.journal_streamer.time.monotonic", lambda: now)
+
+    emitted = []
+    streamer = JournalStreamer(on_event=lambda name, payload: emitted.append((name, payload)))
+
+    # At t=5.0 (< 60s/120s/180s windows), first-seen key must NOT be suppressed.
+    assert streamer._should_dedup("boot_key", window_seconds=120.0) is False
+    assert streamer._should_dedup("boot_key", window_seconds=120.0) is True
+
+    oom_entry = {
+        "MESSAGE": "Out of memory: Kill process 4242 (early_proc)",
+        "_COMM": "early_proc",
+        "_PID": "4242",
+    }
+    streamer._analyze_entry(oom_entry)
+    assert len(emitted) == 1
+    assert emitted[0][0] == EVENT_JOURNAL_OOM_KILL
+    assert emitted[0][1]["process"] == "early_proc"
+
+    # Still < 120s uptime (t=90.0): duplicate OOM for same victim within 120s is deduped,
+    # while a distinct unseen key emits cleanly.
+    now = 90.0
+    streamer._analyze_entry(oom_entry)
+    assert len(emitted) == 1
+    assert streamer._should_dedup("other_boot_key", window_seconds=120.0) is False
+
+    # Past the 120s window (t=126.0): same alert emits again.
+    now = 126.0
+    streamer._analyze_entry(oom_entry)
+    assert len(emitted) == 2

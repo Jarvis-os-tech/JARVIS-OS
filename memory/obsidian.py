@@ -16,6 +16,7 @@ from .categories import CATEGORIES, category_for
 
 FOLDER = 'JARVIS-OMA Memory'
 MARKER = '<!-- jarvis-oma-memory-generated:v1 -->'
+OWNERSHIP_MARKERS = (MARKER, '<!-- jarvis-os-memory-generated:v1 -->')
 STOP = set('this that with from have your about were what when then them they their would could should '
            'there which into just like also only will been want please using user assistant noted'.split())
 
@@ -305,7 +306,7 @@ def _publish(memory, vault_path):
                 else:
                     conflicts.append(relative)
                 continue
-            if previous.get(relative) != digest(old) or MARKER not in old:
+            if previous.get(relative) != digest(old) or not any(marker in old for marker in OWNERSHIP_MARKERS):
                 conflicts.append(relative)
                 continue
         atomic(path, content)
@@ -315,7 +316,7 @@ def _publish(memory, vault_path):
         path = safe_path(relative)
         if path.exists():
             content = path.read_text(encoding='utf-8')
-            if digest(content) != previous[relative] or MARKER not in content:
+            if digest(content) != previous[relative] or not any(marker in content for marker in OWNERSHIP_MARKERS):
                 conflicts.append(relative)
                 continue
             path.unlink()

@@ -78,12 +78,12 @@ class JournalStreamer:
     def _should_dedup(self, key: str, window_seconds: float = 60.0) -> bool:
         """Check if an alert signature has already been emitted within the window."""
         now = time.monotonic()
-        last = self._dedup_cache.get(key, 0.0)
+        last = self._dedup_cache.get(key)
         # Prune expired keys
         if len(self._dedup_cache) > 500:
             self._dedup_cache = {k: v for k, v in self._dedup_cache.items() if now - v < 300.0}
 
-        if now - last < window_seconds:
+        if last is not None and now - last < window_seconds:
             return True
         self._dedup_cache[key] = now
         return False

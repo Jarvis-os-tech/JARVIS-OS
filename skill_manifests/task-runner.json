@@ -9,7 +9,7 @@
         "type": "object",
         "properties": {
           "description": {"type": "string", "description": "Short description of the user's requested task."},
-          "plan_json": {"type": "string", "description": "JSON array of objects with tool and args. Each step must use an enabled tool and its exact schema."}
+          "plan_json": {"type": "string", "description": "JSON array of tool/args steps, or a scoped Phase 1 object with task, steps and optional observations/claims/gaps/intents/outcomes. Contract tasks enforce deadlines and budgets and allow read-only metadata only."}
         },
         "required": ["description", "plan_json"],
         "additionalProperties": false

@@ -761,11 +761,16 @@ def report(voice, control, fix: bool = False, temp_only: bool = False, long_only
     if tasks_enabled:
         for executable in ("bwrap", "systemd-run"):
             check(f"tasks: {executable}", shutil.which(executable), executable)
-        if getattr(control, "tasks_provider", "") == "codex" or (not os.environ.get(getattr(control, "api_key_env", "OPENAI_API_KEY")) and shutil.which("codex")):
+        task_provider = getattr(control, "tasks_provider", "")
+        if task_provider == "codex" or (task_provider == "responses" and
+                                       not os.environ.get(getattr(control, "api_key_env", "OPENAI_API_KEY")) and
+                                       shutil.which("codex")):
             check("tasks: codex", shutil.which("codex"), "Codex CLI")
         else:
-            task_key_env = getattr(control, "api_key_env", "OPENAI_API_KEY")
-            check("task credential", os.environ.get(task_key_env), task_key_env)
+            task_key_env = ("NVIDIA_NIM_API_KEY" if task_provider == "nim" else
+                            getattr(control, "api_key_env", "OPENAI_API_KEY"))
+            key = os.environ.get(task_key_env, "")
+            check("task credential", key and not key.startswith("PASTE_"), task_key_env)
 
     vision_enabled = getattr(control, "vision_enabled", False)
     if vision_enabled:

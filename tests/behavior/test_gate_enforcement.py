@@ -14,7 +14,7 @@ from scripts.behavior_gate import ROOT, load_contract, main, source_digest
 
 def test_fingerprint_tracks_department_schema_and_ignores_local_state(tmp_path, monkeypatch):
     monkeypatch.setattr('scripts.behavior_gate.ROOT', tmp_path)
-    department = tmp_path / 'departments' / 'memory'
+    department = tmp_path / 'department_agents' / 'memory'
     department.mkdir(parents=True)
     schema = department / 'schema.sql'
     schema.write_text('SELECT 1;')
@@ -25,6 +25,25 @@ def test_fingerprint_tracks_department_schema_and_ignores_local_state(tmp_path, 
     (department / 'state').mkdir()
     (department / 'state' / 'local.json').write_text('{}')
     assert source_digest() == after
+
+
+@pytest.mark.parametrize('directory,filename', [
+    ('connectors', 'provider.py'),
+    ('skill_manifests', 'desktop.json'),
+])
+def test_fingerprint_tracks_connector_and_manifest_changes(tmp_path, monkeypatch, directory, filename):
+    monkeypatch.setattr('scripts.behavior_gate.ROOT', tmp_path)
+    root = tmp_path / directory
+    root.mkdir()
+    source = root / filename
+    before = source_digest()
+    source.write_text('first')
+    added = source_digest()
+    assert added != before
+    source.write_text('second')
+    assert source_digest() != added
+    source.unlink()
+    assert source_digest() == before
 
 
 def test_fingerprint_ignores_dist_and_disk_image_suffixes(tmp_path, monkeypatch):

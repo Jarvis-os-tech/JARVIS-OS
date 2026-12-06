@@ -1,8 +1,8 @@
-# CSE-OS — Agent Instructions
+# JARVIS-OS — Agent Instructions
 
 `CLAUDE.md` is the canonical master. Keep `AGENTS.md` synchronized with it.
 
-CSE-OS is a personalized education command center for CSE students, spanning onboarding, semester planning, coursework, projects, exam preparation and career launch. Skills live in `skills/`; flows in `flows/`; loops in `loops/`; advisors in `agents/`. If the student's stage is unclear, use `start-here`; see `docs/STAGES.md`.
+JARVIS-OS is a voice-first personal AI operating system for Linux, spanning voice interaction, desktop control, persistent memory, and autonomous orchestration. If the starting point is unclear, use the roadmap; see `docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md`.
 
 ## Operating principles
 
@@ -16,9 +16,8 @@ CSE-OS is a personalized education command center for CSE students, spanning onb
 
 Read the knowledge base before substantive work. After a real outcome, use `capture-learning` to append a dated, sourced lesson to the relevant `knowledge-base/` file; append, never overwrite. Tool mappings are in `docs/cross-platform-guide.md`.
 
-## Licensing and attribution
+Content CC-BY-4.0; code Apache-2.0. Preserve attribution: **JARVIS-OS by JARVIS-OS Contributors, adapted from Founder OS by Adam M. Adamek (Impact Brussels ASBL)**. See `ATTRIBUTION.md`.
 
-Content CC-BY-4.0; code Apache-2.0. Preserve attribution: **CSE-OS by CSE-OS Contributors, adapted from Founder OS by Adam M. Adamek (Impact Brussels ASBL)**. See `ATTRIBUTION.md`.
 
 ## Default EGM workflow — user preference, 2026-11-04
 

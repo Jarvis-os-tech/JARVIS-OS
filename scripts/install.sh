@@ -178,6 +178,7 @@ cp "$REPO_DIR/systemd/jarvis-voice.service" "$SERVICE_DIR/"
 if [[ -f "$REPO_DIR/systemd/jarvis-monitor.service" ]]; then
     cp "$REPO_DIR/systemd/jarvis-monitor.service" "$SERVICE_DIR/"
 fi
+cp "$REPO_DIR/systemd/jarvis-awareness.service" "$SERVICE_DIR/"
 systemctl --user daemon-reload
 
 echo "Installed to $INSTALL_DIR"

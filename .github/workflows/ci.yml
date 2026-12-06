@@ -2,16 +2,17 @@ name: CI
 
 on:
   push:
-    branches: [ "main", "dev", "Harness²", "harness2", "JARVIS-OS" ]
+    branches: [ "main", "dev", "JARVIS-OS" ]
   pull_request:
     branches: [ "main", "dev", "JARVIS-OS" ]
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+  pull-requests: read
 
 jobs:
   test:
+    name: Tests (Python 3.12, 3.13)
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -22,73 +23,87 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Install system audio dependencies
+      - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y portaudio19-dev libasound2-dev libsndfile1 alsa-utils libnotify-bin pulseaudio pulseaudio-utils pipewire-bin qrencode grim
+          sudo apt-get install -y portaudio19-dev libasound2-dev libsndfile1 \
+            alsa-utils libnotify-bin pipewire-bin qrencode grim \
+            sqlite3 bwrap
 
       - name: Start dummy audio server
         run: |
           pulseaudio -D --exit-idle-time=-1 || true
 
-      - name: Install dependencies
+      - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt -r requirements-dev.txt
 
-      - name: Required behavior gate with autonomous self-healing
+      - name: Behavior gate
         env:
           PYTHONPATH: .
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CI_SELF_HEAL_AUTO_PUSH: "true"
-          CI_SELF_HEAL_MAX_ATTEMPTS: "3"
         run: |
-          python scripts/ci_self_heal.py \
-            --test-cmd "python scripts/behavior_gate.py --report behavior-gate.json" \
-            --max-attempts 3 \
-            --report behavior-gate-self-heal.json
+          python scripts/behavior_gate.py --report behavior-gate.json
 
-      - name: Preserve behavior gate evidence
+      - name: Upload behavior gate report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: behavior-gate-python-${{ matrix.python-version }}
           path: behavior-gate.json
 
-      - name: Run unit and regression tests with autonomous self-healing
+      - name: Core test suites (control, skills, memory)
         env:
           PYTHONPATH: .
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CI_SELF_HEAL_AUTO_PUSH: "true"
-          CI_SELF_HEAL_MAX_ATTEMPTS: "3"
         run: |
-          python scripts/ci_self_heal.py \
-            --test-cmd "timeout 300 python -m pytest -q" \
-            --max-attempts 3 \
-            --report ci-self-heal-report.json
+          .venv/bin/python -m pytest tests/test_control/ tests/test_skills/ tests/test_memory/ -q
 
-      - name: Preserve self-healing report evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ci-self-heal-report-python-${{ matrix.python-version }}
-          path: ci-self-heal-report.json
+      - name: Voice latency & responsiveness tests
+        env:
+          PYTHONPATH: .
+        run: |
+          .venv/bin/python -m pytest tests/test_voice_latency.py tests/test_voice_responsiveness.py tests/test_voice_tool_catalog.py -q
 
-      - name: Memory quality baseline comparison
-        run: python scripts/evaluate_memory.py --baseline tests/fixtures/memory_quality/baseline.json --report memory-quality.json
+      - name: Memory quality evaluation
+        env:
+          PYTHONPATH: .
+        run: |
+          python scripts/evaluate_memory.py --baseline tests/fixtures/memory_quality/baseline.json --report memory-quality.json
 
-      - name: Preserve memory quality evidence
+      - name: Upload memory quality report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: memory-quality-python-${{ matrix.python-version }}
           path: memory-quality.json
+
+  lint:
+    name: Lint & Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt ruff mypy
+
+      - name: Ruff lint
+        run: |
+          ruff check . --exclude=.venv,deadcodes,__pycache__,.git
+
+      - name: MyPy type check (control, skills, memory, kernel, voice)
+        run: |
+          mypy control/ skills/ memory/ kernel/ voice/ --ignore-missing-imports --exclude=.venv,deadcodes

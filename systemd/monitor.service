@@ -5,8 +5,8 @@ Wants=pipewire.service
 
 [Service]
 Type=simple
-WorkingDirectory=%h/JARVIS OS
-ExecStart="%h/JARVIS OS/bin/jarvis-monitor" --daemon --interval 15
+WorkingDirectory=%h/.local/share/jarvis-runtime/current
+ExecStart="%h/.local/share/jarvis-runtime/current/bin/jarvis-monitor" --daemon --interval 15
 Restart=always
 RestartSec=5
 Environment=PYTHONUNBUFFERED=1

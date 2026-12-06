@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /home/gopi/.local/bin/jarvis-voice standby toggle

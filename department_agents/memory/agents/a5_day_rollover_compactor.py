@@ -509,7 +509,7 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
             f"created_at: {datetime.now().isoformat()}",
             "tags: [jarvis-memory, conversation, daily-active]",
             "---",
-            f"<!-- jarvis-oma-memory-generated:v1 -->",
+            "<!-- jarvis-oma-memory-generated:v1 -->",
             "",
             f"# {title_heading}",
             "",

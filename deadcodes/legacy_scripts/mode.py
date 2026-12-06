@@ -21,8 +21,7 @@ def get_production_root() -> Path:
 
 def get_test_root() -> Path:
     # A copied release also contains voice_layer; it is never the test workspace.
-    return Path(os.environ.get('JARVIS_TEST_ROOT', Path.home() / 'JARVIS OS')).resolve()
-
+    return Path(os.environ.get('JARVIS_TEST_ROOT', Path.home() / 'JARVIS-OS')).resolve()
 
 PRODUCTION_ROOT = get_production_root()
 TEST_ROOT = get_test_root()
@@ -31,8 +30,8 @@ DROPIN_DIR = CONFIG_ROOT / 'systemd/user/jarvis-voice.service.d'
 DROPIN = DROPIN_DIR / 'mode.conf'
 BRIDGE_DROPIN_DIR = CONFIG_ROOT / 'systemd/user/jarvis-device-bridge.service.d'
 BRIDGE_DROPIN = BRIDGE_DROPIN_DIR / 'mode.conf'
-SHARE_VOICE = PRODUCTION_ROOT.parent.parent / 'jarvis-voice'
 BIN_DIR = Path.home() / '.local/bin'
+SHARE_VOICE = PRODUCTION_ROOT.parent.parent / 'jarvis-voice'
 LOCK_FILE = PRODUCTION_ROOT.parent / 'mode.lock'
 SERVICES = ('jarvis-voice.service', 'jarvis-device-bridge.service')
 MODES = {'production': ('JARVIS-OS', PRODUCTION_ROOT), 'test': ('workspace', TEST_ROOT)}

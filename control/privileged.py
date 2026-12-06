@@ -19,7 +19,20 @@ from .security import check_package_removal, validate_package_removal, Protected
 
 log = logging.getLogger('jarvis.privileged')
 
-ASKPASS_BIN = Path(os.environ.get("JARVIS_ASKPASS_PATH", "/home/g0pi/.local/bin/jarvis-askpass"))
+def _resolve_askpass_bin() -> Path:
+    override = os.environ.get("JARVIS_ASKPASS_PATH")
+    if override:
+        return Path(override)
+    which_bin = shutil.which("jarvis-askpass")
+    if which_bin:
+        return Path(which_bin)
+    repo_candidate = Path(__file__).resolve().parents[1] / "bin" / "jarvis-askpass"
+    if repo_candidate.exists():
+        return repo_candidate
+    return Path.home() / ".local" / "bin" / "jarvis-askpass"
+
+
+ASKPASS_BIN = _resolve_askpass_bin()
 SPEAK_SOCK = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "jarvis-voice-speak.sock"
 CONTROL_SOCK = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "jarvis" / "control.sock"
 
@@ -342,12 +355,27 @@ def execute_manage_system_service(
     reason: str = ""
 ) -> dict[str, Any]:
     """Execute systemd unit management."""
-    unit = str(unit).strip()
-    action = str(action).strip().lower()
-    scope = str(scope).strip().lower()
+    if not all(isinstance(value, str) for value in (unit, action, scope)):
+        return {"ok": False, "output": "Service unit, action and scope must be strings", "code": 1}
+    unit = unit.strip()
+    action = action.strip().lower()
+    scope = scope.strip().lower()
+    if scope not in ("system", "user"):
+        return {"ok": False, "output": "Service scope must be system or user", "code": 1}
+    if action not in ("start", "stop", "restart", "reload", "enable", "disable",
+                      "mask", "unmask", "status", "logs", "is-active", "is-enabled"):
+        return {"ok": False, "output": "Unsupported service action", "code": 1}
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:@-]{0,254}", unit):
+        return {"ok": False, "output": "Invalid exact service unit name", "code": 1}
 
     if not unit.endswith(('.service', '.socket', '.timer', '.target')):
         unit = f"{unit}.service"
+    if action in ("stop", "disable", "mask") and unit in CRITICAL_SYSTEM_SERVICES:
+        return {
+            "ok": False,
+            "output": f"Refusing to {action} protected core system service: {unit}. This service is critical to system operation.",
+            "code": 1,
+        }
 
     if scope == "user":
         if action == "logs":
@@ -368,12 +396,6 @@ def execute_manage_system_service(
         return {"ok": proc.returncode == 0, "output": (proc.stdout + proc.stderr).strip(), "code": proc.returncode}
     else:
         # State-modifying actions require sudo
-        if action in ("stop", "disable", "mask") and unit in CRITICAL_SYSTEM_SERVICES:
-            return {
-                "ok": False,
-                "output": f"Refusing to {action} protected core system service: {unit}. This service is critical to system operation.",
-                "code": 1
-            }
         spk_reason = reason or f"I need administrator access to {action} {unit}."
         destructive = (action in ("stop", "disable"))
         return run_privileged_action(["systemctl", action, unit], reason=spk_reason, destructive=destructive)
@@ -445,19 +467,23 @@ def execute_general_command(
     requires_sudo: bool = False,
     reason: str = ""
 ) -> dict[str, Any]:
-    """Execute arbitrary system command with or without sudo."""
-    cmd_str = str(command).strip()
+    """Execute nonprivileged shell commands; root actions require typed tools."""
+    if not isinstance(command, str) or type(requires_sudo) is not bool:
+        return {"ok": False, "output": "Command must be a string and requires_sudo a boolean", "code": 1}
+    cmd_str = command.strip()
     if not cmd_str:
         return {"ok": False, "output": "Empty command string", "code": 1}
 
     if requires_sudo:
-        spk_reason = reason or f"I need administrator access to execute: {cmd_str[:60]}."
-        destructive = any(kw in cmd_str for kw in ("rm -r", "mkfs", "dd", "pacman -R", "reboot", "poweroff"))
-        return run_privileged_action(["bash", "-c", cmd_str], reason=spk_reason, destructive=destructive)
-    else:
-        proc = subprocess.run(["bash", "-c", cmd_str], capture_output=True, text=True, timeout=120)
         return {
-            "ok": proc.returncode == 0,
-            "output": (proc.stdout + proc.stderr).strip(),
-            "code": proc.returncode
+            "ok": False,
+            "output": "Arbitrary privileged shell commands are disabled; use typed package, service or configuration tools.",
+            "code": 1,
         }
+    proc = subprocess.run(["/usr/bin/setpriv", "--no-new-privs", "--", "bash", "-c", cmd_str],
+                          capture_output=True, text=True, timeout=120)
+    return {
+        "ok": proc.returncode == 0,
+        "output": (proc.stdout + proc.stderr).strip(),
+        "code": proc.returncode
+    }

@@ -76,6 +76,7 @@ def test_task_submit_is_blocked_when_disabled(config_file, monkeypatch, tmp_path
 def test_task_resume_and_typed_request_use_shared_config(config_file, monkeypatch):
     config_file.write_text('''tasks_enabled = true
 [control.tasks]
+provider = "responses"
 model = "synthetic-worker-model"
 ''')
     task = Mock(return_value=0)
@@ -86,6 +87,8 @@ model = "synthetic-worker-model"
     args, config = task.call_args.args
     assert args.guidance == 'continue checks' and config.dry_run
     assert config.tasks_model == 'synthetic-worker-model'
+    assert config.tasks_provider == 'responses'
+    assert not hasattr(config, 'tasks_nim_model')
     assert cli.main(['say', '--dry-run', 'open', 'a', 'terminal']) == 0
     args, config = say.call_args.args
     assert args.text == ['open', 'a', 'terminal'] and config.dry_run
@@ -107,6 +110,28 @@ vision_enabled = false
     report = json.loads(output)
     assert report['checks']['voice credential']['detail'] == 'SYNTHETIC_VOICE_KEY'
     assert not report['tasks_enabled'] and not report['vision_enabled']
+
+
+def test_doctor_uses_nim_key_without_disclosing_it(config_file, monkeypatch, capsys):
+    import json
+    from control import diagnostics
+
+    config_file.write_text('''api_key_env = "SYNTHETIC_VOICE_KEY"
+tasks_enabled = true
+vision_enabled = false
+[control.tasks]
+provider = "nim"
+''')
+    monkeypatch.setenv('SYNTHETIC_VOICE_KEY', 'synthetic-voice-key')
+    monkeypatch.setenv('NVIDIA_NIM_API_KEY', 'synthetic-nim-secret')
+    monkeypatch.setattr(diagnostics.shutil, 'which', lambda command: '/synthetic/' + command)
+    monkeypatch.setattr(diagnostics.importlib.util, 'find_spec', lambda name: object())
+
+    cli.main(['doctor', '--json'])
+    output = capsys.readouterr().out
+    assert 'synthetic-nim-secret' not in output
+    report = json.loads(output)
+    assert report['checks']['task credential'] == {'ok': True, 'detail': 'NVIDIA_NIM_API_KEY'}
 
 
 def test_browser_command_cleans_up_prepared_pid_on_success_and_error(config_file, monkeypatch, capsys):

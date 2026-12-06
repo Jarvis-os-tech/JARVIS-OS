@@ -52,7 +52,7 @@ CANONICAL_VOICE_TOOLS = frozenset({
     'list_files', 'read_file', 'search_files', 'recent_files', 'move_path', 'trash_path',
     # Web, memory, orchestration & widgets
     'internet_search', 'open_website', 'read_url', 'remember_memory', 'recall_memory',
-    'start_task', 'show_widget', 'manage_widget',
+    'start_task', 'jarvis_follow_up', 'show_widget', 'manage_widget',
     # Knowledge domains
     'yt_brain_search', 'yt_brain_get', 'yt_brain_topics', 'yt_brain_status',
 })
@@ -72,7 +72,7 @@ _ORCHESTRATION = frozenset({
     'list_task_agents', 'cancel_task_agent', 'followup_task_agent', 'start_development',
     'request_capability', 'development_status', 'list_development_jobs',
     'cancel_development', 'start_model_processing', 'model_processing_status',
-    'proactive_task', 'proactive_status',
+    'proactive_task', 'proactive_status', 'jarvis_follow_up',
 })
 _FILESYSTEM = frozenset({'write_file', 'append_file', 'edit_file', 'make_directory',
     'move_path', 'copy_path', 'trash_path', 'delete_path', 'inspect_file', 'search_file_content'})

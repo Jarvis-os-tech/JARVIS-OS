@@ -95,7 +95,7 @@ def echo_risk(config) -> str:
 def cmd_run(args, config) -> int:
     """Run the voice layer daemon."""
     import runpy
-    return runpy.run_module("voice_layer.daemon", run_name="__main__")
+    return runpy.run_module("voice.daemon", run_name="__main__")
 
 
 def cmd_listen(args, config) -> int:

@@ -1,4 +1,5 @@
 import os
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -32,8 +33,8 @@ def test_cli_status_not_running(tmp_path, monkeypatch):
     rc = main()
     assert rc == 1
 
-def test_cli_status_json_socket(tmp_path, monkeypatch):
-    """Status command connects to unix socket and receives response."""
+def test_cli_status_json_socket(tmp_path, monkeypatch, capsys):
+    """Status reads a complete JSON reply larger than one socket chunk."""
     import socket
     import threading
     sock_path = tmp_path / 'control.sock'
@@ -50,7 +51,7 @@ def test_cli_status_json_socket(tmp_path, monkeypatch):
             conn.settimeout(2.0)
             data = conn.recv(1024)
             if data == b'status --json\n':
-                conn.sendall(b'{"state": "idle", "model": "gemini-3.8-live"}\n')
+                conn.sendall((json.dumps({"state": "idle", "items": ["x" * 6000]}) + "\n").encode())
             elif data == b'listen toggle\n':
                 conn.sendall(b'{"muted": true}\n')
             conn.close()
@@ -66,6 +67,7 @@ def test_cli_status_json_socket(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, 'argv', ['jarvis-voice', 'status', '--json'])
     rc = main()
     assert rc == 0
+    assert json.loads(capsys.readouterr().out)["items"] == ["x" * 6000]
     t.join()
 
 

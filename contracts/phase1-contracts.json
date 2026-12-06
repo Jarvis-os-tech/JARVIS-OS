@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "JARVIS Phase 1 records",
+  "description": "Validated records, not execution authority. Times are Unix epoch seconds.",
+  "oneOf": [
+    {"$ref": "#/$defs/Observation"}, {"$ref": "#/$defs/KnowledgeClaim"},
+    {"$ref": "#/$defs/Task"}, {"$ref": "#/$defs/Gap"},
+    {"$ref": "#/$defs/ActionIntent"}, {"$ref": "#/$defs/ExecutionOutcome"}
+  ],
+  "$defs": {
+    "id": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[A-Za-z0-9_.:/-]+$"},
+    "text": {"type": "string", "minLength": 1, "maxLength": 8000, "pattern": "\\S"},
+    "refs": {"type": "array", "items": {"$ref": "#/$defs/id"}, "uniqueItems": true, "maxItems": 128},
+    "texts": {"type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true, "maxItems": 128},
+    "time": {"type": "number", "exclusiveMinimum": 0},
+    "expiry": {"anyOf": [{"$ref": "#/$defs/time"}, {"type": "null"}]},
+    "approval": {"anyOf": [{"$ref": "#/$defs/id"}, {"type": "null"}]},
+    "sensitivity": {"enum": ["public", "internal", "private", "secret-forbidden"]},
+    "Observation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "source", "schema_version", "scope", "observed_at", "availability", "sensitivity"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "source": {"$ref": "#/$defs/id"},
+        "schema_version": {"const": 1, "type": "integer"}, "scope": {"$ref": "#/$defs/id"},
+        "observed_at": {"$ref": "#/$defs/time"}, "expiry": {"$ref": "#/$defs/expiry"},
+        "availability": {"enum": ["available", "stale", "unavailable", "paused", "locked"]},
+        "sensitivity": {"$ref": "#/$defs/sensitivity"},
+        "evidence_refs": {"$ref": "#/$defs/refs"}, "data": {"type": "object"}
+      }
+    },
+    "KnowledgeClaim": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "claim_type", "scope", "source", "evidence_refs", "observed_at", "epistemic_status", "sensitivity", "revision", "text"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "claim_type": {"enum": ["fact", "preference", "identity", "instruction", "requirement", "decision", "goal", "constraint", "observation", "event", "entity", "procedure", "task", "project"]},
+        "scope": {"$ref": "#/$defs/id"}, "source": {"$ref": "#/$defs/id"},
+        "evidence_refs": {"$ref": "#/$defs/refs"}, "observed_at": {"$ref": "#/$defs/time"},
+        "expiry": {"$ref": "#/$defs/expiry"}, "epistemic_status": {"enum": ["verified", "supported", "inferred", "disputed", "unknown"]},
+        "sensitivity": {"$ref": "#/$defs/sensitivity"}, "revision": {"type": "integer", "minimum": 1},
+        "superseded_by": {"$ref": "#/$defs/approval"}, "text": {"$ref": "#/$defs/text"}
+      },
+      "allOf": [{"if": {"properties": {"epistemic_status": {"const": "verified"}}}, "then": {"properties": {"evidence_refs": {"minItems": 1}}}}]
+    },
+    "Task": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "user_goal", "approved_scope", "dependencies", "deadline", "budgets", "required_evidence", "acceptance_predicates"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "user_goal": {"$ref": "#/$defs/text"},
+        "approved_scope": {"$ref": "#/$defs/id"}, "dependencies": {"$ref": "#/$defs/refs"},
+        "deadline": {"$ref": "#/$defs/time"},
+        "budgets": {
+          "type": "object", "additionalProperties": false,
+          "required": ["retrieval_calls", "time_seconds", "model_calls"],
+          "properties": {
+            "retrieval_calls": {"type": "integer", "minimum": 0, "maximum": 128},
+            "time_seconds": {"type": "number", "exclusiveMinimum": 0, "maximum": 3600},
+            "model_calls": {"type": "integer", "minimum": 0, "maximum": 128}
+          }
+        },
+        "required_evidence": {"$ref": "#/$defs/refs"},
+        "acceptance_predicates": {"allOf": [{"$ref": "#/$defs/texts"}, {"minItems": 1}]}
+      }
+    },
+    "Gap": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "task_id", "claim_ids", "gap_type", "reason", "priority", "attempted_sources", "deadline", "resolution_status"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "task_id": {"$ref": "#/$defs/id"},
+        "claim_ids": {"$ref": "#/$defs/refs"}, "gap_type": {"enum": ["missing", "stale", "conflicting", "unsupported", "unavailable", "capability", "outcome_unknown", "permission"]},
+        "reason": {"$ref": "#/$defs/text"}, "priority": {"enum": ["safety-critical", "required", "optional"]},
+        "attempted_sources": {"$ref": "#/$defs/refs"}, "deadline": {"$ref": "#/$defs/time"},
+        "resolution_status": {"enum": ["open", "resolving", "resolved", "blocked"]}
+      }
+    },
+    "ActionIntent": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "task_id", "operation", "normalized_arguments", "target", "preconditions", "expected_postconditions", "recovery_limitations"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "task_id": {"$ref": "#/$defs/id"},
+        "operation": {"$ref": "#/$defs/id"}, "normalized_arguments": {"type": "object"},
+        "target": {"$ref": "#/$defs/id"}, "preconditions": {"$ref": "#/$defs/refs"},
+        "expected_postconditions": {"allOf": [{"$ref": "#/$defs/texts"}, {"minItems": 1}]},
+        "recovery_limitations": {"$ref": "#/$defs/text"},
+        "approval_ref": {"$ref": "#/$defs/approval"}, "expires_at": {"$ref": "#/$defs/expiry"}
+      }
+    },
+    "ExecutionOutcome": {
+      "type": "object", "additionalProperties": false,
+      "required": ["intent_id", "approval_ref", "receipt", "execution_state", "verification_evidence", "unresolved_uncertainties"],
+      "properties": {
+        "intent_id": {"$ref": "#/$defs/id"}, "approval_ref": {"$ref": "#/$defs/approval"},
+        "receipt": {"type": "object"}, "execution_state": {"enum": ["not_started", "dispatched", "completed", "failed", "interrupted", "unknown"]},
+        "verification_evidence": {"type": "array", "items": {"type": "object"}, "maxItems": 128},
+        "unresolved_uncertainties": {"$ref": "#/$defs/texts"}
+      }
+    }
+  }
+}
