@@ -10,7 +10,7 @@ Item {
 
   // ── JARVIS Real-Time Daemon State ───────────────────────────────────────────
   property string voiceState: "offline" // idle, connecting, listening, thinking, speaking, processing, standby, error, offline
-  property string jarvisActivity: "Connecting to JARVIS"
+  property string jarvisActivity: ""
   property bool jarvisMuted: false
   property bool jarvisStandby: false
   property string jarvisModel: ""
@@ -35,7 +35,7 @@ Item {
     running: true
     onExited: {
       root.voiceState = "offline"
-      root.jarvisActivity = "JARVIS is offline"
+      root.jarvisActivity = ""
       root.microphoneRms = 0
       root.levelAvailable = false
       reconnectTimer.restart()

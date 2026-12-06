@@ -32,8 +32,7 @@ Item {
       }
       Text {
         Layout.fillWidth: true
-        text: bridge ? bridge.jarvisActivity : "JARVIS is offline"
-        font.family: island ? island.textFamily : "sans-serif"
+        text: bridge ? bridge.jarvisActivity : ""
         font.pixelSize: island ? island.f(9) : 9
         color: island ? island.fgDim : "#94a3b8"
         elide: Text.ElideRight; textFormat: Text.PlainText

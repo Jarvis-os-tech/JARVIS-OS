@@ -99,7 +99,7 @@ Item {
           }
           Text {
             Layout.fillWidth: true
-            text: bridge ? bridge.jarvisActivity : "Waiting for JARVIS"
+            text: bridge ? bridge.jarvisActivity : ""
             textFormat: Text.PlainText; elide: Text.ElideRight
             color: "#a4b2c5"; font.family: view.family; font.pixelSize: view.font(11)
           }
