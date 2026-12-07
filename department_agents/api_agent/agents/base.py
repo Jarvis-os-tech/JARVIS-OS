@@ -1,4 +1,4 @@
-"""Base class for Internet Intelligence Department specialist agents."""
+"""Base class for API Anything Department specialist agents."""
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -22,11 +22,11 @@ class AgentContext:
     memory: SharedMemory
     permissions: PermissionManager
     dispatch: Dispatch
-    namespace: str  # e.g., "departments/internet_intelligence/discovery"
+    namespace: str  # e.g., "departments/api_anything/discovery"
 
 
 class BaseAgent(ABC):
-    """Base class for all specialist agents in the Internet Intelligence Department."""
+    """Base class for all specialist agents in the API Anything Department."""
     
     name: str
     description: str

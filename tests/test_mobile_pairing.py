@@ -3,7 +3,7 @@ import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
-from control.mobile_pairing import open_pairing_qr
+from mobile.mobile_pairing import open_pairing_qr
 from control.tools import tools_for
 from control.config import Config
 from scripts import pairing_window_state as state

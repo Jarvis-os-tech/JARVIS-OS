@@ -3075,9 +3075,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         """Return telephony without accidentally waking its background monitor."""
         requested = getattr(self, 'phone_service_requested', None)
         if activate and requested is not None:
-            requested.set()
-        if self._phone is None:
-            from connectors.phone import PhoneConnector
+            from mobile.phone import PhoneConnector
             self._phone = PhoneConnector()
         return self._phone
 

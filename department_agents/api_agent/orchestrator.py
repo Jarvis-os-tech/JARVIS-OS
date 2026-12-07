@@ -1,4 +1,4 @@
-"""Internet Intelligence Department Orchestrator — coordinates specialist agents."""
+"""API Anything Department Orchestrator — coordinates specialist agents."""
 from __future__ import annotations
 
 import asyncio
@@ -26,9 +26,9 @@ from .tasks.contracts import (
 from .tasks.scheduler import TaskScheduler
 
 
-class InternetIntelligenceOrchestrator:
+class APIAnythingOrchestrator:
     """
-    Department Orchestrator for the Internet Intelligence Department.
+    Department Orchestrator for the API Anything Department.
     
     Responsibilities:
     - Task planning and decomposition
@@ -80,8 +80,8 @@ class InternetIntelligenceOrchestrator:
         ]
         
         for role, agent_class, description in agent_configs:
-            agent_id = f"internet_intelligence_{role}"
-            namespace = f"departments/internet_intelligence/{role}"
+            agent_id = f"api_anything_{role}"
+            namespace = f"departments/api_anything/{role}"
             
             context = AgentContext(
                 adapter=self.adapter,
@@ -419,7 +419,7 @@ class InternetIntelligenceOrchestrator:
         adapter_healthy = await self.adapter.health_check()
         
         return {
-            "department": "internet_intelligence",
+            "department": "api_anything",
             "status": "healthy" if adapter_healthy else "degraded",
             "adapter": "ok" if adapter_healthy else "unavailable",
             "registry": "ok",
@@ -438,7 +438,7 @@ class APIAgentDepartment:
         self._orchestrator = None
         self._dispatch = dispatch
     
-    def set_orchestrator(self, orchestrator: InternetIntelligenceOrchestrator):
+    def set_orchestrator(self, orchestrator: APIAnythingOrchestrator):
         self._orchestrator = orchestrator
     
     @staticmethod

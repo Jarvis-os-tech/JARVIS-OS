@@ -1,4 +1,4 @@
-"""Task contracts and scheduler for the Internet Intelligence Department."""
+"""Task contracts and scheduler for the API Anything Department."""
 from .contracts import (
     Task,
     TaskResult,

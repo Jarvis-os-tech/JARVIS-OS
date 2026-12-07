@@ -1,6 +1,6 @@
-"""Internet Intelligence Department — API Agent Department for JARVIS OS."""
+"""API Anything Department — API Agent Department for JARVIS OS."""
 from .department import APIAgentDepartment
-from .orchestrator import InternetIntelligenceOrchestrator
+from .orchestrator import APIAnythingOrchestrator
 from .agents import (
     DiscoveryAgent,
     LearningAgent,
@@ -28,7 +28,7 @@ __all__ = [
     # Department interface (backward compatible)
     "APIAgentDepartment",
     # New orchestrator
-    "InternetIntelligenceOrchestrator",
+    "APIAnythingOrchestrator",
     # Specialist agents
     "DiscoveryAgent",
     "LearningAgent",

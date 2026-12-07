@@ -1296,9 +1296,9 @@ SYSTEM_QUERIES["os"] = _os_report
 
 TOOL_SCHEMAS.append(SYSTEM_CONTROL_SCHEMA)
 TOOL_SCHEMAS.append(SYSTEM_CONTROL_EXTENSION_SCHEMA)
-from .phone_control import SCHEMA as PHONE_CONTROL_SCHEMA
+from mobile.phone_control import SCHEMA as PHONE_CONTROL_SCHEMA
 TOOL_SCHEMAS.append(PHONE_CONTROL_SCHEMA)
-from .mobile_pairing import SCHEMA as PHONE_PAIR_SCHEMA
+from mobile.mobile_pairing import SCHEMA as PHONE_PAIR_SCHEMA
 TOOL_SCHEMAS.append(PHONE_PAIR_SCHEMA)
 
 SYSTEM_UPDATE_SCHEMA = {
@@ -2082,14 +2082,14 @@ class Executor:
         self.vision = VisionClient(config, session=True)
 
     def _tool_phone_pair(self):
-        from .mobile_pairing import open_pairing_qr
+        from mobile.mobile_pairing import open_pairing_qr
         try:
             return Result(True, open_pairing_qr())
         except (RuntimeError, OSError, subprocess.TimeoutExpired):
             return Result(False, 'Phone pairing QR unavailable. Check desktop Gemini configuration and QR image support.')
 
     def _validate_phone_control(self, action, **args):
-        from .phone_control import PhoneController
+        from mobile.phone_control import PhoneController
         try:
             PhoneController.validate(action, **args)
         except (ValueError, TypeError) as error:
@@ -2097,7 +2097,7 @@ class Executor:
         return None
 
     def _tool_phone_control(self, action, **args):
-        from .phone_control import PhoneController
+        from mobile.phone_control import PhoneController
         try:
             result = PhoneController().execute(action, **args)
             return Result(True, json.dumps(result, ensure_ascii=False))

@@ -1,4 +1,4 @@
-"""Task and result contracts for the Internet Intelligence Department."""
+"""Task and result contracts for the API Anything Department."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field, asdict

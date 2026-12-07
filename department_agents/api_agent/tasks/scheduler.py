@@ -1,4 +1,4 @@
-"""Persistent task scheduler for the Internet Intelligence Department."""
+"""Persistent task scheduler for the API Anything Department."""
 from __future__ import annotations
 
 import asyncio

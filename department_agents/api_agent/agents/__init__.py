@@ -1,4 +1,4 @@
-"""Internet Intelligence Department — Specialist Agents."""
+"""API Anything Department — Specialist Agents."""
 from .discovery import DiscoveryAgent
 from .learning import LearningAgent
 from .execution import ExecutionAgent

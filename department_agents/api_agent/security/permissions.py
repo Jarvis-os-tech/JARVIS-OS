@@ -1,4 +1,4 @@
-"""Permission enforcement for the Internet Intelligence Department."""
+"""Permission enforcement for the API Anything Department."""
 from __future__ import annotations
 
 import re
@@ -60,7 +60,7 @@ class PermissionRule:
 
 class PermissionManager:
     """
-    Enforces security policies for the Internet Intelligence Department.
+    Enforces security policies for the API Anything Department.
     
     Implements:
     - Least-privilege execution

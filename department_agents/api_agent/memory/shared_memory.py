@@ -137,14 +137,14 @@ class MemoryManager:
             permissions={"**": AccessLevel.FULL}
         ))
         
-        # Internet Intelligence Department Orchestrator
+        # API Anything Department Orchestrator
         self.register_identity(AgentIdentity(
-            agent_id="internet_intelligence_orchestrator",
+            agent_id="api_anything_orchestrator",
             agent_type="department_orchestrator",
-            department="internet_intelligence",
+            department="api_anything",
             role="orchestrator",
             permissions={
-                "departments/internet_intelligence/**": AccessLevel.FULL,
+                "departments/api_anything/**": AccessLevel.FULL,
                 "departments/**": AccessLevel.READ,
                 "prime_orchestrator/**": AccessLevel.READ,
             }
@@ -153,13 +153,13 @@ class MemoryManager:
         # Specialist agents
         for role in ["discovery", "learning", "execution", "verification", "maintenance", "monitoring"]:
             self.register_identity(AgentIdentity(
-                agent_id=f"internet_intelligence_{role}",
+                agent_id=f"api_anything_{role}",
                 agent_type="specialist",
-                department="internet_intelligence",
+                department="api_anything",
                 role=role,
                 permissions={
-                    f"departments/internet_intelligence/{role}/**": AccessLevel.FULL,
-                    f"departments/internet_intelligence/**": AccessLevel.READ,
+                    f"departments/api_anything/{role}/**": AccessLevel.FULL,
+                    f"departments/api_anything/**": AccessLevel.READ,
                     "prime_orchestrator/**": AccessLevel.READ,
                 }
             ))
@@ -375,7 +375,7 @@ class SharedMemory:
     Convenience wrapper for a specific agent's memory namespace.
     
     Usage:
-        memory = SharedMemory(manager, "my_agent_id", "departments/internet_intelligence/discovery")
+        memory = SharedMemory(manager, "my_agent_id", "departments/api_anything/discovery")
         await memory.write("key", {"data": "value"})
         value = await memory.read("key")
     """

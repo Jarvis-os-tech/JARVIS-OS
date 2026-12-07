@@ -6,7 +6,7 @@ import time
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from connectors.phone import PhoneConnector, PhoneError, clean_phone_number
+from mobile.phone import PhoneConnector, PhoneError, clean_phone_number
 from skills import DesktopSkills
 
 

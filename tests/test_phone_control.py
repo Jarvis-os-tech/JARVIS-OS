@@ -3,7 +3,7 @@ import subprocess
 
 import pytest
 
-from control.phone_control import PhoneController, save_link, launcher_components
+from mobile.phone_control import PhoneController, save_link, launcher_components
 from control.tools import Executor, tools_for
 from control.config import Config
 

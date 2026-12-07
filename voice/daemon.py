@@ -173,7 +173,7 @@ def build_instruction(tools: list | None = None, *, desktop_context: str = '') -
             'Do not perform discovery for an already attached everyday control.\n'
         )
     if 'phone_control' in active_tools:
-        from control.phone_control import ROUTING
+        from mobile.phone_control import ROUTING
         inst += ROUTING
     if 'camera_view' in active_tools:
         from control.vision import ROUTING
