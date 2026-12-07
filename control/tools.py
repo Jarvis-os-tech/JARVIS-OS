@@ -48,7 +48,8 @@ READ_ONLY_TOOLS = {"hypr_query", "read_screen", "omarchy_help", "system_query",
                    "reach_search", "reach_transcript", "reach_read", "reach_status",
                    "memory_recall", "memory_status",
                    "confirm_system_action", "cancel_system_action",
-                   "show_widget", "manage_widget", "capture_vision_widget"}
+                   "show_widget", "manage_widget", "capture_vision_widget",
+                   "framework_list", "framework_schema"}
 
 # Hyprland dispatchers that spawn processes. They bypass allow_shell unless
 # we reject them here.
@@ -1175,6 +1176,46 @@ TOOL_SCHEMAS.extend([
 ])
 
 
+# Framework tool schemas
+FRAMEWORK_TOOL_SCHEMAS = [
+    {
+        "name": "framework_execute",
+        "description": (
+            "Execute a jarvis_framework plugin tool. Tools are organized by capability: "
+            "audio, bluetooth, files, network, packages, power, window. "
+            "All executions go through JARVIS policy (tiers SAFE/ELEVATED/DANGEROUS/FORBIDDEN). "
+            "Use framework_list to see available tools."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "tool": {"type": "string", "description": "Tool name in format 'capability.tool_name', e.g., 'audio.volume_set', 'files.list', 'network.wifi_connect'"},
+                "args": {"type": "object", "description": "Tool arguments as JSON object"},
+            },
+            "required": ["tool", "args"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "framework_list",
+        "description": "List all available framework tools with their capabilities and policy tiers.",
+        "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "framework_schema",
+        "description": "Get JSON schema for a specific framework tool.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "tool": {"type": "string", "description": "Tool name in format 'capability.tool_name'"},
+            },
+            "required": ["tool"],
+            "additionalProperties": False,
+        },
+    },
+]
+
+TOOL_SCHEMAS.extend(FRAMEWORK_TOOL_SCHEMAS)
 # What "ask the machine about itself" is allowed to run. Fixed argv, no shell,
 # nothing that writes: this is a reference table, not a command builder, so a
 # misheard sentence cannot steer it anywhere. Anything not installed is skipped
@@ -2102,6 +2143,36 @@ class Executor:
 
     def _tool_task_resume(self, task_id, guidance=""):
         return self._task_call("resume", task_id=task_id, guidance=guidance)
+
+    # -- framework bridge ----------------------------------------------------
+    def _framework_bridge(self):
+        if not hasattr(self, "_framework_bridge_instance"):
+            from .framework_bridge import FrameworkBridge
+            self._framework_bridge_instance = FrameworkBridge(self.config)
+        return self._framework_bridge_instance
+
+    def _tool_framework_execute(self, tool: str, args: dict):
+        import asyncio
+        bridge = self._framework_bridge()
+        return asyncio.run(bridge.execute(tool, args, dry_run=self.config.dry_run))
+
+    def _tool_framework_list(self):
+        bridge = self._framework_bridge()
+        import asyncio
+        asyncio.run(bridge.initialize())
+        tools = bridge.list_tools()
+        import json
+        return Result(True, json.dumps(tools, indent=2))
+
+    def _tool_framework_schema(self, tool: str):
+        bridge = self._framework_bridge()
+        import asyncio
+        asyncio.run(bridge.initialize())
+        schema = bridge.get_tool_schema(tool)
+        if not schema:
+            return Result(False, f"Tool not found: {tool}")
+        import json
+        return Result(True, json.dumps(schema, indent=2))
 
     # -- dispatch -----------------------------------------------------------
     def parallel_key(self, name: str, args: dict) -> tuple[str, str] | None:

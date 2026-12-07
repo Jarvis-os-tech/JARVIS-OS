@@ -18,11 +18,16 @@ def open_url(url: str) -> bool:
         if not executable:
             continue
         try:
-            subprocess.Popen(
+            process = subprocess.Popen(
                 [executable, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 env=env, start_new_session=True,
             )
-            return True
+            try:
+                if process.wait(timeout=2) == 0:
+                    return True
+            except subprocess.TimeoutExpired:
+                # Some browsers stay attached for the lifetime of their window.
+                return True
         except OSError:
             continue
     try:

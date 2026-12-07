@@ -19,6 +19,13 @@ from .tools import (
     TOOL_SCHEMAS,
     tools_for,
 )
+from .framework_bridge import (
+    FrameworkBridge,
+    FRAMEWORK_TOOLS_SCHEMA,
+    _framework_execute,
+    _framework_list,
+    _framework_schema,
+)
 from .keys import normalise_key, normalise_mods
 from .discovery import TOPICS, lookup
 omarchy_help = lookup
@@ -114,4 +121,9 @@ __all__ = [
     "redact_text",
     "background_google_grounding",
     "format_grounding_result",
+    "FrameworkBridge",
+    "FRAMEWORK_TOOLS_SCHEMA",
+    "_framework_execute",
+    "_framework_list",
+    "_framework_schema",
 ]

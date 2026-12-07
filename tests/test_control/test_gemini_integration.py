@@ -38,7 +38,9 @@ def test_gemini_tool_declarations_and_instruction():
     assert "show_widget" in names
     assert "manage_widget" in names
     assert "capture_vision_widget" in names
-
+    assert "framework_execute" in names
+    assert "framework_list" in names
+    assert "framework_schema" in names
     # Instruction should reflect all attached tools
     inst = build_instruction(gemini_tools)
     assert f"CURRENT ATTACHED OS TOOLS ({len(names)} available)" in inst

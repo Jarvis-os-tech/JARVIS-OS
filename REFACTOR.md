@@ -182,22 +182,120 @@ Per `docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md` lines 413-415:
 
 ---
 
-## 10. Restoration Instructions
+## 11. Framework Integration (`jarvis_framework` + `jarvis_plugins`)
 
-```bash
-# Restore individual files
-cp deadcodes/root_status_files/AUDIT_SUMMARY.txt .
+**Restored from `deadcodes/empty_dirs/` and fully integrated into JARVIS control system.**
 
-# Restore directories
-cp -r deadcodes/empty_dirs/jarvis_framework .
-cp -r deadcodes/empty_dirs/jarvis_plugins .
-cp -r deadcodes/empty_dirs/.jarvis-learning .
-cp -r deadcodes/empty_dirs/.jarvis-orchestration .
+### Architecture
 
-# Restore legacy scripts
-cp deadcodes/legacy_scripts/ctl.py scripts/
-cp deadcodes/legacy_scripts/mode.py scripts/
-# etc.
+| Layer | Component | Role |
+|-------|-----------|------|
+| **Plugin Framework** | `jarvis_framework/` | Auto-registering async tools with capability gating |
+| **API Bindings** | `jarvis_framework/apis/` | 10 system APIs (audio, bluetooth, files, hyprland, input, network, notifications, packages, power) |
+| **Concrete Tools** | `jarvis_plugins/` | 7 plugin modules exposing 103 tools |
+
+### Integration Points
+
+1. **`control/framework_bridge.py`** — Bridge between framework dispatcher and JARVIS Policy
+   - `FrameworkBridge` class: initializes dispatcher, applies policy checks before execution
+   - High-level capability mapping: `audio`, `bluetooth`, `files`, `network`, `packages`, `power`, `hyprland`
+   - Tool tier mapping: 80 tools mapped to SAFE/ELEVATED/DANGEROUS/FORBIDDEN
+
+2. **`control/__init__.py`** — Exports framework tools to Gemini
+   - `FRAMEWORK_TOOLS_SCHEMA` added to `to_gemini_tools()` output
+   - Three model-callable tools: `framework_execute`, `framework_list`, `framework_schema`
+
+3. **`control/tools.py` (Executor)** — Execution entry points
+   - `_tool_framework_execute`, `_tool_framework_list`, `_tool_framework_schema`
+   - Framework tools go through `Policy.check()` like all other tools
+   - Added to `READ_ONLY_TOOLS`: `framework_list`, `framework_schema`
+
+4. **`control/cli.py`** — CLI command
+   - `cmd_framework(args, config)` with subcommands: `list`, `schema`, `execute`
+
+5. **`control/__main__.py`** — Alternative CLI entry
+   - `framework` command with `list`, `schema`, `execute` subcommands
+
+### Available Capabilities & Tools (103 total)
+
+| Capability | Tools | Example Tools |
+|------------|-------|---------------|
+| `audio` | 13 | `audio.sinks`, `audio.volume_set`, `audio.mute_toggle`, `audio.bluetooth_profile` |
+| `bluetooth` | 16 | `bluetooth.devices`, `bluetooth.pair`, `bluetooth.connect`, `bluetooth.profile` |
+| `files` | 15 | `files.list`, `files.read`, `files.write`, `files.find`, `files.grep`, `files.trash_*` |
+| `network` | 15 | `network.devices`, `network.wifi_scan`, `network.wifi_connect`, `network.vpn_connect` |
+| `packages` | 16 | `packages.installed`, `packages.search`, `packages.install`, `packages.upgrade` |
+| `power` | 11 | `power.suspend`, `power.battery`, `power.brightness_set`, `power.thermal` |
+| `hyprland` | 10 | `window.list`, `window.focus`, `workspace.switch`, `window.toggle_floating` |
+
+### Policy Integration
+
+Each tool capability maps to a policy tier (in `CAPABILITY_TIER`):
+```python
+CAPABILITY_TIER = {
+    "files.read": 0,      # SAFE
+    "audio.volume_set": 1, # ELEVATED
+    "files.delete": 2,     # DANGEROUS
+    "power.reboot": 3,     # FORBIDDEN
+    ...
+}
 ```
 
-See `deadcodes/DEADCODES_INDEX.md` for complete index.
+Before execution: `Policy.check()` validates against deny patterns, confirm patterns, and tier rules.
+
+### CLI Usage
+
+```bash
+# List all framework tools
+jarvis-control framework list
+
+# Get schema for a tool
+jarvis-control framework schema audio.volume_set
+
+# Execute a tool (with policy check)
+jarvis-control framework execute audio.volume_set device_id=5 volume=0.5
+jarvis-control framework execute network.wifi_connect '{"ssid": "MyWiFi", "password": "secret"}'
+
+# Via main jarvis CLI
+jarvis task submit spec.json  # works through planner
+```
+
+### Test Status
+
+| Suite | Tests | Status |
+|-------|-------|--------|
+| `tests/test_control/` | 302 | ✅ Pass (1 skipped) |
+| `tests/test_skills/` | 441 | ✅ Pass |
+| `tests/test_memory/` | 207 | ✅ Pass |
+| **Total core** | **950** | **✅ All pass** |
+
+---
+
+## 12. Summary of All Changes
+
+| # | Area | Action |
+|---|------|--------|
+| 1 | Dead code | Archived 43+ files to `deadcodes/` with full index |
+| 2 | NIM provider | Removed entirely (experimental, not production) |
+| 3 | README.md | Rewritten: factual, accurate counts, current status only |
+| 4 | GitHub workflows | Simplified CI (2 jobs), validation-only self-heal, updated templates |
+| 5 | Framework | Restored from archive, fully integrated with Policy, exposed to model |
+| 6 | Tests | All core suites pass (950 tests, 137 subtests) |
+
+### Verified Working Commands
+
+```bash
+jarvis doctor                           # System health ✓
+jarvis task list                        # Providers status ✓
+jarvis say "open a terminal"            # Desktop actuation ✓
+jarvis-voice --check                    # Voice deps PASS ✓
+jarvis-control framework list           # 103 tools ✓
+jarvis-control framework execute audio.sinks  # Policy-gated ✓
+.venv/bin/python -m pytest tests/test_control/ tests/test_skills/ tests/test_memory/ -q  # 950 pass ✓
+```
+
+### Current Phase
+
+**Phase 6: Approved system administration** — **OPEN, NOT PASSED**
+
+Per `docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md` lines 413-415.

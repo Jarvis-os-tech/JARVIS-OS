@@ -77,6 +77,15 @@ def main(argv: list[str] | None = None) -> int:
     browser.add_argument('--max-steps', type=int, default=8)
     browser.add_argument('--expected-heading', default='', help='Verify completion against this page heading')
 
+    # framework
+    framework = subparsers.add_parser('framework', help='jarvis_framework plugin tools')
+    fw_actions = framework.add_subparsers(dest='framework_action', required=True)
+    fw_actions.add_parser('list', help='list all available framework tools')
+    schema = fw_actions.add_parser('schema', help='get JSON schema for a framework tool')
+    schema.add_argument('tool')
+    execute = fw_actions.add_parser('execute', help='execute a framework tool')
+    execute.add_argument('tool')
+    execute.add_argument('args', nargs='*', help='JSON arguments or key=value pairs')
     args = parser.parse_args(argv)
     try:
         voice_config = load()
@@ -198,7 +207,46 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         except (GuiControlError, ValueError, RuntimeError, OSError, TimeoutError) as error:
             print(f'Browser: {error}', file=sys.stderr)
-            return 1
+    elif args.command == 'framework':
+        from .framework_bridge import FrameworkBridge
+        import asyncio
+        bridge = FrameworkBridge(config)
+        asyncio.run(bridge.initialize())
+        action = args.framework_action
+        if action == 'list':
+            tools = bridge.list_tools()
+            print(json.dumps(tools, indent=2))
+            return 0
+        if action == 'schema':
+            schema = bridge.get_tool_schema(args.tool)
+            if not schema:
+                print(f'Tool not found: {args.tool}', file=sys.stderr)
+                return 1
+            print(json.dumps(schema, indent=2))
+            return 0
+        if action == 'execute':
+            import json as _json
+            parsed_args = {}
+            for arg in args.args:
+                if '=' in arg:
+                    k, v = arg.split('=', 1)
+                    try:
+                        parsed_args[k] = _json.loads(v)
+                    except _json.JSONDecodeError:
+                        parsed_args[k] = v
+                else:
+                    try:
+                        parsed_args.update(_json.loads(arg))
+                    except _json.JSONDecodeError:
+                        print(f'Invalid args format: {arg}', file=sys.stderr)
+                        return 1
+            result = asyncio.run(bridge.execute(args.tool, parsed_args, dry_run=config.dry_run))
+            if result.ok:
+                print(result.output)
+            else:
+                print(f'error: {result.output}', file=sys.stderr)
+            return 0 if result.ok else 1
+        return 1
 
     parser.print_help()
     return 0

@@ -139,6 +139,50 @@ def cmd_task(args, config) -> int:
     except (ValueError, TypeError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
         print(f"task error: {exc}", file=sys.stderr)
         return 1
+    return 1
+
+
+def cmd_framework(args, config) -> int:
+    from .framework_bridge import FrameworkBridge
+    import asyncio
+    bridge = FrameworkBridge(config)
+    asyncio.run(bridge.initialize())
+    action = args.framework_action
+    if action == "list":
+        tools = bridge.list_tools()
+        print(json.dumps(tools, indent=2))
+        return 0
+    if action == "schema":
+        schema = bridge.get_tool_schema(args.tool)
+        if not schema:
+            print(f"Tool not found: {args.tool}", file=sys.stderr)
+            return 1
+        print(json.dumps(schema, indent=2))
+        return 0
+    if action == "execute":
+        import json as _json
+        # Parse args as JSON or key=value pairs
+        parsed_args = {}
+        for arg in args.args:
+            if "=" in arg:
+                k, v = arg.split("=", 1)
+                try:
+                    parsed_args[k] = _json.loads(v)
+                except _json.JSONDecodeError:
+                    parsed_args[k] = v
+            else:
+                try:
+                    parsed_args.update(_json.loads(arg))
+                except _json.JSONDecodeError:
+                    print(f"Invalid args format: {arg}", file=sys.stderr)
+                    return 1
+        result = asyncio.run(bridge.execute(args.tool, parsed_args, dry_run=config.dry_run))
+        if result.ok:
+            print(result.output)
+        else:
+            print(f"error: {result.output}", file=sys.stderr)
+        return 0 if result.ok else 1
+    return 1
 
 
 def cmd_status(args, config) -> int:
@@ -405,12 +449,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--offset", type=int, default=0)
     p.set_defaults(func=cmd_map)
 
-    p = sub.add_parser("log", help="what it heard and did")
-    p.add_argument("-n", "--lines", type=int, default=40)
-    p.add_argument("-f", "--follow", action="store_true")
-    p.set_defaults(func=cmd_log)
+    p = sub.add_parser("framework", help="jarvis_framework plugin tools")
+    commands = p.add_subparsers(dest="framework_action", required=True)
+    command = commands.add_parser("list", help="list all available framework tools")
+    command.set_defaults(func=cmd_framework)
+    command = commands.add_parser("schema", help="get JSON schema for a framework tool")
+    command.add_argument("tool")
+    command.set_defaults(func=cmd_framework)
+    command = commands.add_parser("execute", help="execute a framework tool")
+    command.add_argument("tool")
+    command.add_argument("args", nargs="*", help="JSON arguments or key=value pairs")
+    command.set_defaults(func=cmd_framework)
+    p.set_defaults(func=cmd_framework)
 
-    return parser
+    p = sub.add_parser("log", help="what it heard and did")
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -68,7 +68,7 @@ async def toggle_floating(address: str) -> str:
 
 
 @tool(
-    name="window.toggle_fullscreen",
+    name="window.fullscreen",
     description="Toggle fullscreen",
     capabilities=frozenset({"hyprland"}),
 )

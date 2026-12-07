@@ -1,6 +1,4 @@
-"""
-Network API bindings - NetworkManager via nmcli and DBus.
-"""
+"""Network API bindings - NetworkManager via nmcli and DBus."""
 
 from __future__ import annotations
 import asyncio
@@ -52,7 +50,8 @@ class NetworkManager:
         return stdout.decode().strip()
 
     async def _run_json(self, *args: str) -> Any:
-        output = await self._run(*args, "--terse", "--mode", "tabular", "--fields", "all")
+        # Use tabular output with headers for parsing
+        output = await self._run(*args, "--mode", "tabular", "--fields", "all")
         return self._parse_tabular(output)
 
     def _parse_tabular(self, output: str) -> list[dict]:
@@ -67,15 +66,34 @@ class NetworkManager:
                 result.append(dict(zip(headers, values)))
         return result
 
+    async def _run_show(self, *args: str) -> list[dict]:
+        """Run nmcli device show and parse key:value output."""
+        output = await self._run("device", "show", *args)
+        result = []
+        current = {}
+        for line in output.strip().split("\n"):
+            line = line.strip()
+            if not line:
+                if current:
+                    result.append(current)
+                    current = {}
+                continue
+            if ":" in line:
+                key, val = line.split(":", 1)
+                current[key.strip()] = val.strip()
+        if current:
+            result.append(current)
+        return result
+
     # --- Device management ---
     async def get_devices(self) -> list[NetworkDevice]:
-        data = await self._run_json("device")
+        data = await self._run_show()
         return [
             NetworkDevice(
-                name=d.get("DEVICE", ""),
-                type=d.get("TYPE", ""),
-                state=d.get("STATE", ""),
-                connection=d.get("CONNECTION") or None,
+                name=d.get("GENERAL.DEVICE", ""),
+                type=d.get("GENERAL.TYPE", ""),
+                state=d.get("GENERAL.STATE", ""),
+                connection=d.get("GENERAL.CONNECTION") or None,
                 ip4_address=d.get("IP4.ADDRESS[1]") or None,
                 ip6_address=d.get("IP6.ADDRESS[1]") or None,
             )
@@ -96,30 +114,47 @@ class NetworkManager:
         return await self._run("device", "reapply", device)
 
     # --- WiFi ---
-    async def wifi_rescan(self, device: str | None = None) -> str:
-        args = ["device", "wifi", "rescan"]
-        if device:
-            args.extend(["ifname", device])
-        return await self._run(*args)
-
     async def list_wifi(self, device: str | None = None) -> list[WifiNetwork]:
-        args = ["device", "wifi", "list"]
+        # Use terse output for reliable parsing: IN-USE:BSSID:SSID:MODE:CHAN:RATE:SIGNAL:SECURITY
+        args = ["-t", "-f", "IN-USE,BSSID,SSID,MODE,CHAN,RATE,SIGNAL,SECURITY", "device", "wifi", "list"]
         if device:
             args.extend(["ifname", device])
-        data = await self._run_json(*args)
-        return [
-            WifiNetwork(
-                ssid=d.get("SSID", ""),
-                bssid=d.get("BSSID", ""),
-                signal=int(d.get("SIGNAL", "0")),
-                security=d.get("SECURITY", ""),
-                frequency=int(d.get("FREQ", "0")),
-                active=d.get("IN-USE", "") == "*",
-                in_use=d.get("IN-USE", "") == "*",
-            )
-            for d in data
-            if d.get("SSID")
-        ]
+        output = await self._run(*args)
+        return self._parse_wifi_list_terse(output)
+
+    def _parse_wifi_list_terse(self, output: str) -> list[WifiNetwork]:
+        """Parse nmcli terse output (colon-separated, no header)."""
+        # First unescape the colons in MAC addresses
+        unescaped = output.replace(r"\:", "|COLON|").replace(":", "\x00").replace("|COLON|", ":")
+        lines = unescaped.strip().split("\n")
+        if not lines:
+            return []
+        networks = []
+        for line in lines:
+            if not line.strip():
+                continue
+            parts = line.split("\x00")
+            if len(parts) < 8:
+                continue
+            in_use = parts[0] == "*"
+            bssid = parts[1]
+            ssid = parts[2]
+            # parts[3] = MODE, parts[4] = CHAN, parts[5] = RATE, parts[6] = SIGNAL, parts[7] = SECURITY
+            try:
+                signal = int(parts[6]) if parts[6].isdigit() else 0
+            except (ValueError, IndexError):
+                signal = 0
+            security = parts[7] if len(parts) > 7 else ""
+            networks.append(WifiNetwork(
+                ssid=ssid,
+                bssid=bssid,
+                signal=signal,
+                security=security,
+                frequency=0,
+                active=in_use,
+                in_use=in_use,
+            ))
+        return networks
 
     async def connect_wifi(self, ssid: str, password: str | None = None, device: str | None = None) -> str:
         args = ["device", "wifi", "connect", ssid]

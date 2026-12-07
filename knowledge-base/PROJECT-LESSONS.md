@@ -795,3 +795,24 @@ Sources: an authenticated `GET https://integrate.api.nvidia.com/v1/models` repor
 The available Bolt NIM model accepted tool calls and wrote the isolated test file, but two five-call bounded attempts repeated successful checks or writes without invoking `finish`; both tasks correctly remained blocked, with the artifact preserved. A single synthetic Mistral Large 4 tool request returned a valid `finish` call. Use that available model as the NIM worker default and keep the shared worker's artifact/check verification authoritative rather than treating tool capability or file presence as completion. The user-service manager already held the NIM key; no secret was copied into a repository or runtime config file.
 
 Sources: the isolated task record under `/tmp/jarvis-nim-live-MILAWWiA/tasks/`, the authenticated NIM model catalog, NVIDIA's [Mistral tool-call schema](https://docs.api.nvidia.com/nim/reference/mistralai-mistral-large-4-1t-a52b-infer), `control/task_worker.py`, and `control/config.py`. The capture-learning skill was unavailable in this session; this sourced lesson was appended directly.
+
+
+## 2026-12-06 — Google OAuth configuration names and launch receipts
+
+The checkout stored Google client credentials as `OAUTH_CLIENT_ID` and `OAUTH_CLIENT_SECRET`, while the native connector reads `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. The installed release had neither pair. Mapped the existing Google credentials into owner-only connector stores in the checkout and active release without exposing values. Starting a browser subprocess alone also incorrectly reported success when its launcher exited with failure; the shared launcher now checks immediate exit status and tries the desktop fallback. Two regression tests failed before the fix; 61 connector tests and five subtests passed afterward. Browser consent and account authorization remain pending; launch acceptance does not prove a visible page or successful connection.
+
+Sources: `connectors/credentials.py`, `connectors/google_workspace.py`, `connectors/browser.py`, `tests/test_connectors/test_browser.py`, and presence-only checks of the checkout and installed release credentials. The capture-learning skill was unavailable; this sourced lesson was appended directly.
+
+
+## 2026-12-06 — Live integration setup must distinguish credentials from authorization
+
+Google consent saved tokens in the installed runtime; bounded Gmail profile, Calendar list, Tasks list and Drive metadata requests all succeeded, and native GitHub status succeeded through existing CLI authentication. Enabled the existing API Agent service and verified its health, installed CLI Anything Hub 0.4.1 in its configured isolated environment, and installed Composio 0.35.1 in the runtime virtual environment; pip check reported no broken requirements. The supplied Composio key was placed in owner-only connector stores, but its connected-accounts request returned HTTP 401. A configured key is not proof of valid authentication. Agent Reach remains unavailable; the OS speaker service also has a missing executable (203/EXEC), so universal readiness is not claimed.
+
+Sources: installed runtime connector checks, `systemctl --user` service state, `config/integration-requirements.txt`, Composio SDK connected-accounts request, and runtime `pip check`. The capture-learning skill was unavailable; appended directly without credential values.
+
+
+## 2026-12-06 — Diagnose apparent understanding failures across the live turn lifecycle
+
+Read-only diagnosis found the active voice service in standby. The journal after 20:30 local time contained six response timeout messages, four provider inactivity disconnects, eleven microphone-verification warnings and no resumed-session markers or user/assistant transcript lines. The runtime timeout path clears the resume handle; disconnect cleanup clears the unfinished user/assistant buffers, while memory context can restore bounded saved conversation on reconnect. This is partial continuity, not proof that all memory is lost. Earlier tool failures used nonexistent project paths and missing app targets, followed by circuit breakers. Runtime daemon, task and skill files differ from checkout, so source fixes cannot be assumed active. Microphone warnings alone do not prove inaudible speech: the health check requires an active jarvis-voice stream, while the observed stream was tagged jarvis-standby. No settings, code, service state or microphone behavior was changed in this diagnostic pass.
+
+Sources: `jarvis-voice status`, bounded `journalctl --user -u jarvis-voice`, `voice/daemon.py`, `voice/microphone.py`, `memory/skills.py`, `memory/bridge.py`, PipeWire source inventory and byte comparisons with the installed release. The capture-learning skill was unavailable; appended directly.

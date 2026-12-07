@@ -1,4 +1,4 @@
-"""Service-bounded agents for the API Agent department."""
+"""Service-bounded agents for the API Agent department (legacy)."""
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 

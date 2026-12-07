@@ -1027,6 +1027,11 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         from department_agents.cli_agent import CLIAgentDepartment
         if CLIAgentDepartment.handles(name, arguments):
             return await CLIAgentDepartment(self._execute_validated).execute(name, arguments)
+        
+        from department_agents.api_agent import APIAgentDepartment
+        if APIAgentDepartment.handles(name, arguments):
+            return await APIAgentDepartment(self._execute_validated).execute(name, arguments)
+        
         return await self._execute_validated(name, arguments)
 
     async def _execute_validated(self, name, arguments):

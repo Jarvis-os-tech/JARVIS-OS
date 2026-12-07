@@ -1,18 +1,12 @@
 """Route API Agent tools through existing validated skill dispatchers."""
 from .agents import AGENTS, AGENT_BY_TOOL, Dispatch
+from .orchestrator import APIAgentDepartment as NewAPIAgentDepartment
 
 
-class APIAgentDepartment:
-    @staticmethod
-    def handles(tool: str, arguments: dict) -> bool:
-        return tool in AGENT_BY_TOOL
+# Re-export the new department class as the main one
+APIAgentDepartment = NewAPIAgentDepartment
 
-    def __init__(self, dispatch: Dispatch):
-        self.agents = AGENTS
-        self._dispatch = dispatch
+# Keep old AGENTS, AGENT_BY_TOOL, AGENT_NAMES for backward compatibility
+from .agents import AGENTS, AGENT_BY_TOOL, AGENT_NAMES
 
-    async def execute(self, tool: str, arguments: dict) -> dict:
-        agent = AGENT_BY_TOOL.get(tool)
-        if agent is None or not self.handles(tool, arguments):
-            raise ValueError(f"API Agent department does not own tool: {tool}")
-        return await agent.execute(tool, arguments, self._dispatch)
+__all__ = ["APIAgentDepartment", "AGENTS", "AGENT_BY_TOOL", "AGENT_NAMES", "Dispatch"]
