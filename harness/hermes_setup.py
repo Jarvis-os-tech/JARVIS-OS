@@ -11,7 +11,7 @@ import json
 import os
 import shutil
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 HISTORY = (
@@ -158,7 +158,7 @@ def apply(home, repo, python, *, reset_history=False):
     memory = load_voice().memory
     database = (Path(memory.path).expanduser() if memory.path else get_config_dir()) / 'knowledge.db'
     updated, disabled = configured(current, repo, python, database)
-    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
+    stamp = datetime.now(UTC).strftime('%Y%m%dT%H%M%S%fZ')
     backup = home / 'backups' / ('jarvis-fresh-' + stamp)
     backup.mkdir(parents=True, mode=0o700)
     backup.chmod(0o700)

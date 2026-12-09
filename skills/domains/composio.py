@@ -54,7 +54,7 @@ class ComposioDomain:
     async def _adapter_search_tools(self, query: str, user_id: str = 'local-user'):
         return await composio.dispatch('composio_search_tools', {'query': query, 'user_id': user_id})
 
-    async def _adapter_execute_tool(self, tool_slug: str, arguments: dict = None, user_id: str = 'local-user'):
+    async def _adapter_execute_tool(self, tool_slug: str, arguments: dict | None = None, user_id: str = 'local-user'):
         return await composio.dispatch('composio_execute_tool', {
             'tool_slug': tool_slug,
             'arguments': arguments or {},
@@ -69,7 +69,7 @@ class ComposioDomain:
             'user_id': user_id,
         })
 
-    async def _adapter_execute_platform_action(self, platform: str, action: str, arguments: dict = None, user_id: str = 'local-user'):
+    async def _adapter_execute_platform_action(self, platform: str, action: str, arguments: dict | None = None, user_id: str = 'local-user'):
         return await composio.dispatch('execute_platform_action', {
             'platform': platform,
             'action': action,

@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import subprocess
-from typing import Dict, Tuple
 
 ALLOWED_ACTIONS = frozenset({
     "start", "stop", "restart", "reload", "enable", "disable",

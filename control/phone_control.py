@@ -87,7 +87,7 @@ def save_link(target, serial, model, path=LINK_FILE):
 
 def launcher_components(output):
     """Android prints indented components below Activity #N / priority headers."""
-    return re.findall(r'^[ \t]*([A-Za-z0-9_.]+/[A-Za-z0-9_.$]+)[ \t]*$', output, re.M)
+    return re.findall(r'^[ \t]*([A-Za-z0-9_.]+/[A-Za-z0-9_.$]+)[ \t]*$', output, re.MULTILINE)
 
 
 class PhoneController:
@@ -179,7 +179,7 @@ class PhoneController:
             return self._native(tool, args)
         if action == 'status':
             battery = self._shell('dumpsys', 'battery')
-            level = re.search(r'^\s*level:\s*(\d+)', battery, re.M)
+            level = re.search(r'^\s*level:\s*(\d+)', battery, re.MULTILINE)
             result.update(connected=True, battery_percent=int(level[1]) if level else None,
                           display=self._shell('wm', 'size'))
             result['lock_screen_showing'] = 'mDreamingLockscreen=true' in self._shell('dumpsys', 'window')

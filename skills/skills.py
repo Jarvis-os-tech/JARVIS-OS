@@ -2631,7 +2631,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         return {'status': 'focused' if verified else 'unverified', 'verified': verified,
                 'window': window, 'reason': reason,
                 'evidence': {'source': 'hyprctl activewindow',
-                             'observed_at': dt.datetime.now(dt.timezone.utc).isoformat()}}
+                             'observed_at': dt.datetime.now(dt.UTC).isoformat()}}
 
     async def _adapter_list_workspaces(self):
         """List active desktop workspaces, their window count, and focused workspace."""

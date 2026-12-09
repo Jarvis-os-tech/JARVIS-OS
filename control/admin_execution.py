@@ -11,7 +11,7 @@ import os
 import sqlite3
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 
 class AdminExecutionBlocked(Exception):
@@ -31,7 +31,7 @@ class AdminExecutionJournal:
     - corrupted/unwritable ledger fails closed (never silently disables journaling)
     """
 
-    def __init__(self, path: Optional[Path] = None):
+    def __init__(self, path: Path | None = None):
         if path is None:
             state_dir = Path(os.environ.get("XDG_STATE_HOME", f"{Path.home()}/.local/state")) / "jarvis"
             path = state_dir / "admin-execution.sqlite3"
@@ -72,12 +72,12 @@ class AdminExecutionJournal:
         conn.execute("PRAGMA foreign_keys = ON")
         return conn
 
-    def _canonical_fingerprint(self, argv: List[str]) -> str:
+    def _canonical_fingerprint(self, argv: list[str]) -> str:
         """Stable hash of canonical argv (executable basename + args)."""
         canonical = [Path(argv[0]).name] + argv[1:]
         return hashlib.sha256(json.dumps(canonical, sort_keys=True).encode()).hexdigest()
 
-    def _filter_sensitive_argv(self, argv: List[str]) -> List[str]:
+    def _filter_sensitive_argv(self, argv: list[str]) -> list[str]:
         """Filter potential secrets from argv for storage."""
         filtered = []
         skip_next = False
@@ -95,7 +95,7 @@ class AdminExecutionJournal:
                 filtered.append(arg)
         return filtered
 
-    def begin(self, argv: List[str]) -> Tuple[str, str]:
+    def begin(self, argv: list[str]) -> tuple[str, str]:
         """Reserve execution globally. Returns (execution_id, fingerprint).
 
         Raises AdminExecutionBlocked if another running/unknown execution exists.
@@ -136,7 +136,7 @@ class AdminExecutionJournal:
         finally:
             conn.close()
 
-    def finish(self, execution_id: str, state: str, returncode: Optional[int] = None) -> None:
+    def finish(self, execution_id: str, state: str, returncode: int | None = None) -> None:
         """Move execution to final state. Only 'returned' or 'unknown' accepted."""
         if state not in ("returned", "unknown"):
             raise ValueError(f"Invalid terminal state: {state}. Must be 'returned' or 'unknown'")
@@ -168,7 +168,7 @@ class AdminExecutionJournal:
         finally:
             conn.close()
 
-    def get_state(self, execution_id: str) -> Optional[Dict[str, Any]]:
+    def get_state(self, execution_id: str) -> dict[str, Any] | None:
         conn = self._connect()
         try:
             row = conn.execute(
@@ -190,7 +190,7 @@ class AdminExecutionJournal:
         finally:
             conn.close()
 
-    def get_blocking(self) -> Optional[Dict[str, Any]]:
+    def get_blocking(self) -> dict[str, Any] | None:
         """Return the running/unknown execution blocking new commands, if any."""
         conn = self._connect()
         try:
@@ -213,7 +213,7 @@ class AdminExecutionJournal:
         finally:
             conn.close()
 
-    def list_recent(self, limit: int = 50) -> List[Dict[str, Any]]:
+    def list_recent(self, limit: int = 50) -> list[dict[str, Any]]:
         conn = self._connect()
         try:
             rows = conn.execute(

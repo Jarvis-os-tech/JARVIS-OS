@@ -9,7 +9,7 @@ import asyncio
 import logging
 import re
 import subprocess
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from dbus_fast import BusType, Variant
 from dbus_fast.aio import MessageBus
@@ -24,7 +24,7 @@ DBUS_OM_IFACE = "org.freedesktop.DBus.ObjectManager"
 DBUS_PROPS_IFACE = "org.freedesktop.DBus.Properties"
 
 
-def _run_cli(cmd: List[str], timeout: float = 10.0) -> Tuple[int, str, str]:
+def _run_cli(cmd: list[str], timeout: float = 10.0) -> tuple[int, str, str]:
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
         return res.returncode, res.stdout.strip(), res.stderr.strip()
@@ -35,7 +35,7 @@ def _run_cli(cmd: List[str], timeout: float = 10.0) -> Tuple[int, str, str]:
 class BluetoothController:
     """Reactive BlueZ Bluetooth controller with verified state checks."""
 
-    def __init__(self, bus: Optional[MessageBus] = None):
+    def __init__(self, bus: MessageBus | None = None):
         self._bus = bus
         self._owns_bus = False
 
@@ -51,7 +51,7 @@ class BluetoothController:
             self._bus = None
             self._owns_bus = False
 
-    async def _get_adapter_path(self) -> Optional[str]:
+    async def _get_adapter_path(self) -> str | None:
         """Return the default adapter object path (e.g. /org/bluez/hci0)."""
         bus = await self._ensure_bus()
         intro = await bus.introspect(BLUEZ_BUS_NAME, "/")
@@ -63,7 +63,7 @@ class BluetoothController:
                 return path
         return None
 
-    async def get_status(self) -> Dict[str, Any]:
+    async def get_status(self) -> dict[str, Any]:
         """Return overall Bluetooth state and list of known devices."""
         try:
             bus = await self._ensure_bus()
@@ -72,8 +72,8 @@ class BluetoothController:
             om = root_obj.get_interface(DBUS_OM_IFACE)
             objects = await om.call_get_managed_objects()
 
-            adapter_info: Optional[Dict[str, Any]] = None
-            devices: List[Dict[str, Any]] = []
+            adapter_info: dict[str, Any] | None = None
+            devices: list[dict[str, Any]] = []
 
             for path, ifaces in objects.items():
                 if BLUEZ_ADAPTER_IFACE in ifaces:
@@ -116,7 +116,7 @@ class BluetoothController:
             log.warning("DBus get_status failed (%s), falling back to CLI", err)
             return self._cli_status()
 
-    def _cli_status(self) -> Dict[str, Any]:
+    def _cli_status(self) -> dict[str, Any]:
         """Fallback Bluetooth status via bluetoothctl."""
         code, out, _ = _run_cli(["bluetoothctl", "show"])
         if code != 0:
@@ -153,7 +153,7 @@ class BluetoothController:
             "devices": devices,
         }
 
-    async def set_power(self, powered: bool) -> Dict[str, Any]:
+    async def set_power(self, powered: bool) -> dict[str, Any]:
         """Power on or off the Bluetooth adapter with verification."""
         try:
             adapter_path = await self._get_adapter_path()
@@ -187,7 +187,7 @@ class BluetoothController:
                 return {"ok": True, "powered": powered, "message": f"Bluetooth {'powered on' if powered else 'powered off'}."}
             return {"ok": False, "error": e or out or "Failed toggling Bluetooth power"}
 
-    async def scan_devices(self, timeout: float = 6.0) -> List[Dict[str, Any]]:
+    async def scan_devices(self, timeout: float = 6.0) -> list[dict[str, Any]]:
         """Scan for nearby Bluetooth devices for a bounded duration."""
         # Ensure adapter is powered
         status = await self.get_status()
@@ -210,14 +210,14 @@ class BluetoothController:
         finally:
             try:
                 await adapter.call_stop_discovery()
-            except Exception as e:
+            except Exception:
                 pass
 
         # Return updated device list
         new_status = await self.get_status()
         return new_status.get("devices", [])
 
-    async def _resolve_device_path(self, target: str) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+    async def _resolve_device_path(self, target: str) -> tuple[str | None, dict[str, Any] | None]:
         """Find a device path by MAC address or fuzzy name match."""
         status = await self.get_status()
         devices = status.get("devices", [])
@@ -240,7 +240,7 @@ class BluetoothController:
 
         return None, None
 
-    async def connect_device(self, target: str) -> Dict[str, Any]:
+    async def connect_device(self, target: str) -> dict[str, Any]:
         """Connect to a Bluetooth device by name or MAC address with verification."""
         path, dev = await self._resolve_device_path(target)
         if not path or not dev:
@@ -286,7 +286,7 @@ class BluetoothController:
 
         return {"ok": False, "error": err or out or f"Failed connecting to '{dev_name}'"}
 
-    async def disconnect_device(self, target: str) -> Dict[str, Any]:
+    async def disconnect_device(self, target: str) -> dict[str, Any]:
         """Disconnect a Bluetooth device by name or MAC address with verification."""
         path, dev = await self._resolve_device_path(target)
         if not path or not dev:
@@ -324,7 +324,7 @@ class BluetoothController:
 
         return {"ok": False, "error": f"Could not disconnect '{dev_name}'"}
 
-    async def pair_device(self, target: str) -> Dict[str, Any]:
+    async def pair_device(self, target: str) -> dict[str, Any]:
         """Pair with a device."""
         path, dev = await self._resolve_device_path(target)
         addr = dev.get("address") if dev else target
@@ -335,7 +335,7 @@ class BluetoothController:
             return {"ok": True, "message": f"Successfully paired and trusted '{target}'."}
         return {"ok": False, "error": err or out or f"Pairing failed for '{target}'"}
 
-    async def remove_device(self, target: str) -> Dict[str, Any]:
+    async def remove_device(self, target: str) -> dict[str, Any]:
         """Remove/unpair a Bluetooth device."""
         path, dev = await self._resolve_device_path(target)
         addr = dev.get("address") if dev else target
@@ -344,7 +344,7 @@ class BluetoothController:
             return {"ok": True, "message": f"Removed Bluetooth device '{target}'."}
         return {"ok": False, "error": err or out or f"Failed removing '{target}'"}
 
-    async def route_audio(self, target: str) -> Dict[str, Any]:
+    async def route_audio(self, target: str) -> dict[str, Any]:
         """Switch PipeWire default audio sink to the connected Bluetooth device."""
         status = await self.get_status()
         _, dev = await self._resolve_device_path(target)

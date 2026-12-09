@@ -6,7 +6,7 @@ device/player identifiers. No optional backend is treated as a working backend.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 import json
 import re
 import shutil
@@ -51,7 +51,7 @@ async def _run(*args: str) -> tuple[int, str, str]:
 
 def _result(status: str, source: str, **data: Any) -> dict[str, Any]:
     return {"status": status, "source": source,
-            "observed_at": datetime.now(timezone.utc).isoformat(), **data}
+            "observed_at": datetime.now(UTC).isoformat(), **data}
 
 
 async def _audio(category: str, action: str, target: str | None) -> dict[str, Any]:

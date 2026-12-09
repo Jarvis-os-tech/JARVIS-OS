@@ -11,7 +11,7 @@ import os
 import re
 import shutil
 import subprocess
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from dbus_fast import BusType, Variant
 from dbus_fast.aio import MessageBus
@@ -53,7 +53,7 @@ NM_DEVICE_TYPE_WIFI = 2
 NM_DEVICE_TYPE_ETHERNET = 1
 
 
-def _run_cli(cmd: List[str], timeout: float = 10.0) -> Tuple[int, str, str]:
+def _run_cli(cmd: list[str], timeout: float = 10.0) -> tuple[int, str, str]:
     """Execute command safely without shell expansion."""
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
@@ -65,7 +65,7 @@ def _run_cli(cmd: List[str], timeout: float = 10.0) -> Tuple[int, str, str]:
 class NetworkController:
     """Reactive NetworkManager controller using native DBus with verified state checks."""
 
-    def __init__(self, bus: Optional[MessageBus] = None):
+    def __init__(self, bus: MessageBus | None = None):
         self._bus = bus
         self._owns_bus = False
 
@@ -81,7 +81,7 @@ class NetworkController:
             self._bus = None
             self._owns_bus = False
 
-    async def get_status(self) -> Dict[str, Any]:
+    async def get_status(self) -> dict[str, Any]:
         """Return comprehensive verified network status."""
         try:
             bus = await self._ensure_bus()
@@ -97,7 +97,7 @@ class NetworkController:
             conn_str = NM_CONNECTIVITY_MAP.get(raw_conn, "unknown")
             is_connected = raw_state in (50, 60, 70)
 
-            wifi_info: Optional[Dict[str, Any]] = None
+            wifi_info: dict[str, Any] | None = None
             devices = await nm_obj.get_interface(NM_IFACE).call_get_all_devices()
 
             for dev_path in devices:
@@ -150,7 +150,7 @@ class NetworkController:
             log.warning("DBus get_status failed (%s), falling back to CLI", err)
             return self._cli_status()
 
-    def _get_local_ips(self) -> List[str]:
+    def _get_local_ips(self) -> list[str]:
         code, out, _ = _run_cli(["ip", "-br", "-4", "addr", "show", "scope", "global"])
         if code != 0:
             return []
@@ -161,7 +161,7 @@ class NetworkController:
                 ips.append(parts[2].split("/")[0])
         return ips
 
-    def _cli_status(self) -> Dict[str, Any]:
+    def _cli_status(self) -> dict[str, Any]:
         """Fallback status via nmcli."""
         code, out, _ = _run_cli(["nmcli", "-t", "-f", "STATE,CONNECTIVITY,WIFI", "general", "status"])
         if code != 0:
@@ -196,7 +196,7 @@ class NetworkController:
             "wifi": wifi_info,
         }
 
-    async def scan_wifi(self, rescan: bool = True) -> List[Dict[str, Any]]:
+    async def scan_wifi(self, rescan: bool = True) -> list[dict[str, Any]]:
         """Scan for available WiFi networks and return sorted unique access points."""
         try:
             bus = await self._ensure_bus()
@@ -227,7 +227,7 @@ class NetworkController:
                     log.debug("RequestScan skipped or rate-limited: %s", e)
 
             aps = await wifi_iface.call_get_access_points()
-            results_by_ssid: Dict[str, Dict[str, Any]] = {}
+            results_by_ssid: dict[str, dict[str, Any]] = {}
 
             for ap_path in aps:
                 try:
@@ -270,12 +270,12 @@ class NetworkController:
             log.warning("DBus scan_wifi failed (%s), falling back to nmcli", err)
             return self._cli_scan()
 
-    def _cli_scan(self) -> List[Dict[str, Any]]:
+    def _cli_scan(self) -> list[dict[str, Any]]:
         """Fallback WiFi scan via nmcli."""
         code, out, _ = _run_cli(["nmcli", "-t", "-f", "SSID,SIGNAL,FREQ,SECURITY", "dev", "wifi", "list", "--rescan", "yes"])
         if code != 0:
             return []
-        results: Dict[str, Dict[str, Any]] = {}
+        results: dict[str, dict[str, Any]] = {}
         for line in out.splitlines():
             parts = line.split(":")
             if len(parts) >= 4 and parts[0]:
@@ -294,7 +294,7 @@ class NetworkController:
                     }
         return sorted(results.values(), key=lambda x: x["signal_percent"], reverse=True)
 
-    async def connect_wifi(self, ssid: str, password: Optional[str] = None) -> Dict[str, Any]:
+    async def connect_wifi(self, ssid: str, password: str | None = None) -> dict[str, Any]:
         """Connect to specified WiFi network with verification."""
         if not ssid or not ssid.strip():
             return {"ok": False, "error": "SSID cannot be empty"}
@@ -324,7 +324,7 @@ class NetworkController:
             return {"ok": False, "error": err or out or f"Failed connecting to '{target_ssid}'"}
         return {"ok": False, "error": f"Connected to network, but active SSID shows '{connected_ssid}'"}
 
-    async def disconnect_wifi(self) -> Dict[str, Any]:
+    async def disconnect_wifi(self) -> dict[str, Any]:
         """Disconnect active WiFi interface."""
         status = await self.get_status()
         wifi = status.get("wifi")
@@ -342,7 +342,7 @@ class NetworkController:
             return {"ok": True, "message": f"Disconnected WiFi on interface {iface}."}
         return {"ok": False, "error": err or "WiFi failed to disconnect"}
 
-    async def forget_wifi(self, ssid: str) -> Dict[str, Any]:
+    async def forget_wifi(self, ssid: str) -> dict[str, Any]:
         """Remove saved WiFi connection profile."""
         if not ssid or not ssid.strip():
             return {"ok": False, "error": "SSID cannot be empty"}
@@ -351,7 +351,7 @@ class NetworkController:
             return {"ok": True, "message": f"Removed saved connection for '{ssid.strip()}'."}
         return {"ok": False, "error": err or f"No saved connection found for '{ssid.strip()}'"}
 
-    async def list_saved_wifi(self) -> List[Dict[str, Any]]:
+    async def list_saved_wifi(self) -> list[dict[str, Any]]:
         """List all saved WiFi connection profiles."""
         code, out, _ = _run_cli(["nmcli", "-t", "-f", "NAME,UUID,TYPE,TIMESTAMP", "connection", "show"])
         if code != 0:
@@ -368,7 +368,7 @@ class NetworkController:
                 })
         return saved
 
-    async def list_vpns(self) -> List[Dict[str, Any]]:
+    async def list_vpns(self) -> list[dict[str, Any]]:
         """List configured VPN and WireGuard connections."""
         code, out, _ = _run_cli(["nmcli", "-t", "-f", "NAME,UUID,TYPE,DEVICE", "connection", "show"])
         if code != 0:
@@ -386,7 +386,7 @@ class NetworkController:
                 })
         return vpns
 
-    async def connect_vpn(self, name: str) -> Dict[str, Any]:
+    async def connect_vpn(self, name: str) -> dict[str, Any]:
         """Activate named VPN profile."""
         if not name or not name.strip():
             return {"ok": False, "error": "VPN name cannot be empty"}
@@ -396,7 +396,7 @@ class NetworkController:
             return {"ok": True, "message": f"VPN '{target}' activated successfully."}
         return {"ok": False, "error": err or out or f"Failed activating VPN '{target}'"}
 
-    async def disconnect_vpn(self, name: str) -> Dict[str, Any]:
+    async def disconnect_vpn(self, name: str) -> dict[str, Any]:
         """Deactivate named VPN profile."""
         if not name or not name.strip():
             return {"ok": False, "error": "VPN name cannot be empty"}

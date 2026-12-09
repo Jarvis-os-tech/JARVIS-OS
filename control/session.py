@@ -13,7 +13,7 @@ import os
 import re
 import socket
 import threading
-from typing import Callable
+from collections.abc import Callable
 
 from .config import RUNTIME_DIR, SOCKET_PATH, dir_is_private
 
@@ -107,7 +107,7 @@ class ControlServer:
         while not self._stop.is_set():
             try:
                 conn, _ = server.accept()
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except OSError:
                 break

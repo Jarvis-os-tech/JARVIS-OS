@@ -14,6 +14,7 @@ import os
 import signal
 import socket
 import time
+from typing import Any
 
 from .constants import (
     EVENT_DEVICE_DISPLAY_CHANGED,
@@ -44,7 +45,7 @@ from kernel.awareness import write_snapshot, source_health
 log = logging.getLogger("jarvis.bridge.service")
 
 
-def speak_alert(text: str, priority: str = "normal", dedup_key: Optional[str] = None) -> None:
+def speak_alert(text: str, priority: str = "normal", dedup_key: str | None = None) -> None:
     """Non-blocking dispatch to JARVIS voice speak socket."""
     if not text or not SPEAK_SOCKET_PATH.exists():
         return
@@ -65,7 +66,7 @@ def speak_alert(text: str, priority: str = "normal", dedup_key: Optional[str] = 
             s.sendall(payload.encode("utf-8"))
             try:
                 _ = s.recv(1024)
-            except socket.timeout:
+            except TimeoutError:
                 pass
     except Exception as err:
         log.debug("Speech socket delivery failed: %s", err)
@@ -80,7 +81,7 @@ class BridgeService:
         self.journal_streamer = JournalStreamer(on_event=self._on_bridge_event)
         self.fs_watcher = FsWatcher(on_event=self._on_bridge_event)
         self._running = False
-        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._loop: asyncio.AbstractEventLoop | None = None
         self._events = deque(maxlen=10)
         self._heartbeat_task = None
 
@@ -163,7 +164,7 @@ class BridgeService:
 
         log.info("JARVIS OS Bridge stopped cleanly")
 
-    def _on_bridge_event(self, event_name: str, payload: Dict[str, Any]) -> None:
+    def _on_bridge_event(self, event_name: str, payload: dict[str, Any]) -> None:
         """Handle incoming hardware/OS events and publish local awareness."""
         log.info("Bridge event: %s -> %s", event_name, payload)
         if event_name in {

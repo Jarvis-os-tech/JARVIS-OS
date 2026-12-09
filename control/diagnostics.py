@@ -19,7 +19,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 # Terminal formatting
 _RESET = "\033[0m"
@@ -64,15 +64,15 @@ def check_and_fix_dead_sockets(fix: bool = True) -> tuple[list[dict[str, Any]], 
 
     try:
         candidates.update(Path(f"/run/user/{uid}/jarvis").glob("*.sock"))
-    except Exception as e:
+    except Exception:
         pass
     try:
         candidates.update(Path(f"/run/user/{uid}").glob("*jarvis*.sock"))
-    except Exception as e:
+    except Exception:
         pass
     try:
         candidates.update(Path("/tmp").glob("*jarvis*.sock"))
-    except Exception as e:
+    except Exception:
         pass
 
     for sock in candidates:
@@ -103,7 +103,7 @@ def check_and_fix_dead_sockets(fix: bool = True) -> tuple[list[dict[str, Any]], 
             finally:
                 try:
                     s.close()
-                except Exception as e:
+                except Exception:
                     pass
 
             if is_dead:
@@ -114,7 +114,7 @@ def check_and_fix_dead_sockets(fix: bool = True) -> tuple[list[dict[str, Any]], 
                         repairs.append(f"Removed dead UNIX socket: {sock}")
                     except OSError as exc:
                         repairs.append(f"Failed to remove socket {sock}: {exc}")
-        except Exception as e:
+        except Exception:
             continue
 
     return issues, repairs
@@ -134,16 +134,16 @@ def check_and_fix_stale_locks(project_root: Path, fix: bool = True) -> tuple[lis
         candidates.update(Path("/tmp").glob("*jarvis*.lock"))
         candidates.update(Path("/tmp").glob("*voice*.lock"))
         candidates.update(Path("/tmp").glob("*jarvis*.pid"))
-    except Exception as e:
+    except Exception:
         pass
     try:
         candidates.update(Path(f"/run/user/{uid}/jarvis").glob("*.lock"))
-    except Exception as e:
+    except Exception:
         pass
     try:
         candidates.update((project_root / ".jarvis-learning").glob("**/*.lock"))
         candidates.update((project_root / ".jarvis-orchestration").glob("**/*.lock"))
-    except Exception as e:
+    except Exception:
         pass
 
     now = time.time()
@@ -157,7 +157,7 @@ def check_and_fix_stale_locks(project_root: Path, fix: bool = True) -> tuple[lis
             content = ""
             try:
                 content = path.read_text(encoding="utf-8").strip()
-            except Exception as e:
+            except Exception:
                 pass
 
             pid = None
@@ -175,7 +175,7 @@ def check_and_fix_stale_locks(project_root: Path, fix: bool = True) -> tuple[lis
                     # If lock file modified more than 15 minutes ago and not locked
                     if now - st.st_mtime > 900:
                         stale = True
-                except Exception as e:
+                except Exception:
                     pass
 
             if stale:
@@ -186,7 +186,7 @@ def check_and_fix_stale_locks(project_root: Path, fix: bool = True) -> tuple[lis
                         repairs.append(f"Removed stale lock file: {path}")
                     except OSError as exc:
                         repairs.append(f"Failed to remove lock {path}: {exc}")
-        except Exception as e:
+        except Exception:
             continue
 
     return issues, repairs
@@ -210,7 +210,7 @@ def check_and_fix_audio(fix: bool = True) -> tuple[list[dict[str, Any]], list[st
                     if fix:
                         subprocess.run(["systemctl", "--user", "restart", service], capture_output=True, timeout=5)
                         repairs.append(f"Restarted audio service: {service}")
-            except Exception as e:
+            except Exception:
                 pass
 
     # 2. pactl mute and source checks
@@ -223,7 +223,7 @@ def check_and_fix_audio(fix: bool = True) -> tuple[list[dict[str, Any]], list[st
                 if fix:
                     subprocess.run(["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "0"], capture_output=True, timeout=3)
                     repairs.append("Unmuted default microphone input (@DEFAULT_SOURCE@)")
-        except Exception as e:
+        except Exception:
             pass
 
         # Check sink mute
@@ -234,7 +234,7 @@ def check_and_fix_audio(fix: bool = True) -> tuple[list[dict[str, Any]], list[st
                 if fix:
                     subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "0"], capture_output=True, timeout=3)
                     repairs.append("Unmuted default speaker output (@DEFAULT_SINK@)")
-        except Exception as e:
+        except Exception:
             pass
 
         # Check default source loopback
@@ -257,7 +257,7 @@ def check_and_fix_audio(fix: bool = True) -> tuple[list[dict[str, Any]], list[st
                                 subprocess.run(["pactl", "set-default-source", s_name], capture_output=True, timeout=3)
                                 repairs.append(f"Switched default audio source from loopback to hardware input: {s_name}")
                                 break
-        except Exception as e:
+        except Exception:
             pass
 
     return issues, repairs
@@ -265,8 +265,8 @@ def check_and_fix_audio(fix: bool = True) -> tuple[list[dict[str, Any]], list[st
 
 def check_and_fix_failed_units(fix: bool = True) -> tuple[list[dict[str, Any]], list[str]]:
     """Clear transient failed systemd user units and restart down core services."""
-    issues = []
-    repairs = []
+    issues: list[dict[str, Any]] = []
+    repairs: list[str] = []
 
     if not shutil.which("systemctl"):
         return issues, repairs
@@ -285,7 +285,7 @@ def check_and_fix_failed_units(fix: bool = True) -> tuple[list[dict[str, Any]], 
             if fix:
                 subprocess.run(["systemctl", "--user", "reset-failed"], capture_output=True, timeout=5)
                 repairs.append(f"Reset transient failed systemd units ({len(failed_lines)} unit(s))")
-    except Exception as e:
+    except Exception:
         pass
 
     # Core JARVIS services health
@@ -315,7 +315,7 @@ def check_and_fix_failed_units(fix: bool = True) -> tuple[list[dict[str, Any]], 
                     if fix:
                         subprocess.run(["systemctl", "--user", "restart", service], capture_output=True, timeout=5)
                         repairs.append(f"Restarted core service: {service}")
-        except Exception as e:
+        except Exception:
             pass
 
     return issues, repairs
@@ -327,8 +327,8 @@ def check_and_fix_failed_units(fix: bool = True) -> tuple[list[dict[str, Any]], 
 
 def check_and_fix_systemd_services(project_root: Path, fix: bool = True) -> tuple[list[dict[str, Any]], list[str]]:
     """Synchronize unit files and ensure core services are enabled for boot startup."""
-    issues = []
-    repairs = []
+    issues: list[dict[str, Any]] = []
+    repairs: list[str] = []
 
     if not shutil.which("systemctl"):
         return issues, repairs
@@ -348,7 +348,7 @@ def check_and_fix_systemd_services(project_root: Path, fix: bool = True) -> tupl
                     if fix:
                         shutil.copy2(src_file, dest_file)
                         units_synced += 1
-            except Exception as e:
+            except Exception:
                 pass
 
         for src_file in systemd_src.glob("*.timer"):
@@ -359,14 +359,14 @@ def check_and_fix_systemd_services(project_root: Path, fix: bool = True) -> tupl
                     if fix:
                         shutil.copy2(src_file, dest_file)
                         units_synced += 1
-            except Exception as e:
+            except Exception:
                 pass
 
     if fix and units_synced > 0:
         try:
             subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True, timeout=5)
             repairs.append(f"Synchronized and reloaded {units_synced} systemd unit file(s)")
-        except Exception as e:
+        except Exception:
             pass
 
     # 2. Enable core services and timers so they start on system boot
@@ -392,7 +392,7 @@ def check_and_fix_systemd_services(project_root: Path, fix: bool = True) -> tupl
                 if fix:
                     subprocess.run(["systemctl", "--user", "enable", s], capture_output=True, timeout=5)
                     repairs.append(f"Enabled systemd service for boot auto-start: {s}")
-        except Exception as e:
+        except Exception:
             pass
 
     return issues, repairs
@@ -415,7 +415,7 @@ def check_and_fix_permissions_and_bins(project_root: Path, fix: bool = True) -> 
                         if fix:
                             item.chmod(st.st_mode | 0o755)
                             repairs.append(f"Made executable: bin/{item.name}")
-            except Exception as e:
+            except Exception:
                 pass
 
     # 2. Executable bit on scripts/*.sh and scripts/*.py
@@ -431,7 +431,7 @@ def check_and_fix_permissions_and_bins(project_root: Path, fix: bool = True) -> 
                             if fix:
                                 item.chmod(st.st_mode | 0o755)
                                 repairs.append(f"Made executable: scripts/{item.name}")
-                except Exception as e:
+                except Exception:
                     pass
 
     # 3. Symlinks in ~/.local/bin/
@@ -450,7 +450,7 @@ def check_and_fix_permissions_and_bins(project_root: Path, fix: bool = True) -> 
                             link.unlink(missing_ok=True)
                             link.symlink_to(target)
                             repairs.append(f"Restored symlink: ~/.local/bin/{cli_name} -> {target}")
-                except Exception as e:
+                except Exception:
                     pass
 
     return issues, repairs
@@ -474,7 +474,7 @@ def check_and_fix_secrets_and_env(project_root: Path, fix: bool = True) -> tuple
                 if fix:
                     os.chmod(repo_env, 0o600)
                     repairs.append(f"Secured .env permissions to 0600: {repo_env}")
-        except Exception as e:
+        except Exception:
             pass
 
     # 2. Synchronize to ~/.config/jarvis-voice/.env if missing
@@ -498,7 +498,7 @@ def check_and_fix_secrets_and_env(project_root: Path, fix: bool = True) -> tuple
                 if fix:
                     os.chmod(cfg_env, 0o600)
                     repairs.append(f"Secured .env permissions to 0600: {cfg_env}")
-        except Exception as e:
+        except Exception:
             pass
 
     # 3. Load missing environment variables into os.environ
@@ -513,7 +513,7 @@ def check_and_fix_secrets_and_env(project_root: Path, fix: bool = True) -> tuple
                     v = v.strip().strip("'\"")
                     if k and k not in os.environ and v:
                         os.environ[k] = v
-        except Exception as e:
+        except Exception:
             pass
 
     return issues, repairs
@@ -559,7 +559,7 @@ def check_and_fix_databases(project_root: Path, fix: bool = True) -> tuple[list[
                         is_corrupt = True
                 finally:
                     conn.close()
-            except Exception as e:
+            except Exception:
                 is_corrupt = True
 
             if is_corrupt:
@@ -573,9 +573,9 @@ def check_and_fix_databases(project_root: Path, fix: bool = True) -> tuple[list[
                     finally:
                         conn.close()
                     repairs.append(f"Flushed WAL journal & vacuumed database: {db_path.name}")
-                except Exception as e:
+                except Exception:
                     pass
-        except Exception as e:
+        except Exception:
             continue
 
     return issues, repairs
@@ -616,7 +616,7 @@ def check_and_fix_state_directories(project_root: Path, fix: bool = True) -> tup
                     if fix:
                         os.chmod(d, 0o700)
                         repairs.append(f"Secured directory permissions (0700): {d}")
-        except Exception as e:
+        except Exception:
             continue
 
     return issues, repairs
@@ -750,7 +750,7 @@ def report(voice, control, fix: bool = False, temp_only: bool = False, long_only
     if standby_enabled:
         try:
             wakeword_ok = importlib.util.find_spec("openwakeword") is not None
-        except Exception as e:
+        except Exception:
             wakeword_ok = False
         check("openwakeword", wakeword_ok, "Offline Hey Jarvis wake-word runtime")
 

@@ -139,7 +139,7 @@ async def _run_command(*args: str, timeout: float = 3.0) -> tuple[int, str, str]
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
         return proc.returncode, stdout.decode("utf-8", errors="replace").strip(), stderr.decode("utf-8", errors="replace").strip()
-    except (OSError, asyncio.TimeoutError) as exc:
+    except (OSError, TimeoutError) as exc:
         return 1, "", str(exc)
 
 

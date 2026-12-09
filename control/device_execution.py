@@ -69,7 +69,7 @@ class SharedToolExecutor:
                 result['error'] = outcome.detail or outcome.status
         except asyncio.CancelledError:
             raise
-        except Exception as e:
+        except Exception:
             result = {'status': 'unknown', 'device': 'pc', 'ok': False, 'completed': False,
                       'error': 'Execution did not return a result; inspect effects. Action will not be replayed.'}
         if not self.closed:

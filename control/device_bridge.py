@@ -128,7 +128,7 @@ class DeviceBridge:
                     status, result = 200, await self.forward({**payload, 'command': command})
                 else:
                     status, result = 404, {'error': 'Unknown device endpoint'}
-        except (ConnectionError, FileNotFoundError, asyncio.TimeoutError) as e:
+        except (TimeoutError, ConnectionError, FileNotFoundError) as e:
             print(f"DeviceBridge connection error: {type(e).__name__}: {e}", flush=True)
             status, result = 503, {'error': 'PC executor unavailable or execution result unknown. Do not replay with a new request ID.'}
         except (ValueError, UnicodeError, asyncio.IncompleteReadError, asyncio.LimitOverrunError) as e:

@@ -6,16 +6,20 @@ from __future__ import annotations
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import shlex
 import shutil
 import socket
 import subprocess
 import time
+from pathlib import Path
 from typing import Any
 
-from .security import check_package_removal, validate_package_removal, ProtectedPackageError
+from .security import (
+    ProtectedPackageError,
+    check_package_removal,
+    validate_package_removal,
+)
 
 log = logging.getLogger('jarvis.privileged')
 
@@ -133,7 +137,7 @@ def run_privileged_action(
         try:
             from kernel.desktop_session import recover_desktop_environment
             env.update(recover_desktop_environment(env))
-        except Exception as e:
+        except Exception:
             pass
         if ASKPASS_BIN.exists():
             env["SUDO_ASKPASS"] = str(ASKPASS_BIN)
@@ -308,7 +312,7 @@ def execute_manage_packages(
             try:
                 from kernel.desktop_session import recover_desktop_environment
                 env_yay.update(recover_desktop_environment(env_yay))
-            except Exception as e:
+            except Exception:
                 pass
             if ASKPASS_BIN.exists():
                 env_yay["SUDO_ASKPASS"] = str(ASKPASS_BIN)
@@ -440,7 +444,7 @@ def execute_modify_system_config(
             if append and target_path.exists():
                 try:
                     tmp.write(target_path.read_text(encoding="utf-8", errors="ignore"))
-                except Exception as e:
+                except Exception:
                     pass
             tmp.write(patch_or_content)
 

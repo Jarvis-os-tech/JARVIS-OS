@@ -56,11 +56,11 @@ def open_pairing_qr():
             try:
                 if status(session) != 'pending':
                     break
-            except Exception as e:
+            except Exception:
                 break
         try:
             backend.shell_call("manage", {"id": "jarvis-pairing-qr", "action": "dismiss"})
-        except Exception as e:
+        except Exception:
             pass
 
     thread = threading.Thread(target=_auto_dismiss, daemon=True)

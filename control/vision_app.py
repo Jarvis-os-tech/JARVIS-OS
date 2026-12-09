@@ -36,7 +36,7 @@ async def terminate(process):
             process.terminate()
         try:
             await asyncio.wait_for(process.wait(), 1)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             with contextlib.suppress(ProcessLookupError):
                 process.kill()
             await process.wait()
@@ -48,7 +48,7 @@ class InvalidJPEGFrame(RuntimeError):
 
 async def read_frame(reader):
     header = await reader.readuntil(b"\r\n\r\n")
-    match = re.search(rb"Content-length:\s*(\d+)", header, re.I)
+    match = re.search(rb"Content-length:\s*(\d+)", header, re.IGNORECASE)
     if not match or not 0 <= int(match[1]) <= 10_000_000:
         raise RuntimeError("Invalid camera frame length")
     raw = await reader.readexactly(int(match[1]))
@@ -172,7 +172,7 @@ class Camera:
                 self.frame, self.frame_at, self.frame_wall = raw, time.monotonic(), time.time()
                 self.sequence += 1
                 self.ready.set()
-        except (OSError, RuntimeError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError) as exc:
+        except (TimeoutError, OSError, RuntimeError, asyncio.IncompleteReadError, asyncio.LimitOverrunError) as exc:
             detail = str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
             self.failure = "Camera feed stopped: " + detail
             self.report("vision_capture_error", error=self.failure, **self.diagnostics())
@@ -185,7 +185,7 @@ class Camera:
                     self.preview.stdin.write(self.frame)
                     await asyncio.wait_for(self.preview.stdin.drain(), 1)
                 await asyncio.sleep(1 / self.settings["preview_fps"])
-        except (OSError, RuntimeError, asyncio.TimeoutError) as exc:
+        except (TimeoutError, OSError, RuntimeError) as exc:
             self.failure = "Preview stopped: " + type(exc).__name__
             self.report("vision_preview_error", error=self.failure, **self.diagnostics())
 
@@ -341,7 +341,7 @@ class Companion:
                     "region": region, "image_bytes": len(raw), "total_ms": round((time.monotonic() - began) * 1000, 1),
                     "observation_age_ms": round((time.time() - captured_at) * 1000),
                     "freshness": "Snapshot at captured_at; not a claim of continuous awareness"}
-        except asyncio.TimeoutError:
+        except TimeoutError:
             self.report("vision_inspect_error", stage=stage, error="timeout", status=self.reason,
                         total_ms=round((time.monotonic() - began) * 1000, 1), **self.camera.diagnostics())
             raise RuntimeError("Camera inspection timed out; no automatic retry") from None
@@ -426,7 +426,7 @@ class Companion:
                     try:
                         if await locked():
                             reason = "session locked"
-                    except (RuntimeError, OSError, asyncio.TimeoutError):
+                    except (TimeoutError, RuntimeError, OSError):
                         reason = "lock state unavailable"
                 if reason:
                     await self.stop(reason)

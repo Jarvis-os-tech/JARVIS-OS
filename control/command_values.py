@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from connectors.calendar_time import DEFAULT_ZONE, calendar_datetime, calendar_zone
 
@@ -197,7 +197,7 @@ def parse_values(text, *, language='en-US', include_temporal=False, anchor=None,
                 if elapsed is not None:
                     # A duration counts elapsed seconds across a DST transition,
                     # unlike calendar wall-clock addition in the upstream parser.
-                    local = (anchor.astimezone(timezone.utc) + elapsed.value).astimezone(zone)
+                    local = (anchor.astimezone(UTC) + elapsed.value).astimezone(zone)
                 else:
                     calendar_datetime(local.replace(tzinfo=None).isoformat(), zone)
                 temporal.append(_slot(text, masked, span, 'datetime', local.isoformat()))

@@ -26,7 +26,7 @@ import xml.etree.ElementTree as ET
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from collections.abc import Callable
 from urllib.parse import parse_qs, quote_plus, urlparse
 
 from . import capabilities, page_text
@@ -2683,7 +2683,7 @@ class Executor:
             if parsed.scheme not in ("http", "https") or not parsed.hostname:
                 return Result(False, "web app URL must be http(s) with a hostname")
             host = parsed.hostname.removeprefix("www.")
-            identity = re.compile(r"^(?:chrome-|https?://)?(?:www\.)?" + re.escape(host) + r"(?:[/_:]|$)", re.I)
+            identity = re.compile(r"^(?:chrome-|https?://)?(?:www\.)?" + re.escape(host) + r"(?:[/_:]|$)", re.IGNORECASE)
             matches = [w for w in self._query_json("clients")
                        if any(identity.search(w.get(key, "")) for key in ("initialTitle", "initialClass", "title"))
                        and ("chrome" in w.get("class", "").lower()
@@ -2818,7 +2818,7 @@ class Executor:
                 if addr:
                     try:
                         self._dispatch_lua(f'hl.dsp.focus({{ window = "address:{addr}" }})')
-                    except Exception as e:
+                    except Exception:
                         pass
                 return Result(True, json.dumps({'status': 'opened', 'verified': True, 'app': app,
                     'windows': [{key: client.get(key) for key in ('address', 'pid', 'class', 'workspace')}
@@ -4198,7 +4198,7 @@ class Executor:
                 res = asyncio.run(get_client().read(url))
                 if res.get("ok"):
                     return Result(True, res.get("text", ""))
-            except Exception as e:
+            except Exception:
                 pass
 
         from .web_text import bounded_page_text, PageReadError
@@ -4212,7 +4212,7 @@ class Executor:
                 res = asyncio.run(get_client().read(url))
                 if res.get("ok"):
                     return Result(True, res.get("text", ""))
-            except Exception as e:
+            except Exception:
                 pass
             return Result(False, f"could not read page {url}: {err}")
         except Exception as err:
@@ -4478,7 +4478,7 @@ class Executor:
                 return Result(False, f"could not read clipboard history: {exc}")
             if listed.returncode != 0:
                 return Result(False, listed.stderr.strip() or "cliphist list failed")
-            items = []
+            items: list[dict[str, int | str]] = []
             for raw_line in listed.stdout.splitlines():
                 if not raw_line.strip():
                     continue
@@ -5063,7 +5063,7 @@ class Executor:
                     try:
                         clients = json.loads(clients_res.output)
                         nautilus = next((c for c in clients if 'nautilus' in c.get('class', '').lower()), None)
-                    except Exception as e:
+                    except Exception:
                         pass
                 env = os.environ.copy()
                 env.update({'WAYLAND_DISPLAY': 'wayland-1', 'XDG_RUNTIME_DIR': os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')})
@@ -5097,14 +5097,14 @@ class Executor:
                                 os.kill(int(p), 15)
                             except (ProcessLookupError, PermissionError):
                                 pass
-        except Exception as e:
+        except Exception:
             pass
 
         from .privileged import execute_manage_packages
         res = execute_manage_packages("remove", [package_name], reason=f"I need administrator access to uninstall {package_name}.")
         return Result(res["ok"], res["output"])
 
-    def _tool_manage_packages(self, action: str, packages: list[str] | str = None, reason: str = ""):
+    def _tool_manage_packages(self, action: str, packages: list[str] | str | None = None, reason: str = ""):
         from .privileged import execute_manage_packages
         res = execute_manage_packages(action, packages, reason)
         return Result(res["ok"], res["output"])

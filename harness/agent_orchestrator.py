@@ -282,7 +282,7 @@ class AgentOrchestrator:
         return self._response('Specialist roles available for delegation.', specialists=specialists)
 
     def delegate_to_specialist(self, role: str, capability: str, arguments: dict, workspace: str,
-                                timeout_seconds: int = 300, model: str = None, checkpoint_id: str = None) -> dict:
+                                timeout_seconds: int = 300, model: str | None = None, checkpoint_id: str | None = None) -> dict:
         """Delegate a bounded task to a specialist role.
 
         Args:
@@ -381,10 +381,10 @@ class AgentOrchestrator:
             except Exception:
                 pass
 
-        attempted_agents = set()
+        attempted_agents: set[str] = set()
         original_prompt = f"Execute {capability} for specialist {role}"
 
-        async def save_checkpoint(state: str, output: str = None, result: dict = None):
+        async def save_checkpoint(state: str, output: str | None = None, result: dict | None = None):
             """Persist task checkpoint to disk."""
             if not checkpoint_path:
                 return
@@ -504,7 +504,7 @@ class AgentOrchestrator:
                             job['state'] = 'cancelled' if job['cancel_requested'] else 'failed'
                             await save_checkpoint(job['state'])
                             break
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         job['state'] = 'timed_out'
                         await save_checkpoint('timed_out')
                         break
@@ -697,7 +697,7 @@ class AgentOrchestrator:
                                     continue
                             job['state'] = 'cancelled' if job['cancel_requested'] else 'failed'
                             break
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         job['state'] = 'timed_out'
                         break
                     except asyncio.CancelledError:

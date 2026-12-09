@@ -51,13 +51,13 @@ class ControlSkills:
             elif name == "cancel_last":
                 try:
                     return await self._run(self.cancel, timeout=call_timeout)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     return "ERROR: timed out"
             else:
                 try:
                     outcome = await self._run(self.executor.call, name, args, timeout=call_timeout)
                     return outcome.as_tool_result()
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     return "ERROR: timed out"
         except asyncio.CancelledError:
             raise
@@ -77,7 +77,7 @@ class ControlSkills:
             if getattr(self, "_worker", None) is not None:
                 try:
                     self._worker.shutdown(wait=False)
-                except Exception as e:
+                except Exception:
                     pass
             self._worker = ThreadPoolExecutor(max_workers=4, thread_name_prefix='jarvis-control')
         return self._worker
@@ -115,7 +115,7 @@ class ControlSkills:
                     worker.shutdown(wait=True, cancel_futures=True)
                     try:
                         self.executor.vision.stop_owned()
-                    except Exception as e:
+                    except Exception:
                         log.warning("Could not stop the owned camera during shutdown")
 
                 await asyncio.to_thread(drain_and_close)
@@ -125,7 +125,7 @@ class ControlSkills:
         return await self._run(self._background_events)
 
     def _background_events(self) -> list[dict]:
-        events = []
+        events: list[dict[str, str]] = []
         if self.config.tasks_enabled:
             manager = self.executor.task_manager()
             manager.list()  # Reconcile workers which exited without a result.

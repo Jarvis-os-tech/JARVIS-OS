@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Callable, Dict, List, Optional
+from collections.abc import Callable
+from typing import Any
 
 from dbus_fast import BusType, MessageType
 from dbus_fast.aio import MessageBus
@@ -30,16 +31,16 @@ from .constants import (
 
 log = logging.getLogger("jarvis.bridge.dbus")
 
-EventCallback = Callable[[str, Dict[str, Any]], None]
+EventCallback = Callable[[str, dict[str, Any]], None]
 
 
 class DBusEventListener:
     """Listens for hardware and OS lifecycle events over DBus and emits structured events."""
 
-    def __init__(self, on_event: Optional[EventCallback] = None):
+    def __init__(self, on_event: EventCallback | None = None):
         self.on_event = on_event
-        self._system_bus: Optional[MessageBus] = None
-        self._session_bus: Optional[MessageBus] = None
+        self._system_bus: MessageBus | None = None
+        self._session_bus: MessageBus | None = None
         self._running = False
         self._last_battery_alert = 0.0
 
@@ -114,7 +115,7 @@ class DBusEventListener:
         for rule in rules:
             await self._add_match(self._session_bus, rule)
 
-    def _emit(self, event_name: str, payload: Dict[str, Any]) -> None:
+    def _emit(self, event_name: str, payload: dict[str, Any]) -> None:
         if self.on_event and callable(self.on_event):
             try:
                 self.on_event(event_name, payload)
@@ -170,7 +171,7 @@ class DBusEventListener:
                     target_iface = body[0]
                     changed_props = body[1]
                     if target_iface == "org.bluez.Device1":
-                        payload: Dict[str, Any] = {"path": msg.path}
+                        payload: dict[str, Any] = {"path": msg.path}
                         for k, v in changed_props.items():
                             val = v.value if hasattr(v, "value") else v
                             payload[k.lower()] = val

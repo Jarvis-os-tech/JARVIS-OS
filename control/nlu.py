@@ -9,9 +9,9 @@ import enum
 import json
 import logging
 import re
-from pathlib import Path
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from pathlib import Path
+from typing import Any
 
 log = logging.getLogger(__name__)
 
@@ -68,7 +68,7 @@ class NLUResult:
     confidence: float
     entities: dict[str, Any] = field(default_factory=dict)
     is_conversational_inquiry: bool = False
-    suggested_action: Optional[str] = None
+    suggested_action: str | None = None
 
 
 class NLUEngine:
@@ -737,7 +737,7 @@ class NLUEngine:
         if not heard_phrase or not heard_phrase.strip():
             return ConfirmationDecision.AMBIGUOUS
 
-        from .config import DEFAULT_CONFIRM_WORDS, DEFAULT_CANCEL_WORDS
+        from .config import DEFAULT_CANCEL_WORDS, DEFAULT_CONFIRM_WORDS
 
         # 1. Phonetic normalization & whitespace stripping
         normalized = cls.normalize_text(heard_phrase)

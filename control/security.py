@@ -1,7 +1,7 @@
 """Data-only parsing at the desktop execution boundary."""
 import re
 
-_TOKEN = re.compile(r'''\s*(?: (?P<string>"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*') | (?P<number>[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?) | (?P<word>[A-Za-z_][A-Za-z_0-9]*) | (?P<punct>[{}\[\],;=()]) )''', re.X)
+_TOKEN = re.compile(r'''\s*(?: (?P<string>"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*') | (?P<number>[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?) | (?P<word>[A-Za-z_][A-Za-z_0-9]*) | (?P<punct>[{}\[\],;=()]) )''', re.VERBOSE)
 
 
 def dispatch_literal_error(expression):
@@ -92,7 +92,7 @@ def child_env():
     try:
         from kernel.desktop_session import recover_desktop_environment
         env.update(recover_desktop_environment(env))
-    except Exception as e:
+    except Exception:
         pass
     return env
 

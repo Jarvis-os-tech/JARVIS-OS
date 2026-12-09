@@ -6,7 +6,7 @@ import json
 import os
 import re
 import shutil
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from itertools import islice
 from pathlib import Path
 from typing import Any
@@ -71,7 +71,7 @@ class SystemInformation:
         return await self.command_runner(list(argv))
 
     async def get_system_information(self, section='overview', detail=None, limit=10):
-        stamp = lambda: datetime.now(timezone.utc).isoformat()
+        stamp = lambda: datetime.now(UTC).isoformat()
         result = dict(section=section, observed_at=stamp(), status='error', sources=[], data=None, errors=[])
         if not isinstance(section, str) or section not in SECTIONS:
             result['errors'] = ['Unsupported section. Choose: ' + ', '.join(SECTIONS)]
@@ -123,7 +123,7 @@ class SystemInformation:
                 if section == 'battery' and any(b.get('unavailable_fields') for b in data['batteries']):
                     result['status'] = 'partial'
         except (OSError, ValueError, RuntimeError, KeyError, IndexError, TypeError,
-                ZeroDivisionError, asyncio.TimeoutError) as error:
+                ZeroDivisionError, TimeoutError) as error:
             result['status'] = 'unavailable'
             result['errors'] = [str(error)[:400]]
         result['observed_at'] = stamp()

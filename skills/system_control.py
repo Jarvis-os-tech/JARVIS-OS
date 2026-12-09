@@ -16,7 +16,7 @@ import re
 import shutil
 import signal
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from kernel.secret_env import sanitized_subprocess_env
@@ -81,14 +81,14 @@ async def _run_command(*args: str, timeout: float = _TIMEOUT, env: dict[str, str
         stdout = stdout_bytes.decode("utf-8", errors="replace").strip()
         stderr = stderr_bytes.decode("utf-8", errors="replace").strip()
         return process.returncode or 0, stdout, stderr
-    except asyncio.TimeoutError:
+    except TimeoutError:
         try:
             process.kill()
         except OSError:
             pass
         try:
             await asyncio.wait_for(process.communicate(), timeout=1)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             # A descendant may keep inherited output pipes open after its parent dies.
             # Do not let cleanup remove the deadline on a desktop operation.
             pass
@@ -100,7 +100,7 @@ async def _run_command(*args: str, timeout: float = _TIMEOUT, env: dict[str, str
             pass
         try:
             await asyncio.wait_for(process.communicate(), timeout=1)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             pass
         raise
 
@@ -341,7 +341,7 @@ async def _subprocess_exec_bytes(*args: str, input_bytes: bytes | None = None, t
     try:
         stdout_b, stderr_b = await asyncio.wait_for(process.communicate(input_bytes), timeout=timeout)
         return int(process.returncode if process.returncode is not None else 1), stdout_b or b"", stderr_b or b""
-    except asyncio.TimeoutError:
+    except TimeoutError:
         try:
             process.kill()
             await process.wait()
@@ -542,7 +542,7 @@ async def type_text(text: str, target_window: str | None = None, press_enter: bo
             if proc.returncode != 0:
                 return {"status": "error", "verified": False, "dispatched": False,
                         "message": "clipboard copy failed; no paste or Return key was sent"}
-        except (OSError, asyncio.TimeoutError):
+        except (OSError, TimeoutError):
             return {"status": "error", "message": "failed to copy text to clipboard"}
 
         if has_real_wl_paste:
@@ -607,7 +607,7 @@ async def type_text(text: str, target_window: str | None = None, press_enter: bo
                     "evidence": {
                         "source": "tmux_capture_pane",
                         "pane_id": pane_id,
-                        "observed_at": datetime.now(timezone.utc).isoformat(),
+                        "observed_at": datetime.now(UTC).isoformat(),
                     },
                 }
     elif before_ocr is not None and active:
@@ -623,7 +623,7 @@ async def type_text(text: str, target_window: str | None = None, press_enter: bo
                 "evidence": {
                     "source": "window_ocr_readback",
                     "address": active.get("address"),
-                    "observed_at": datetime.now(timezone.utc).isoformat(),
+                    "observed_at": datetime.now(UTC).isoformat(),
                 },
             }
 
@@ -723,7 +723,7 @@ async def _get_bindings() -> list[dict[str, Any]]:
     try:
         stdout_bytes, _ = await asyncio.wait_for(process.communicate(), timeout=_TIMEOUT)
         stdout = stdout_bytes.decode("utf-8", errors="replace")
-    except asyncio.TimeoutError:
+    except TimeoutError:
         try:
             process.kill()
         except OSError:
@@ -1854,19 +1854,19 @@ async def get_control_status(category: str = "all") -> dict[str, Any]:
     selected = list(readers) if category == "all" else groups.get(category, [category])
 
     async def read_one(name: str) -> tuple[str, dict[str, Any]]:
-        started = datetime.now(timezone.utc).isoformat()
+        started = datetime.now(UTC).isoformat()
         try:
             value = await asyncio.wait_for(readers[name](), timeout=15)
-        except (OSError, ValueError, asyncio.TimeoutError) as exc:
+        except (OSError, ValueError, TimeoutError) as exc:
             value = _observation_error(str(exc) or "State read timed out")
-        return name, {**value, "observed_at": datetime.now(timezone.utc).isoformat(), "started_at": started}
+        return name, {**value, "observed_at": datetime.now(UTC).isoformat(), "started_at": started}
 
     observations = dict(await asyncio.gather(*(read_one(name) for name in selected)))
     plugin = find_control_panel_plugin()
     scripts = [name for name in ("system-control.sh", "display-control.sh", "network-control.sh", "bluetooth-control.sh", "power-control.sh", "notifications-control.sh") if get_control_panel_script(name)]
     return {
         "status": "success" if all(value["status"] == "success" for value in observations.values()) else "partial",
-        "observed_at": datetime.now(timezone.utc).isoformat(),
+        "observed_at": datetime.now(UTC).isoformat(),
         "observations": observations,
         "plugin": {"id": "ac.control-panel", "installed": plugin is not None, "path": str(plugin) if plugin else None, "executable_scripts": scripts, "source": "local filesystem"},
         "guidance": "Use only successful observations for claims. Failed or missing readings are unknown; do not substitute defaults. This snapshot reports control state, not proof that all actions work.",
@@ -1931,7 +1931,7 @@ async def _desktop_observe(hyprctl: str, query: str) -> dict[str, Any]:
         if isinstance(data, list) and any(not isinstance(item, dict) for item in data):
             return _observation_error("Invalid compositor observation entries", query)
         return {"status": "success", "data": data, "source": "hyprctl " + query,
-                "observed_at": datetime.now(timezone.utc).isoformat()}
+                "observed_at": datetime.now(UTC).isoformat()}
     except (OSError, ValueError, TypeError) as exc:
         return _observation_error("Compositor observation unavailable: " + str(exc), query)
 
@@ -2977,7 +2977,7 @@ async def screen_record(
                 try:
                     err_bytes = await asyncio.wait_for(proc.stderr.read(), timeout=1.0)
                     err_msg = err_bytes.decode("utf-8", errors="replace").strip()
-                except (asyncio.TimeoutError, OSError):
+                except (TimeoutError, OSError):
                     pass
             return _observation_error(err_msg or f"{backend} exited immediately (code {proc.returncode})", cmd[0])
 
@@ -2987,7 +2987,7 @@ async def screen_record(
             "region": clean_region,
             "with_audio": with_audio,
             "output_path": str(dest),
-            "started_at": datetime.now(timezone.utc).isoformat(),
+            "started_at": datetime.now(UTC).isoformat(),
         }
         _write_screen_record_state(new_state)
         return {
@@ -3067,7 +3067,7 @@ async def write_clipboard(content: str) -> dict[str, Any]:
         if proc.returncode == 0:
             return {"status": "success", "length": len(content)}
         return {"status": "error", "message": stderr.decode("utf-8", errors="replace")}
-    except asyncio.TimeoutError:
+    except TimeoutError:
         try:
             proc.kill()
         except OSError:

@@ -41,7 +41,7 @@ async def parse_command_values(text, language='en-US', include_temporal=True,
             if not isinstance(result, dict) or result.get('raw_text') != text or result.get('candidate_only') is not True:
                 raise ValueError('Invalid parser reply')
             return result
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return {'status': 'parser_timeout', 'values': [], 'candidate_only': True}
         except (ValueError, OSError):
             return {'status': 'parser_error', 'values': [], 'candidate_only': True}

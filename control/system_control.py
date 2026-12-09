@@ -288,7 +288,7 @@ def execute(executor, action: str, value=None, enabled=None, workspace: str = ''
             if action.startswith('mute_'):
                 def muted():
                     text = _command(executor, ['pactl', 'get-sink-mute', sink])
-                    match = re.fullmatch(r'Mute:\s*(yes|no)', text, re.I)
+                    match = re.fullmatch(r'Mute:\s*(yes|no)', text, re.IGNORECASE)
                     if not match:
                         raise SystemControlError('The audio server returned no readable mute state')
                     return match[1].lower() == 'yes'
