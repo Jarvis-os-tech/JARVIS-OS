@@ -1,15 +1,15 @@
 """Baseline recovery uses synthetic files only; no host inventory or services."""
-from contextlib import closing
 import copy
 import io
 import json
 import os
-from pathlib import Path
 import socket
 import sqlite3
 import stat
 import subprocess
 import tarfile
+from contextlib import closing
+from pathlib import Path
 
 import pytest
 

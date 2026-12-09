@@ -1,7 +1,7 @@
 """Shell callers must discover installed Omarchy without changing session settings."""
 import os
-from pathlib import Path
 import subprocess
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest

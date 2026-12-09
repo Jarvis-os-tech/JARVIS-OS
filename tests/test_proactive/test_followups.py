@@ -1,13 +1,13 @@
-from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
 import json
 import os
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import subprocess
 import sys
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from kernel.proactive.control import AutonomyControl
 from kernel.proactive.followups import Followups, QuietHours

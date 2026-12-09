@@ -1,18 +1,21 @@
 import copy
-from datetime import datetime, timedelta, timezone
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
 from learning.os_contracts import (
-    MAX_INPUT_BYTES, canonical, check_change_paths, parse_incident,
-    parse_proposal, phase_one_policy,
+    MAX_INPUT_BYTES,
+    canonical,
+    check_change_paths,
+    parse_incident,
+    parse_proposal,
+    phase_one_policy,
 )
-
 
 NOW = datetime(2026, 11, 4, 12, tzinfo=timezone.utc)
 BASELINE = 'a' * 64

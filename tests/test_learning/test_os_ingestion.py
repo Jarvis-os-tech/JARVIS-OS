@@ -1,18 +1,17 @@
-from datetime import datetime, timedelta, timezone
 import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import sqlite3
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
 from learning.os_contracts import canonical, parse_incident, parse_proposal
 from learning.os_ingestion import ingest_healer_incident, read_healer_incident
-
 
 NOW = datetime(2026, 11, 5, 1, tzinfo=timezone.utc)
 BASELINE = 'a' * 64

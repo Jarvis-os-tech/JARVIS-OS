@@ -214,6 +214,7 @@ async def test_enabled_startup_installs_pinned_bundle_without_real_devices(tmp_p
     import contextlib
     from types import SimpleNamespace
     from unittest.mock import MagicMock, patch
+
     from kernel import agent
     from kernel.config import Config
 

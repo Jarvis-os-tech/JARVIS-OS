@@ -1,7 +1,8 @@
 """Unit tests for NetworkController and network management."""
-import pytest
 import asyncio
-from unittest.mock import AsyncMock, patch, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 
 from control.bridge.network_control import NetworkController
 

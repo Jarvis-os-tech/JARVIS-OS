@@ -5,7 +5,6 @@ import asyncio
 import base64
 import binascii
 import hashlib
-from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 import re
@@ -15,9 +14,10 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from connectors.browser import open_url
 from connectors import credentials
+from connectors.browser import open_url
 
 API = 'https://api.github.com'
 MAX_RESULTS = 50
@@ -234,14 +234,14 @@ async def _gh_request(path, max_bytes=1_000_000):
     communicate = asyncio.create_task(asyncio.to_thread(process.communicate))
     try:
         output, _ = await asyncio.wait_for(asyncio.shield(communicate), TIMEOUT)
-    except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
+    except (TimeoutError, asyncio.CancelledError) as exc:
         try:
             process.terminate()
         except ProcessLookupError:
             pass
         try:
             await asyncio.wait_for(asyncio.shield(communicate), 2)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             try:
                 process.kill()
             except ProcessLookupError:

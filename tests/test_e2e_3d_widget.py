@@ -1,8 +1,10 @@
-import pytest
 import webbrowser
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import url2pathname
+
+import pytest
+
 from widgets.backend import make_widget
 from widgets.inspector_launcher import handle_widget_action
 from widgets.three_compiler import is_three_live_available

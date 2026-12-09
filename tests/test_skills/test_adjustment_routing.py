@@ -2,8 +2,7 @@
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from skills import DesktopSkills, SkillError
-from skills import system_control
+from skills import DesktopSkills, SkillError, system_control
 
 
 class AdjustmentRoutingTests(unittest.IsolatedAsyncioTestCase):

@@ -1,6 +1,6 @@
 """Calendar voice-tool management and IST time boundaries, without live Google writes."""
-from datetime import datetime, timedelta
 import unittest
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 from connectors import google_workspace as google
@@ -20,6 +20,7 @@ class CalendarManagementTests(unittest.IsolatedAsyncioTestCase):
 
     def test_new_calendar_tools_are_valid_voice_declarations(self):
         from google.genai import types
+
         from kernel.agent import live_config
         config = types.LiveConnectConfig.model_validate(live_config('Aoede', skills=self.skills))
         names = {item.name for item in config.tools[0].function_declarations}

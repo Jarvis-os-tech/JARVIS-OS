@@ -3,6 +3,7 @@ import threading
 from unittest.mock import patch
 
 import pytest
+
 from memory.config import Config
 from memory.skills import MemorySkills
 

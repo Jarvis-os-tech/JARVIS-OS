@@ -1,10 +1,10 @@
 import math
 import os
-from pathlib import Path
 import sqlite3
 import tempfile
 import threading
 import unittest
+from pathlib import Path
 
 from memory.vector_store import VectorStore
 

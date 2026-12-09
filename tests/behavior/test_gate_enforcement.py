@@ -1,9 +1,9 @@
 """Exercise the gate with genuinely passing, skipped and broken test runs."""
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest

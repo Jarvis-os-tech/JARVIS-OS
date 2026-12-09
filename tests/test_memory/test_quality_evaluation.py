@@ -2,14 +2,20 @@
 import copy
 import json
 import math
-from pathlib import Path
 import socket
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
-from memory.evaluation import compare_baseline, evaluate, grade, load_suite, reciprocal_rank_fusion
+from memory.evaluation import (
+    compare_baseline,
+    evaluate,
+    grade,
+    load_suite,
+    reciprocal_rank_fusion,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 SUITE = ROOT / 'tests/fixtures/memory_quality/cases.json'

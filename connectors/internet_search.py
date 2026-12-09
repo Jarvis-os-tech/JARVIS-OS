@@ -4,14 +4,16 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
-from html import unescape
 import ipaddress
 import json
 import os
-import time
 import re
+import time
+from html import unescape
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
+
 import httpx
+
 from connectors import credentials
 
 # All support Google Search grounding. Gemini 2.5 uses a separate grounding

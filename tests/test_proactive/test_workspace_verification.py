@@ -1,15 +1,19 @@
 """Independent completion checks never execute agent-authored project code."""
 import asyncio
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from kernel.proactive.verification import (
-    _check_command, _check_env, capture_workspace, completion_evidence, verify_workspace_changes,
+    _check_command,
+    _check_env,
+    capture_workspace,
+    completion_evidence,
+    verify_workspace_changes,
 )
 
 

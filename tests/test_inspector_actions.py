@@ -1,6 +1,7 @@
-import pytest
 from pathlib import Path
 from unittest.mock import MagicMock
+
+import pytest
 
 
 def test_handle_export_glb_success(tmp_path, monkeypatch):
@@ -33,6 +34,7 @@ def test_handle_export_glb_missing_file(tmp_path, monkeypatch):
 
 def test_handle_inspect_3d_success(tmp_path, monkeypatch):
     import webbrowser
+
     from widgets.inspector_launcher import handle_widget_action
 
     source_model = tmp_path / "model.glb"

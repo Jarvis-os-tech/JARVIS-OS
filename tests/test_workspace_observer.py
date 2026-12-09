@@ -1,18 +1,17 @@
 import json
 import multiprocessing
 import os
-from pathlib import Path
 import select
 import socket
 import subprocess
 import sys
 import time
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from kernel import workspace_observer as observer
-
 
 WINDOW = b'{"address":"0x1","pid":12,"class":"foot","workspace":{"id":1}}'
 

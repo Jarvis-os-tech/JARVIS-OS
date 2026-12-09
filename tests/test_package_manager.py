@@ -1,6 +1,9 @@
+from unittest.mock import MagicMock, patch
+
 import pytest
+
 from control.package_manager import uninstall_package
-from unittest.mock import patch, MagicMock
+
 
 @patch("control.package_manager.shutil.which")
 @patch("control.package_manager.subprocess.run")

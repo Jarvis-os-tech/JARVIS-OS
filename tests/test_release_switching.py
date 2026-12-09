@@ -1,10 +1,13 @@
 import json
 import sqlite3
 import subprocess
-import pytest
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
+
+import pytest
+
 from harness.release_manager import ReleaseManager
+
 
 def test_atomic_activation_and_previous_link(tmp_path):
     rm = ReleaseManager(root_dir=tmp_path)

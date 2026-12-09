@@ -1,9 +1,9 @@
 """Unit tests for JARVIS Picture-in-Picture (PiP) Vision HUD in tests/test_vision_pip.py."""
 import asyncio
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from skills.skills import DesktopSkills

@@ -3,11 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from datetime import datetime, timezone
-from email.message import EmailMessage
-from email.policy import SMTP
 import hashlib
-from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 import re
@@ -19,10 +15,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
-from connectors.calendar_time import calendar_zone, calendar_interval
+from datetime import UTC, datetime
+from email.message import EmailMessage
+from email.policy import SMTP
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from connectors.browser import open_url
 from connectors import credentials
+from connectors.browser import open_url
+from connectors.calendar_time import calendar_interval, calendar_zone
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 OAUTH_PORT = 8085
@@ -138,7 +138,7 @@ def _refresh(tokens):
     tokens["access_token"] = refreshed["access_token"]
     expiry = time.time() + int(refreshed.get("expires_in", 3600))
     tokens["expires_at"] = expiry
-    tokens["expiry"] = datetime.fromtimestamp(expiry, timezone.utc).isoformat().replace("+00:00", "Z")
+    tokens["expiry"] = datetime.fromtimestamp(expiry, UTC).isoformat().replace("+00:00", "Z")
     credentials.save_tokens(tokens)
 
 
@@ -459,7 +459,7 @@ def gmail_list_labels():
 
 
 def calendar_list_events(calendar_id="primary", max_results=10, time_min=None, time_max=None, query=None):
-    params = {"maxResults": _bounded(max_results), "orderBy": "startTime", "singleEvents": "true", "timeMin": time_min or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    params = {"maxResults": _bounded(max_results), "orderBy": "startTime", "singleEvents": "true", "timeMin": time_min or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}
     if time_max: params["timeMax"] = time_max
     if query: params["q"] = query
     cid = urllib.parse.quote(str(calendar_id), safe="")
@@ -779,7 +779,7 @@ def google_authorize():
                     tokens = json.loads(resp.read(100_000))
                 if tokens.get("access_token") and tokens.get("refresh_token"):
                     tokens["expires_at"] = time.time() + int(tokens.get("expires_in", 3600))
-                    tokens["expiry"] = datetime.fromtimestamp(tokens["expires_at"], timezone.utc).isoformat().replace("+00:00", "Z")
+                    tokens["expiry"] = datetime.fromtimestamp(tokens["expires_at"], UTC).isoformat().replace("+00:00", "Z")
                     tokens["client_id"] = client_id
                     tokens["client_secret"] = client_secret
                     credentials.save_tokens(tokens)

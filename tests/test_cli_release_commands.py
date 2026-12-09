@@ -2,6 +2,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+
 def test_jarvis_cli_help_includes_release_commands():
     bin_jarvis = Path(__file__).resolve().parents[1] / "bin" / "jarvis"
     res = subprocess.run([str(bin_jarvis), "--help"], capture_output=True, text=True, check=True)

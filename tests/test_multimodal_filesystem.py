@@ -13,11 +13,12 @@ Verifies:
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 import subprocess
 import tempfile
-import zipfile
 import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
+
 import pytest
 
 import filesystem as fs

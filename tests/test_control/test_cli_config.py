@@ -96,6 +96,7 @@ model = "synthetic-worker-model"
 
 def test_doctor_checks_jarvis_settings_without_disclosing_credentials(config_file, monkeypatch, capsys):
     import json
+
     from control import diagnostics
     config_file.write_text('''api_key_env = "SYNTHETIC_VOICE_KEY"
 tasks_enabled = false
@@ -114,6 +115,7 @@ vision_enabled = false
 
 def test_doctor_uses_nim_key_without_disclosing_it(config_file, monkeypatch, capsys):
     import json
+
     from control import diagnostics
 
     config_file.write_text('''api_key_env = "SYNTHETIC_VOICE_KEY"
@@ -139,6 +141,7 @@ def test_browser_command_cleans_up_prepared_pid_on_success_and_error(config_file
     import shutil
     import signal
     from unittest.mock import AsyncMock
+
     from skills import browser_decision, gui_control
 
     monkeypatch.setattr(shutil, 'which', lambda name: '/usr/bin/cua-driver' if name == 'cua-driver' else None)

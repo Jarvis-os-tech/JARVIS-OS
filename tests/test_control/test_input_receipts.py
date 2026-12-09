@@ -1,6 +1,6 @@
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 from unittest.mock import Mock
 
 from control.config import Config

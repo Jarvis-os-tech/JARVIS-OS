@@ -9,10 +9,10 @@ from __future__ import annotations
 import asyncio
 import os
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any
 
-from connectors.browser import open_url
 from connectors import credentials
+from connectors.browser import open_url
 
 # Ensure COMPOSIO_API_KEY is available in the environment for the Composio SDK
 _api_key = credentials.get('COMPOSIO_API_KEY')
@@ -20,12 +20,12 @@ if _api_key and not os.environ.get('COMPOSIO_API_KEY'):
     os.environ['COMPOSIO_API_KEY'] = _api_key
 
 _client = None
-_sessions: Dict[str, Any] = {}
+_sessions: dict[str, Any] = {}
 
 DEFAULT_USER_ID = 'local-user'
 
 
-def is_native_platform(platform: str) -> Optional[str]:
+def is_native_platform(platform: str) -> str | None:
     """Identify if a platform should be routed to native connectors instead of Composio."""
     if not platform or not isinstance(platform, str):
         return None
@@ -41,12 +41,13 @@ def is_native_platform(platform: str) -> Optional[str]:
     return None
 
 
-def _check_native_github_status() -> Dict[str, Any]:
+def _check_native_github_status() -> dict[str, Any]:
     """Check status of pre-configured native GitHub integration."""
     try:
-        from connectors import github
         import asyncio
         import concurrent.futures
+
+        from connectors import github
 
         def run_sync():
             return asyncio.run(github.dispatch('github_connection_status', {}))
@@ -94,7 +95,7 @@ def _check_native_github_status() -> Dict[str, Any]:
         }
 
 
-def _check_native_google_status() -> Dict[str, Any]:
+def _check_native_google_status() -> dict[str, Any]:
     """Check status of pre-configured native Google Workspace integration."""
     try:
         from connectors import google_workspace
@@ -132,7 +133,7 @@ def _check_native_google_status() -> Dict[str, Any]:
         }
 
 
-PLATFORM_ALIASES: Dict[str, str] = {
+PLATFORM_ALIASES: dict[str, str] = {
     'google': 'google',
     'google workspace': 'google',
     'workspace': 'google',
@@ -257,7 +258,7 @@ def resolve_platform(platform: str, user_id: str = DEFAULT_USER_ID) -> str:
     return compact or clean
 
 
-def get_connection_status(toolkit: str, user_id: str = DEFAULT_USER_ID) -> Dict[str, Any]:
+def get_connection_status(toolkit: str, user_id: str = DEFAULT_USER_ID) -> dict[str, Any]:
     """Check if an active connection exists for the specified toolkit and user."""
     native = is_native_platform(toolkit)
     if native == 'github':
@@ -327,7 +328,7 @@ def get_connection_status(toolkit: str, user_id: str = DEFAULT_USER_ID) -> Dict[
         }
 
 
-def authorize(toolkit: str, user_id: str = DEFAULT_USER_ID, open_in_browser: bool = False) -> Dict[str, Any]:
+def authorize(toolkit: str, user_id: str = DEFAULT_USER_ID, open_in_browser: bool = False) -> dict[str, Any]:
     """Initiate a connection request for the requested toolkit.
     
     Returns a redirect URL for the user to complete authentication.
@@ -398,7 +399,7 @@ def authorize(toolkit: str, user_id: str = DEFAULT_USER_ID, open_in_browser: boo
         }
 
 
-def open_platform_authorization(platform: str, user_id: str = DEFAULT_USER_ID) -> Dict[str, Any]:
+def open_platform_authorization(platform: str, user_id: str = DEFAULT_USER_ID) -> dict[str, Any]:
     """Directly open the authorization / login page in the user's browser for a platform."""
     toolkit = resolve_platform(platform, user_id=user_id)
     auth = authorize(toolkit, user_id=user_id, open_in_browser=True)
@@ -429,7 +430,7 @@ def open_platform_authorization(platform: str, user_id: str = DEFAULT_USER_ID) -
     }
 
 
-def check_platform_connection(platform: str, user_id: str = DEFAULT_USER_ID) -> Dict[str, Any]:
+def check_platform_connection(platform: str, user_id: str = DEFAULT_USER_ID) -> dict[str, Any]:
     """Check whether a platform is currently connected, connecting, or not connected."""
     native = is_native_platform(platform)
     if native == 'github':
@@ -467,7 +468,7 @@ def check_platform_connection(platform: str, user_id: str = DEFAULT_USER_ID) -> 
     }
 
 
-def connect_platform(platform: str, user_id: str = DEFAULT_USER_ID, reconnect: bool = False, open_in_browser: bool = True) -> Dict[str, Any]:
+def connect_platform(platform: str, user_id: str = DEFAULT_USER_ID, reconnect: bool = False, open_in_browser: bool = True) -> dict[str, Any]:
     """Connect to a platform: check existing status, open direct auth in browser if needed."""
     toolkit = resolve_platform(platform, user_id=user_id)
     if not reconnect:
@@ -516,7 +517,7 @@ def connect_platform(platform: str, user_id: str = DEFAULT_USER_ID, reconnect: b
     }
 
 
-def list_connected_platforms(user_id: str = DEFAULT_USER_ID) -> Dict[str, Any]:
+def list_connected_platforms(user_id: str = DEFAULT_USER_ID) -> dict[str, Any]:
     """List all currently active connected platforms for the user."""
     active = []
     # Include native GitHub if connected
@@ -559,7 +560,7 @@ def list_connected_platforms(user_id: str = DEFAULT_USER_ID) -> Dict[str, Any]:
     }
 
 
-def disconnect_platform(platform: str, user_id: str = DEFAULT_USER_ID) -> Dict[str, Any]:
+def disconnect_platform(platform: str, user_id: str = DEFAULT_USER_ID) -> dict[str, Any]:
     """Disconnect or remove access to a specific platform."""
     client = get_client()
     toolkit = resolve_platform(platform, user_id=user_id)
@@ -587,7 +588,7 @@ def disconnect_platform(platform: str, user_id: str = DEFAULT_USER_ID) -> Dict[s
         }
 
 
-def _execution_receipt(result) -> Dict[str, Any]:
+def _execution_receipt(result) -> dict[str, Any]:
     """Preserve SDK failure flags even when transport returned no error text."""
     def field(name, default=None):
         return result.get(name, default) if isinstance(result, dict) else getattr(result, name, default)
@@ -599,21 +600,21 @@ def _execution_receipt(result) -> Dict[str, Any]:
             'error': error or ('Remote tool reported unsuccessful execution' if failed else None)}
 
 
-def search_tools(query: str, user_id: str = DEFAULT_USER_ID) -> Dict[str, Any]:
+def search_tools(query: str, user_id: str = DEFAULT_USER_ID) -> dict[str, Any]:
     """Search for relevant tools and toolkits using Composio runtime discovery."""
     session = get_session(user_id=user_id)
     res = session.execute('COMPOSIO_SEARCH_TOOLS', arguments={'query': query})
     return _execution_receipt(res)
 
 
-def execute_tool(tool_slug: str, arguments: Optional[Dict[str, Any]] = None, user_id: str = DEFAULT_USER_ID) -> Dict[str, Any]:
+def execute_tool(tool_slug: str, arguments: dict[str, Any] | None = None, user_id: str = DEFAULT_USER_ID) -> dict[str, Any]:
     """Execute a Composio tool using the user session and capture log ID and data."""
     session = get_session(user_id=user_id)
     res = session.execute(tool_slug, arguments=arguments or {})
     return _execution_receipt(res)
 
 
-def execute_platform_action(platform: str, action: str, arguments: Optional[Dict[str, Any]] = None, user_id: str = DEFAULT_USER_ID) -> Dict[str, Any]:
+def execute_platform_action(platform: str, action: str, arguments: dict[str, Any] | None = None, user_id: str = DEFAULT_USER_ID) -> dict[str, Any]:
     """High-level action execution: checks connection, discovers tool, and runs it."""
     toolkit = resolve_platform(platform, user_id=user_id)
     status = get_connection_status(toolkit, user_id=user_id)
@@ -674,7 +675,7 @@ def execute_platform_action(platform: str, action: str, arguments: Optional[Dict
     }
 
 
-async def dispatch(tool: str, arguments: dict) -> Dict[str, Any]:
+async def dispatch(tool: str, arguments: dict) -> dict[str, Any]:
     """Async dispatcher matching the connector convention in JARVIS OS."""
     if tool not in TOOLS:
         return {'success': False, 'error': f'unsupported_tool: {tool}'}

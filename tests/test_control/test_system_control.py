@@ -3,6 +3,7 @@ import json
 from unittest.mock import Mock
 
 import pytest
+
 from control.system_control import ACTIONS, SCHEMA, execute
 from control.tools import Result
 

@@ -16,12 +16,12 @@ import asyncio
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import time
 import unicodedata
+from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 log = logging.getLogger(__name__)
@@ -114,7 +114,7 @@ class PhoneConnector:
         try:
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
             return proc.returncode or 0, stdout.decode().strip(), stderr.decode().strip()
-        except asyncio.TimeoutError:
+        except TimeoutError:
             proc.kill()
             return -1, "", "D-Bus operation timed out"
         except Exception as e:

@@ -1,4 +1,5 @@
 import unittest
+
 from widgets import backend
 from widgets.view_schema import validate_view
 

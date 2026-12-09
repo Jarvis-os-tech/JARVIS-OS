@@ -4,6 +4,7 @@ from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
 
 import pytest
+
 from voice.local_speech import LocalSpeechConfig
 from voice.needle_router import NeedleRouter, validate_prediction
 

@@ -1,5 +1,6 @@
 """Tests for policy gating and execution controls in jarvis_control."""
 import pytest
+
 from control.config import Config
 from control.tools import Denied, Executor, NeedsConfirmation, Policy, Result
 
@@ -87,6 +88,7 @@ def test_arbitrary_privileged_shell_is_denied_before_confirmation():
 
 def test_policy_admin_tiers_enforce_forbidden_dangerous_elevated_and_safe(monkeypatch, caplog):
     import logging
+
     from control import security
 
     policy = Policy(Config())

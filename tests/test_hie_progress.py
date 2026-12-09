@@ -161,6 +161,7 @@ async def test_background_progress_respects_privacy_and_speech_state(blocked):
 async def test_progress_revalidates_selected_task_after_waiting_for_send_lock(change):
     import asyncio
     from unittest.mock import AsyncMock
+
     from voice.daemon import LiveVoice
     from voice.playback import Playback
 
