@@ -5,8 +5,11 @@ try:
     from .native_cards import view
     from .view_schema import string, validate_view
 except ImportError:
-    from native_cards import view
-    from view_schema import string, validate_view
+    from native_cards import view as _standalone_view
+    from view_schema import string as _standalone_string
+    from view_schema import validate_view as _standalone_validate
+
+    view, string, validate_view = _standalone_view, _standalone_string, _standalone_validate
 
 SECTIONS = ('brief', 'files', 'ideas', 'plan', 'tasks')
 

@@ -9,7 +9,7 @@ import asyncio
 import logging
 import re
 import subprocess
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from dbus_fast import BusType, Variant
 from dbus_fast.aio import MessageBus
@@ -22,6 +22,27 @@ BLUEZ_DEVICE_IFACE = "org.bluez.Device1"
 BLUEZ_BATTERY_IFACE = "org.bluez.Battery1"
 DBUS_OM_IFACE = "org.freedesktop.DBus.ObjectManager"
 DBUS_PROPS_IFACE = "org.freedesktop.DBus.Properties"
+
+
+class _BluetoothDevice(TypedDict):
+    address: str
+    name: str
+    alias: str
+    connected: bool
+    paired: bool
+    trusted: bool
+    path: NotRequired[str]  # Only DBus records have an object path.
+    icon: NotRequired[str]
+    battery_percent: NotRequired[int | None]
+
+
+class _BluetoothStatus(TypedDict):
+    ok: bool
+    error: NotRequired[str]
+    powered: NotRequired[bool]
+    discovering: NotRequired[bool]
+    adapter: NotRequired[str]
+    devices: NotRequired[list[_BluetoothDevice]]
 
 
 def _run_cli(cmd: list[str], timeout: float = 10.0) -> tuple[int, str, str]:
@@ -63,7 +84,7 @@ class BluetoothController:
                 return path
         return None
 
-    async def get_status(self) -> dict[str, Any]:
+    async def get_status(self) -> _BluetoothStatus:
         """Return overall Bluetooth state and list of known devices."""
         try:
             bus = await self._ensure_bus()
@@ -73,7 +94,7 @@ class BluetoothController:
             objects = await om.call_get_managed_objects()
 
             adapter_info: dict[str, Any] | None = None
-            devices: list[dict[str, Any]] = []
+            devices: list[_BluetoothDevice] = []
 
             for path, ifaces in objects.items():
                 if BLUEZ_ADAPTER_IFACE in ifaces:
@@ -116,7 +137,7 @@ class BluetoothController:
             log.warning("DBus get_status failed (%s), falling back to CLI", err)
             return self._cli_status()
 
-    def _cli_status(self) -> dict[str, Any]:
+    def _cli_status(self) -> _BluetoothStatus:
         """Fallback Bluetooth status via bluetoothctl."""
         code, out, _ = _run_cli(["bluetoothctl", "show"])
         if code != 0:
@@ -125,7 +146,7 @@ class BluetoothController:
         discovering = "Discovering: yes" in out
 
         dev_code, dev_out, _ = _run_cli(["bluetoothctl", "devices"])
-        devices = []
+        devices: list[_BluetoothDevice] = []
         if dev_code == 0:
             for line in dev_out.splitlines():
                 parts = line.split(" ", 2)
@@ -187,7 +208,7 @@ class BluetoothController:
                 return {"ok": True, "powered": powered, "message": f"Bluetooth {'powered on' if powered else 'powered off'}."}
             return {"ok": False, "error": e or out or "Failed toggling Bluetooth power"}
 
-    async def scan_devices(self, timeout: float = 6.0) -> list[dict[str, Any]]:
+    async def scan_devices(self, timeout: float = 6.0) -> list[_BluetoothDevice]:
         """Scan for nearby Bluetooth devices for a bounded duration."""
         # Ensure adapter is powered
         status = await self.get_status()
@@ -217,7 +238,7 @@ class BluetoothController:
         new_status = await self.get_status()
         return new_status.get("devices", [])
 
-    async def _resolve_device_path(self, target: str) -> tuple[str | None, dict[str, Any] | None]:
+    async def _resolve_device_path(self, target: str) -> tuple[str | None, _BluetoothDevice | None]:
         """Find a device path by MAC address or fuzzy name match."""
         status = await self.get_status()
         devices = status.get("devices", [])

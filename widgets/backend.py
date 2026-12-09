@@ -19,10 +19,18 @@ try:
     from widgets.workspace import compile_workspace, legacy_view
     from widgets.environment import omarchy_environment
 except ModuleNotFoundError:
-    from native_cards import view as native_view, objects, line_chart
-    from view_schema import validate_view  # Installed shell's short-lived input helper.
-    from workspace import compile_workspace, legacy_view
-    from environment import omarchy_environment
+    from native_cards import line_chart as _standalone_chart
+    from native_cards import objects as _standalone_objects
+    from native_cards import view as _standalone_view
+    from view_schema import validate_view as _standalone_validate  # Installed shell's input helper.
+    from workspace import compile_workspace as _standalone_compile
+    from workspace import legacy_view as _standalone_legacy
+    from environment import omarchy_environment as _standalone_environment
+
+    native_view, objects, line_chart = _standalone_view, _standalone_objects, _standalone_chart
+    validate_view = _standalone_validate
+    compile_workspace, legacy_view = _standalone_compile, _standalone_legacy
+    omarchy_environment = _standalone_environment
 
 KINDS = {"workspace", "metric", "list", "actions", "form", "choices", "view", "text", "qr", "image", "pip", "table", "chart", "progress", "3d"}
 FIELDS = {

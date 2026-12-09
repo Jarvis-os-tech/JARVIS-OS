@@ -4,7 +4,14 @@ import hashlib
 try:
     from .view_schema import KEY, number, string, validate_view
 except ImportError:
-    from view_schema import KEY, number, string, validate_view
+    from view_schema import KEY as _standalone_key
+    from view_schema import number as _standalone_number
+    from view_schema import string as _standalone_string
+    from view_schema import validate_view as _standalone_validate
+
+    KEY, number, string, validate_view = (
+        _standalone_key, _standalone_number, _standalone_string, _standalone_validate,
+    )
 
 
 def objects(value, limit, fields):
