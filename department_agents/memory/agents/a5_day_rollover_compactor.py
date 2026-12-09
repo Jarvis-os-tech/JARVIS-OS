@@ -101,7 +101,7 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
             return {"rollover_occurred": False, "active_date": today_str, "daily_file": str(today_file), "tasks_carried_count": 0}
 
         latest_prev = self._find_latest_previous_date(today_str)
-        tasks_carried: List[str] = []
+        tasks_carried: list[str] = []
         if latest_prev:
             prev_file = self._resolve_daily_file(latest_prev)
             if prev_file and prev_file.exists():
@@ -156,8 +156,8 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
 
     def _extract_all_dialogue_turns(self, content: str) -> Tuple[List[str], List[str]]:
         """Extract user statements and assistant responses from active notes, legacy notes, and transcripts."""
-        user_statements: List[str] = []
-        assistant_statements: List[str] = []
+        user_statements: list[str] = []
+        assistant_statements: list[str] = []
 
         # 1. Active note format: - `[07:01:24]` **User**: Clean the all widgets.
         active_user_re = re.compile(r"^-\s*`?\[\d{2}:\d{2}:\d{2}\]`?\s*\*\*User\*\*:\s*(.+)$", re.MULTILINE)
@@ -218,7 +218,7 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
 
     def _extract_section_items(self, content: str, heading: str) -> List[str]:
         """Extract clean item lines from a markdown section ## heading."""
-        items: List[str] = []
+        items: list[str] = []
         pattern = re.compile(rf"^##\s+{re.escape(heading)}\s*$", re.MULTILINE)
         match = pattern.search(content)
         if not match:

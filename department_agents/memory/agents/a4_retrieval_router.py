@@ -40,7 +40,7 @@ class RetrievalRouterAgent(BaseMemoryAgent):
             matches = self.db.search_fts(clean_prompt, limit=max_items)
 
         # 3. If top match exists, traverse graph edges for adjacent rules / context
-        enriched_nodes: List[Dict[str, Any]] = list(matches)
+        enriched_nodes: list[dict[str, Any]] = list(matches)
         if matches:
             top_node_id = matches[0]["id"]
             graph_relatives = self.db.traverse_graph(

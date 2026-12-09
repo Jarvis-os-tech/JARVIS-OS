@@ -19,7 +19,7 @@ import stat
 import subprocess
 import sys
 import time
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 # Terminal formatting
 _RESET = "\033[0m"
@@ -45,13 +45,13 @@ def get_project_root() -> Path:
 # Temporary / Runtime Checks & Repairs
 # ------------------------------------------------------------------------------
 
-def check_and_fix_dead_sockets(fix: bool = True) -> Tuple[List[Dict[str, Any]], List[str]]:
+def check_and_fix_dead_sockets(fix: bool = True) -> tuple[list[dict[str, Any]], list[str]]:
     """Detect and clean up orphaned / dead UNIX domain sockets."""
     issues = []
     repairs = []
     uid = os.getuid()
 
-    candidates: Set[Path] = set()
+    candidates: set[Path] = set()
     standard_paths = [
         Path(f"/run/user/{uid}/jarvis/control.sock"),
         Path(f"/run/user/{uid}/jarvis.sock"),
@@ -120,13 +120,13 @@ def check_and_fix_dead_sockets(fix: bool = True) -> Tuple[List[Dict[str, Any]], 
     return issues, repairs
 
 
-def check_and_fix_stale_locks(project_root: Path, fix: bool = True) -> Tuple[List[Dict[str, Any]], List[str]]:
+def check_and_fix_stale_locks(project_root: Path, fix: bool = True) -> tuple[list[dict[str, Any]], list[str]]:
     """Detect and remove stale PID and lock files from dead processes."""
     issues = []
     repairs = []
     uid = os.getuid()
 
-    candidates: Set[Path] = set()
+    candidates: set[Path] = set()
     mode_lock = Path.home() / ".local/share/jarvis-runtime/mode.lock"
     candidates.add(mode_lock)
 
@@ -192,7 +192,7 @@ def check_and_fix_stale_locks(project_root: Path, fix: bool = True) -> Tuple[Lis
     return issues, repairs
 
 
-def check_and_fix_audio(fix: bool = True) -> Tuple[List[Dict[str, Any]], List[str]]:
+def check_and_fix_audio(fix: bool = True) -> tuple[list[dict[str, Any]], list[str]]:
     """Verify PipeWire audio stack, unmuting sources/sinks and correcting loopbacks."""
     issues = []
     repairs = []
@@ -263,7 +263,7 @@ def check_and_fix_audio(fix: bool = True) -> Tuple[List[Dict[str, Any]], List[st
     return issues, repairs
 
 
-def check_and_fix_failed_units(fix: bool = True) -> Tuple[List[Dict[str, Any]], List[str]]:
+def check_and_fix_failed_units(fix: bool = True) -> tuple[list[dict[str, Any]], list[str]]:
     """Clear transient failed systemd user units and restart down core services."""
     issues = []
     repairs = []
@@ -325,7 +325,7 @@ def check_and_fix_failed_units(fix: bool = True) -> Tuple[List[Dict[str, Any]], 
 # Long-Term / Structural Checks & Repairs
 # ------------------------------------------------------------------------------
 
-def check_and_fix_systemd_services(project_root: Path, fix: bool = True) -> Tuple[List[Dict[str, Any]], List[str]]:
+def check_and_fix_systemd_services(project_root: Path, fix: bool = True) -> tuple[list[dict[str, Any]], list[str]]:
     """Synchronize unit files and ensure core services are enabled for boot startup."""
     issues = []
     repairs = []
@@ -398,7 +398,7 @@ def check_and_fix_systemd_services(project_root: Path, fix: bool = True) -> Tupl
     return issues, repairs
 
 
-def check_and_fix_permissions_and_bins(project_root: Path, fix: bool = True) -> Tuple[List[Dict[str, Any]], List[str]]:
+def check_and_fix_permissions_and_bins(project_root: Path, fix: bool = True) -> tuple[list[dict[str, Any]], list[str]]:
     """Ensure all CLI scripts are executable and symlinked in ~/.local/bin."""
     issues = []
     repairs = []
@@ -456,7 +456,7 @@ def check_and_fix_permissions_and_bins(project_root: Path, fix: bool = True) -> 
     return issues, repairs
 
 
-def check_and_fix_secrets_and_env(project_root: Path, fix: bool = True) -> Tuple[List[Dict[str, Any]], List[str]]:
+def check_and_fix_secrets_and_env(project_root: Path, fix: bool = True) -> tuple[list[dict[str, Any]], list[str]]:
     """Secure permissions on .env files and synchronize to config directory."""
     issues = []
     repairs = []
@@ -519,7 +519,7 @@ def check_and_fix_secrets_and_env(project_root: Path, fix: bool = True) -> Tuple
     return issues, repairs
 
 
-def check_and_fix_databases(project_root: Path, fix: bool = True) -> Tuple[List[Dict[str, Any]], List[str]]:
+def check_and_fix_databases(project_root: Path, fix: bool = True) -> tuple[list[dict[str, Any]], list[str]]:
     """Verify SQLite database integrity, permissions, and flush write-ahead logs (WAL)."""
     issues = []
     repairs = []
@@ -581,7 +581,7 @@ def check_and_fix_databases(project_root: Path, fix: bool = True) -> Tuple[List[
     return issues, repairs
 
 
-def check_and_fix_state_directories(project_root: Path, fix: bool = True) -> Tuple[List[Dict[str, Any]], List[str]]:
+def check_and_fix_state_directories(project_root: Path, fix: bool = True) -> tuple[list[dict[str, Any]], list[str]]:
     """Ensure private state and cache directories exist with 0700 permissions."""
     issues = []
     repairs = []
@@ -637,7 +637,7 @@ def check_and_fix_state_directories(project_root: Path, fix: bool = True) -> Tup
     return issues, repairs
 
 
-def check_and_fix_python_packages(fix: bool = True) -> Tuple[List[Dict[str, Any]], List[str]]:
+def check_and_fix_python_packages(fix: bool = True) -> tuple[list[dict[str, Any]], list[str]]:
     """Verify required Python packages in the current interpreter and auto-install if missing."""
     issues = []
     repairs = []
@@ -681,12 +681,12 @@ def check_and_fix_python_packages(fix: bool = True) -> Tuple[List[Dict[str, Any]
 # Core Diagnostics Function
 # ------------------------------------------------------------------------------
 
-def report(voice, control, fix: bool = False, temp_only: bool = False, long_only: bool = False) -> Dict[str, Any]:
+def report(voice, control, fix: bool = False, temp_only: bool = False, long_only: bool = False) -> dict[str, Any]:
     """Execute readiness diagnostics and optionally apply auto-repairs."""
     project_root = get_project_root()
-    repairs_applied: List[str] = []
-    temp_issues: List[Dict[str, Any]] = []
-    long_issues: List[Dict[str, Any]] = []
+    repairs_applied: list[str] = []
+    temp_issues: list[dict[str, Any]] = []
+    long_issues: list[dict[str, Any]] = []
 
     # 1. Execute auto-fixes if requested
     if fix:
@@ -817,7 +817,7 @@ def report(voice, control, fix: bool = False, temp_only: bool = False, long_only
 # Output Presentation & CLI Runner
 # ------------------------------------------------------------------------------
 
-def format_doctor_report(result: Dict[str, Any], fix_mode: bool) -> str:
+def format_doctor_report(result: dict[str, Any], fix_mode: bool) -> str:
     """Format diagnostics and repair results into a clear, structured terminal display."""
     lines = []
     w = 78

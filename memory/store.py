@@ -9,6 +9,7 @@ caps the total number of facts, and is safe to call from multiple threads.
 
 from __future__ import annotations
 
+import builtins
 import errno
 import json
 import os
@@ -20,7 +21,7 @@ from abc import ABC, abstractmethod
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Iterable, Iterator, List
+from typing import Any, Iterable, Iterator
 
 from .paths import get_config_dir
 from .registry import FactStoreRegistry
@@ -221,10 +222,10 @@ class FactStore(ABC):
         return self.set_trust(index, TRUST_TRUSTED)
 
     @abstractmethod
-    def list(self) -> List[Fact]:
+    def list(self) -> builtins.list[Fact]:
         """Return all stored facts, oldest first."""
 
-    def active_facts(self) -> List[Fact]:
+    def active_facts(self) -> builtins.list[Fact]:
         """Return only active, unexpired facts."""
         return [fact for fact in self.list() if fact.is_active]
 
@@ -255,7 +256,7 @@ class FactStore(ABC):
         """Update confidence of an existing fact."""
         raise NotImplementedError
 
-    def history(self, entity_key: str | None = None) -> List[Fact]:
+    def history(self, entity_key: str | None = None) -> builtins.list[Fact]:
         """Return audit trail history for an entity_key or all facts."""
         facts = self.list()
         if not entity_key:
