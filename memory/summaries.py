@@ -40,9 +40,9 @@ def render_daily_summary(turns) -> str:
         if re.search(r'\b(follow[ -]?up|later|tomorrow|next step|next steps|todo|to-do)\b', text, re.IGNORECASE):
             buckets['Explicit follow-up mentions'].append(quote)
     sections = [
-        'Extractive daily summary. Categories use wording cues only; each entry is a verbatim '
+        ('Extractive daily summary. Categories use wording cues only; each entry is a verbatim '
         'source message, not an inferred fact. Assistant reports are unverified claims, '
-        'including any claims of completion. Follow-up mentions do not establish pending tasks.'
+        'including any claims of completion. Follow-up mentions do not establish pending tasks.')
     ]
     for name, entries in buckets.items():
         if entries:

@@ -12,8 +12,8 @@ Based on the bitemporal cognitive memory architecture ("What happens to that mem
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from dataclasses import asdict, dataclass
+from datetime import datetime
 import json
 import logging
 import os
@@ -115,7 +115,7 @@ def add_pending_clarification(
             existing = json.loads(p.read_text(encoding="utf-8"))
             if not isinstance(existing, list):
                 existing = []
-        except Exception as e:
+        except Exception:
             existing = []
 
     # Deduplicate by prompt
