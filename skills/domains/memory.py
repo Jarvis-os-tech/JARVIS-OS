@@ -4,8 +4,7 @@ Exposes the Sovereign Memory Department (6 specialized agents) to Jarvis orchest
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
-
+from typing import Any
 
 ADAPTERS = {
     "memory.sync": "_adapter_sync_memory_department",
@@ -25,10 +24,10 @@ ADAPTER_COMMANDS = {
 class MemoryDomain:
     """Domain adapter for Sovereign Memory Department in JARVIS OS."""
 
-    async def _adapter_sync_memory_department(self) -> Dict[str, Any]:
+    async def _adapter_sync_memory_department(self) -> dict[str, Any]:
         return await self._memory_operation("memory_department", operation="sync_sessions_to_vault")
 
-    async def _adapter_compact_memory_history(self, target_date: Optional[str] = None) -> Dict[str, Any]:
+    async def _adapter_compact_memory_history(self, target_date: str | None = None) -> dict[str, Any]:
         if target_date:
             return await self._memory_operation("memory_department", operation="compact_date",
                                                 target_date=target_date)
@@ -36,9 +35,9 @@ class MemoryDomain:
         return {"status": "COMPACTED_ALL", "compacted_count": len(compacted),
                 "files": [entry["filename"] for entry in compacted]}
 
-    async def _adapter_prune_memory_vault(self, dry_run: bool = False) -> Dict[str, Any]:
+    async def _adapter_prune_memory_vault(self, dry_run: bool = False) -> dict[str, Any]:
         return await self._memory_operation("memory_department", operation="prune_empty_files",
                                             dry_run=dry_run)
 
-    async def _adapter_memory_reflect(self) -> Dict[str, Any]:
+    async def _adapter_memory_reflect(self) -> dict[str, Any]:
         return await self._memory_operation("memory_department", operation="run_nightly_reflection")

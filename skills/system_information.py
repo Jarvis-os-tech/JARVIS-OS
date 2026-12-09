@@ -2,15 +2,14 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
 import json
-from itertools import islice
 import os
-from pathlib import Path
 import re
 import shutil
+from datetime import datetime, timezone
+from itertools import islice
+from pathlib import Path
 from typing import Any
-
 
 SECTIONS = ('overview', 'cpu', 'memory', 'disks', 'battery', 'temperatures',
             'hardware', 'os', 'network', 'displays', 'audio', 'services',

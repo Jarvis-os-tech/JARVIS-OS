@@ -5,10 +5,10 @@ search across platforms, extract video/podcast transcripts, and check status.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any
+
 from connectors.agent_reach import get_client
 from skills.errors import SkillError
-
 
 ADAPTERS = {
     "agent_reach.search": "_adapter_reach_search",
@@ -27,8 +27,8 @@ ADAPTER_COMMANDS = {
 
 class AgentReachDomain:
     async def _adapter_reach_search(
-        self, channel: str, query: str, limit: int = 5, backend: Optional[str] = None
-    ) -> Dict[str, Any]:
+        self, channel: str, query: str, limit: int = 5, backend: str | None = None
+    ) -> dict[str, Any]:
         """Search a specific platform channel via Agent Reach."""
         if not channel or not channel.strip():
             raise SkillError("Platform channel must be specified.")
@@ -41,8 +41,8 @@ class AgentReachDomain:
         return res
 
     async def _adapter_reach_read(
-        self, url: str, backend: Optional[str] = None
-    ) -> Dict[str, Any]:
+        self, url: str, backend: str | None = None
+    ) -> dict[str, Any]:
         """Read content or discussions from a URL using Agent-Reach."""
         if not url or not url.strip():
             raise SkillError("URL must be specified.")
@@ -52,7 +52,7 @@ class AgentReachDomain:
             raise SkillError(res.get("text") or "Reach read failed")
         return res
 
-    async def _adapter_reach_transcript(self, url: str) -> Dict[str, Any]:
+    async def _adapter_reach_transcript(self, url: str) -> dict[str, Any]:
         """Extract transcript or subtitles for a video or podcast."""
         if not url or not url.strip():
             raise SkillError("URL must be specified.")
@@ -62,7 +62,7 @@ class AgentReachDomain:
             raise SkillError(res.get("text") or "Reach transcript extraction failed")
         return res
 
-    async def _adapter_reach_status(self) -> Dict[str, Any]:
+    async def _adapter_reach_status(self) -> dict[str, Any]:
         """Check status and available channels of Agent Reach."""
         client = get_client()
         return await client.status()

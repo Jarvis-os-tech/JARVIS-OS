@@ -1,7 +1,6 @@
 """Composio domain adapters for JARVIS OS."""
 from connectors import composio
 
-
 ADAPTERS = {
     'composio.status': '_adapter_composio_status',
     'composio.authorize': '_adapter_composio_authorize',

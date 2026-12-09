@@ -4,9 +4,11 @@ from __future__ import annotations
 import asyncio
 import json
 
-from department_agents.youtube_production import YouTubeProductionDepartment, YouTubeProductionError
+from department_agents.youtube_production import (
+    YouTubeProductionDepartment,
+    YouTubeProductionError,
+)
 from skills.errors import SkillError
-
 
 ADAPTERS = {
     "youtube_production.create_brief": "_adapter_youtube_production_create_brief",

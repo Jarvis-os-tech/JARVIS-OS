@@ -1,7 +1,6 @@
 """Github adapters extracted from the registry facade."""
 from connectors import github
 
-
 ADAPTERS = {
     'github.authorize': '_adapter_github_authorize',
     'github.status': '_adapter_github_connection_status',
