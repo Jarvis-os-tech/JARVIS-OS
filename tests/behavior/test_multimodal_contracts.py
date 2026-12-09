@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import json
+import shutil
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
 from urllib.error import HTTPError
@@ -27,7 +28,17 @@ async def test_attachment_bytes_and_metadata_reach_session(monkeypatch, name, mi
     bar = InputBar()
     bar.items.put_nowait({'text': '', 'name': name, 'mime': mime, 'data': data})
     voice = LiveVoice(Playback('test'), skills=NS(test_bar=bar))
-    # Extraction is a boundary stub; no external document tools or file contents used.
+    # Stub discovery as well as execution so the fixture behaves on minimal runners.
+    real_which = shutil.which
+
+    def which(command, *args, **kwargs):
+        if command == 'pdftotext':
+            return '/fixture/pdftotext'
+        if command == 'pdftoppm':
+            return None
+        return real_which(command, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, 'which', which)
     monkeypatch.setattr('subprocess.run', lambda *a, **k: NS(
         stdout='' if name == 'scan.pdf' else 'Extracted example notes', returncode=0))
     received = asyncio.Event()
