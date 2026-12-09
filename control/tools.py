@@ -1214,7 +1214,7 @@ def _os_release() -> str:
     return ""
 
 
-def _os_report(executor) -> "Result":
+def _os_report(executor) -> Result:
     parts = []
     try:
         if pretty := _os_release():
@@ -1235,7 +1235,7 @@ def _os_report(executor) -> "Result":
     return Result(True, "\n".join(p for p in parts if p) or "could not read the OS version")
 
 
-def _bluetooth_report(executor) -> "Result":
+def _bluetooth_report(executor) -> Result:
     if not Path("/sys/class/bluetooth").exists():
         return Result(True, "this machine has no bluetooth adapter")
     parts = []
@@ -1256,8 +1256,10 @@ SYSTEM_QUERIES["os"] = _os_report
 TOOL_SCHEMAS.append(SYSTEM_CONTROL_SCHEMA)
 TOOL_SCHEMAS.append(SYSTEM_CONTROL_EXTENSION_SCHEMA)
 from .phone_control import SCHEMA as PHONE_CONTROL_SCHEMA
+
 TOOL_SCHEMAS.append(PHONE_CONTROL_SCHEMA)
 from .mobile_pairing import SCHEMA as PHONE_PAIR_SCHEMA
+
 TOOL_SCHEMAS.append(PHONE_PAIR_SCHEMA)
 
 SYSTEM_UPDATE_SCHEMA = {
@@ -4108,8 +4110,9 @@ class Executor:
 
         # Background Google Search Grounding for non-visual search queries (never opens desktop windows)
         if background and scope not in VISUAL_SCOPES:
-            from .grounding import background_google_grounding, format_grounding_result
             import asyncio
+
+            from .grounding import background_google_grounding, format_grounding_result
             try:
                 try:
                     asyncio.get_running_loop()
@@ -4194,6 +4197,7 @@ class Executor:
         if is_reach_platform:
             try:
                 import asyncio
+
                 from connectors.agent_reach import get_client
                 res = asyncio.run(get_client().read(url))
                 if res.get("ok"):
@@ -4208,6 +4212,7 @@ class Executor:
         except PageReadError as err:
             try:
                 import asyncio
+
                 from connectors.agent_reach import get_client
                 res = asyncio.run(get_client().read(url))
                 if res.get("ok"):
@@ -4221,6 +4226,7 @@ class Executor:
     def _tool_reach_search(self, channel: str, query: str, limit: int = 5) -> Result:
         try:
             import asyncio
+
             from connectors.agent_reach import get_client
             res = asyncio.run(get_client().search(channel, query, limit=limit))
             return Result(res.get("ok", False), res.get("text", ""))
@@ -4230,6 +4236,7 @@ class Executor:
     def _tool_reach_transcript(self, url: str) -> Result:
         try:
             import asyncio
+
             from connectors.agent_reach import get_client
             res = asyncio.run(get_client().transcript(url))
             return Result(res.get("ok", False), res.get("text", ""))
@@ -4239,6 +4246,7 @@ class Executor:
     def _tool_reach_read(self, url: str, backend: str | None = None) -> Result:
         try:
             import asyncio
+
             from connectors.agent_reach import get_client
             res = asyncio.run(get_client().read(url, backend=backend))
             return Result(res.get("ok", False), res.get("text", ""))
@@ -4248,6 +4256,7 @@ class Executor:
     def _tool_reach_status(self) -> Result:
         try:
             import asyncio
+
             from connectors.agent_reach import get_client
             res = asyncio.run(get_client().status())
             return Result(res.get("ok", False), res.get("text", ""))
@@ -5026,7 +5035,8 @@ class Executor:
                 )
                 return Result(True, json.dumps(res, ensure_ascii=False))
             elif action == 'navigate':
-                import re, os
+                import os
+                import re
                 from pathlib import Path
                 raw = str(path).strip().strip('"\'')
                 home = Path.home()

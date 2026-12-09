@@ -98,8 +98,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     elif args.command == "map":
-        ok, res = lookup(args.topic, args.query, limit=args.limit, offset=args.offset)
-        print(res)
+        ok, map_text = lookup(args.topic, args.query, limit=args.limit, offset=args.offset)
+        print(map_text)
         return 0 if ok else 1
 
     elif args.command == "call":
@@ -123,9 +123,9 @@ def main(argv: list[str] | None = None) -> int:
         import asyncio
 
         from .grounding import background_google_grounding, format_grounding_result
-        res = asyncio.run(background_google_grounding(args.query))
-        print(format_grounding_result(res))
-        return 0 if res.get("ok") else 1
+        grounding_result = asyncio.run(background_google_grounding(args.query))
+        print(format_grounding_result(grounding_result))
+        return 0 if grounding_result.get("ok") else 1
 
     elif args.command == "doctor":
         from .diagnostics import run_doctor

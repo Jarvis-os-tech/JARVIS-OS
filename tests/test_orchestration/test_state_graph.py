@@ -1,7 +1,8 @@
 """Tests for StateGraph, typed working memory, and cyclic retry loops in multi-agent orchestration."""
 import pytest
+
 from harness.agent_orchestrator import AgentOrchestrator
-from harness.state_graph import TeamStateGraph, EdgeAction
+from harness.state_graph import EdgeAction, TeamStateGraph
 
 
 def test_state_graph_data_structures():

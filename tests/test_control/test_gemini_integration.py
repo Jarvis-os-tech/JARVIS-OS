@@ -1,6 +1,7 @@
 """Tests for Gemini Live tool schema conversion and execution integration."""
 from google.genai import types
-from control import tools_for, to_gemini_tools, Config
+
+from control import Config, to_gemini_tools, tools_for
 from voice.daemon import build_instruction, live_config
 
 

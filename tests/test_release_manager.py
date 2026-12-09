@@ -1,6 +1,8 @@
 import json
 from unittest.mock import patch
-from harness.release_manager import ReleaseManager, DEFAULT_REPO_URL
+
+from harness.release_manager import DEFAULT_REPO_URL, ReleaseManager
+
 
 def test_check_remote_update_no_update(tmp_path):
     rm = ReleaseManager(root_dir=tmp_path)

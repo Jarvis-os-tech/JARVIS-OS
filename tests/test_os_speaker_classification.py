@@ -1,6 +1,7 @@
 """Unit tests for JARVIS OS EventClassifier and spoken notification filtering."""
 import pytest
-from voice.os_speaker import EventClassifier, SpeechClient, SpeechArbiter
+
+from voice.os_speaker import EventClassifier, SpeechArbiter, SpeechClient
 
 
 def test_classifier_rejects_routine_noise():

@@ -224,15 +224,15 @@ def evaluate(suite, provider=None):
                 )
                 if weighted != actual['memories']:
                     raise RuntimeError('Evaluation candidate pools drifted from production retrieval')
-                rankings = dict(lexical=lexical, vector=semantic, weighted=weighted,
-                                rrf=reciprocal_rank_fusion(lexical, semantic))
+                rankings = {'lexical': lexical, 'vector': semantic, 'weighted': weighted,
+                                'rrf': reciprocal_rank_fusion(lexical, semantic)}
                 for strategy, ranking in rankings.items():
                     ids = [labels[item.get('memory_id', item.get('id'))] for item in ranking]
                     forbidden = globally_forbidden | set(case.get('forbidden', []))
-                    rows.append(dict(query_id=case['id'], split=case['split'], category=case['category'],
-                        strategy=strategy, answerable=bool(case['relevance']), retrieved=ids,
-                        grades={str(k): grade(ids, case['relevance'], forbidden, k) for k in CUTOFFS},
-                        shared_retrieval_ms=round(elapsed, 3)))
+                    rows.append({'query_id': case['id'], 'split': case['split'], 'category': case['category'],
+                        'strategy': strategy, 'answerable': bool(case['relevance']), 'retrieved': ids,
+                        'grades': {str(k): grade(ids, case['relevance'], forbidden, k) for k in CUTOFFS},
+                        'shared_retrieval_ms': round(elapsed, 3)})
         finally:
             memory.close()
         checks = lifecycle_checks(root / 'lifecycle')
@@ -242,19 +242,19 @@ def evaluate(suite, provider=None):
         groups[strategy] = {split: {str(k): summarize([r for r in selected if split == 'all' or r['split'] == split], k)
                                   for k in CUTOFFS} for split in ('all', 'development', 'held_out')}
     baseline = groups['weighted']['held_out']['5']
-    quality = dict(recall_at_5=baseline['recall'] >= .9, no_forbidden=baseline['forbidden_query_rate'] == 0,
-                   no_false_recall=baseline['false_recall'] == 0, lifecycle=all(c['passed'] for c in checks))
+    quality = {'recall_at_5': baseline['recall'] >= .9, 'no_forbidden': baseline['forbidden_query_rate'] == 0,
+                   'no_false_recall': baseline['false_recall'] == 0, 'lifecycle': all(c['passed'] for c in checks)}
     unchanged = all(hashlib.sha256((Path(__file__).parent / p).read_bytes()).hexdigest() == digest
                     for p, digest in source_hashes.items())
     if not unchanged:
         raise RuntimeError('Memory implementation changed during evaluation')
-    return dict(schema_version=1, evaluation_completed=True, source_unchanged=unchanged,
-                suite_sha256=suite['sha256'], source_sha256=source_hashes,
-                provider_identity=provider.identity, fixture_vectors=isinstance(provider, StaticEmbeddingProvider),
-                scope='Synthetic structured-memory ranking and bridge lifecycle; not answer-generation quality.',
-                candidate_budget=20, rrf_constant=60, summary=groups, cases=rows,
-                lifecycle=checks, quality_checks=quality, quality_passed=all(quality.values()),
-                promotion='Synthetic retrieval evidence only. Live configuration was not changed.')
+    return {'schema_version': 1, 'evaluation_completed': True, 'source_unchanged': unchanged,
+                'suite_sha256': suite['sha256'], 'source_sha256': source_hashes,
+                'provider_identity': provider.identity, 'fixture_vectors': isinstance(provider, StaticEmbeddingProvider),
+                'scope': 'Synthetic structured-memory ranking and bridge lifecycle; not answer-generation quality.',
+                'candidate_budget': 20, 'rrf_constant': 60, 'summary': groups, 'cases': rows,
+                'lifecycle': checks, 'quality_checks': quality, 'quality_passed': all(quality.values()),
+                'promotion': 'Synthetic retrieval evidence only. Live configuration was not changed.'}
 
 
 def compare_baseline(report, baseline):

@@ -6,12 +6,12 @@ file conflicts, confirmation alerts, focus theft) and recover or safely yield to
 from __future__ import annotations
 
 import asyncio
-from enum import Enum
 import json
 import logging
 import os
 import re
 import shutil
+from enum import Enum
 from typing import Any
 
 log = logging.getLogger(__name__)

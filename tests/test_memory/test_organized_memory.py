@@ -1,12 +1,13 @@
 """Typed memory, scope separation, and organized vault lifecycle contracts."""
-from pathlib import Path
 import re
+from pathlib import Path
 
 import pytest
 
 from memory.bridge import MemoryBridge
-from memory.config import MemoryConfig, Config
+from memory.config import Config, MemoryConfig
 from memory.skills import MemorySkills
+
 
 @pytest.fixture
 def memory(tmp_path):
@@ -148,6 +149,7 @@ def test_clean_vault_has_six_sections_no_topic_nodes_and_resolves_links(memory):
 ])
 def test_existing_owned_exports_update_forget_and_preserve_edits(memory, layout, marker):
     import json
+
     from memory.obsidian import digest
 
     memory.config.obsidian_layout = layout
@@ -200,6 +202,7 @@ def test_existing_owned_exports_update_forget_and_preserve_edits(memory, layout,
 
 def test_sovereign_filters_supplied_managed_folder_only(tmp_path):
     from types import SimpleNamespace
+
     from memory.vault_layout import sovereign_notes
 
     memory = SimpleNamespace(root=tmp_path, sessions=None)

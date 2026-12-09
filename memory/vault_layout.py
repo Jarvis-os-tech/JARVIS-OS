@@ -87,7 +87,6 @@ def sovereign_notes(notes, groups, old_folder, memory):
     - 00 HOME.md: Central dashboard with bidirectional links.
     """
     import json
-    from pathlib import Path
 
     from .categories import category_for
     from .obsidian import MARKER

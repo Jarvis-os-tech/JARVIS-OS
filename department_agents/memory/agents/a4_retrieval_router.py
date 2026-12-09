@@ -4,7 +4,7 @@ plus Recursive CTE graph traversal to inject clean, high-signal context into Gem
 """
 
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from .base_memory_agent import BaseMemoryAgent
 
@@ -40,7 +40,7 @@ class RetrievalRouterAgent(BaseMemoryAgent):
             matches = self.db.search_fts(clean_prompt, limit=max_items)
 
         # 3. If top match exists, traverse graph edges for adjacent rules / context
-        enriched_nodes: List[Dict[str, Any]] = list(matches)
+        enriched_nodes: list[dict[str, Any]] = list(matches)
         if matches:
             top_node_id = matches[0]["id"]
             graph_relatives = self.db.traverse_graph(
@@ -64,7 +64,7 @@ class RetrievalRouterAgent(BaseMemoryAgent):
 
         return self._format_context_packet(enriched_nodes[:max_items], max_words)
 
-    def _detect_target_layer(self, text: str) -> Optional[str]:
+    def _detect_target_layer(self, text: str) -> str | None:
         """Optionally bias search toward a specific memory layer."""
         lower = text.lower()
         if any(w in lower for w in ["yesterday", "last week", "did we", "history", "previous"]):
@@ -75,7 +75,7 @@ class RetrievalRouterAgent(BaseMemoryAgent):
             return "semantic"
         return None  # Search all layers
 
-    def _format_context_packet(self, nodes: List[Dict[str, Any]], max_words: int) -> str:
+    def _format_context_packet(self, nodes: list[dict[str, Any]], max_words: int) -> str:
         """Format nodes into a concise system prompt injection."""
         lines = ["[JARVIS MEMORY CONTEXT]"]
         total_words = 0

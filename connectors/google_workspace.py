@@ -329,7 +329,7 @@ def _column_number(label):
     return value
 
 
-_A1_RANGE = re.compile(r"(?:(?:'[^']*(?:''[^']*)*'|[^!]+)!)?([A-Z]+)([1-9][0-9]*):([A-Z]+)([1-9][0-9]*)\Z", re.I)
+_A1_RANGE = re.compile(r"(?:(?:'[^']*(?:''[^']*)*'|[^!]+)!)?([A-Z]+)([1-9][0-9]*):([A-Z]+)([1-9][0-9]*)\Z", re.IGNORECASE)
 
 
 def sheets_read_range(spreadsheet_id, cell_range="A1:J25"):

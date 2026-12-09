@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from kernel.secret_env import is_secret_name
 
@@ -52,9 +52,9 @@ class MemoryCandidate:
     content: str
     importance: float = 0.5                    # 0.0 to 1.0
     provenance: str = "inferred_agent"         # 'explicit_user' vs 'inferred_agent'
-    ttl_expires_at: Optional[int] = None
-    obsidian_path: Optional[str] = None
-    related_to: List[str] = field(default_factory=list) # List of related node IDs
+    ttl_expires_at: int | None = None
+    obsidian_path: str | None = None
+    related_to: list[str] = field(default_factory=list) # List of related node IDs
     relation_type: str = "relates_to"
 
 
@@ -64,7 +64,7 @@ class BaseMemoryAgent(ABC):
     agent_id: str = "M0"
     agent_name: str = "BaseMemoryAgent"
 
-    def __init__(self, cfg: Optional[MemoryConfig] = None, db: Optional[MemoryDatabase] = None):
+    def __init__(self, cfg: MemoryConfig | None = None, db: MemoryDatabase | None = None):
         self.cfg = cfg or config
         self.db = db or MemoryDatabase(self.cfg.db_path)
         self.logger = logging.getLogger(f"departments.memory.{self.agent_name}")

@@ -7,7 +7,7 @@ carries forward unfinished tasks, and writes a clean executive summary to Obsidi
 from datetime import datetime, date
 from pathlib import Path
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from .base_memory_agent import BaseMemoryAgent, write_private_text as write_note
 
@@ -43,7 +43,7 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
             raise ValueError("Memory Department conversations folder must not be a symlink")
         return folder
 
-    def _resolve_daily_file(self, date_str: str) -> Optional[Path]:
+    def _resolve_daily_file(self, date_str: str) -> Path | None:
         if date.fromisoformat(date_str).isoformat() != date_str:
             raise ValueError("Use YYYY-MM-DD for a daily note")
         folder = self._get_conversations_folder()
@@ -59,7 +59,7 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
             return f"{date_obj.strftime('%Y-%m-%d')} - {weekday}.md"
         return f"{date_obj.strftime('%Y-%m-%d')}.md"
 
-    def _find_latest_previous_date(self, today_str: str) -> Optional[str]:
+    def _find_latest_previous_date(self, today_str: str) -> str | None:
         """Find the latest date in Conversations before today."""
         conv_dir = self._get_conversations_folder()
         dates = []
@@ -81,8 +81,8 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
 
     def check_and_rollover(
         self,
-        target_date: Optional[date] = None,
-    ) -> Dict[str, Any]:
+        target_date: date | None = None,
+    ) -> dict[str, Any]:
         """Check if date has rolled over. If so, compact yesterday and initialize today."""
         now_date = target_date or datetime.now().date()
         today_str = now_date.strftime("%Y-%m-%d")
@@ -101,7 +101,7 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
             return {"rollover_occurred": False, "active_date": today_str, "daily_file": str(today_file), "tasks_carried_count": 0}
 
         latest_prev = self._find_latest_previous_date(today_str)
-        tasks_carried: List[str] = []
+        tasks_carried: list[str] = []
         if latest_prev:
             prev_file = self._resolve_daily_file(latest_prev)
             if prev_file and prev_file.exists():
@@ -118,7 +118,7 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
             "tasks_carried_count": len(tasks_carried),
         }
 
-    def ensure_today_file(self, target_date: Optional[date] = None) -> Path:
+    def ensure_today_file(self, target_date: date | None = None) -> Path:
         """Ensure today's file exists TODAY. If not, compact yesterday immediately and create today's file.
         Also automatically compacts any past day files that remain uncompacted."""
         now_date = target_date or datetime.now().date()
@@ -154,10 +154,10 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
 
         return today_file
 
-    def _extract_all_dialogue_turns(self, content: str) -> Tuple[List[str], List[str]]:
+    def _extract_all_dialogue_turns(self, content: str) -> tuple[list[str], list[str]]:
         """Extract user statements and assistant responses from active notes, legacy notes, and transcripts."""
-        user_statements: List[str] = []
-        assistant_statements: List[str] = []
+        user_statements: list[str] = []
+        assistant_statements: list[str] = []
 
         # 1. Active note format: - `[07:01:24]` **User**: Clean the all widgets.
         active_user_re = re.compile(r"^-\s*`?\[\d{2}:\d{2}:\d{2}\]`?\s*\*\*User\*\*:\s*(.+)$", re.MULTILINE)
@@ -216,9 +216,9 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
             return True
         return False
 
-    def _extract_section_items(self, content: str, heading: str) -> List[str]:
+    def _extract_section_items(self, content: str, heading: str) -> list[str]:
         """Extract clean item lines from a markdown section ## heading."""
-        items: List[str] = []
+        items: list[str] = []
         pattern = re.compile(rf"^##\s+{re.escape(heading)}\s*$", re.MULTILINE)
         match = pattern.search(content)
         if not match:
@@ -242,7 +242,7 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
                 items.append(line)
         return items
 
-    def _compact_single_file(self, file_path: Path, date_str: str) -> Tuple[str, List[str]]:
+    def _compact_single_file(self, file_path: Path, date_str: str) -> tuple[str, list[str]]:
         """Scrub noise from a historical file and build a rich executive summary, while preserving the full dialogue transcript."""
         folder = self._get_conversations_folder()
         if file_path.parent != folder or file_path.is_symlink():
@@ -401,7 +401,7 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
         else:
             full_note_content = summary_text + "\n"
 
-        cursors = {}
+        cursors: dict[str, int] = {}
         for source, row_id in SYNC_CURSOR.findall(source_content):
             cursors[source] = max(int(row_id), cursors.get(source, 0))
         for source, row_id in cursors.items():
@@ -443,7 +443,7 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
         write_note(file_path, full_note_content)
         return full_note_content, open_tasks
 
-    def compact_date(self, target_date: str) -> Dict[str, Any]:
+    def compact_date(self, target_date: str) -> dict[str, Any]:
         if date.fromisoformat(target_date) >= date.today():
             raise ValueError("Only past daily notes can be compacted")
         path = self._resolve_daily_file(target_date)
@@ -454,7 +454,7 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
         return {"status": "COMPACTED" if summary != before else "ALREADY_COMPACTED",
                 "date": target_date, "file": str(path), "tasks_carried": len(tasks)}
 
-    def compact_all_history(self, before: Optional[date] = None) -> List[Dict[str, Any]]:
+    def compact_all_history(self, before: date | None = None) -> list[dict[str, Any]]:
         """Compact past daily notes once, keeping a raw backup."""
         cutoff = (before or date.today()).isoformat()
         results = []
@@ -474,7 +474,7 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
                                 "tasks_carried": len(tasks), "summary_length": len(summary)})
         return results
 
-    def _compact_previous_day(self, prev_date_str: str) -> Tuple[str, List[str]]:
+    def _compact_previous_day(self, prev_date_str: str) -> tuple[str, list[str]]:
         """Scrub noise from yesterday's file and distill accomplishments & open tasks."""
         prev_file = self._resolve_daily_file(prev_date_str)
         if not prev_file or not prev_file.exists():
@@ -484,8 +484,8 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
     def _initialize_today_file(
         self,
         now_date: date,
-        tasks_carried: List[str],
-        prev_date_str: Optional[str],
+        tasks_carried: list[str],
+        prev_date_str: str | None,
     ) -> Path:
         """Create today's new Obsidian daily note with template and carried tasks."""
         conv_dir = self._get_conversations_folder()

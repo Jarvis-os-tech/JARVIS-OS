@@ -10,7 +10,8 @@ from pathlib import Path
 import sqlite3
 import time
 from threading import local
-from typing import Any, Dict, Generator, List, Optional, Tuple
+from collections.abc import Generator
+from typing import Any
 
 logger = logging.getLogger("departments.memory.db")
 
@@ -29,7 +30,7 @@ ACTIVE_NODE = """
 class MemoryDatabase:
     """Zero-RAM graph & FTS5 full-text search database engine."""
 
-    def __init__(self, db_path: Path, schema_path: Optional[Path] = None):
+    def __init__(self, db_path: Path, schema_path: Path | None = None):
         self.db_path = Path(db_path).resolve()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.schema_path = schema_path or (Path(__file__).resolve().parent / "schema.sql")
@@ -93,12 +94,12 @@ class MemoryDatabase:
         layer: str,
         category: str,
         content: str,
-        title: Optional[str] = None,
+        title: str | None = None,
         importance: float = 0.5,
         provenance: str = "inferred_agent",
-        ttl_expires_at: Optional[int] = None,
-        obsidian_path: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        ttl_expires_at: int | None = None,
+        obsidian_path: str | None = None,
+    ) -> dict[str, Any]:
         """Insert or update a memory node."""
         now = int(time.time())
         title = title or content[:50]
@@ -138,7 +139,7 @@ class MemoryDatabase:
             )
         return self.get_node(node_id) or {}
 
-    def get_node(self, node_id: str) -> Optional[Dict[str, Any]]:
+    def get_node(self, node_id: str) -> dict[str, Any] | None:
         """Retrieve a single node by ID."""
         with self.connection() as conn:
             row = conn.execute(
@@ -193,7 +194,7 @@ class MemoryDatabase:
                 logger.warning("Could not add edge (%s -[%s]-> %s): %s", source_id, relation, target_id, e)
                 return False
 
-    def get_edges(self, node_id: str) -> List[Dict[str, Any]]:
+    def get_edges(self, node_id: str) -> list[dict[str, Any]]:
         """Get all outgoing and incoming edges for a node."""
         sql = """
         SELECT source_id, relation, target_id, weight, created_at
@@ -207,14 +208,14 @@ class MemoryDatabase:
     def traverse_graph(
         self,
         start_node_id: str,
-        relations: Optional[List[str]] = None,
+        relations: list[str] | None = None,
         max_depth: int = 2,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """Perform a multi-hop graph traversal using an SQLite Recursive CTE.
         Zero memory footprint: runs natively in the SQLite engine.
         """
         rel_filter = ""
-        params: List[Any] = [start_node_id]
+        params: list[Any] = [start_node_id]
 
         if relations:
             placeholders = ",".join("?" for _ in relations)
@@ -266,7 +267,7 @@ class MemoryDatabase:
 
         with self.connection() as conn:
             # We must duplicate rel_filter params for the UNION ALL step
-            expanded_params: List[Any] = [start_node_id]
+            expanded_params: list[Any] = [start_node_id]
             if relations:
                 expanded_params.extend(relations)
             expanded_params.append(max_depth)
@@ -283,9 +284,9 @@ class MemoryDatabase:
         self,
         query: str,
         limit: int = 5,
-        layer: Optional[str] = None,
-        category: Optional[str] = None,
-    ) -> List[Dict[str, Any]]:
+        layer: str | None = None,
+        category: str | None = None,
+    ) -> list[dict[str, Any]]:
         """Search memory nodes using SQLite FTS5 with BM25 ranking."""
         clean_query = "".join(c for c in query if c.isalnum() or c in (" ", "-", "_", "*")).strip()
         if not clean_query:
@@ -297,7 +298,7 @@ class MemoryDatabase:
             return []
         fts_expr = " OR ".join(terms)
 
-        params: List[Any] = [fts_expr]
+        params: list[Any] = [fts_expr]
         layer_clause = ""
         if layer:
             layer_clause = "AND n.layer = ?"
@@ -335,7 +336,7 @@ class MemoryDatabase:
                 logger.warning("FTS search failed: %s", type(e).__name__)
                 return []
 
-    def nodes_for_note(self, path: str) -> List[Dict[str, Any]]:
+    def nodes_for_note(self, path: str) -> list[dict[str, Any]]:
         with self.connection() as conn:
             return [dict(row) for row in conn.execute(
                 f"SELECT n.* FROM memory_nodes n WHERE n.obsidian_path = ? AND {ACTIVE_NODE} ORDER BY n.id",
@@ -351,11 +352,11 @@ class MemoryDatabase:
         session_id: str,
         trigger_prompt: str,
         tool_name: str,
-        tool_input: Dict[str, Any],
+        tool_input: dict[str, Any],
         exit_code: int,
-        stdout: Optional[str] = None,
-        stderr: Optional[str] = None,
-        error_message: Optional[str] = None,
+        stdout: str | None = None,
+        stderr: str | None = None,
+        error_message: str | None = None,
     ) -> bool:
         """Record an immutable tool or subagent execution trace."""
         now = int(time.time())
@@ -383,7 +384,7 @@ class MemoryDatabase:
             )
         return True
 
-    def get_recent_failed_traces(self, limit: int = 10) -> List[Dict[str, Any]]:
+    def get_recent_failed_traces(self, limit: int = 10) -> list[dict[str, Any]]:
         """Retrieve recent failed traces for reflection and evolution test generation."""
         sql = """
         SELECT * FROM episodic_traces

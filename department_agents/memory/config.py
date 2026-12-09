@@ -5,7 +5,6 @@ Manages database paths, Obsidian vault bindings, TTL rules, and thresholds.
 from dataclasses import dataclass, field
 import os
 from pathlib import Path
-from typing import Optional
 
 
 def _load_env_file(env_path: Path) -> dict[str, str]:
@@ -42,7 +41,7 @@ class MemoryConfig:
     ephemeral_default_ttl_seconds: int = 604800 # 7 days
     
     # Model Configuration
-    api_key: Optional[str] = None
+    api_key: str | None = None
     
     def __post_init__(self):
         self.state_dir = self.base_dir / "state"
@@ -54,7 +53,7 @@ class MemoryConfig:
             if k not in os.environ and not v.startswith("PASTE_YOUR_"):
                 os.environ[k] = v
 
-        def _clean_key(k: Optional[str]) -> Optional[str]:
+        def _clean_key(k: str | None) -> str | None:
             if not k or k.startswith("PASTE_YOUR_") or k.startswith("<") or k.startswith("YOUR_"):
                 return None
             return k.strip()

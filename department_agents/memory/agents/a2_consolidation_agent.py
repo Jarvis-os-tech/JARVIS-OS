@@ -5,7 +5,7 @@ prevents duplicate facts, generates graph edges, and syncs to Obsidian notes.
 
 from pathlib import Path
 import re
-from typing import Any, Dict
+from typing import Any
 
 from .base_memory_agent import BaseMemoryAgent, MemoryCandidate, write_private_text
 
@@ -16,7 +16,7 @@ class ConsolidationAgent(BaseMemoryAgent):
     agent_id: str = "A2"
     agent_name: str = "ConsolidationAgent"
 
-    def consolidate(self, candidate: MemoryCandidate) -> Dict[str, Any]:
+    def consolidate(self, candidate: MemoryCandidate) -> dict[str, Any]:
         """Process candidate memory through the 4-way decision matrix."""
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", candidate.category):
             raise ValueError("Invalid memory category")
@@ -76,7 +76,7 @@ class ConsolidationAgent(BaseMemoryAgent):
         return {"decision": decision, "node_id": target_id, "superseded_id": superseded_id,
                 "layer": candidate.layer, "category": candidate.category}
 
-    def _is_contradiction(self, existing: Dict[str, Any], candidate: MemoryCandidate) -> bool:
+    def _is_contradiction(self, existing: dict[str, Any], candidate: MemoryCandidate) -> bool:
         """Detect if candidate contradicts an existing preference or setting."""
         if existing["category"] != candidate.category:
             return False

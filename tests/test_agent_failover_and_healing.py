@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+
 import pytest
 
 from harness.agent_orchestrator import (
@@ -21,13 +22,12 @@ from harness.agent_orchestrator import (
     detect_failover_reason,
 )
 from harness.personas import (
-    PERSONAS,
     AGENT_FALLBACK_CANDIDATES,
+    PERSONAS,
     get_fallback_candidates,
     software_assignments,
 )
 from kernel.self_healer import AutoHealer, HealResult
-
 
 # ==============================================================================
 # 1. ERROR PATTERN DETECTION TESTS

@@ -3,7 +3,7 @@ import json
 from unittest.mock import patch
 
 from control import Config, tools_for
-from control.tools import Executor, SHOW_WIDGET_SCHEMA, MANAGE_WIDGET_SCHEMA
+from control.tools import MANAGE_WIDGET_SCHEMA, SHOW_WIDGET_SCHEMA, Executor
 
 
 def test_widget_tool_schemas_present():

@@ -1,5 +1,6 @@
 import pytest
-from control.nlu import NLUEngine, IntentCategory
+
+from control.nlu import IntentCategory, NLUEngine
 
 
 def test_phonetic_normalization():

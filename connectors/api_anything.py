@@ -8,10 +8,10 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from pathlib import Path
 import shutil
 import signal
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Any
 
 from connectors import credentials
 from kernel.secret_env import sanitized_subprocess_env
@@ -37,7 +37,7 @@ def _resolve_bun() -> str:
     return "bun"
 
 
-def _child_env() -> Dict[str, str]:
+def _child_env() -> dict[str, str]:
     """Prepare environment for child processes with required keys from /home/g0pi/JARVIS OS/.env."""
     env = sanitized_subprocess_env()
 
@@ -74,7 +74,7 @@ def _child_env() -> Dict[str, str]:
     return env
 
 
-async def _exec_bun_cmd(*args: str, timeout: float = 60.0, cwd: Optional[Path] = None) -> Dict[str, Any]:
+async def _exec_bun_cmd(*args: str, timeout: float = 60.0, cwd: Path | None = None) -> dict[str, Any]:
     """Execute a bun command asynchronously and parse JSON output."""
     bun = _resolve_bun()
     env = _child_env()
@@ -100,7 +100,7 @@ async def _exec_bun_cmd(*args: str, timeout: float = 60.0, cwd: Optional[Path] =
 
     try:
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         await terminate()
         return {'ok': False, 'status': 'unknown', 'completed': False,
                 'error': f'Command timed out after {timeout}s; final effect is unknown. Do not replay a write.'}
@@ -148,7 +148,7 @@ async def _exec_bun_cmd(*args: str, timeout: float = 60.0, cwd: Optional[Path] =
     return payload
 
 
-async def _request(operation: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+async def _request(operation: str, arguments: dict[str, Any]) -> dict[str, Any]:
     from connectors.api_service import request, dispatch_local
     # Only a failure to connect permits local execution. Once a request was
     # submitted, an interrupted response must never replay an external action.
@@ -156,32 +156,32 @@ async def _request(operation: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
     return await dispatch_local(operation, arguments) if result is None else result
 
 
-async def search(query: str) -> Dict[str, Any]:
+async def search(query: str) -> dict[str, Any]:
     """Search for existing website API operations in local ledger and shared registry."""
     if not query.strip():
         return {"ok": False, "error": "Query cannot be empty"}
     return await _request('search', {'query': query.strip()})
 
 
-async def list_operations(site: str) -> Dict[str, Any]:
+async def list_operations(site: str) -> dict[str, Any]:
     """List available operations, parameter schemas, and caveats for a site."""
     if not site.strip():
         return {"ok": False, "error": "Site name cannot be empty"}
     return await _request('operations', {'site': site.strip()})
 
 
-async def call_operation(site: str, op: str, args: Optional[Dict[str, Any]] = None,
-                         allow_writes: bool = False, request_key: Optional[str] = None) -> Dict[str, Any]:
+async def call_operation(site: str, op: str, args: dict[str, Any] | None = None,
+                         allow_writes: bool = False, request_key: str | None = None) -> dict[str, Any]:
     """Execute a learned API operation on a site with specified arguments."""
     return await _request('call', {'site': site, 'op': op, 'args': args or {},
                                  'allow_writes': allow_writes, 'request_key': request_key})
 
 
-async def propose_blueprint(problem: str) -> Dict[str, Any]:
+async def propose_blueprint(problem: str) -> dict[str, Any]:
     """Propose an API Blueprint for a new website using Gemini 2.5 Flash."""
     return await _request('propose', {'problem': problem.strip()})
 
 
-async def learn_and_activate(blueprint: Dict[str, Any]) -> Dict[str, Any]:
+async def learn_and_activate(blueprint: dict[str, Any]) -> dict[str, Any]:
     """Execute traffic capture, parameter learning, and NVIDIA NIM integrity validation."""
     return await _request('learn', {'blueprint': blueprint})

@@ -7,10 +7,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from connectors import api_anything as api, api_service as service
+from connectors import api_anything as api
+from connectors import api_service as service
 from control.execution_policy import tool_timeout
 from control.outcomes import classify_result
-from harness.tool_tiers import domain_for_tool, intent_domains, DOMAINS
+from harness.tool_tiers import DOMAINS, domain_for_tool, intent_domains
 
 
 @pytest.mark.parametrize('name,domain', [

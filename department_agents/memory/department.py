@@ -10,7 +10,7 @@ from hashlib import sha256
 from itertools import groupby
 import sqlite3
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from memory.paths import get_config_dir
 
@@ -29,7 +29,7 @@ from .agents import (
 class MemoryDepartment:
     """Department Lead orchestrating all six memory specialist agents."""
 
-    def __init__(self, cfg: Optional[MemoryConfig] = None, db: Optional[MemoryDatabase] = None):
+    def __init__(self, cfg: MemoryConfig | None = None, db: MemoryDatabase | None = None):
         self.cfg = cfg or config
         self.cfg.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.db = db or MemoryDatabase(self.cfg.db_path)
@@ -69,9 +69,9 @@ class MemoryDepartment:
         self,
         user_text: str,
         assistant_text: str = "",
-        tool_events: Optional[List[Dict[str, Any]]] = None,
+        tool_events: list[dict[str, Any]] | None = None,
         session_id: str = "default_session",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Write Path: extract candidate fact, filter noise, and consolidate to DB/Obsidian."""
         candidate = self.a1_extractor.process_turn(
             user_text=user_text,
@@ -102,7 +102,7 @@ class MemoryDepartment:
         with self._vault_lock():
             return self.a5_compactor.ensure_today_file()
 
-    def check_daily_rollover(self) -> Dict[str, Any]:
+    def check_daily_rollover(self) -> dict[str, Any]:
         """Event-Driven Rollover: compact previous day and initialize today's note."""
         with self._vault_lock():
             return self.a5_compactor.check_and_rollover()
@@ -111,8 +111,8 @@ class MemoryDepartment:
         self,
         user_text: str,
         assistant_text: str = "",
-        timestamp: Optional[float] = None,
-    ) -> Dict[str, Any]:
+        timestamp: float | None = None,
+    ) -> dict[str, Any]:
         """Ensure today's note exists (compacting yesterday if new day), append turn, and ingest candidate facts."""
         if not user_text.strip() and not assistant_text.strip():
             return {"status": "SKIPPED_EMPTY"}
@@ -125,7 +125,7 @@ class MemoryDepartment:
         return {"status": "APPENDED", "daily_file": str(today_file),
                 "memory_result": self.ingest_turn(user_text=user_text, assistant_text=assistant_text)}
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         """Report memory department metrics, nodes, today's note, and vault location."""
         today_file = self.a5_compactor._resolve_daily_file(date.today().isoformat())
         node_count = 0
@@ -143,21 +143,21 @@ class MemoryDepartment:
             "zero_ram_sql_fts": True,
         }
 
-    def compact_all_history(self) -> List[Dict[str, Any]]:
+    def compact_all_history(self) -> list[dict[str, Any]]:
         """Compact all historical daily files into clean executive summaries."""
         with self._vault_lock():
             return self.a5_compactor.compact_all_history()
 
-    def compact_date(self, target_date: str) -> Dict[str, Any]:
+    def compact_date(self, target_date: str) -> dict[str, Any]:
         with self._vault_lock():
             return self.a5_compactor.compact_date(target_date)
 
-    def prune_empty_files(self, dry_run: bool = False) -> Dict[str, Any]:
+    def prune_empty_files(self, dry_run: bool = False) -> dict[str, Any]:
         """Scan and remove empty, whitespace-only, or blank stub markdown files from the vault."""
         with self._vault_lock():
             return self.a6_pruner.prune_empty_files(self.a5_compactor._get_conversations_folder(), dry_run=dry_run)
 
-    def run_nightly_reflection(self) -> Dict[str, Any]:
+    def run_nightly_reflection(self) -> dict[str, Any]:
         """Learning Loop: audit failed traces and synthesize procedural rules."""
         with self._vault_lock():
             return self.a3_reflection.run_daily_reflection()
@@ -173,7 +173,7 @@ class MemoryDepartment:
             text = f"({timestamp.date().isoformat()}) {text}"
         return f"- `[{timestamp:%H:%M:%S}]` **{speaker}**: {text}"
 
-    def sync_sessions_to_vault(self, sessions_db_path: Optional[Path] = None) -> Dict[str, Any]:
+    def sync_sessions_to_vault(self, sessions_db_path: Path | None = None) -> dict[str, Any]:
         """Publish recorded turns once, saving the cursor in the same write as the note."""
         sessions_db = (sessions_db_path or get_config_dir() / "sessions.db").resolve()
         if not sessions_db.is_file():
@@ -183,7 +183,7 @@ class MemoryDepartment:
         with self._vault_lock():
             today = date.today()
             folder = self.a5_compactor._get_conversations_folder()
-            cursors = {}
+            cursors: dict[str, int] = {}
             for note in folder.glob("*.md"):
                 if note.is_file() and not note.is_symlink():
                     for key, row_id in SYNC_CURSOR.findall(note.read_text(encoding="utf-8")):

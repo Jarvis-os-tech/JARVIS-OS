@@ -5,19 +5,13 @@ that prevent untrusted retrieved text from becoming authorization.
 """
 from __future__ import annotations
 
-import asyncio
 import hashlib
-import json
 import logging
 import os
-import re
 import time
 from dataclasses import dataclass, field
-from datetime import datetime
 from enum import Enum
-from pathlib import Path
-from typing import Any, Set
-from urllib.parse import urlparse
+from typing import Any
 
 from connectors.credentials import get as get_credential
 from connectors.internet_search import (
@@ -150,7 +144,7 @@ class RetrievalBudget:
                 self.model_calls < self.max_model_calls and
                 time.time() - self.start_time < self.max_time_seconds)
 
-    def record_attempt(self, provider: str = None):
+    def record_attempt(self, provider: str | None = None):
         self.attempts += 1
         if provider:
             self.last_provider_failure[provider] = time.time()
@@ -170,7 +164,7 @@ class GapDeduplicator:
         self._seen: dict[str, tuple[float, str]] = {}  # hash -> (timestamp, gap_id)
         self._max_entries = max_entries
 
-    def _hash(self, gap_type: GapType, description: str, task_context: str = None) -> str:
+    def _hash(self, gap_type: GapType, description: str, task_context: str | None = None) -> str:
         key = f"{gap_type.value}|{description}|{task_context or ''}"
         return hashlib.sha256(key.encode()).hexdigest()[:16]
 
@@ -344,7 +338,7 @@ class TaskEpistemicMonitor:
         self.resolved_gaps: list[EpistemicGap] = []
         self._staleness_cache: list[StalenessIssue] = []
 
-    def evaluate_preconditions(self, tool_name: str, arguments: dict, required_facts: list[str] = None) -> list[EpistemicGap]:
+    def evaluate_preconditions(self, tool_name: str, arguments: dict, required_facts: list[str] | None = None) -> list[EpistemicGap]:
         """Evaluate required facts and capabilities before task admission."""
         gaps = []
 

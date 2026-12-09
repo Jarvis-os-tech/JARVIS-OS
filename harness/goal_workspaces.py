@@ -1,5 +1,4 @@
 """Approved project snapshots for Hermes; native worktrees remain real Git worktrees."""
-import os
 import subprocess
 from pathlib import Path
 

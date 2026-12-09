@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 import json
 import logging
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from ..config import config, LinkedInConfig
 from ..nim_client import nim_client, NIMClient
@@ -24,7 +24,7 @@ class AgentResult:
     output: Any
     artifacts: list[str] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
-    error: Optional[str] = None
+    error: str | None = None
 
 
 class BaseLinkedInAgent(ABC):
@@ -36,9 +36,9 @@ class BaseLinkedInAgent(ABC):
 
     def __init__(
         self,
-        cfg: Optional[LinkedInConfig] = None,
-        client: Optional[NIMClient] = None,
-        tools: Optional[LinkedInTools] = None,
+        cfg: LinkedInConfig | None = None,
+        client: NIMClient | None = None,
+        tools: LinkedInTools | None = None,
     ):
         self.cfg = cfg or config
         self.client = client or (NIMClient(cfg) if cfg is not None else nim_client)
@@ -84,8 +84,8 @@ class BaseLinkedInAgent(ABC):
     def call_llm(
         self,
         prompt: str,
-        system_prompt: Optional[str] = None,
-        model: Optional[str] = None,
+        system_prompt: str | None = None,
+        model: str | None = None,
         temperature: float = 0.7,
         max_tokens: int = 2048,
         extract_final: bool = True,

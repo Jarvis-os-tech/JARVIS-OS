@@ -6,7 +6,8 @@ to fetch structured content from protected and dynamic platforms.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any
+
 import httpx
 
 log = logging.getLogger(__name__)
@@ -15,7 +16,7 @@ DEFAULT_DAEMON_URL = "http://127.0.0.1:8765"
 
 
 class AgentReachError(Exception):
-    def __init__(self, message: str, code: str = "ERROR", hint: Optional[str] = None):
+    def __init__(self, message: str, code: str = "ERROR", hint: str | None = None):
         super().__init__(message)
         self.code = code
         self.hint = hint
@@ -37,9 +38,9 @@ class AgentReachClient:
         except (httpx.HTTPError, httpx.TimeoutException, ValueError, OSError):
             return False
 
-    async def read(self, url: str, backend: Optional[str] = None) -> Dict[str, Any]:
+    async def read(self, url: str, backend: str | None = None) -> dict[str, Any]:
         """Read content or discussions from a URL using Agent-Reach."""
-        payload: Dict[str, Any] = {"url": url, "timeout": self.timeout}
+        payload: dict[str, Any] = {"url": url, "timeout": self.timeout}
         if backend:
             payload["backend"] = backend
 
@@ -63,9 +64,9 @@ class AgentReachClient:
                 "items": []
             }
 
-    async def search(self, channel: str, query: str, limit: int = 5, backend: Optional[str] = None) -> Dict[str, Any]:
+    async def search(self, channel: str, query: str, limit: int = 5, backend: str | None = None) -> dict[str, Any]:
         """Search a specific platform channel."""
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "channel": channel,
             "query": query,
             "limit": limit,
@@ -94,9 +95,9 @@ class AgentReachClient:
                 "items": []
             }
 
-    async def transcript(self, url: str) -> Dict[str, Any]:
+    async def transcript(self, url: str) -> dict[str, Any]:
         """Extract transcript or subtitles for a video or podcast."""
-        payload: Dict[str, Any] = {"url": url, "timeout": self.timeout + 30.0}
+        payload: dict[str, Any] = {"url": url, "timeout": self.timeout + 30.0}
 
         try:
             async with httpx.AsyncClient(timeout=self.timeout + 35.0) as client:
@@ -118,7 +119,7 @@ class AgentReachClient:
                 "items": []
             }
 
-    async def status(self) -> Dict[str, Any]:
+    async def status(self) -> dict[str, Any]:
         """Check status and available channels of Agent Reach."""
         try:
             async with httpx.AsyncClient(timeout=5.0) as client:
@@ -146,7 +147,7 @@ class AgentReachClient:
                 "channels": []
             }
 
-    def _format_response(self, data: Dict[str, Any]) -> Dict[str, Any]:
+    def _format_response(self, data: dict[str, Any]) -> dict[str, Any]:
         if not data.get("ok", True):
             err = data.get("error", {})
             return {
@@ -186,7 +187,7 @@ class AgentReachClient:
 
 
 # Singleton client instance
-_default_client: Optional[AgentReachClient] = None
+_default_client: AgentReachClient | None = None
 
 def get_client() -> AgentReachClient:
     global _default_client

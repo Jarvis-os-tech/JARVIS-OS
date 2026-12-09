@@ -6,7 +6,6 @@ import inspect
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable
-from pathlib import Path
 from typing import Any
 
 from kernel.workers import BoundedWorker, WorkerBusyError

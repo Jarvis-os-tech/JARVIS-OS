@@ -12,7 +12,6 @@ Extends the existing AgentOrchestrator with bounded specialist roles:
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from enum import Enum

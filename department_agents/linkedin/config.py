@@ -5,7 +5,6 @@ Manages NVIDIA NIM API credentials, model routing, and storage paths.
 from dataclasses import dataclass, field
 import os
 from pathlib import Path
-from typing import Optional
 
 
 def _load_env_file(env_path: Path) -> dict[str, str]:
@@ -34,7 +33,7 @@ class LinkedInConfig:
     review_queue_dir: Path = field(init=False)
 
     # API Configuration
-    api_key: Optional[str] = None
+    api_key: str | None = None
     base_url: str = "https://integrate.api.nvidia.com/v1"
     timeout_seconds: int = 45
     max_retries: int = 3
@@ -55,7 +54,7 @@ class LinkedInConfig:
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.review_queue_dir.mkdir(parents=True, exist_ok=True)
 
-        def _clean_key(k: Optional[str]) -> Optional[str]:
+        def _clean_key(k: str | None) -> str | None:
             if not k or k.startswith("PASTE_YOUR_") or k.startswith("<") or k.startswith("YOUR_"):
                 return None
             return k.strip()

@@ -2,10 +2,10 @@ import socket
 import urllib.request
 
 from kernel.system_monitor import (
-    ProbeResult,
     NetworkProbe,
-    ServerProbe,
+    ProbeResult,
     ResourceProbe,
+    ServerProbe,
     ServiceProbe,
 )
 
