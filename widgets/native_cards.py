@@ -1,10 +1,15 @@
 """Translate native-shell card data into the existing declarative QML views."""
 import hashlib
+from typing import TYPE_CHECKING
 
-try:
+# Both installations ship the same widget helpers in different layouts.
+if TYPE_CHECKING:
     from .view_schema import KEY, number, string, validate_view
-except ImportError:
-    from view_schema import KEY, number, string, validate_view
+else:
+    try:
+        from .view_schema import KEY, number, string, validate_view
+    except ImportError:
+        from view_schema import KEY, number, string, validate_view
 
 
 def objects(value, limit, fields):

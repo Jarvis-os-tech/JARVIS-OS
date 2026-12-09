@@ -8,7 +8,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 import uuid
 
 from ..engine.api_anything_adapter import APIAnythingAdapter
@@ -26,8 +26,8 @@ class IntegrationRecord:
     description: str = ""
     
     # Schemas (from API Anything Operation spec)
-    input_schema: Dict[str, Any] = field(default_factory=dict)
-    output_schema: Dict[str, Any] = field(default_factory=dict)
+    input_schema: dict[str, Any] = field(default_factory=dict)
+    output_schema: dict[str, Any] = field(default_factory=dict)
     
     # API Anything reference
     api_anything_spec_version: str = ""  # Template hash from API Anything
@@ -42,33 +42,33 @@ class IntegrationRecord:
     verification_status: str = "pending"  # "pending", "verified", "failed", "deprecated"
     verification_source: str = ""         # "api_anything_learn", "manual", "imported"
     health_score: float = 1.0             # 0.0 to 1.0
-    last_verified: Optional[str] = None
-    last_used: Optional[str] = None
+    last_verified: str | None = None
+    last_used: str | None = None
     use_count: int = 0
     success_count: int = 0
     failure_count: int = 0
     
     # Version & history
     version: int = 1
-    previous_version_id: Optional[str] = None
+    previous_version_id: str | None = None
     created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
     updated_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
     
     # Failure & repair history
-    last_failure: Optional[str] = None
+    last_failure: str | None = None
     last_failure_reason: str = ""
     repair_count: int = 0
-    last_repaired: Optional[str] = None
+    last_repaired: str | None = None
     
     # Metadata
-    tags: List[str] = field(default_factory=list)
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    tags: list[str] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
     
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
     
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "IntegrationRecord":
+    def from_dict(cls, data: dict[str, Any]) -> "IntegrationRecord":
         data = data.copy()
         if "permission_scope" in data and isinstance(data["permission_scope"], str):
             data["permission_scope"] = PermissionScope(data["permission_scope"])
@@ -209,7 +209,7 @@ class APIRegistry:
         self._save_record(record)
         return record
     
-    def _infer_permission_scope(self, op_spec: Dict[str, Any]) -> PermissionScope:
+    def _infer_permission_scope(self, op_spec: dict[str, Any]) -> PermissionScope:
         """Infer permission scope from operation spec."""
         if op_spec.get("is_write", False):
             if op_spec.get("auth_required", False):
@@ -219,7 +219,7 @@ class APIRegistry:
             return PermissionScope.AUTHENTICATED_READ
         return PermissionScope.PUBLIC_READ
     
-    def _get_by_site_operation(self, site: str, operation: str) -> Optional[IntegrationRecord]:
+    def _get_by_site_operation(self, site: str, operation: str) -> IntegrationRecord | None:
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
             row = conn.execute(
@@ -231,7 +231,7 @@ class APIRegistry:
     async def _update_from_spec(
         self,
         existing: IntegrationRecord,
-        op_spec: Dict[str, Any],
+        op_spec: dict[str, Any],
         verification_source: str
     ) -> IntegrationRecord:
         """Update existing record with new spec (new version)."""
@@ -326,13 +326,13 @@ class APIRegistry:
             metadata=json.loads(row["metadata"] or "{}"),
         )
     
-    def get(self, integration_id: str) -> Optional[IntegrationRecord]:
+    def get(self, integration_id: str) -> IntegrationRecord | None:
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
             row = conn.execute("SELECT * FROM integrations WHERE id = ?", (integration_id,)).fetchone()
             return self._row_to_record(row) if row else None
     
-    def get_by_site_operation(self, site: str, operation: str) -> Optional[IntegrationRecord]:
+    def get_by_site_operation(self, site: str, operation: str) -> IntegrationRecord | None:
         return self._get_by_site_operation(site, operation)
     
     def search(
@@ -340,10 +340,10 @@ class APIRegistry:
         query: str = "",
         domain: str = "",
         verification_status: str = "",
-        permission_scope: Optional[PermissionScope] = None,
+        permission_scope: PermissionScope | None = None,
         min_health: float = 0.0,
         limit: int = 50
-    ) -> List[IntegrationRecord]:
+    ) -> list[IntegrationRecord]:
         """Search registry with filters."""
         conditions = []
         params = []
@@ -380,7 +380,7 @@ class APIRegistry:
         
         return [self._row_to_record(row) for row in rows]
     
-    def find_best_for_query(self, query: str, permission_scope: PermissionScope) -> Optional[IntegrationRecord]:
+    def find_best_for_query(self, query: str, permission_scope: PermissionScope) -> IntegrationRecord | None:
         """Find the best integration for a query (intelligent routing)."""
         results = self.search(
             query=query,
@@ -465,7 +465,7 @@ class APIRegistry:
             """, (str(uuid.uuid4()), integration_id, datetime.utcnow().isoformat(), heal_type, details, success))
             conn.commit()
     
-    def get_heal_history(self, integration_id: str) -> List[Dict[str, Any]]:
+    def get_heal_history(self, integration_id: str) -> list[dict[str, Any]]:
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
@@ -474,7 +474,7 @@ class APIRegistry:
             ).fetchall()
             return [dict(row) for row in rows]
     
-    def list_all(self, limit: int = 100) -> List[IntegrationRecord]:
+    def list_all(self, limit: int = 100) -> list[IntegrationRecord]:
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
@@ -483,7 +483,7 @@ class APIRegistry:
             ).fetchall()
         return [self._row_to_record(row) for row in rows]
     
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         with sqlite3.connect(self.db_path) as conn:
             total = conn.execute("SELECT COUNT(*) FROM integrations").fetchone()[0]
             verified = conn.execute("SELECT COUNT(*) FROM integrations WHERE verification_status = 'verified'").fetchone()[0]

@@ -1,11 +1,18 @@
 """Compile an atomic workspace snapshot into bounded native panels."""
 import hashlib
-try:
+from typing import TYPE_CHECKING
+
+# Both installations ship the same widget helpers in different layouts.
+if TYPE_CHECKING:
     from .native_cards import view
-    from .view_schema import validate_view, string
-except ImportError:
-    from native_cards import view
-    from view_schema import validate_view, string
+    from .view_schema import string, validate_view
+else:
+    try:
+        from .native_cards import view
+        from .view_schema import validate_view, string
+    except ImportError:
+        from native_cards import view
+        from view_schema import validate_view, string
 
 SECTIONS = ('brief', 'files', 'ideas', 'plan', 'tasks')
 

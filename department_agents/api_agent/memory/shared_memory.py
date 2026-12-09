@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any
 import uuid
 
 
@@ -30,8 +30,8 @@ class MemoryEntry:
     created_at: str = ""
     updated_at: str = ""
     version: int = 1
-    tags: List[str] = None
-    metadata: Dict[str, Any] = None
+    tags: list[str] = None
+    metadata: dict[str, Any] = None
     
     def __post_init__(self):
         if not self.created_at:
@@ -51,7 +51,7 @@ class AgentIdentity:
     agent_type: str  # "prime_orchestrator", "department_orchestrator", "specialist"
     department: str
     role: str  # e.g., "discovery", "learning", "orchestrator"
-    permissions: Dict[str, AccessLevel] = None  # namespace -> access level
+    permissions: dict[str, AccessLevel] = None  # namespace -> access level
     
     def __post_init__(self):
         if self.permissions is None:
@@ -75,7 +75,7 @@ class MemoryManager:
     def __init__(self, storage_dir: Path):
         self.storage_dir = storage_dir
         self.db_path = storage_dir / "shared_memory.db"
-        self._identities: Dict[str, AgentIdentity] = {}
+        self._identities: dict[str, AgentIdentity] = {}
         self._init_db()
         self._register_default_identities()
     
@@ -180,7 +180,7 @@ class MemoryManager:
             ))
             conn.commit()
     
-    def get_identity(self, agent_id: str) -> Optional[AgentIdentity]:
+    def get_identity(self, agent_id: str) -> AgentIdentity | None:
         return self._identities.get(agent_id)
     
     def _match_namespace(self, pattern: str, namespace: str) -> bool:
@@ -213,7 +213,7 @@ class MemoryManager:
         reason = f"Agent {agent_id} has {max_level.value} on {namespace}, required {required.value}"
         return granted, reason
     
-    def _log_access(self, requester: str, namespace: str, key: Optional[str], operation: str, granted: bool, reason: str):
+    def _log_access(self, requester: str, namespace: str, key: str | None, operation: str, granted: bool, reason: str):
         """Log access attempt for audit."""
         with sqlite3.connect(self.db_path) as conn:
             conn.execute("""
@@ -231,7 +231,7 @@ class MemoryManager:
             ))
             conn.commit()
     
-    async def read(self, agent_id: str, namespace: str, key: str) -> Optional[Any]:
+    async def read(self, agent_id: str, namespace: str, key: str) -> Any | None:
         """Read a memory entry (requires READ access)."""
         granted, reason = self._check_permission(agent_id, namespace, AccessLevel.READ)
         self._log_access(agent_id, namespace, key, "read", granted, reason)
@@ -248,7 +248,7 @@ class MemoryManager:
                 return json.loads(row[0])
         return None
     
-    async def write(self, agent_id: str, namespace: str, key: str, value: Any, tags: List[str] = None, metadata: Dict[str, Any] = None) -> bool:
+    async def write(self, agent_id: str, namespace: str, key: str, value: Any, tags: list[str] = None, metadata: dict[str, Any] = None) -> bool:
         """Write a memory entry (requires WRITE access)."""
         granted, reason = self._check_permission(agent_id, namespace, AccessLevel.WRITE)
         self._log_access(agent_id, namespace, key, "write", granted, reason)
@@ -294,7 +294,7 @@ class MemoryManager:
             conn.commit()
         return True
     
-    async def list_keys(self, agent_id: str, namespace: str, prefix: str = "") -> List[str]:
+    async def list_keys(self, agent_id: str, namespace: str, prefix: str = "") -> list[str]:
         """List keys in a namespace (requires READ access)."""
         granted, reason = self._check_permission(agent_id, namespace, AccessLevel.READ)
         self._log_access(agent_id, namespace, None, "list", granted, reason)
@@ -315,7 +315,7 @@ class MemoryManager:
                 ).fetchall()
         return [row[0] for row in rows]
     
-    async def list_namespaces(self, agent_id: str) -> List[str]:
+    async def list_namespaces(self, agent_id: str) -> list[str]:
         """List namespaces the agent has access to."""
         identity = self._identities.get(agent_id)
         if not identity:
@@ -334,7 +334,7 @@ class MemoryManager:
         
         return sorted(accessible)
     
-    async def get_entry_metadata(self, agent_id: str, namespace: str, key: str) -> Optional[Dict[str, Any]]:
+    async def get_entry_metadata(self, agent_id: str, namespace: str, key: str) -> dict[str, Any] | None:
         """Get entry metadata without the value (requires READ access)."""
         granted, reason = self._check_permission(agent_id, namespace, AccessLevel.READ)
         self._log_access(agent_id, namespace, key, "metadata", granted, reason)
@@ -359,7 +359,7 @@ class MemoryManager:
                 }
         return None
     
-    def get_access_log(self, limit: int = 100) -> List[Dict[str, Any]]:
+    def get_access_log(self, limit: int = 100) -> list[dict[str, Any]]:
         """Get access audit log (prime orchestrator only)."""
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
@@ -385,40 +385,40 @@ class SharedMemory:
         self.agent_id = agent_id
         self.namespace = namespace
     
-    async def read(self, key: str) -> Optional[Any]:
+    async def read(self, key: str) -> Any | None:
         return await self.manager.read(self.agent_id, self.namespace, key)
     
-    async def write(self, key: str, value: Any, tags: List[str] = None, metadata: Dict[str, Any] = None) -> bool:
+    async def write(self, key: str, value: Any, tags: list[str] = None, metadata: dict[str, Any] = None) -> bool:
         return await self.manager.write(self.agent_id, self.namespace, key, value, tags, metadata)
     
     async def delete(self, key: str) -> bool:
         return await self.manager.delete(self.agent_id, self.namespace, key)
     
-    async def list_keys(self, prefix: str = "") -> List[str]:
+    async def list_keys(self, prefix: str = "") -> list[str]:
         return await self.manager.list_keys(self.agent_id, self.namespace, prefix)
     
-    async def get_metadata(self, key: str) -> Optional[Dict[str, Any]]:
+    async def get_metadata(self, key: str) -> dict[str, Any] | None:
         return await self.manager.get_entry_metadata(self.agent_id, self.namespace, key)
     
     # Convenience methods for common patterns
     
-    async def write_task(self, task_id: str, task_data: Dict[str, Any]) -> bool:
+    async def write_task(self, task_id: str, task_data: dict[str, Any]) -> bool:
         return await self.write(f"tasks/{task_id}", task_data, tags=["task"])
     
-    async def read_task(self, task_id: str) -> Optional[Dict[str, Any]]:
+    async def read_task(self, task_id: str) -> dict[str, Any] | None:
         return await self.read(f"tasks/{task_id}")
     
-    async def write_result(self, task_id: str, result_data: Dict[str, Any]) -> bool:
+    async def write_result(self, task_id: str, result_data: dict[str, Any]) -> bool:
         return await self.write(f"results/{task_id}", result_data, tags=["result"])
     
-    async def read_result(self, task_id: str) -> Optional[Dict[str, Any]]:
+    async def read_result(self, task_id: str) -> dict[str, Any] | None:
         return await self.read(f"results/{task_id}")
     
-    async def write_knowledge(self, key: str, knowledge: Dict[str, Any]) -> bool:
+    async def write_knowledge(self, key: str, knowledge: dict[str, Any]) -> bool:
         return await self.write(f"knowledge/{key}", knowledge, tags=["knowledge"])
     
-    async def read_knowledge(self, key: str) -> Optional[Dict[str, Any]]:
+    async def read_knowledge(self, key: str) -> dict[str, Any] | None:
         return await self.read(f"knowledge/{key}")
     
-    async def list_knowledge(self) -> List[str]:
+    async def list_knowledge(self) -> list[str]:
         return await self.list_keys("knowledge/")
