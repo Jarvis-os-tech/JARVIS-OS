@@ -1,7 +1,6 @@
 """Unit tests for Unified Background Task Manager in JARVIS OS."""
 import asyncio
 import pytest
-import time
 
 from kernel.background_tasks import (
     BackgroundTaskManager,

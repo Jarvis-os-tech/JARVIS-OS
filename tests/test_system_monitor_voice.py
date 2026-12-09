@@ -1,8 +1,4 @@
-import os
 import socket
-from pathlib import Path
-
-import pytest
 
 from kernel.system_monitor import (
     AlertAction,

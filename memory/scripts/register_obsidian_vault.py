@@ -7,8 +7,8 @@ import time
 from hashlib import sha256
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from config import load_config
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from memory.config import load_config
 
 vault = Path(load_config().memory.obsidian_vault).resolve(strict=True)
 settings = Path.home() / '.config/obsidian/obsidian.json'

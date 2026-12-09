@@ -12,10 +12,7 @@ Verifies:
 """
 from __future__ import annotations
 
-import asyncio
 import subprocess
-import tempfile
-import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
@@ -27,7 +24,7 @@ from skills import DesktopSkills
 
 def _create_minimal_pdf(text: str) -> bytes:
     escaped = text.replace('(', '\\(').replace(')', '\\)')
-    stream_content = f"BT\n/F1 18 Tf\n50 700 Td\n({escaped}) Tj\nET\n".encode("utf-8")
+    stream_content = f"BT\n/F1 18 Tf\n50 700 Td\n({escaped}) Tj\nET\n".encode()
     stream_len = len(stream_content)
     pdf = (
         b"%PDF-1.4\n"

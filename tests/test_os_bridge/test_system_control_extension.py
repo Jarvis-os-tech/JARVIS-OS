@@ -1,5 +1,4 @@
 """Unit tests for system_control_extension validation and execution dispatch."""
-import pytest
 from control.system_control_extension import validate, EXTENSION_ACTIONS, execute
 
 

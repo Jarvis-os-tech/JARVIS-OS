@@ -2,8 +2,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BIN_JARVIS = REPO_ROOT / "bin" / "jarvis"
 SCRIPT_POWER = REPO_ROOT / "scripts" / "jarvis_power.py"

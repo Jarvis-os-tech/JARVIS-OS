@@ -2,16 +2,10 @@
 from __future__ import annotations
 
 import json
-import os
 import socket
 import sqlite3
-import stat
-import subprocess
-import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
-
-import pytest
 
 from control import __main__ as cli
 from control import diagnostics

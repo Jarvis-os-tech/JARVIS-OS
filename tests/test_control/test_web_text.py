@@ -1,6 +1,5 @@
 from email.message import Message
 from io import BytesIO
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest

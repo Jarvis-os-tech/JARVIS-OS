@@ -54,7 +54,7 @@ SUMMARY_MAX_SEGMENTS = 2
 
 def _run(cmd: list[str], timeout: float = 10.0) -> str:
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
         return out.stdout.strip() if out.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         return ""

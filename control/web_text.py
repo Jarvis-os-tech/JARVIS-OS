@@ -160,7 +160,7 @@ def bounded_page_text(url, *, timeout=7):
         result = subprocess.run(
             [sys.executable, '-B', str(Path(__file__).resolve()), url],
             capture_output=True, text=True, timeout=timeout,
-            env={'PYTHONDONTWRITEBYTECODE': '1', 'LANG': 'C.UTF-8'})
+            env={'PYTHONDONTWRITEBYTECODE': '1', 'LANG': 'C.UTF-8'}, check=False)
     except subprocess.TimeoutExpired as error:
         raise PageReadError('Public page retrieval deadline exceeded') from error
     except OSError as error:

@@ -84,7 +84,7 @@ class Feedback:
             return False
         result = subprocess.run(
             ["notify-send", "-a", "OMA", "-u", urgency, "--", title, body],
-            capture_output=True,
+            capture_output=True, check=False,
         )
         return result.returncode == 0
 
@@ -96,7 +96,7 @@ class Feedback:
     def _speak_now(self, text: str) -> None:
         if self.config.tts_command:
             cmd = shlex.split(self.config.tts_command)
-            subprocess.run([*cmd, "--", text], capture_output=True)
+            subprocess.run([*cmd, "--", text], capture_output=True, check=False)
             return
         if shutil.which("piper") and shutil.which("aplay"):
             piper = subprocess.Popen(

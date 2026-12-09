@@ -1,5 +1,5 @@
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from contextlib import closing
 import re
 import sqlite3
@@ -51,8 +51,8 @@ class ObsidianMemoryTests(unittest.TestCase):
             memory.record_exchange('Coding before midnight', 'Hermes ready')
             memory.record_exchange('Coding after midnight', 'Hermes continues')
             memory.close()
-            before = datetime(2026, 10, 12, 18, 29, tzinfo=timezone.utc).timestamp()
-            after = datetime(2026, 10, 12, 18, 31, tzinfo=timezone.utc).timestamp()
+            before = datetime(2026, 10, 12, 18, 29, tzinfo=UTC).timestamp()
+            after = datetime(2026, 10, 12, 18, 31, tzinfo=UTC).timestamp()
             with closing(sqlite3.connect(root / 'state/sessions.db')) as connection:
                 with connection:
                     connection.execute('UPDATE session_messages SET timestamp = CASE WHEN id <= 2 THEN ? ELSE ? END', (before, after))

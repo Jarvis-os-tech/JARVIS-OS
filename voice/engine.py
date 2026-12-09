@@ -17,12 +17,40 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable
+from functools import partial
 
 import numpy as np
 import sounddevice as sd
 
 log = logging.getLogger('jarvis.audio')
 
+
+class _CallbackErrorLogger:
+    def __init__(self, loop: asyncio.AbstractEventLoop):
+        self._loop = loop
+        self._last_debug_at: dict[str, float] = {}
+
+    def debug(self, message: str, *args: object, exc_info: BaseException) -> None:
+        if not log.isEnabledFor(logging.DEBUG):
+            return
+        now = time.monotonic()
+        previous = self._last_debug_at.get(message)
+        if previous is not None and now - previous < 10.0:
+            return
+        self._last_debug_at[message] = now
+        self._enqueue(logging.DEBUG, message, args, exc_info)
+
+    def warning(self, message: str, *args: object, exc_info: BaseException) -> None:
+        self._enqueue(logging.WARNING, message, args, exc_info)
+
+    def _enqueue(self, level: int, message: str, args: tuple[object, ...],
+                 error: BaseException) -> None:
+        # Formatting and writing tracebacks must stay off a PortAudio thread.
+        try:
+            self._loop.call_soon_threadsafe(partial(log.log, level, message, *args, exc_info=error))
+        except RuntimeError:
+            # The event loop may already be closed during shutdown.
+            return
 
 
 class StreamLostError(Exception):
@@ -126,6 +154,7 @@ class NativeAudioEngine:
         on_state_change: Callable[[str], None] | None = None,
     ):
         self.loop = loop or asyncio.get_running_loop()
+        self._callback_error_logger = _CallbackErrorLogger(self.loop)
         self.on_barge_in = on_barge_in
         self.on_state_change = on_state_change
 
@@ -298,8 +327,8 @@ class NativeAudioEngine:
                     loop.call_soon_threadsafe(cb, new_state)
                 else:
                     cb(new_state)
-            except Exception:
-                pass
+            except Exception as error:
+                self._callback_error_logger.debug('State change notification failed', exc_info=error)
 
 
     # ------------------------------------------------------------------
@@ -331,8 +360,8 @@ class NativeAudioEngine:
                     except RuntimeError:
                         self._capture_drain_scheduled = False
                         self._capture_buffer.clear()
-        except Exception as e:
-            log.debug("Input callback exception: %s", e)
+        except Exception as error:
+            self._callback_error_logger.debug("Input callback exception: %s", error, exc_info=error)
 
     def _drain_capture(self):
         """Process a bounded batch on the loop; own one notification until empty."""
@@ -434,8 +463,8 @@ class NativeAudioEngine:
                 if self.on_barge_in is not None:
                     try:
                         self.on_barge_in()
-                    except Exception:
-                        pass
+                    except Exception as error:
+                        self._callback_error_logger.debug('Local barge-in notification failed', exc_info=error)
         else:
             self._quiet_frames += 1
             if self._quiet_frames >= self.release_frames:
@@ -651,7 +680,7 @@ class NativeAudioEngine:
                 self.speaking = True
             if started:
                 self._set_state('speaking')
-        except Exception as e:
+        except Exception as playback_error:
             outdata.fill(0)
             # A callback failure previously inserted a hard zero followed by
             # an un-faded PCM frame. Release the last sample smoothly and
@@ -664,17 +693,28 @@ class NativeAudioEngine:
                     outdata[:fade_len, 0] = fade
                 else:
                     outdata[:fade_len] = fade
-            except Exception as e:
+            except Exception as fade_error:
                 outdata.fill(0)
-            self._last_output_sample = np.int16(0)
-            self._playback_primed = False
-            self._playback_need_fade_in = True
-            self.output_rms = 0.0
-            self.playback_recoveries += 1
-            self.output_callback_errors += 1
-            if self.output_callback_errors == 1 or self.output_callback_errors % 20 == 0:
-                self.loop.call_soon_threadsafe(
-                    log.warning, 'Output callback failed %d time(s): %s', self.output_callback_errors, e)
+                if self._finish_playback_recovery():
+                    self._callback_error_logger.warning(
+                        'Output callback failed %d time(s): %s; recovery fade also failed: %s',
+                        self.output_callback_errors, playback_error, fade_error, exc_info=fade_error,
+                    )
+                return
+            if self._finish_playback_recovery():
+                self._callback_error_logger.warning(
+                    'Output callback failed %d time(s): %s',
+                    self.output_callback_errors, playback_error, exc_info=playback_error,
+                )
+
+    def _finish_playback_recovery(self) -> bool:
+        self._last_output_sample = np.int16(0)
+        self._playback_primed = False
+        self._playback_need_fade_in = True
+        self.output_rms = 0.0
+        self.playback_recoveries += 1
+        self.output_callback_errors += 1
+        return self.output_callback_errors == 1 or self.output_callback_errors % 20 == 0
 
     def set_output_gain(self, gain: float):
         """Set playback gain; the callback applies a click-free micro-fade."""
@@ -793,7 +833,7 @@ class NativeAudioEngine:
                             log.info('PortAudio playback stream #%s bound to AEC sink: %s', sid, sink_name)
                             break
             except Exception as e:
-                log.debug('PipeWire stream binding not applicable or failed: %s', e)
+                log.debug('PipeWire stream binding not applicable or failed: %s', e, exc_info=e)
 
         threading.Thread(target=_binder, name='PipeWireAECBinder', daemon=True).start()
 
@@ -899,8 +939,8 @@ class NativeAudioEngine:
                     self.loop.call_soon_threadsafe(self.on_barge_in)
                 else:
                     self.on_barge_in()
-            except Exception:
-                pass
+            except Exception as error:
+                self._callback_error_logger.debug('Explicit barge-in notification failed', exc_info=error)
 
     def set_muted(self, muted: bool) -> bool:
         """Toggle mic capture and playback enqueue gating."""

@@ -1,7 +1,6 @@
 """Comprehensive tests for the proactive subsystem: EventBus, ActivityLedger,
 PolicyEngine (L0-L5), SystemWatch, ProactiveMonitor, and DesktopSkills proactive adapters.
 """
-import asyncio
 from datetime import datetime
 from pathlib import Path
 import sqlite3

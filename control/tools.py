@@ -2905,7 +2905,7 @@ class Executor:
             return Result(False, blocked)
         try:
             shot = subprocess.run(["grim", "-g", geometry, "-"],
-                                  capture_output=True, timeout=15)
+                                  capture_output=True, timeout=15, check=False)
         except (OSError, subprocess.SubprocessError) as exc:
             return Result(False, f"screen capture failed: {exc}")
         if shot.returncode != 0 or not shot.stdout:
@@ -2916,7 +2916,7 @@ class Executor:
                 ["tesseract", "stdin", "stdout", "--oem", "1", "--psm", str(OCR_PAGE_MODE),
                  "-l", os.environ.get("OMARCHY_OCR_LANGS", "eng"), "--dpi", "300",
                  "-c", "preserve_interword_spaces=1"],
-                input=shot.stdout, capture_output=True, timeout=45)
+                input=shot.stdout, capture_output=True, timeout=45, check=False)
         except (OSError, subprocess.SubprocessError) as exc:
             return Result(False, f"OCR failed: {exc}")
         text = (ocr.stdout or b"").decode(errors="replace").strip()
@@ -2999,13 +2999,13 @@ class Executor:
             return [], "could not read the capture geometry"
         try:
             shot = subprocess.run(["grim", "-g", geometry, "-"],
-                                  capture_output=True, timeout=15)
+                                  capture_output=True, timeout=15, check=False)
             if shot.returncode != 0 or not shot.stdout:
                 return [], "screen capture produced nothing"
             ocr = subprocess.run(
                 ["tesseract", "stdin", "stdout", "--oem", "1", "--psm", str(OCR_PAGE_MODE),
                  "-l", os.environ.get("OMARCHY_OCR_LANGS", "eng"), "--dpi", "300", "tsv"],
-                input=shot.stdout, capture_output=True, timeout=45)
+                input=shot.stdout, capture_output=True, timeout=45, check=False)
         except (OSError, subprocess.SubprocessError) as exc:
             return [], f"OCR failed: {exc}"
 
@@ -3977,7 +3977,7 @@ class Executor:
         # so the user's graphics/scaling flags still apply.
         try:
             default = subprocess.run(["xdg-settings", "get", "default-web-browser"],
-                                     capture_output=True, text=True, timeout=2).stdout.strip()
+                                     capture_output=True, text=True, timeout=2, check=False).stdout.strip()
         except (OSError, subprocess.TimeoutExpired):
             default = ""
         if default == "google-chrome.desktop" and shutil.which("google-chrome-stable"):
@@ -4595,7 +4595,7 @@ class Executor:
                 try:
                     done = subprocess.run(["wl-copy", "--"], input=text.encode('utf-8'),
                                           stdout=subprocess.DEVNULL, stderr=errors,
-                                          timeout=10, env=child_env())
+                                          timeout=10, env=child_env(), check=False)
                 except (OSError, subprocess.SubprocessError) as exc:
                     return Result(False, f"could not write the clipboard: {exc}")
                 if done.returncode != 0:
@@ -4606,7 +4606,7 @@ class Executor:
             if shutil.which('wl-paste'):
                 try:
                     readback = subprocess.run(['wl-paste', '--no-newline', '--type', 'text/plain'],
-                                              capture_output=True, timeout=3, env=child_env())
+                                              capture_output=True, timeout=3, env=child_env(), check=False)
                     verified = readback.returncode == 0 and readback.stdout == text.encode('utf-8')
                 except (OSError, subprocess.SubprocessError):
                     pass
@@ -4801,7 +4801,7 @@ class Executor:
             cmd.extend(["-g", geometry])
         cmd.append(str(dest))
 
-        run = subprocess.run(cmd, capture_output=True, timeout=10)
+        run = subprocess.run(cmd, capture_output=True, timeout=10, check=False)
         if run.returncode != 0 or not dest.exists():
             raise RuntimeError(run.stderr.decode(errors="replace").strip() or "Screen capture failed")
         dest.chmod(0o600)
@@ -4819,7 +4819,7 @@ class Executor:
             "ffmpeg", "-y", "-f", "v4l2", "-i", device,
             "-vframes", "1", "-f", "image2", str(dest)
         ]
-        run = subprocess.run(cmd, capture_output=True, timeout=10)
+        run = subprocess.run(cmd, capture_output=True, timeout=10, check=False)
         if run.returncode != 0 or not dest.exists():
             raise RuntimeError(run.stderr.decode(errors="replace").strip() or "Camera capture failed")
         dest.chmod(0o600)
@@ -5086,7 +5086,7 @@ class Executor:
         try:
             safe = re.sub(r'[^a-zA-Z0-9_\-\.]', '', package_name.lower())
             if safe and safe not in ('systemd', 'hyprland', 'pipewire', 'wireplumber', 'bash', 'python', 'omarchy'):
-                proc = subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", safe], capture_output=True, text=True, timeout=5)
+                proc = subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", safe], capture_output=True, text=True, timeout=5, check=False)
                 if proc.returncode == 0:
                     for p in proc.stdout.split():
                         if p.isdigit() and int(p) != os.getpid():

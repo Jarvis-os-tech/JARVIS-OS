@@ -9,7 +9,6 @@ import stat
 import subprocess
 import tarfile
 from contextlib import closing
-from pathlib import Path
 
 import pytest
 

@@ -1,6 +1,4 @@
 """Unit tests for FsWatcher filtering."""
-import pytest
-from pathlib import Path
 from control.bridge.fs_watcher import FsWatcher, INCOMPLETE_EXTENSIONS
 
 

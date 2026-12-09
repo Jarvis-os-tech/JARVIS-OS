@@ -4,7 +4,6 @@ import base64
 import json
 import shutil
 from types import SimpleNamespace as NS
-from unittest.mock import AsyncMock
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 

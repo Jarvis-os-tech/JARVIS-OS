@@ -1,6 +1,4 @@
 """Tests for desktop modal detection, safe dialog handling, and focus self-healing."""
-import asyncio
-import json
 import unittest
 from unittest.mock import AsyncMock, patch
 

@@ -1,6 +1,4 @@
 """Unit tests for JournalStreamer pattern matching and deduplication."""
-import pytest
-import time
 from control.bridge.journal_streamer import (
     JournalStreamer,
     PATTERN_OOM,

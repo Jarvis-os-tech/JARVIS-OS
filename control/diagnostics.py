@@ -203,12 +203,12 @@ def check_and_fix_audio(fix: bool = True) -> tuple[list[dict[str, Any]], list[st
             try:
                 res = subprocess.run(
                     ["systemctl", "--user", "is-active", service],
-                    capture_output=True, text=True, timeout=3
+                    capture_output=True, text=True, timeout=3, check=False
                 )
                 if res.stdout.strip() != "active":
                     issues.append({"type": "audio_service_down", "detail": f"{service} is {res.stdout.strip() or 'inactive'}"})
                     if fix:
-                        subprocess.run(["systemctl", "--user", "restart", service], capture_output=True, timeout=5)
+                        subprocess.run(["systemctl", "--user", "restart", service], capture_output=True, timeout=5, check=False)
                         repairs.append(f"Restarted audio service: {service}")
             except Exception:
                 pass
@@ -217,29 +217,29 @@ def check_and_fix_audio(fix: bool = True) -> tuple[list[dict[str, Any]], list[st
     if shutil.which("pactl"):
         # Check source mute
         try:
-            res = subprocess.run(["pactl", "get-source-mute", "@DEFAULT_SOURCE@"], capture_output=True, text=True, timeout=3)
+            res = subprocess.run(["pactl", "get-source-mute", "@DEFAULT_SOURCE@"], capture_output=True, text=True, timeout=3, check=False)
             if "yes" in res.stdout.lower():
                 issues.append({"type": "mic_muted", "detail": "Default microphone is muted"})
                 if fix:
-                    subprocess.run(["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "0"], capture_output=True, timeout=3)
+                    subprocess.run(["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "0"], capture_output=True, timeout=3, check=False)
                     repairs.append("Unmuted default microphone input (@DEFAULT_SOURCE@)")
         except Exception:
             pass
 
         # Check sink mute
         try:
-            res = subprocess.run(["pactl", "get-sink-mute", "@DEFAULT_SINK@"], capture_output=True, text=True, timeout=3)
+            res = subprocess.run(["pactl", "get-sink-mute", "@DEFAULT_SINK@"], capture_output=True, text=True, timeout=3, check=False)
             if "yes" in res.stdout.lower():
                 issues.append({"type": "speaker_muted", "detail": "Default speaker is muted"})
                 if fix:
-                    subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "0"], capture_output=True, timeout=3)
+                    subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "0"], capture_output=True, timeout=3, check=False)
                     repairs.append("Unmuted default speaker output (@DEFAULT_SINK@)")
         except Exception:
             pass
 
         # Check default source loopback
         try:
-            res = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True, timeout=3)
+            res = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True, timeout=3, check=False)
             current_source = res.stdout.strip()
             if current_source.endswith(".monitor"):
                 issues.append({
@@ -248,13 +248,13 @@ def check_and_fix_audio(fix: bool = True) -> tuple[list[dict[str, Any]], list[st
                 })
                 if fix:
                     # Look for hardware input
-                    sources_res = subprocess.run(["pactl", "list", "short", "sources"], capture_output=True, text=True, timeout=3)
+                    sources_res = subprocess.run(["pactl", "list", "short", "sources"], capture_output=True, text=True, timeout=3, check=False)
                     for line in sources_res.stdout.splitlines():
                         parts = line.split()
                         if len(parts) >= 2:
                             s_name = parts[1]
                             if not s_name.endswith(".monitor") and "input" in s_name.lower():
-                                subprocess.run(["pactl", "set-default-source", s_name], capture_output=True, timeout=3)
+                                subprocess.run(["pactl", "set-default-source", s_name], capture_output=True, timeout=3, check=False)
                                 repairs.append(f"Switched default audio source from loopback to hardware input: {s_name}")
                                 break
         except Exception:
@@ -275,7 +275,7 @@ def check_and_fix_failed_units(fix: bool = True) -> tuple[list[dict[str, Any]], 
     try:
         res = subprocess.run(
             ["systemctl", "--user", "--failed", "--no-legend"],
-            capture_output=True, text=True, timeout=5
+            capture_output=True, text=True, timeout=5, check=False
         )
         failed_lines = [line.strip() for line in res.stdout.splitlines() if line.strip()]
         if failed_lines:
@@ -283,7 +283,7 @@ def check_and_fix_failed_units(fix: bool = True) -> tuple[list[dict[str, Any]], 
                 unit_name = line.split()[0] if line.split() else line
                 issues.append({"type": "systemd_failed_unit", "detail": f"Failed user unit: {unit_name}"})
             if fix:
-                subprocess.run(["systemctl", "--user", "reset-failed"], capture_output=True, timeout=5)
+                subprocess.run(["systemctl", "--user", "reset-failed"], capture_output=True, timeout=5, check=False)
                 repairs.append(f"Reset transient failed systemd units ({len(failed_lines)} unit(s))")
     except Exception:
         pass
@@ -301,19 +301,19 @@ def check_and_fix_failed_units(fix: bool = True) -> tuple[list[dict[str, Any]], 
         try:
             res = subprocess.run(
                 ["systemctl", "--user", "is-active", service],
-                capture_output=True, text=True, timeout=3
+                capture_output=True, text=True, timeout=3, check=False
             )
             state = res.stdout.strip()
             if state not in ("active", "activating"):
                 # Check if unit file exists
                 u_check = subprocess.run(
                     ["systemctl", "--user", "list-unit-files", service],
-                    capture_output=True, text=True, timeout=3
+                    capture_output=True, text=True, timeout=3, check=False
                 )
                 if service in u_check.stdout:
                     issues.append({"type": "service_inactive", "detail": f"Core service {service} is {state or 'inactive'}"})
                     if fix:
-                        subprocess.run(["systemctl", "--user", "restart", service], capture_output=True, timeout=5)
+                        subprocess.run(["systemctl", "--user", "restart", service], capture_output=True, timeout=5, check=False)
                         repairs.append(f"Restarted core service: {service}")
         except Exception:
             pass
@@ -364,7 +364,7 @@ def check_and_fix_systemd_services(project_root: Path, fix: bool = True) -> tupl
 
     if fix and units_synced > 0:
         try:
-            subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True, timeout=5)
+            subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True, timeout=5, check=False)
             repairs.append(f"Synchronized and reloaded {units_synced} systemd unit file(s)")
         except Exception:
             pass
@@ -384,13 +384,13 @@ def check_and_fix_systemd_services(project_root: Path, fix: bool = True) -> tupl
         try:
             res = subprocess.run(
                 ["systemctl", "--user", "is-enabled", s],
-                capture_output=True, text=True, timeout=3
+                capture_output=True, text=True, timeout=3, check=False
             )
             enabled_status = res.stdout.strip()
             if enabled_status not in ("enabled", "static"):
                 issues.append({"type": "service_disabled", "detail": f"{s} is {enabled_status or 'disabled'} (will not boot)"})
                 if fix:
-                    subprocess.run(["systemctl", "--user", "enable", s], capture_output=True, timeout=5)
+                    subprocess.run(["systemctl", "--user", "enable", s], capture_output=True, timeout=5, check=False)
                     repairs.append(f"Enabled systemd service for boot auto-start: {s}")
         except Exception:
             pass
@@ -648,7 +648,7 @@ def check_and_fix_python_packages(fix: bool = True) -> tuple[list[dict[str, Any]
                     try:
                         res = subprocess.run(
                             [sys.executable, "-m", "pip", "install", pip_pkg],
-                            capture_output=True, text=True, timeout=90
+                            capture_output=True, text=True, timeout=90, check=False
                         )
                         if res.returncode == 0:
                             repairs.append(f"Installed Python package: {pip_pkg}")

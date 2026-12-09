@@ -1,5 +1,4 @@
 import unittest
-from unittest.mock import MagicMock, patch
 from control.config import Config
 from control.tools import Executor, Result, NeedsConfirmation
 

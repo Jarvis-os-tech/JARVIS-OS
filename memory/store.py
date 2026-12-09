@@ -18,10 +18,11 @@ import tempfile
 import threading
 import time
 from abc import ABC, abstractmethod
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any
 
 from .paths import get_config_dir
 from .registry import FactStoreRegistry
@@ -48,7 +49,9 @@ def _lock_windows_blocking(
     turns an otherwise valid store operation into a spurious failure.
     """
     if locking_api is None:
-        import msvcrt as locking_api
+        import msvcrt
+
+        locking_api = msvcrt
 
     while True:
         file_obj.seek(0)
@@ -66,7 +69,9 @@ def _lock_windows_blocking(
 
 def _unlock_windows(file_obj: Any, *, locking_api: Any | None = None) -> None:
     if locking_api is None:
-        import msvcrt as locking_api
+        import msvcrt
+
+        locking_api = msvcrt
 
     file_obj.seek(0)
     locking_api.locking(file_obj.fileno(), locking_api.LK_UNLCK, 1)

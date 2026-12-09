@@ -1,6 +1,5 @@
 import time
 from unittest.mock import MagicMock
-import pytest
 from skills.system_power import SystemPowerManager, CONFIRMATION_TIMEOUT_SECONDS
 
 

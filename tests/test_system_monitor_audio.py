@@ -1,8 +1,5 @@
-import os
-from pathlib import Path
 import subprocess
 import wave
-import pytest
 
 from kernel.system_monitor import AlertAudioEngine, DesktopNotifier, SUPPORTED_ALERTS
 

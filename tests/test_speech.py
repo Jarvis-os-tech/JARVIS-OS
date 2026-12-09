@@ -1,7 +1,5 @@
 # tests/test_speech.py
 import struct
-import math
-from unittest.mock import MagicMock
 from pathlib import Path
 import sys
 

@@ -151,7 +151,7 @@ def run_privileged_action(
             env=env,
             capture_output=True,
             text=True,
-            timeout=timeout
+            timeout=timeout, check=False
         )
 
         ok = (proc.returncode == 0)
@@ -213,7 +213,7 @@ def execute_manage_packages(
 
         def run_removal_command(cmd, timeout):
             try:
-                return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+                return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
             except subprocess.TimeoutExpired:
                 return subprocess.CompletedProcess(cmd, 124, "", "Timed out; outcome unknown.")
             except OSError as error:
@@ -320,7 +320,7 @@ def execute_manage_packages(
             env_yay["JARVIS_SUDO_CMD"] = " ".join(cmd_yay)
             set_voice_listening_paused(True)
             try:
-                proc_yay = subprocess.run(cmd_yay, env=env_yay, capture_output=True, text=True, timeout=300)
+                proc_yay = subprocess.run(cmd_yay, env=env_yay, capture_output=True, text=True, timeout=300, check=False)
                 return {
                     "ok": proc_yay.returncode == 0,
                     "output": (proc_yay.stdout + "\n" + proc_yay.stderr).strip(),
@@ -341,11 +341,11 @@ def execute_manage_packages(
         query = " ".join(pkg_list) if pkg_list else ""
         if not query:
             return {"ok": False, "output": "No search query provided", "code": 1}
-        proc = subprocess.run(["pacman", "-Ss", query], capture_output=True, text=True, timeout=30)
+        proc = subprocess.run(["pacman", "-Ss", query], capture_output=True, text=True, timeout=30, check=False)
         return {"ok": proc.returncode == 0, "output": proc.stdout[:4000].strip(), "code": proc.returncode}
 
     elif action in ("list_installed", "query"):
-        proc = subprocess.run(["pacman", "-Qe"], capture_output=True, text=True, timeout=30)
+        proc = subprocess.run(["pacman", "-Qe"], capture_output=True, text=True, timeout=30, check=False)
         return {"ok": proc.returncode == 0, "output": proc.stdout[:4000].strip(), "code": proc.returncode}
 
     else:
@@ -393,10 +393,10 @@ def execute_manage_system_service(
 
     # System scope
     if action in ("status", "is-active", "is-enabled"):
-        proc = subprocess.run(["systemctl", action, unit], capture_output=True, text=True, timeout=30)
+        proc = subprocess.run(["systemctl", action, unit], capture_output=True, text=True, timeout=30, check=False)
         return {"ok": proc.returncode == 0, "output": (proc.stdout + proc.stderr).strip(), "code": proc.returncode}
     elif action == "logs":
-        proc = subprocess.run(["journalctl", "-u", unit, "-n", "50", "--no-pager"], capture_output=True, text=True, timeout=30)
+        proc = subprocess.run(["journalctl", "-u", unit, "-n", "50", "--no-pager"], capture_output=True, text=True, timeout=30, check=False)
         return {"ok": proc.returncode == 0, "output": (proc.stdout + proc.stderr).strip(), "code": proc.returncode}
     else:
         # State-modifying actions require sudo

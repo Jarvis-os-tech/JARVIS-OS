@@ -64,7 +64,7 @@ def default_source() -> str:
     """The current default PipeWire source name, or '' if there is none."""
     try:
         out = subprocess.run(["pactl", "get-default-source"],
-                             capture_output=True, text=True, timeout=5).stdout.strip()
+                             capture_output=True, text=True, timeout=5, check=False).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
     return "" if out in ("", "@DEFAULT_SOURCE@") else out
@@ -74,7 +74,7 @@ def default_sink() -> str:
     """The current default PipeWire sink name, or '' if there is none."""
     try:
         out = subprocess.run(["pactl", "get-default-sink"],
-                             capture_output=True, text=True, timeout=5).stdout.strip()
+                             capture_output=True, text=True, timeout=5, check=False).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
     return "" if out in ("", "@DEFAULT_SINK@") else out
@@ -325,7 +325,7 @@ def cmd_log(args, config) -> int:
         print("no log yet")
         return 0
     if args.follow:
-        subprocess.run(["tail", "-f", str(cfg.LOG_FILE)])
+        subprocess.run(["tail", "-f", str(cfg.LOG_FILE)], check=False)
     else:
         lines = cfg.LOG_FILE.read_text().splitlines()
         print("\n".join(lines[-args.lines:]))

@@ -134,7 +134,7 @@ class DeviceWatcher:
                         ["findmnt", "-n", "-o", "TARGET", node],
                         capture_output=True,
                         text=True,
-                        timeout=2.0,
+                        timeout=2.0, check=False,
                     )
                     if res.returncode == 0 and res.stdout.strip():
                         mount_point = res.stdout.strip().splitlines()[0]

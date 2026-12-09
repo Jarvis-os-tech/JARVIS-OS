@@ -22,7 +22,7 @@ def open_pairing_qr():
     destination = path_for(session).with_suffix('.png')
     result = subprocess.run([sys.executable, str(root / 'scripts/jarvis_pair.py'),
         '--output', str(destination), '--no-ascii', '--transient', '--pairing-session', session], cwd=root,
-        capture_output=True, text=True, timeout=30)
+        capture_output=True, text=True, timeout=30, check=False)
     if result.returncode or not destination.exists():
         path_for(session).unlink(missing_ok=True)
         raise RuntimeError('Unable to create the phone pairing QR. Check desktop Gemini configuration and QR image support.')

@@ -5,14 +5,13 @@ import sys
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from kernel.proactive.control import AutonomyControl
 from kernel.proactive.followups import Followups, QuietHours
 
-UTC = timezone.utc
 DUE = datetime(2026, 12, 4, 12, 30, tzinfo=UTC)
 
 

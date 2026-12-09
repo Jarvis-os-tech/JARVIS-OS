@@ -1,7 +1,5 @@
 import asyncio
 from contextlib import asynccontextmanager
-import json
-from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock
 import sys

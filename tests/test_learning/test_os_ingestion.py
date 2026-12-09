@@ -5,7 +5,7 @@ import os
 import sqlite3
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -13,7 +13,7 @@ import pytest
 from learning.os_contracts import canonical, parse_incident, parse_proposal
 from learning.os_ingestion import ingest_healer_incident, read_healer_incident
 
-NOW = datetime(2026, 11, 5, 1, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 5, 1, tzinfo=UTC)
 BASELINE = 'a' * 64
 INSTANCE = 'b' * 32
 SECRET = 'synthetic-private-log-and-prompt'
@@ -251,7 +251,7 @@ def test_real_metadata_profile_cannot_supply_observations_or_be_evaluated(source
 
 def test_cli_is_read_only_and_rejections_do_not_echo_private_content(tmp_path):
     source = tmp_path / 'source.sqlite3'
-    create_source(source, observed=datetime.now(timezone.utc)).close()
+    create_source(source, observed=datetime.now(UTC)).close()
     before = hashlib.sha256(source.read_bytes()).hexdigest()
     command = [sys.executable, '-m', 'learning.os_ingestion', '--db', str(source),
                '--state-dir', str(tmp_path / 'state'), '--source-instance', INSTANCE,

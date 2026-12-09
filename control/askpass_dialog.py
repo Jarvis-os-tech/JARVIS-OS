@@ -247,7 +247,7 @@ def _run_gtk_subprocess(reason: str, cmd: str) -> tuple[bool, str | None]:
         [str(sys_python), "-m", "control.askpass_dialog", "--gtk-only"],
         env=env,
         capture_output=True,
-        text=True,
+        text=True, check=False,
     )
     if proc.returncode == 0:
         return True, proc.stdout.rstrip("\n")
@@ -360,14 +360,14 @@ def _run_cli_prompt(reason: str, cmd: str) -> tuple[bool, str | None]:
         proc = subprocess.run(
             ["zenity", "--password", "--title=JARVIS Privileged Action", f"--text={prompt}"],
             capture_output=True,
-            text=True,
+            text=True, check=False,
         )
         return True, (proc.stdout.rstrip("\n") if proc.returncode == 0 else None)
     if shutil.which("kdialog"):
         proc = subprocess.run(
             ["kdialog", "--password", prompt, "--title", "JARVIS Privileged Action"],
             capture_output=True,
-            text=True,
+            text=True, check=False,
         )
         return True, (proc.stdout.rstrip("\n") if proc.returncode == 0 else None)
     if shutil.which("pinentry"):
@@ -377,7 +377,7 @@ def _run_cli_prompt(reason: str, cmd: str) -> tuple[bool, str | None]:
             "SETPROMPT Password:\n"
             "GETPIN\n"
         )
-        proc = subprocess.run(["pinentry"], input=script, capture_output=True, text=True)
+        proc = subprocess.run(["pinentry"], input=script, capture_output=True, text=True, check=False)
         if proc.returncode == 0:
             for line in proc.stdout.splitlines():
                 if line.startswith("D "):

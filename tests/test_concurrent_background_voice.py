@@ -1,8 +1,7 @@
 """Tests for concurrent background tasks and non-blocking LiveVoice execution."""
 import asyncio
-import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock
 import pytest
 
 from kernel.background_tasks import (

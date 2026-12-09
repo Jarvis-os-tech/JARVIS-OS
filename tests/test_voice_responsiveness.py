@@ -1,11 +1,16 @@
 """Regression coverage for silent tool replies and blocked provider reception."""
 import asyncio
+import logging
+from pathlib import Path
 from types import SimpleNamespace as NS
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
+import numpy as np
 import pytest
 
 from voice.daemon import LiveVoice
+from voice.downstream import DownstreamRouter
+from voice.engine import NativeAudioEngine
 from voice.playback import Playback
 
 
@@ -168,3 +173,101 @@ async def test_receive_preserves_boundary_during_tool_and_plays_result():
     finally:
         worker.cancel()
         await asyncio.gather(worker, return_exceptions=True)
+
+
+class BrokenStatus:
+    def __bool__(self):
+        raise RuntimeError("primary playback failure")
+
+
+class BrokenFade:
+    def __getitem__(self, _index):
+        raise ValueError("secondary fade failure")
+
+
+def test_output_callback_survives_both_failures(caplog):
+    deferred = []
+    loop = Mock()
+    loop.call_soon_threadsafe.side_effect = lambda callback, *args: deferred.append((callback, args))
+    engine = NativeAudioEngine(loop=loop)
+    working_fade = engine._fade_out_edge
+    engine._fade_out_edge = BrokenFade()
+    engine._playback_primed = True
+    engine._playback_need_fade_in = False
+    engine._last_output_sample = np.int16(1000)
+    samples = np.full((engine.output_block_size, 1), 1000, dtype=np.int16)
+
+    with caplog.at_level(logging.WARNING, logger="jarvis.audio"):
+        for count in range(1, 22):
+            samples.fill(1000)
+            engine._output_callback(samples, len(samples), None, BrokenStatus())
+            assert not samples.any()
+            assert not engine._playback_primed
+            assert engine._playback_need_fade_in
+            assert engine._last_output_sample == 0
+            assert engine.output_callback_errors == count
+            assert engine.playback_recoveries == count
+        assert not caplog.records  # Audio callback must defer logging.
+        assert len(deferred) == 2  # Existing warning cadence: first and every twentieth.
+        for callback, args in deferred:
+            callback(*args)
+
+    assert len(caplog.records) == 2
+    assert all("primary playback failure" in record.message for record in caplog.records)
+    assert all("secondary fade failure" in record.message for record in caplog.records)
+
+    engine._fade_out_edge = working_fade
+    engine.enqueue_playback(np.full(len(samples), 1000, dtype=np.int16).tobytes())
+    engine.mark_turn_complete()
+    engine._output_callback(samples, len(samples), None, None)
+    assert samples.any()
+    assert engine.output_callback_errors == 21
+
+
+def test_notification_errors_are_deferred_and_do_not_undo_barge_in(caplog):
+    loop = Mock()
+    loop.is_running.return_value = False
+    on_state = Mock(side_effect=ValueError("state observer unavailable"))
+    on_barge = Mock(side_effect=RuntimeError("barge observer unavailable"))
+    engine = NativeAudioEngine(loop=loop, on_state_change=on_state, on_barge_in=on_barge)
+    frame = np.full(engine.output_block_size, 1000, dtype=np.int16).tobytes()
+
+    with caplog.at_level(logging.DEBUG, logger="jarvis.audio"):
+        for generation in range(1, 11):
+            engine.enqueue_playback(frame)
+            engine.trigger_barge_in()
+            assert engine.active_generation == generation
+            assert engine.state == "barged_in"
+            assert engine.c_output_queue.empty()
+        assert len(loop.call_soon_threadsafe.call_args_list) == 2
+        assert not caplog.records
+        for call in loop.call_soon_threadsafe.call_args_list:
+            call.args[0](*call.args[1:])
+        before = on_barge.call_count
+        engine.trigger_barge_in(notify_orchestrator=False)
+        assert on_barge.call_count == before
+
+    assert on_barge.call_count == 10
+    assert {record.message for record in caplog.records} == {
+        "State change notification failed", "Explicit barge-in notification failed",
+    }
+    assert all(record.exc_info for record in caplog.records)
+
+
+def test_filler_read_failure_still_generates_fallback(tmp_path, monkeypatch, caplog):
+    filename = "custom.pcm"
+    (tmp_path / filename).write_bytes(b"\x01\x00")
+
+    def blocked_read(_path):
+        raise PermissionError("PCM not readable")
+
+    monkeypatch.setattr(Path, "read_bytes", blocked_read)
+    with caplog.at_level(logging.WARNING, logger="jarvis.audio.downstream"):
+        router = DownstreamRouter(
+            filler_audio_dir=tmp_path,
+            phrase_definitions=[{"context": "falling_back", "file": filename, "duration_ms": 10}],
+        )
+
+    assert router._precharged_fillers["falling_back"] == router._generate_procedural_filler(10)
+    assert len(caplog.records) == 1
+    assert isinstance(caplog.records[0].exc_info[1], PermissionError)

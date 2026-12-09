@@ -84,7 +84,7 @@ def _run_systemctl(scope: str, action: str, unit: str) -> subprocess.CompletedPr
         cmd,
         capture_output=True,
         text=True,
-        timeout=5,
+        timeout=5, check=False,
     )
 
 

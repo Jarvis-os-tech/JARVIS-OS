@@ -1,6 +1,5 @@
 """Registry-to-readback acceptance fixtures, without live desktop input/audio."""
 import copy
-from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest

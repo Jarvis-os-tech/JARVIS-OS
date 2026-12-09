@@ -1,11 +1,10 @@
 """Memory persistence, trust and voice integration tested without cloud calls."""
 import asyncio
-import json
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 from voice.daemon import LiveVoice, live_config
 from memory.config import Config

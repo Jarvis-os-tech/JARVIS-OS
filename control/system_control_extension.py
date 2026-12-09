@@ -308,7 +308,7 @@ def execute(executor, action: str, target: str = '', password: str = '') -> Any:
                 if not shutil.which('slurp'):
                     return Result(False, 'Region selection tool (slurp) is not installed')
                 # slurp provides interactive region selection
-                slurp = subprocess.run(['slurp'], capture_output=True, text=True, timeout=30)
+                slurp = subprocess.run(['slurp'], capture_output=True, text=True, timeout=30, check=False)
                 if slurp.returncode != 0:
                     return Result(False, 'Region selection cancelled')
                 geometry = slurp.stdout.strip()
@@ -319,7 +319,7 @@ def execute(executor, action: str, target: str = '', password: str = '') -> Any:
 
             elif action == 'screenshot_window':
                 # Capture active window geometry from hyprctl
-                hypr = subprocess.run(['hyprctl', '-j', 'activewindow'], capture_output=True, text=True, timeout=2)
+                hypr = subprocess.run(['hyprctl', '-j', 'activewindow'], capture_output=True, text=True, timeout=2, check=False)
                 if hypr.returncode != 0:
                     return Result(False, 'Could not query active window')
                 try:

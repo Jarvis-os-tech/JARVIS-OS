@@ -1,8 +1,7 @@
-import asyncio
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 from skills import DesktopSkills
 import scripts.jarvis_mode as jm

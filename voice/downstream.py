@@ -89,7 +89,7 @@ class DownstreamRouter:
                     if len(pcm_bytes) % 2 != 0:
                         pcm_bytes = pcm_bytes[:-1]
                 except Exception as err:
-                    log.warning("Could not precharge filler %s: %s", filepath, err)
+                    log.warning("Could not precharge filler %s: %s", filepath, err, exc_info=err)
 
             if pcm_bytes is None:
                 # Procedural zero-click comfort tone fallback (low-amplitude subtle carrier)

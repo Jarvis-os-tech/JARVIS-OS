@@ -1,5 +1,4 @@
 """Test sovereign Obsidian vault layout: unified conversations, personal data, and performance tracking."""
-import json
 import re
 import tempfile
 from pathlib import Path

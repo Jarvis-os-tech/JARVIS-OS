@@ -1,7 +1,6 @@
 """Tests for Agent-Reach Universal MCP Server."""
 import json
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest

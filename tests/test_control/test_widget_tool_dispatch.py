@@ -1,6 +1,6 @@
 """Unit tests for widget tool dispatch via Executor."""
 import json
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 from control import Config, tools_for
 from control.tools import Executor, SHOW_WIDGET_SCHEMA, MANAGE_WIDGET_SCHEMA

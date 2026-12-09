@@ -187,7 +187,7 @@ async def test_timed_out_parser_is_killed_and_cannot_report_success(monkeypatch)
     monkeypatch.setattr('asyncio.create_subprocess_exec', AsyncMock(return_value=process))
     async def expired(coroutine, timeout):
         coroutine.close()
-        raise asyncio.TimeoutError
+        raise TimeoutError
     monkeypatch.setattr('asyncio.wait_for', expired)
     result = await parse_command_values('tomorrow at five pm')
     assert result['status'] == 'parser_timeout' and result['values'] == []

@@ -1,5 +1,4 @@
 """Unit tests for JARVIS OS Autonomous Self-Healing Subsystem."""
-import asyncio
 from pathlib import Path
 import socket
 import unittest
@@ -171,7 +170,6 @@ class TestSelfHealer(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Connection refused (ECONNREFUSED)", results[0].issue)
 
     def test_test_job_watchdog_hung_process(self):
-        import time
         mock_proc = MagicMock()
         mock_proc.pid = 999999
         mock_orch = MagicMock()
