@@ -1,5 +1,5 @@
 """Route API Agent tools through existing validated skill dispatchers."""
-from .agents import AGENTS, AGENT_BY_TOOL, Dispatch
+from .agents import AGENT_BY_TOOL, AGENTS, Dispatch
 
 
 class APIAgentDepartment:

@@ -3154,6 +3154,7 @@ class Executor:
     def _validate_read_page_text(self, target: str) -> str | None:
         if not isinstance(target, str) or not re.fullmatch(r"address:0x[0-9a-fA-F]+", target):
             return "an explicit window address is required"
+        return None
 
     def _tool_read_page_text(self, target: str) -> Result:
         exact = self._exact_page_text(target)
@@ -3218,6 +3219,7 @@ class Executor:
             return error
         if panel not in ("", "audio", "bluetooth", "network", "power", "monitor", "menu"):
             return "unknown shell panel"
+        return None
 
     def _tool_reveal_window(self, target: str, panel: str = "") -> Result:
         if error := self._validate_reveal_window(target, panel):

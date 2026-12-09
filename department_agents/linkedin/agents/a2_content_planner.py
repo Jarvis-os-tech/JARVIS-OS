@@ -93,7 +93,7 @@ Please generate:
                         "calendar": parsed_calendar,
                     }
                     self.write_json_state("content-calendar.json", existing_state)
-                except Exception as e:
+                except Exception:
                     pass
 
             return AgentResult(

@@ -124,7 +124,7 @@ class NIMClient:
                     time.sleep(1.0 * attempt)
 
                 except requests.RequestException as e:
-                    last_error = f"RequestException ({current_model}): {str(e)}"
+                    last_error = f"RequestException ({current_model}): {e!s}"
                     logger.warning("NIM call attempt %d error: %s", attempt, last_error)
                     time.sleep(1.5 * attempt)
 

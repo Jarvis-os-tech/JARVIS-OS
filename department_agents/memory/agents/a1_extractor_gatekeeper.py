@@ -129,9 +129,7 @@ class ExtractorGatekeeperAgent(BaseMemoryAgent):
             "good", "morning", "afternoon", "evening", "night", "test", "123"
         }
         words = re.findall(r"\b[a-zA-Z0-9]+\b", text.lower())
-        if words and all(w in noise_words for w in words):
-            return True
-        return False
+        return bool(words) and all(w in noise_words for w in words)
 
     def _score_importance(self, text: str, is_explicit: bool) -> float:
         """Compute signal score between 0.0 and 1.0."""

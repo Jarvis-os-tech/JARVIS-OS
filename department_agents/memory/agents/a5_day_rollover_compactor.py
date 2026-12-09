@@ -213,9 +213,7 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
         if t in fillers:
             return True
         words = t.split()
-        if len(words) <= 2 and all(w in fillers for w in words):
-            return True
-        return False
+        return len(words) <= 2 and all(w in fillers for w in words)
 
     def _extract_section_items(self, content: str, heading: str) -> list[str]:
         """Extract clean item lines from a markdown section ## heading."""
@@ -303,9 +301,10 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
         # Extract outcomes from assistant turns if outcomes section was sparse
         if len(outcomes) < 3 and dialogue_asst:
             for asst_text in dialogue_asst:
-                if any(k in asst_text.lower() for k in ["cleared", "active", "restored", "saved", "completed", "cannot uninstall", "cannot remove"]):
-                    if asst_text not in outcomes:
-                        outcomes.append(asst_text[:140])
+                if any(k in asst_text.lower() for k in [
+                    "cleared", "active", "restored", "saved", "completed", "cannot uninstall", "cannot remove",
+                ]) and asst_text not in outcomes:
+                    outcomes.append(asst_text[:140])
 
         # Extract dialogue transcript body to preserve forever in Obsidian
         transcript_body = ""

@@ -117,4 +117,3 @@ class BaseLinkedInAgent(ABC):
     @abstractmethod
     def execute(self, task_input: dict[str, Any]) -> AgentResult:
         """Execute the agent's core task."""
-        pass

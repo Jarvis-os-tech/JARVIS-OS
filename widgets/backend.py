@@ -6,13 +6,14 @@ import asyncio
 import json
 import math
 import os
-from pathlib import Path
 import re
 import shutil
 import stat
 import subprocess
 import tempfile
 import uuid
+from pathlib import Path
+
 try:
     from widgets.view_schema import validate_view
     from widgets.native_cards import view as native_view, objects, line_chart
