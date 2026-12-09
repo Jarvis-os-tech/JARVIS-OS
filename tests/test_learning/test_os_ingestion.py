@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 import fcntl
 import hashlib
 import json
@@ -14,7 +14,7 @@ from learning.os_contracts import canonical, parse_incident, parse_proposal
 from learning.os_ingestion import ingest_healer_incident, read_healer_incident
 
 
-NOW = datetime(2026, 11, 5, 1, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 5, 1, tzinfo=UTC)
 BASELINE = 'a' * 64
 INSTANCE = 'b' * 32
 SECRET = 'synthetic-private-log-and-prompt'

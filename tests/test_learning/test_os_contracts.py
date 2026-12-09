@@ -1,5 +1,5 @@
 import copy
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -14,7 +14,7 @@ from learning.os_contracts import (
 )
 
 
-NOW = datetime(2026, 11, 4, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 4, 12, tzinfo=UTC)
 BASELINE = 'a' * 64
 ROOT = Path(__file__).resolve().parents[2]
 

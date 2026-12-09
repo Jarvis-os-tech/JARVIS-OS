@@ -106,8 +106,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     elif args.command == "map":
-        ok, res = lookup(args.topic, args.query, limit=args.limit, offset=args.offset)
-        print(res)
+        ok, map_text = lookup(args.topic, args.query, limit=args.limit, offset=args.offset)
+        print(map_text)
         return 0 if ok else 1
 
     elif args.command == "call":
@@ -123,16 +123,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f'Tool is not enabled: {args.tool}', file=sys.stderr)
             return 1
         executor = Executor(config)
-        res = executor.call(args.tool, call_args)
-        print(res.as_tool_result())
-        return 0 if res.ok else 1
+        call_result = executor.call(args.tool, call_args)
+        print(call_result.as_tool_result())
+        return 0 if call_result.ok else 1
 
     elif args.command == "ground":
         import asyncio
         from .grounding import background_google_grounding, format_grounding_result
-        res = asyncio.run(background_google_grounding(args.query))
-        print(format_grounding_result(res))
-        return 0 if res.get("ok") else 1
+        grounding_result = asyncio.run(background_google_grounding(args.query))
+        print(format_grounding_result(grounding_result))
+        return 0 if grounding_result.get("ok") else 1
 
     elif args.command == "doctor":
         from .diagnostics import run_doctor
@@ -219,11 +219,11 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(tools, indent=2))
             return 0
         if action == 'schema':
-            schema = bridge.get_tool_schema(args.tool)
-            if not schema:
+            tool_schema = bridge.get_tool_schema(args.tool)
+            if not tool_schema:
                 print(f'Tool not found: {args.tool}', file=sys.stderr)
                 return 1
-            print(json.dumps(schema, indent=2))
+            print(json.dumps(tool_schema, indent=2))
             return 0
         if action == 'execute':
             import json as _json
