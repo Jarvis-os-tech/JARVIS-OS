@@ -258,6 +258,7 @@ def test_t3_f8_f6_install_sh_populates_systemd_and_importable_runtime(
     env["PATH"] = f"{fake_bin}:{env['PATH']}"
     proc = subprocess.run(
         ["bash", str(repo_root / "scripts/install.sh")],
+        check=False,
         cwd=tmp_home,
         env=env,
         capture_output=True,
@@ -311,6 +312,7 @@ def test_t3_f8_f6_install_sh_populates_systemd_and_importable_runtime(
             "specs = [(m, importlib.util.find_spec(m)) for m in mods]; "
             "assert all(s is not None and s.origin and pathlib.Path(s.origin).resolve().is_relative_to(cur) for _, s in specs), specs",
         ],
+        check=False,
         cwd=tmp_home,
         env=env,
         capture_output=True,
@@ -327,6 +329,7 @@ def test_t3_f8_f6_install_sh_populates_systemd_and_importable_runtime(
     venv_link.symlink_to(tmp_home / "missing-venv-target")
     repair_proc = subprocess.run(
         ["bash", str(repo_root / "scripts/install.sh")],
+        check=False,
         cwd=tmp_home,
         env=env,
         capture_output=True,
@@ -343,6 +346,7 @@ def test_t3_f8_f6_install_sh_populates_systemd_and_importable_runtime(
     venv_link.symlink_to(custom_venv)
     keep_proc = subprocess.run(
         ["bash", str(repo_root / "scripts/install.sh")],
+        check=False,
         cwd=tmp_home,
         env=env,
         capture_output=True,
@@ -386,6 +390,7 @@ def test_t3_f10_f6_iso_voice_setup_and_test_setup(repo_root: Path, isolated_env:
     )
     proc = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "packaging/iso/voice/test_setup.py"],
+        check=False,
         cwd=repo_root,
         env=env,
         capture_output=True,

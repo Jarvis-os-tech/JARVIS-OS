@@ -247,6 +247,7 @@ def run_repo_python(
         env.update(env_overrides)
     return subprocess.run(
         [_resolve_python(repo_root), "-c", code],
+        check=False,
         cwd=repo_root,
         env=env,
         capture_output=True,
@@ -715,7 +716,7 @@ def validate_askpass_and_privileged(repo_root: Path) -> ValidationResult:
             errors.append("bin/askpass contains hardcoded /home/g0pi or JARVIS OS path")
         first_line = content.splitlines()[0] if content.splitlines() else ""
         if "bash" in first_line or first_line.startswith("#!/bin/sh"):
-            bproc = subprocess.run(["bash", "-n", str(askpass)], capture_output=True, text=True)
+            bproc = subprocess.run(["bash", "-n", str(askpass)], check=False, capture_output=True, text=True)
             if bproc.returncode != 0:
                 errors.append(f"bin/askpass fails bash -n: {bproc.stderr.strip()}")
         # test_privileged_and_security.py runs `[sys.executable, str(askpass_path)]`
@@ -727,6 +728,7 @@ def validate_askpass_and_privileged(repo_root: Path) -> ValidationResult:
         if jarvis_askpass.exists():
             proc = subprocess.run(
                 [_resolve_python(repo_root), str(jarvis_askpass)],
+                check=False,
                 env={"PATH": "/usr/bin:/bin"},
                 capture_output=True,
                 text=True,
@@ -1150,7 +1152,7 @@ def validate_bash_syntax(repo_root: Path, rel_paths: list[str] | None = None) ->
     for p in candidates:
         # packaging/vm/install-init uses #!/bin/busybox sh; check with bash -n or sh -n
         shell_cmd = ["bash", "-n", str(p)]
-        proc = subprocess.run(shell_cmd, capture_output=True, text=True)
+        proc = subprocess.run(shell_cmd, check=False, capture_output=True, text=True)
         if proc.returncode != 0:
             errors.append(f"{p.relative_to(repo_root)}: bash -n failed: {proc.stderr.strip()}")
     return ValidationResult(not errors, errors, {"checked": len(candidates)})
@@ -1259,6 +1261,7 @@ cp PKGBUILD "{out_dir}/PKGBUILD"
 
     proc = subprocess.run(
         ["bash", str(build_script), "--nobuild"],
+        check=False,
         cwd=repo_root,
         env=env,
         capture_output=True,
@@ -1276,6 +1279,7 @@ cp PKGBUILD "{out_dir}/PKGBUILD"
 
     untar = subprocess.run(
         ["tar", "-xzf", str(tarball), "-C", str(extract_dir)],
+        check=False,
         capture_output=True,
         text=True,
         timeout=30,

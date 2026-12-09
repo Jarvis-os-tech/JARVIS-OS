@@ -286,7 +286,7 @@ def test_t2_f4_naive_anchor_rejected_requires_clarification() -> None:
 def test_t2_f5_headless_empty_display_vars_exits_1_cleanly(repo_root: Path) -> None:
     askpass = repo_root / "bin/jarvis-askpass"
     env = {"PATH": "/usr/bin:/bin", "DISPLAY": "", "WAYLAND_DISPLAY": ""}
-    proc = subprocess.run([sys.executable, str(askpass)], env=env, capture_output=True, text=True, timeout=10)
+    proc = subprocess.run([sys.executable, str(askpass)], check=False, env=env, capture_output=True, text=True, timeout=10)
     assert proc.returncode == 1
     assert "failed initializing display dialog" in proc.stderr
     assert "Traceback" not in proc.stderr
@@ -298,7 +298,7 @@ def test_t2_f5_askpass_valid_python_and_shell_syntax(repo_root: Path) -> None:
     compile(content, str(askpass), "exec")
     first = content.splitlines()[0] if content.splitlines() else ""
     if "bash" in first or first.startswith("#!/bin/sh"):
-        res = subprocess.run(["bash", "-n", str(askpass)], capture_output=True, text=True)
+        res = subprocess.run(["bash", "-n", str(askpass)], check=False, capture_output=True, text=True)
         assert res.returncode == 0, res.stderr
 
 
@@ -345,6 +345,7 @@ def test_t2_f6_harness_copied_as_orchestration_imports_without_harness(repo_root
             "import orchestration; assert 'AgentOrchestrator' in orchestration.__all__; "
             "from orchestration.task_events import CONTRACT; assert '$schema' in CONTRACT",
         ],
+        check=False,
         cwd=tmp_path,
         env={"PATH": "/usr/bin:/bin", "PYTHONPATH": str(tmp_path)},
         capture_output=True,
@@ -363,6 +364,7 @@ def test_t2_f6_control_cli_help_from_tmp_cwd(repo_root: Path, tmp_path: Path) ->
 def test_t2_f6_voice_echo_cancel_imports_cleanly_from_tmp(repo_root: Path, tmp_path: Path) -> None:
     proc = subprocess.run(
         [sys.executable, "-c", "import voice.echo_cancel"],
+        check=False,
         cwd=tmp_path,
         env={"PATH": "/usr/bin:/bin", "PYTHONPATH": str(repo_root)},
         capture_output=True,
@@ -375,6 +377,7 @@ def test_t2_f6_voice_echo_cancel_imports_cleanly_from_tmp(repo_root: Path, tmp_p
 def test_t2_f6_memory_skills_zero_deprecation_warnings(repo_root: Path) -> None:
     proc = subprocess.run(
         [sys.executable, "-W", "error::DeprecationWarning", "-c", "import memory.skills"],
+        check=False,
         cwd=repo_root,
         env={"PATH": "/usr/bin:/bin", "PYTHONPATH": str(repo_root)},
         capture_output=True,
@@ -394,6 +397,7 @@ def test_t2_f6_ada_frontend_test_isolated_when_8977_occupied(repo_root: Path) ->
             pass
         proc = subprocess.run(
             [sys.executable, "-m", "pytest", "-q", "tests/test_ada_jarvis_frontend.py"],
+            check=False,
             cwd=repo_root,
             capture_output=True,
             text=True,
@@ -537,6 +541,7 @@ def test_t2_f8_install_sh_rejects_broken_current_symlink(repo_root: Path, isolat
     (runtime / "current").symlink_to(tmp_home / "nonexistent-release")
     proc = subprocess.run(
         ["bash", str(repo_root / "scripts/install.sh")],
+        check=False,
         cwd=tmp_home,
         env=isolated_env,
         capture_output=True,

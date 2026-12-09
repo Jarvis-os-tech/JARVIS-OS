@@ -28,6 +28,10 @@ async def test_attachment_bytes_and_metadata_reach_session(monkeypatch, name, mi
     bar.items.put_nowait({'text': '', 'name': name, 'mime': mime, 'data': data})
     voice = LiveVoice(Playback('test'), skills=NS(test_bar=bar))
     # Extraction is a boundary stub; no external document tools or file contents used.
+    if mime == 'application/pdf':
+        extractor_paths = {'pdftotext': '/synthetic-tools/pdftotext',
+                           'pdftoppm': None, 'tesseract': None}
+        monkeypatch.setattr('voice.daemon.shutil.which', extractor_paths.get)
     monkeypatch.setattr('subprocess.run', lambda *a, **k: NS(
         stdout='' if name == 'scan.pdf' else 'Extracted example notes', returncode=0))
     received = asyncio.Event()
