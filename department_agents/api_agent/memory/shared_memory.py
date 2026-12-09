@@ -248,7 +248,7 @@ class MemoryManager:
                 return json.loads(row[0])
         return None
     
-    async def write(self, agent_id: str, namespace: str, key: str, value: Any, tags: list[str] = None, metadata: dict[str, Any] = None) -> bool:
+    async def write(self, agent_id: str, namespace: str, key: str, value: Any, tags: list[str] | None = None, metadata: dict[str, Any] | None = None) -> bool:
         """Write a memory entry (requires WRITE access)."""
         granted, reason = self._check_permission(agent_id, namespace, AccessLevel.WRITE)
         self._log_access(agent_id, namespace, key, "write", granted, reason)
@@ -388,7 +388,7 @@ class SharedMemory:
     async def read(self, key: str) -> Any | None:
         return await self.manager.read(self.agent_id, self.namespace, key)
     
-    async def write(self, key: str, value: Any, tags: list[str] = None, metadata: dict[str, Any] = None) -> bool:
+    async def write(self, key: str, value: Any, tags: list[str] | None = None, metadata: dict[str, Any] | None = None) -> bool:
         return await self.manager.write(self.agent_id, self.namespace, key, value, tags, metadata)
     
     async def delete(self, key: str) -> bool:

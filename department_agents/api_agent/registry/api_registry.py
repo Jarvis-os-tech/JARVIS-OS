@@ -346,7 +346,7 @@ class APIRegistry:
     ) -> list[IntegrationRecord]:
         """Search registry with filters."""
         conditions = []
-        params = []
+        params: list[str | float | int] = []
         
         if query:
             conditions.append("(site LIKE ? OR operation LIKE ? OR display_name LIKE ? OR description LIKE ?)")
@@ -395,10 +395,10 @@ class APIRegistry:
         # Score by: health_score * success_rate * recency_bonus
         now = time.time()
         best = None
-        best_score = -1
+        best_score: float = -1
         
         for record in results:
-            recency_days = 0
+            recency_days: float = 0
             if record.last_used:
                 try:
                     last_used = datetime.fromisoformat(record.last_used).timestamp()
