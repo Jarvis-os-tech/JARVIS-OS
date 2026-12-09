@@ -12,11 +12,11 @@ import os
 import re
 import sqlite3
 import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
-from typing import Iterable
 
 from .scanner import InjectionScanner
 from .service_facade import UniversalMemoryService
@@ -50,7 +50,7 @@ class SessionSource:
     project: str = ""
     repository: str = ""
 
-    def normalized(self) -> "SessionSource":
+    def normalized(self) -> SessionSource:
         agent = self.agent.casefold().strip()
         source_format = self.format.casefold().strip()
         if agent not in SUPPORTED_AGENTS:

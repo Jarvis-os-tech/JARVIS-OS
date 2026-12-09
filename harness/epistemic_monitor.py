@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Set
+from typing import Any, Set
 from urllib.parse import urlparse
 
 from connectors.credentials import get as get_credential
@@ -582,4 +582,3 @@ class EpistemicTaskRunner:
         monitor = TaskEpistemicMonitor(self.workspace, task_id)
         # Evaluate preconditions
         # ... would integrate with step execution
-        pass

@@ -11,7 +11,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Union
+from typing import Any
 
 from .paths import DEFAULT_CONFIG_DIR
 
@@ -80,7 +80,7 @@ class SessionStore:
 
     def __init__(
         self,
-        db_path: Union[str, Path] = DEFAULT_CONFIG_DIR / "sessions.db",
+        db_path: str | Path = DEFAULT_CONFIG_DIR / "sessions.db",
         *,
         max_age_hours: float = float("inf"),
         consolidation_threshold: int = 0,

@@ -3,9 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 from pathlib import Path
 import signal
+
+log = logging.getLogger(__name__)
 
 LIMIT = 1024 * 1024
 DEADLINES = {'health': 3, 'search': 65, 'operations': 65, 'call': 50,
@@ -113,7 +116,7 @@ class ApiService:
         except (ValueError, TypeError, asyncio.TimeoutError):
             result = {'ok': False, 'status': 'rejected', 'error': 'Invalid API service request'}
         except Exception as exc:
-            log.error("Unexpected API service error: %s", exc)
+            log.error("Unexpected API service error: %s", type(exc).__name__)
             result = {"ok": False, "status": "unknown", "completed": False, "error": "API execution failed; inspect service status"}
         finally:
             if admitted:

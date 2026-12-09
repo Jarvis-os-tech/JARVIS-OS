@@ -95,7 +95,7 @@ def cmd_store(bridge: MemoryBridge, args: argparse.Namespace) -> int:
     else:
         status = res.get("status", "saved")
         if res.get("quarantined"):
-            print(f"Warning: memory input was quarantined (untrusted/injection detected).")
+            print("Warning: memory input was quarantined (untrusted/injection detected).")
         else:
             print(f"Memory recorded [{status}]: {text}")
     return 0

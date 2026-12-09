@@ -6,6 +6,7 @@ playing distinct procedurally synthesized audio alerts and emitting desktop noti
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import logging
 import math
 import os
 from pathlib import Path
@@ -20,6 +21,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import urllib.request
 import urllib.error
 import wave
+
+log = logging.getLogger(__name__)
 
 # Supported alert types mapped to descriptive names
 SUPPORTED_ALERTS: Dict[str, str] = {
@@ -1139,7 +1142,7 @@ class AlertStateManager:
                         if voice_alert and jarvis_speaker and not voice_battery_only:
                             jarvis_speaker.speak_alert(f"System recovered: {act.name} was automatically healed.")
                 except Exception as h_err:
-                    log.debug("AutoHealer invocation notice: %s", h_err)
+                    log.debug("AutoHealer invocation notice: %s", type(h_err).__name__)
 
             if not healed:
                 if desktop_notify and notifier:

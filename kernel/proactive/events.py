@@ -7,12 +7,13 @@ import os
 import sqlite3
 import threading
 import uuid
+from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any
 
 MAX_EVENT_TYPE_BYTES = 128
 MAX_PAYLOAD_BYTES = 64 * 1024
@@ -149,7 +150,7 @@ class EventBus:
         for callback in listeners:
             try:
                 callback(event)
-            except Exception as e:
+            except Exception:
                 continue
         return event
 

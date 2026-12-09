@@ -106,7 +106,7 @@ class TeamStateGraph:
                            is_retry: bool = False, last_failure_output: str = "") -> str:
         """Construct structured working-memory prompt with artifact context and retry loops."""
         lines = [
-            f"=== MULTI-AGENT STATE GRAPH CONTEXT ===",
+            "=== MULTI-AGENT STATE GRAPH CONTEXT ===",
             f"Team Goal: {self.goal}",
             f"Active Node: {assignment['agent']} (Stage {index + 1}/{self.total_assignments})",
         ]
@@ -122,7 +122,7 @@ class TeamStateGraph:
             ])
 
         lines.extend([
-            f"\nAssigned Stage Prompt:",
+            "\nAssigned Stage Prompt:",
             f"{assignment['prompt']}",
             "\nGuidelines:",
             "- Inspect the workspace working memory and previous specialist artifacts.",

@@ -115,7 +115,7 @@ def add_pending_clarification(
             existing = json.loads(p.read_text(encoding="utf-8"))
             if not isinstance(existing, list):
                 existing = []
-        except Exception as e:
+        except Exception:
             existing = []
 
     # Deduplicate by prompt

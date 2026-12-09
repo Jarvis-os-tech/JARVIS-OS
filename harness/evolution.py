@@ -34,7 +34,7 @@ DIFF_LIMIT = 64000
 AGENT_TIMEOUT = 900
 TEST_TIMEOUT = 300
 COMMAND_TIMEOUT = 60
-LOCKED_VOICE_PATHS = frozenset()
+LOCKED_VOICE_PATHS: frozenset[str] = frozenset()
 
 
 class EvolutionError(OrchestrationError):
@@ -136,7 +136,7 @@ class EvolutionManager:
         try:
             fcntl.flock(self._lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self._load()
-        except Exception as e:
+        except Exception:
             os.close(self._lock_fd)
             self._lock_fd = None
             raise

@@ -28,7 +28,7 @@ class Harness2Adapter:
 
     def __init__(self, root: Path | None = None, *, executable: str | None = None):
         self.root = Path(root or os.environ.get(
-            "JARVIS_HARNESS2_DIR", Path.home() / ".local/state/jarvis/harness2"
+            "JARVIS_HARNESS2_DIR", str(Path.home() / ".local/state/jarvis/harness2")
         )).expanduser()
         self.executable = executable or shutil.which("harness2")
 

@@ -7,12 +7,13 @@ import os
 import sqlite3
 import threading
 import uuid
+from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from .events import MAX_PAYLOAD_BYTES, _payload
 

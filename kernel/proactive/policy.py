@@ -12,7 +12,6 @@ from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Deque, Dict, Optional
 
 
 class ActionEffect(str, Enum):
@@ -116,12 +115,12 @@ class ProactivePolicy:
         {ActionEffect.READ_ONLY, ActionEffect.LOCAL_REVERSIBLE}
     )
 
-    def __init__(self, limits: Optional[PolicyLimits] = None) -> None:
+    def __init__(self, limits: PolicyLimits | None = None) -> None:
         self.limits = limits or PolicyLimits()
         self._paused = False
-        self._seen: Dict[str, float] = {}
-        self._last_by_trigger: Dict[str, float] = {}
-        self._accepted: Deque[float] = deque()
+        self._seen: dict[str, float] = {}
+        self._last_by_trigger: dict[str, float] = {}
+        self._accepted: deque[float] = deque()
 
     @property
     def paused(self) -> bool:
@@ -240,7 +239,7 @@ class PolicyEngine(ProactivePolicy):
 
     def __init__(
         self,
-        limits: Optional[PolicyLimits] = None,
+        limits: PolicyLimits | None = None,
         *,
         autonomy_level: AutonomyLevel | int = AutonomyLevel.L3,
         quiet_hours_enabled: bool = False,

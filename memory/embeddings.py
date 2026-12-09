@@ -10,8 +10,8 @@ from __future__ import annotations
 import json
 import math
 from abc import ABC, abstractmethod
+from collections.abc import Mapping, Sequence
 from hashlib import sha256
-from typing import Mapping, Sequence
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -41,7 +41,7 @@ class EmbeddingProvider(ABC):
 class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
         """Reject redirects so a local server cannot redirect off-loopback."""
-        return None
+        return
 
 
 def _vector(value, dimension: int) -> list[float]:

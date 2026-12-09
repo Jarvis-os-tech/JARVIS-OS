@@ -8,8 +8,9 @@ import math
 import os
 import sqlite3
 import struct
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS vectors (
@@ -86,7 +87,7 @@ class VectorStore:
             connection.execute("PRAGMA busy_timeout = 30000")
             connection.execute(_SCHEMA)
             connection.commit()
-        except Exception as e:
+        except Exception:
             connection.close()
             raise
         return connection
@@ -164,7 +165,7 @@ class VectorStore:
                     )
             connection.commit()
             return {"embedded": len(changed_ids), "removed": len(stale), "total": len(prepared)}
-        except Exception as e:
+        except Exception:
             connection.rollback()
             raise
         finally:

@@ -260,7 +260,7 @@ class ProactiveRuntime:
                     for job_id in record['jobs']:
                         try:
                             await self.orchestrator.cancel(job_id)
-                        except Exception as e:
+                        except Exception:
                             record.setdefault('cancellation_errors', []).append(job_id)
                     await self.call(self.ledger.save_execution, activity.id, record)
                 await self.call(self.bus.transition, event.id, EventStatus.FAILED, error=type(error).__name__)

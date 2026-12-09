@@ -6,9 +6,10 @@ import logging
 import math
 import os
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 log = logging.getLogger(__name__)
@@ -128,7 +129,7 @@ def load_config(path: Path | str | None = None) -> Config:
             if p.suffix in (".toml", ""):
                 try:
                     data = tomllib.loads(content)
-                except Exception as e:
+                except Exception:
                     data = json.loads(content)
             else:
                 data = json.loads(content)

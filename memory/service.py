@@ -56,7 +56,7 @@ class MemoryService:
         self._event_bus = event_bus
         self._scanner = scanner
         self._subscribed = False
-        self._queue: "queue.Queue[Any]" = queue.Queue(maxsize=max(1, max_queue))
+        self._queue: queue.Queue[Any] = queue.Queue(maxsize=max(1, max_queue))
         self._thread: threading.Thread | None = None
         self._running = threading.Event()
 
@@ -159,7 +159,7 @@ class MemoryService:
                 break
             try:
                 self._process(job)
-            except Exception as e:  # noqa: BLE001 — a bad job must not kill the worker
+            except Exception:  # noqa: BLE001 — a bad job must not kill the worker
                 logger.debug("Memory extraction job failed", exc_info=True)
             finally:
                 self._queue.task_done()
@@ -301,7 +301,7 @@ def _build_scanner() -> Any:
         from .scanner import InjectionScanner
 
         return InjectionScanner()
-    except Exception as e:  # noqa: BLE001 — scanner is an optional defence layer
+    except Exception:  # noqa: BLE001 — scanner is an optional defence layer
         logger.debug(
             "Injection scanner unavailable; memory capture unguarded", exc_info=True
         )

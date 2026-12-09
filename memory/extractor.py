@@ -79,7 +79,7 @@ class FactExtractor:
             # Extraction is best-effort, so swallow it.
             logger.debug("Memory extraction aborted: broken pipe", exc_info=True)
             return []
-        except Exception as e:  # noqa: BLE001 — extraction must never crash the worker
+        except Exception:  # noqa: BLE001 — extraction must never crash the worker
             logger.debug("Memory extraction failed", exc_info=True)
             return []
 
