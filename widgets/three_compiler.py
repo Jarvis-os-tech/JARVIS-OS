@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import shutil
 import stat
 import subprocess
 import tempfile
 import uuid
+from pathlib import Path
 
 REPO_CLI_CANDIDATE = Path("/tmp/three-live/bin/three-live-cli.js")
 

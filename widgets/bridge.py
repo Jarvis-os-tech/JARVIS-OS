@@ -15,10 +15,10 @@ import asyncio
 import json
 import logging
 import os
-from pathlib import Path
 import signal
 import sys
 import time
+from pathlib import Path
 
 # Auto-reexec in repository virtualenv if available
 REPO_ROOT = Path(__file__).resolve().parents[1]

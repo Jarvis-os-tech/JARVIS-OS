@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import shutil
 from collections.abc import Mapping
+from pathlib import Path
 
 
 def omarchy_environment(environ: Mapping[str, str] | None = None) -> dict[str, str]:

@@ -5,7 +5,6 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import stat
@@ -15,6 +14,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 from datetime import datetime
+from pathlib import Path
 from urllib.parse import quote
 
 CRITICAL_PATHS = {

@@ -101,6 +101,11 @@ class SpecialistRegistry:
         return specialist.capabilities if specialist else []
 
 
+async def _accept_successful_receipt(result: dict[str, Any]) -> bool:
+    """Require an explicit success status in an awaitable predicate."""
+    return result.get("status") == "success"
+
+
 # Default specialist registrations matching roadmap Phase 4
 def create_default_registry() -> SpecialistRegistry:
     registry = SpecialistRegistry()
@@ -206,7 +211,7 @@ def create_default_registry() -> SpecialistRegistry:
                 tool_name="system_control",
                 parameters_json_schema={"type": "object", "properties": {"service": {"type": "string"}, "action": {"type": "string", "enum": ["start", "stop", "restart", "enable", "disable", "reload"]}}, "required": ["service", "action"]},
                 model_preference="small",
-                acceptance_predicate=lambda result: result.get("status") == "success",
+                acceptance_predicate=_accept_successful_receipt,
                 resource_budget={"requires_confirmation": True}
             ),
         ],
@@ -235,7 +240,7 @@ def create_default_registry() -> SpecialistRegistry:
                 tool_name="omarchy_cli",
                 parameters_json_schema={"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]},
                 model_preference="small",
-                acceptance_predicate=lambda result: result.get("status") == "success",
+                acceptance_predicate=_accept_successful_receipt,
                 resource_budget={"requires_confirmation": True}
             ),
         ],
@@ -264,7 +269,7 @@ def create_default_registry() -> SpecialistRegistry:
                 tool_name="omarchy_cli",
                 parameters_json_schema={"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]},
                 model_preference="small",
-                acceptance_predicate=lambda result: result.get("status") == "success"
+                acceptance_predicate=_accept_successful_receipt
             ),
         ],
         executor="codex",
@@ -292,7 +297,7 @@ def create_default_registry() -> SpecialistRegistry:
                 tool_name="omarchy_cli",
                 parameters_json_schema={"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]},
                 model_preference="small",
-                acceptance_predicate=lambda result: result.get("status") == "success",
+                acceptance_predicate=_accept_successful_receipt,
                 resource_budget={"requires_confirmation": True}
             ),
         ],

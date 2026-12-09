@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import shutil
 import webbrowser
+from pathlib import Path
 
 
 def handle_widget_action(action_str: str) -> dict:
