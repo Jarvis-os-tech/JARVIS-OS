@@ -6,12 +6,11 @@ processes, calls models, or performs I/O.
 """
 from __future__ import annotations
 
-from collections import OrderedDict
-from dataclasses import dataclass
 import hashlib
 import re
+from collections import OrderedDict
+from dataclasses import dataclass
 from typing import Any, Mapping
-
 
 AGENTS = ("codex", "claude", "opencode", "gemini", "hermes", "omp")
 MAX_PLAN_STEPS = 8

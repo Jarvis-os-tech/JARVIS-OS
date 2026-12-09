@@ -7,11 +7,11 @@ than relying on natural-language intent to grant permission.
 
 from __future__ import annotations
 
+import math
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-import math
 from typing import Deque, Dict, Optional
 
 

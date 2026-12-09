@@ -5,6 +5,7 @@ import asyncio
 import inspect
 import logging
 import sqlite3
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +37,7 @@ class MemorySkills:
         self._capture_failures = 0
         self.memory = MemoryBridge(self._memory_config, api_key=api_key)
 
+        self.declarations: list[dict[str, Any]]
         # Declarations matching manifest
         if self._memory_config.enabled:
             self.declarations = [
@@ -53,7 +55,7 @@ class MemorySkills:
             ]
         else:
             self.declarations = []
-        parameters = {
+        parameters: dict[str, tuple[dict[str, dict[str, Any]], list[str]]] = {
             'remember_memory': ({'text': {'type': 'string'}, 'category': {'type': 'string'}, 'scope': {'type': 'string'}}, ['text']),
             'recall_memory': ({'query': {'type': 'string'}, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50}, 'device': {'type': 'string', 'enum': ['all', 'pc', 'mobile']}}, []),
             'recall_conversation': ({'query': {'type': 'string'}, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50}, 'device': {'type': 'string', 'enum': ['all', 'pc', 'mobile']}}, []),
@@ -102,7 +104,7 @@ class MemorySkills:
 
     async def execute(self, tool_name: str, arguments: dict[str, Any] | None = None) -> Any:
         arguments = arguments or {}
-        adapter_map = {
+        adapter_map: dict[str, Callable[..., Awaitable[Any]]] = {
             "remember_memory": self._adapter_remember_memory,
             "recall_memory": self._adapter_recall_memory,
             "recall_conversation": self._adapter_recall_conversation,

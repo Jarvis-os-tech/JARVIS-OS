@@ -6,8 +6,8 @@ or notification content. Admitting a notice does not authorize any other work.
 """
 from __future__ import annotations
 
-from collections import OrderedDict
 import math
+from collections import OrderedDict
 
 
 def _seconds(value, name):

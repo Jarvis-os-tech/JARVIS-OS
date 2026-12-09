@@ -6,10 +6,10 @@ without paths, process names, application content or network traffic.
 """
 from __future__ import annotations
 
-from itertools import islice
 import math
-from pathlib import Path
 import shutil
+from itertools import islice
+from pathlib import Path
 
 
 def _percent(value):

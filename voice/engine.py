@@ -17,7 +17,6 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable
-from typing import Optional
 
 import numpy as np
 import sounddevice as sd
@@ -123,8 +122,8 @@ class NativeAudioEngine:
         echo_cancellation_ratio: float = 1.0,
         hangover_ms: int = 240,
         preroll_ms: int = 60,
-        on_barge_in: Optional[Callable[[], None]] = None,
-        on_state_change: Optional[Callable[[str], None]] = None,
+        on_barge_in: Callable[[], None] | None = None,
+        on_state_change: Callable[[str], None] | None = None,
     ):
         self.loop = loop or asyncio.get_running_loop()
         self.on_barge_in = on_barge_in
@@ -134,7 +133,7 @@ class NativeAudioEngine:
         self._input_queue_capacity = input_queue_capacity
         self.async_input_queue: asyncio.Queue[bytes] = _CaptureQueue(self._capture_max_age)
         self._capture_lock = threading.Lock()
-        self._capture_buffer = collections.deque()
+        self._capture_buffer: collections.deque[tuple[int, float, bytes]] = collections.deque()
         self._capture_drain_scheduled = False
         self._capture_enabled = True
         self._stream_epoch = 0
@@ -299,7 +298,7 @@ class NativeAudioEngine:
                     loop.call_soon_threadsafe(cb, new_state)
                 else:
                     cb(new_state)
-            except Exception as e:
+            except Exception:
                 pass
 
 
@@ -354,7 +353,7 @@ class NativeAudioEngine:
                     continue
                 try:
                     self._safe_enqueue_input(raw_bytes, captured_at=captured_at)
-                except Exception as e:
+                except Exception:
                     log.warning('Capture frame processing failed', exc_info=True)
         finally:
             with self._capture_lock:
@@ -435,7 +434,7 @@ class NativeAudioEngine:
                 if self.on_barge_in is not None:
                     try:
                         self.on_barge_in()
-                    except Exception as e:
+                    except Exception:
                         pass
         else:
             self._quiet_frames += 1
@@ -698,7 +697,7 @@ class NativeAudioEngine:
         if started:
             self._set_state('speaking')
 
-    def enqueue_playback(self, raw_pcm_24k: bytes, generation: Optional[int] = None) -> None:
+    def enqueue_playback(self, raw_pcm_24k: bytes, generation: int | None = None) -> None:
         """Enqueue arbitrary raw 24kHz PCM bytes sliced into 20ms frames."""
         if self.muted:
             return
@@ -728,12 +727,10 @@ class NativeAudioEngine:
             out_idx: int | None = None
             for idx, dev in enumerate(devices):
                 name = dev.get('name', '').lower()
-                if source_lower in name:
-                    if dev.get('max_input_channels', 0) > 0:
-                        in_idx = idx
-                if sink_lower in name:
-                    if dev.get('max_output_channels', 0) > 0:
-                        out_idx = idx
+                if source_lower in name and dev.get('max_input_channels', 0) > 0:
+                    in_idx = idx
+                if sink_lower in name and dev.get('max_output_channels', 0) > 0:
+                    out_idx = idx
             if in_idx is not None and out_idx is not None:
                 log.info(
                     'AEC devices resolved: input=%s (idx %d), output=%s (idx %d)',
@@ -771,6 +768,7 @@ class NativeAudioEngine:
                                 ['pactl', 'move-source-output', sid, source_name],
                                 stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL,
+                                check=False,
                             )
                             if moved.returncode == 0:
                                 self._aec_input_bound = True
@@ -790,6 +788,7 @@ class NativeAudioEngine:
                                 ['pactl', 'move-sink-input', sid, sink_name],
                                 stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL,
+                                check=False,
                             )
                             log.info('PortAudio playback stream #%s bound to AEC sink: %s', sid, sink_name)
                             break
@@ -900,7 +899,7 @@ class NativeAudioEngine:
                     self.loop.call_soon_threadsafe(self.on_barge_in)
                 else:
                     self.on_barge_in()
-            except Exception as e:
+            except Exception:
                 pass
 
     def set_muted(self, muted: bool) -> bool:
@@ -942,11 +941,11 @@ class NativeAudioEngine:
             if stream is not None:
                 try:
                     stream.stop()
-                except Exception as e:
+                except Exception:
                     log.warning('Failed to stop audio stream', exc_info=True)
                 finally:
                     try:
                         stream.close()
-                    except Exception as e:
+                    except Exception:
                         log.warning('Failed to close audio stream', exc_info=True)
         log.info('Native audio engine terminated')

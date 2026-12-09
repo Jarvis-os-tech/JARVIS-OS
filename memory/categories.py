@@ -26,11 +26,11 @@ def category_for(entry):
         if kind == typed_kind and kind != 'fact':
             return category
     text = str(entry.get('text', '')).strip()
-    if re.match(r'^(?:remember this instruction:|for future replies[, :])', text, re.I):
+    if re.match(r'^(?:remember this instruction:|for future replies[, :])', text, re.IGNORECASE):
         return 'instructions'
-    if re.match(r'^(?:I (?:now )?prefer\b|prefers?\b|my (?:preferred|favorite|favourite)\b)', text, re.I):
+    if re.match(r'^(?:I (?:now )?prefer\b|prefers?\b|my (?:preferred|favorite|favourite)\b)', text, re.IGNORECASE):
         return 'preferences'
-    if re.match(r'^(?:my name is\b|call me\b|I (?:am|live in|work as|study)\b|my (?:birthday|occupation|timezone)\b)', text, re.I):
+    if re.match(r'^(?:my name is\b|call me\b|I (?:am|live in|work as|study)\b|my (?:birthday|occupation|timezone)\b)', text, re.IGNORECASE):
         return 'personal'
     return 'facts'
 

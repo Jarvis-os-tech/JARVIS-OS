@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime, timezone
-from enum import Enum
 import json
 import os
-from pathlib import Path
 import sqlite3
 import threading
 import uuid
 from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import Enum
+from pathlib import Path
 from typing import Any, Callable, Mapping
-
 
 MAX_EVENT_TYPE_BYTES = 128
 MAX_PAYLOAD_BYTES = 64 * 1024
@@ -37,7 +36,7 @@ class Event:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    return datetime.now(UTC).isoformat(timespec="microseconds")
 
 
 def _payload(value: Mapping[str, Any]) -> str:

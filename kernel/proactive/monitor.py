@@ -6,10 +6,9 @@ starts, stops, or signals a process.
 """
 from __future__ import annotations
 
-from copy import deepcopy
 import math
+from copy import deepcopy
 from typing import Any
-
 
 ACTIVE = frozenset({"running"})
 TERMINAL = frozenset({"completed", "failed", "timed_out", "cancelled"})
@@ -72,7 +71,7 @@ class ProactiveMonitor:
             raise MonitorError("max_retries must be a non-negative integer")
         if metadata is not None and not isinstance(metadata, dict):
             raise MonitorError("metadata must be a dictionary")
-        job = {
+        job: dict[str, Any] = {
             "id": job_id,
             "status": "running",
             "attempt": 1,

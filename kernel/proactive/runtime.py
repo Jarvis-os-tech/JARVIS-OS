@@ -1,22 +1,23 @@
 """Integration runtime joining events, policy, planning, controls and agents."""
 from __future__ import annotations
+
 import asyncio
-from dataclasses import asdict
-from datetime import datetime, timezone
-from pathlib import Path
-import time
 import hashlib
+import time
+from dataclasses import asdict
+from datetime import UTC, datetime
+from pathlib import Path
 
 from kernel.workers import BoundedWorker
 
+from .calendar import calendar_agenda
 from .control import AutonomyControl
 from .events import EventBus, EventStatus
 from .ledger import ActivityLedger, ActivityStatus
+from .monitor import ProactiveMonitor
 from .planner import AutonomousPlanner
 from .policy import Action, ActionEffect, ProactivePolicy
-from .monitor import ProactiveMonitor
 from .verification import validate_checks, verify_files
-from .calendar import calendar_agenda
 
 
 class ProactiveRuntime:
@@ -109,7 +110,7 @@ class ProactiveRuntime:
         if not self.control.get_state().can_run:
             return agenda
         for item in reminders:
-            instant = datetime.fromisoformat(item['start']).astimezone(timezone.utc).isoformat()
+            instant = datetime.fromisoformat(item['start']).astimezone(UTC).isoformat()
             identity = '\x1f'.join((calendar_id, item['id'], instant))
             event_id = 'calendar:' + hashlib.sha256(identity.encode()).hexdigest()[:32]
             if self.bus.get(event_id):
@@ -189,7 +190,7 @@ class ProactiveRuntime:
             activity = None
             try:
                 if event.type == 'calendar_reminder':
-                    expired = datetime.fromisoformat(event.payload['expires_at']) <= datetime.now(timezone.utc)
+                    expired = datetime.fromisoformat(event.payload['expires_at']) <= datetime.now(UTC)
                     upcoming_event = None if expired else event.payload['event']
                     await self.call(self.ledger.append, 'calendar_reminder',
                                     'Expired calendar reminder' if expired else 'Upcoming calendar event',

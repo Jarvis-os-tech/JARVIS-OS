@@ -1,7 +1,9 @@
 """Persistent proactive event, activity, policy, and monitoring primitives for JARVIS."""
 
+from .control import AutonomyControl, AutonomyState
 from .events import Event, EventBus, EventStatus
 from .ledger import Activity, ActivityLedger, ActivityStatus
+from .monitor import ProactiveMonitor
 from .policy import (
     Action,
     ActionEffect,
@@ -12,10 +14,8 @@ from .policy import (
     PolicyLimits,
     ProactivePolicy,
 )
-from .control import AutonomyControl, AutonomyState
-from .system_watch import SystemWatch, sample_system
-from .monitor import ProactiveMonitor
 from .runtime import ProactiveRuntime
+from .system_watch import SystemWatch, sample_system
 
 __all__ = [
     "Action",
