@@ -12,22 +12,23 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import sqlite3
+import stat
 import sys
 import uuid
+from pathlib import Path
 
+from control.config import load as load_control_config
+from control.tasks import SCHEMAS as TASK_SCHEMAS
+from control.tasks import TaskManager
+from harness.agent_orchestrator import AGENTS, TERMINAL, AgentOrchestrator
+from harness.executables import installed_executables, installed_path
+from harness.task_names import task_name
+from harness.tool_tiers import routed_arguments_match
+from kernel.proactive.verification import capture_workspace, verify_workspace_changes
 from kernel.secret_env import sanitized_subprocess_env
 from learning.bundles import private_directory
 from learning.evidence import sanitize
-from harness.agent_orchestrator import AgentOrchestrator, AGENTS, TERMINAL
-from harness.tool_tiers import routed_arguments_match
-from harness.executables import installed_executables, installed_path
-from harness.task_names import task_name
-import stat
-from kernel.proactive.verification import capture_workspace, verify_workspace_changes
-from control.config import load as load_control_config
-from control.tasks import TaskManager, SCHEMAS as TASK_SCHEMAS
 
 WORKERS = tuple(agent for agent in AGENTS if agent != 'hermes')
 

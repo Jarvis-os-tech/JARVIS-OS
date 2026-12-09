@@ -16,20 +16,32 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Awaitable, Callable, Set
 from urllib.parse import urlparse
 
+from connectors.credentials import get as get_credential
+from connectors.internet_search import (
+    SearchProviderError,
+    bing_search,
+    brave_search,
+    duckduckgo_lite_search,
+    encyclopedia_eligible,
+    gemini_search,
+    run_provider,
+    wikipedia_search,
+)
 from kernel.proactive.verification import capture_workspace, verify_workspace_changes
 from memory.staleness_detector import (
-    scan_memory_staleness, TtlDetector, KeyCollisionDetector,
-    OsRealityDetector, TemporalDecayDetector, StalenessIssue, ClarificationRequest,
-    add_pending_clarification, get_pending_clarifications
+    ClarificationRequest,
+    KeyCollisionDetector,
+    OsRealityDetector,
+    StalenessIssue,
+    TemporalDecayDetector,
+    TtlDetector,
+    add_pending_clarification,
+    get_pending_clarifications,
+    scan_memory_staleness,
 )
-from connectors.internet_search import (
-    run_provider, brave_search, gemini_search, duckduckgo_lite_search,
-    bing_search, wikipedia_search, encyclopedia_eligible, SearchProviderError
-)
-from connectors.credentials import get as get_credential
 
 log = logging.getLogger('jarvis.epistemic')
 
@@ -65,7 +77,7 @@ class Evidence:
     content: str                   # The evidence text
     observed_at: float             # When evidence was gathered
     confidence: float              # 0.0-1.0
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     def age_seconds(self) -> float:
         return time.time() - self.observed_at
@@ -81,14 +93,14 @@ class EpistemicGap:
     gap_type: GapType
     severity: GapSeverity
     description: str
-    task_context: Optional[str] = None
-    required_for: Optional[str] = None         # Tool/skill/action that needs this
-    evidence: List[Evidence] = field(default_factory=list)
-    attempted_resolution: List[str] = field(default_factory=list)
+    task_context: str | None = None
+    required_for: str | None = None         # Tool/skill/action that needs this
+    evidence: list[Evidence] = field(default_factory=list)
+    attempted_resolution: list[str] = field(default_factory=list)
     created_at: float = field(default_factory=time.time)
-    resolved_at: Optional[float] = None
-    resolution: Optional[str] = None
-    provenance: Dict[str, Any] = field(default_factory=dict)
+    resolved_at: float | None = None
+    resolution: str | None = None
+    provenance: dict[str, Any] = field(default_factory=dict)
 
     def is_resolved(self) -> bool:
         return self.resolved_at is not None
@@ -96,7 +108,7 @@ class EpistemicGap:
     def age_seconds(self) -> float:
         return time.time() - self.created_at
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             'gap_id': self.gap_id,
             'gap_type': self.gap_type.value,
@@ -130,7 +142,7 @@ class RetrievalBudget:
     external_calls: int = 0
     model_calls: int = 0
     start_time: float = field(default_factory=time.time)
-    last_provider_failure: Dict[str, float] = field(default_factory=dict)
+    last_provider_failure: dict[str, float] = field(default_factory=dict)
 
     def can_attempt(self) -> bool:
         return (self.attempts < self.max_attempts and
@@ -155,14 +167,14 @@ class RetrievalBudget:
 class GapDeduplicator:
     """Deduplicate recurring gaps by content hash."""
     def __init__(self, max_entries: int = 1000):
-        self._seen: Dict[str, Tuple[float, str]] = {}  # hash -> (timestamp, gap_id)
+        self._seen: dict[str, tuple[float, str]] = {}  # hash -> (timestamp, gap_id)
         self._max_entries = max_entries
 
     def _hash(self, gap_type: GapType, description: str, task_context: str = None) -> str:
         key = f"{gap_type.value}|{description}|{task_context or ''}"
         return hashlib.sha256(key.encode()).hexdigest()[:16]
 
-    def is_duplicate(self, gap: EpistemicGap) -> Tuple[bool, Optional[str]]:
+    def is_duplicate(self, gap: EpistemicGap) -> tuple[bool, str | None]:
         h = self._hash(gap.gap_type, gap.description, gap.task_context)
         if h in self._seen:
             ts, existing_id = self._seen[h]
@@ -190,7 +202,7 @@ class RetrievalPipeline:
         self.budget = RetrievalBudget()
         self.deduplicator = GapDeduplicator()
 
-    async def resolve_gap(self, gap: EpistemicGap) -> Tuple[bool, Optional[str]]:
+    async def resolve_gap(self, gap: EpistemicGap) -> tuple[bool, str | None]:
         """Attempt to resolve a gap through ordered retrieval."""
         if self.deduplicator.is_duplicate(gap)[0]:
             return False, "duplicate"
@@ -224,7 +236,7 @@ class RetrievalPipeline:
 
         return False, None
 
-    async def _retrieve_os_evidence(self, gap: EpistemicGap) -> List[Evidence]:
+    async def _retrieve_os_evidence(self, gap: EpistemicGap) -> list[Evidence]:
         """Retrieve fresh OS evidence via verification pipeline."""
         from kernel.proactive.verification import capture_workspace
         # Capture current workspace state
@@ -243,7 +255,7 @@ class RetrievalPipeline:
             ))
         return evidence[:20]  # Limit
 
-    async def _retrieve_scoped_knowledge(self, gap: EpistemicGap) -> List[Evidence]:
+    async def _retrieve_scoped_knowledge(self, gap: EpistemicGap) -> list[Evidence]:
         """Query persistent memory for relevant facts."""
         from memory.bridge import MemoryBridge
         from memory.config import load_config
@@ -264,7 +276,7 @@ class RetrievalPipeline:
         except Exception:
             return []
 
-    async def _retrieve_documentation(self, gap: EpistemicGap) -> List[Evidence]:
+    async def _retrieve_documentation(self, gap: EpistemicGap) -> list[Evidence]:
         """Search local documentation and installed tool help."""
         evidence = []
         # Search for relevant docs in workspace
@@ -287,7 +299,7 @@ class RetrievalPipeline:
                         pass
         return evidence[:10]
 
-    async def _retrieve_external(self, gap: EpistemicGap) -> List[Evidence]:
+    async def _retrieve_external(self, gap: EpistemicGap) -> list[Evidence]:
         """Query external search providers with budget enforcement."""
         if self.budget.external_calls >= self.budget.max_external_calls:
             return []
@@ -299,7 +311,7 @@ class RetrievalPipeline:
             return []
 
         try:
-            from connectors.internet_search import run_provider, brave_search
+            from connectors.internet_search import brave_search, run_provider
             self.budget.record_attempt('brave')
             result = await run_provider(
                 brave_search, gap.description, {},
@@ -328,11 +340,11 @@ class TaskEpistemicMonitor:
         self.workspace = workspace
         self.task_id = task_id
         self.pipeline = RetrievalPipeline(workspace)
-        self.active_gaps: Dict[str, EpistemicGap] = {}
-        self.resolved_gaps: List[EpistemicGap] = []
-        self._staleness_cache: List[StalenessIssue] = []
+        self.active_gaps: dict[str, EpistemicGap] = {}
+        self.resolved_gaps: list[EpistemicGap] = []
+        self._staleness_cache: list[StalenessIssue] = []
 
-    def evaluate_preconditions(self, tool_name: str, arguments: dict, required_facts: List[str] = None) -> List[EpistemicGap]:
+    def evaluate_preconditions(self, tool_name: str, arguments: dict, required_facts: list[str] = None) -> list[EpistemicGap]:
         """Evaluate required facts and capabilities before task admission."""
         gaps = []
 
@@ -393,14 +405,14 @@ class TaskEpistemicMonitor:
 
         return gaps
 
-    def _scan_staleness(self) -> List[StalenessIssue]:
-        from memory.store import LocalFactStore
+    def _scan_staleness(self) -> list[StalenessIssue]:
         from memory.config import load_config
+        from memory.store import LocalFactStore
         config = load_config()
         store = LocalFactStore(config.memory.path)
         return scan_memory_staleness(store)
 
-    def on_context_change(self, change_type: str, context: dict) -> List[EpistemicGap]:
+    def on_context_change(self, change_type: str, context: dict) -> list[EpistemicGap]:
         """Re-evaluate when context changes (focus, workspace, selection)."""
         gaps = []
         # Check if any active gap is now resolvable
@@ -410,7 +422,7 @@ class TaskEpistemicMonitor:
                 pass  # Could trigger re-resolution
         return gaps
 
-    def on_tool_failure(self, tool_name: str, error: str) -> List[EpistemicGap]:
+    def on_tool_failure(self, tool_name: str, error: str) -> list[EpistemicGap]:
         """Detect gaps when tools fail."""
         gaps = []
         if 'rate limit' in error.lower() or 'quota' in error.lower():
@@ -439,7 +451,7 @@ class TaskEpistemicMonitor:
             self.active_gaps[gap.gap_id] = gap
         return gaps
 
-    def on_completion(self, tool_name: str, result: dict) -> List[EpistemicGap]:
+    def on_completion(self, tool_name: str, result: dict) -> list[EpistemicGap]:
         """Check for unknown outcomes after tool completion."""
         gaps = []
         # Check if result is unverified
@@ -467,7 +479,7 @@ class TaskEpistemicMonitor:
             self.active_gaps[gap.gap_id] = gap
         return gaps
 
-    async def resolve_active_gaps(self) -> Dict[str, bool]:
+    async def resolve_active_gaps(self) -> dict[str, bool]:
         """Attempt to resolve all active gaps."""
         results = {}
         for gap_id, gap in list(self.active_gaps.items()):
@@ -478,7 +490,7 @@ class TaskEpistemicMonitor:
                     self.resolved_gaps.append(gap)
         return results
 
-    def get_blocking_gaps(self) -> List[EpistemicGap]:
+    def get_blocking_gaps(self) -> list[EpistemicGap]:
         """Get gaps that block task execution."""
         return [g for g in self.active_gaps.values()
                 if g.severity in (GapSeverity.BLOCKING, GapSeverity.SAFETY_CRITICAL)
@@ -502,15 +514,15 @@ class TaskEpistemicMonitor:
 class GlobalEpistemicMonitor:
     """System-wide epistemic monitoring across all tasks."""
     def __init__(self):
-        self.task_monitors: Dict[str, TaskEpistemicMonitor] = {}
-        self.global_gaps: Dict[str, EpistemicGap] = {}
+        self.task_monitors: dict[str, TaskEpistemicMonitor] = {}
+        self.global_gaps: dict[str, EpistemicGap] = {}
 
     def get_task_monitor(self, task_id: str, workspace: str) -> TaskEpistemicMonitor:
         if task_id not in self.task_monitors:
             self.task_monitors[task_id] = TaskEpistemicMonitor(workspace, task_id)
         return self.task_monitors[task_id]
 
-    def get_all_blocking_gaps(self) -> List[EpistemicGap]:
+    def get_all_blocking_gaps(self) -> list[EpistemicGap]:
         blocking = []
         for monitor in self.task_monitors.values():
             blocking.extend(monitor.get_blocking_gaps())
@@ -529,7 +541,7 @@ class GlobalEpistemicMonitor:
 # Safety Gate: Block action on safety-critical unknowns
 # ──────────────────────────────────────────────────────────────────────────────
 
-def safety_gate(task_monitor: TaskEpistemicMonitor, tool_name: str, arguments: dict) -> Tuple[bool, Optional[str]]:
+def safety_gate(task_monitor: TaskEpistemicMonitor, tool_name: str, arguments: dict) -> tuple[bool, str | None]:
     """Safety gate: return (allowed, reason) - blocks if safety-critical unknown exists."""
     blocking = task_monitor.get_blocking_gaps()
     for gap in blocking:

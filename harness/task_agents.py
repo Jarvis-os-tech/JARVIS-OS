@@ -11,17 +11,22 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import time
 import uuid
+from pathlib import Path
 
+from harness.task_names import task_name
+from kernel.proactive.verification import (
+    capture_workspace,
+    completion_evidence,
+    verification_notice,
+    verify_workspace_changes,
+)
+from kernel.secret_env import sanitized_subprocess_env
 from learning.bundles import private_directory
 from learning.evidence import sanitize
-from kernel.secret_env import sanitized_subprocess_env
-from kernel.proactive.verification import capture_workspace, verify_workspace_changes, completion_evidence, verification_notice
-from harness.task_names import task_name
 
 JOB_ID = re.compile(r'task-[0-9a-f]{12}')
 TERMINAL = {'completed', 'failed', 'cancelled', 'timed_out', 'interrupted'}

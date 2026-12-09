@@ -5,10 +5,9 @@ atomic symlink switching, health verification, and rollback.
 """
 from __future__ import annotations
 
-import json
-from contextlib import closing, contextmanager
 import fcntl
 import hashlib
+import json
 import logging
 import os
 import shutil
@@ -17,6 +16,7 @@ import sqlite3
 import subprocess
 import tempfile
 import time
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 

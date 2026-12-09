@@ -10,8 +10,8 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import tempfile
+from pathlib import Path
 
 from learning.bundles import private_directory
 

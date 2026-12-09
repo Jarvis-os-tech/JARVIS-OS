@@ -1,10 +1,10 @@
 """Approved project snapshots for Hermes; native worktrees remain real Git worktrees."""
-from pathlib import Path
 import os
 import subprocess
+from pathlib import Path
 
-from kernel.secret_env import sanitized_subprocess_env
 from control.workspace_files import open_file
+from kernel.secret_env import sanitized_subprocess_env
 
 
 def project_workspace(target, source, inputs=()):

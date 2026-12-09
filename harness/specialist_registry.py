@@ -12,10 +12,10 @@ Extends the existing AgentOrchestrator with bounded specialist roles:
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional, Callable, Awaitable
-import asyncio
+from typing import Any, Awaitable, Callable
 
 
 class SpecialistRole(str, Enum):
@@ -35,9 +35,9 @@ class SpecialistCapability:
     name: str
     description: str
     tool_name: str
-    parameters_json_schema: Dict[str, Any]
-    acceptance_predicate: Optional[Callable[[Dict[str, Any]], Awaitable[bool]]] = None
-    resource_budget: Dict[str, Any] = field(default_factory=dict)
+    parameters_json_schema: dict[str, Any]
+    acceptance_predicate: Callable[[dict[str, Any]], Awaitable[bool]] | None = None
+    resource_budget: dict[str, Any] = field(default_factory=dict)
     model_preference: str = "auto"  # "small", "strong", "auto"
 
 
@@ -47,9 +47,9 @@ class SpecialistRegistration:
     role: SpecialistRole
     name: str
     description: str
-    capabilities: List[SpecialistCapability]
+    capabilities: list[SpecialistCapability]
     executor: str  # agent CLI name (codex, claude, etc.)
-    model_budget: Dict[str, Any] = field(default_factory=dict)
+    model_budget: dict[str, Any] = field(default_factory=dict)
     max_parallel: int = 1
     requires_approval: bool = False
 
@@ -61,13 +61,13 @@ class BoundedTask:
     specialist_role: SpecialistRole
     capability: str
     prompt: str
-    arguments: Dict[str, Any]
-    dependencies: List[str] = field(default_factory=list)
-    deadline_seconds: Optional[float] = None
-    resource_budget: Dict[str, Any] = field(default_factory=dict)
-    acceptance_predicate: Optional[Callable[[Dict[str, Any]], Awaitable[bool]]] = None
-    context_references: List[str] = field(default_factory=list)
-    checkpoint_data: Dict[str, Any] = field(default_factory=dict)
+    arguments: dict[str, Any]
+    dependencies: list[str] = field(default_factory=list)
+    deadline_seconds: float | None = None
+    resource_budget: dict[str, Any] = field(default_factory=dict)
+    acceptance_predicate: Callable[[dict[str, Any]], Awaitable[bool]] | None = None
+    context_references: list[str] = field(default_factory=list)
+    checkpoint_data: dict[str, Any] = field(default_factory=dict)
     max_retries: int = 1
     priority: int = 0
 
@@ -76,8 +76,8 @@ class SpecialistRegistry:
     """Registry of specialist roles and their capabilities."""
 
     def __init__(self):
-        self._specialists: Dict[SpecialistRole, SpecialistRegistration] = {}
-        self._capability_index: Dict[str, SpecialistRole] = {}
+        self._specialists: dict[SpecialistRole, SpecialistRegistration] = {}
+        self._capability_index: dict[str, SpecialistRole] = {}
 
     def register(self, registration: SpecialistRegistration) -> None:
         """Register a specialist role."""
@@ -87,16 +87,16 @@ class SpecialistRegistry:
         for cap in registration.capabilities:
             self._capability_index[cap.tool_name] = registration.role
 
-    def get_specialist(self, role: SpecialistRole) -> Optional[SpecialistRegistration]:
+    def get_specialist(self, role: SpecialistRole) -> SpecialistRegistration | None:
         return self._specialists.get(role)
 
-    def find_specialist_for_tool(self, tool_name: str) -> Optional[SpecialistRole]:
+    def find_specialist_for_tool(self, tool_name: str) -> SpecialistRole | None:
         return self._capability_index.get(tool_name)
 
-    def list_specialists(self) -> List[SpecialistRegistration]:
+    def list_specialists(self) -> list[SpecialistRegistration]:
         return list(self._specialists.values())
 
-    def get_capabilities(self, role: SpecialistRole) -> List[SpecialistCapability]:
+    def get_capabilities(self, role: SpecialistRole) -> list[SpecialistCapability]:
         specialist = self._specialists.get(role)
         return specialist.capabilities if specialist else []
 
@@ -361,7 +361,7 @@ def create_default_registry() -> SpecialistRegistry:
 
 
 # Global registry instance
-_default_registry: Optional[SpecialistRegistry] = None
+_default_registry: SpecialistRegistry | None = None
 
 
 def get_specialist_registry() -> SpecialistRegistry:
@@ -372,7 +372,7 @@ def get_specialist_registry() -> SpecialistRegistry:
     return _default_registry
 
 
-def decompose_goal(goal: str, registry: SpecialistRegistry) -> List[BoundedTask]:
+def decompose_goal(goal: str, registry: SpecialistRegistry) -> list[BoundedTask]:
     """Decompose a high-level goal into bounded specialist tasks.
 
     Uses keyword matching and capability analysis to break down goals into
@@ -538,9 +538,9 @@ def _build_arguments_for_capability(goal: str, cap: SpecialistCapability, role: 
 async def execute_bounded_task(
     task: BoundedTask,
     registry: SpecialistRegistry,
-    execute_fn: Callable[[str, Dict[str, Any]], Awaitable[Any]],
-    checkpoint_fn: Optional[Callable[[BoundedTask, Dict[str, Any]], Awaitable[None]]] = None
-) -> Dict[str, Any]:
+    execute_fn: Callable[[str, dict[str, Any]], Awaitable[Any]],
+    checkpoint_fn: Callable[[BoundedTask, dict[str, Any]], Awaitable[None]] | None = None
+) -> dict[str, Any]:
     """Execute a single bounded task with checkpointing and acceptance validation."""
     specialist = registry.get_specialist(task.specialist_role)
     if not specialist:

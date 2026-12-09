@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import re
 
-
 CORE_TOOLS = frozenset({
     'get_assistant_status', 'list_capabilities', 'list_system_agents', 'enter_standby', 'pause_jarvis',
     'parse_command_values',

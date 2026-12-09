@@ -1,18 +1,24 @@
 """Visible, isolated terminal sessions for delegated agents."""
 import asyncio
+import json
 import os
 import re
 import shlex
 import shutil
 import stat
-import json
-from pathlib import Path
 import tempfile
+from pathlib import Path
 
-from kernel.secret_env import sanitized_subprocess_env
 from harness.executables import installed_path
-from .agent_orchestrator import AgentOrchestrator, OrchestrationError, now, validate_model, command_for
+from kernel.secret_env import sanitized_subprocess_env
 
+from .agent_orchestrator import (
+    AgentOrchestrator,
+    OrchestrationError,
+    command_for,
+    now,
+    validate_model,
+)
 
 CLAUDE_MODELS = {
     'coding': 'auto/best-coding',

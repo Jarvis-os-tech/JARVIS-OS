@@ -14,19 +14,19 @@ import hashlib
 import inspect
 import json
 import os
-from pathlib import Path
 import re
-import signal
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import uuid
+from pathlib import Path
 
 from kernel.secret_env import sanitized_subprocess_env
 from widgets import backend as widget_backend
-from .agent_orchestrator import AGENTS, OrchestrationError, now
 
+from .agent_orchestrator import AGENTS, OrchestrationError, now
 
 TERMINAL = frozenset({'ready_for_review', 'failed', 'timed_out', 'cancelled', 'interrupted'})
 LOG_LIMIT = 16000

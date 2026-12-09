@@ -8,28 +8,33 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from contextlib import contextmanager
 import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import uuid
-import threading
+from contextlib import contextmanager
+from pathlib import Path
 
-from kernel.secret_env import sanitized_subprocess_env
-from learning.evidence import sanitize
-from learning.bundles import private_directory
-from harness.hermes_bridge import HermesBridge
-from harness.task_agents import TaskAgents, JOB_ID, TERMINAL
-from harness.task_names import task_name
-from kernel.proactive.verification import capture_workspace, verify_workspace_changes, completion_evidence, verify_files
 from control.tasks import read_text
+from harness.hermes_bridge import HermesBridge
 from harness.integration_paths import locations
+from harness.task_agents import JOB_ID, TERMINAL, TaskAgents
+from harness.task_names import task_name
+from kernel.proactive.verification import (
+    capture_workspace,
+    completion_evidence,
+    verify_files,
+    verify_workspace_changes,
+)
+from kernel.secret_env import sanitized_subprocess_env
+from learning.bundles import private_directory
+from learning.evidence import sanitize
 
 
 class GoalSupervisor:

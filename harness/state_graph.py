@@ -8,10 +8,10 @@ Implements the 4 foundational Multi-Agent concepts:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 class EdgeAction(str, Enum):
@@ -29,7 +29,7 @@ class NodeExecutionRecord:
     prompt: str
     state: str
     output_snippet: str
-    error: Optional[str] = None
+    error: str | None = None
     retry_attempt: int = 0
     timestamp: str = field(default_factory=lambda: datetime.now().astimezone().isoformat(timespec='seconds'))
 
@@ -44,13 +44,13 @@ class TeamStateGraph:
     current_index: int = 0
     max_retries_per_stage: int = 1
     state: str = "queued"
-    retry_counts: Dict[int, int] = field(default_factory=dict)
-    artifacts: Dict[str, str] = field(default_factory=dict)
-    history: List[NodeExecutionRecord] = field(default_factory=list)
+    retry_counts: dict[int, int] = field(default_factory=dict)
+    artifacts: dict[str, str] = field(default_factory=dict)
+    history: list[NodeExecutionRecord] = field(default_factory=list)
     created_at: str = field(default_factory=lambda: datetime.now().astimezone().isoformat(timespec='seconds'))
     updated_at: str = field(default_factory=lambda: datetime.now().astimezone().isoformat(timespec='seconds'))
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "team_id": self.team_id,
             "goal": self.goal,
@@ -67,7 +67,7 @@ class TeamStateGraph:
         }
 
     def record_step(self, job_id: str, agent: str, index: int, prompt: str, state: str,
-                    output: str, error: Optional[str] = None) -> NodeExecutionRecord:
+                    output: str, error: str | None = None) -> NodeExecutionRecord:
         snippet = output[-3000:] if output else ""
         retry_num = self.retry_counts.get(index, 0)
         rec = NodeExecutionRecord(
@@ -102,7 +102,7 @@ class TeamStateGraph:
             return EdgeAction.RETRY
         return EdgeAction.FAIL
 
-    def build_node_context(self, assignment: Dict[str, Any], index: int,
+    def build_node_context(self, assignment: dict[str, Any], index: int,
                            is_retry: bool = False, last_failure_output: str = "") -> str:
         """Construct structured working-memory prompt with artifact context and retry loops."""
         lines = [

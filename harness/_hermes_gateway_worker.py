@@ -7,15 +7,19 @@ import asyncio
 import contextlib
 import json
 import os
-from pathlib import Path
 import sys
 import uuid
+from pathlib import Path
 
 
 def native_operations():
     """Only state-management handlers; arbitrary tools retain normal agent approvals."""
     from tools.cronjob_tools import CRONJOB_SCHEMA, _cronjob_handler
-    from tools.kanban_tools import _TOOLS, _check_kanban_mode, _check_kanban_orchestrator_mode
+    from tools.kanban_tools import (
+        _TOOLS,
+        _check_kanban_mode,
+        _check_kanban_orchestrator_mode,
+    )
     result = {}
     for action in ('list', 'create', 'update', 'pause', 'resume', 'remove'):
         schema = json.loads(json.dumps(CRONJOB_SCHEMA['parameters']))
@@ -66,8 +70,8 @@ def native_api(request):
 
 
 async def operate(request):
-    from hermes_cli.gateway_runtime import discover_gateway_endpoint, attachable
     from hermes_cli.gateway_client import connect_gateway
+    from hermes_cli.gateway_runtime import attachable, discover_gateway_endpoint
     home = Path(os.environ['HERMES_HOME'])
     # This dedicated worker has no voice/event-loop duties; discovery is bounded
     # by the installed client's local control-socket timeout.

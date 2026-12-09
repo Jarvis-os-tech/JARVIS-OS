@@ -8,17 +8,25 @@ import re
 import shutil
 import signal
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
-import uuid
 
-from kernel.secret_env import sanitized_subprocess_env
-from harness.personas import PERSONAS, AGENT_FALLBACK_CANDIDATES, get_fallback_candidates
-from harness.harness2_adapter import Harness2Adapter
 from harness.executables import installed_executables, installed_path
-from harness.state_graph import TeamStateGraph, EdgeAction
-from harness.specialist_registry import get_specialist_registry, SpecialistRole, BoundedTask, SpecialistRegistry
+from harness.harness2_adapter import Harness2Adapter
+from harness.personas import (
+    AGENT_FALLBACK_CANDIDATES,
+    PERSONAS,
+    get_fallback_candidates,
+)
+from harness.specialist_registry import (
+    BoundedTask,
+    SpecialistRegistry,
+    SpecialistRole,
+    get_specialist_registry,
+)
+from harness.state_graph import EdgeAction, TeamStateGraph
+from kernel.secret_env import sanitized_subprocess_env
 
 AGENTS = ('codex', 'claude', 'opencode', 'gemini', 'hermes', 'omp', 'pi', 'crush', 'antigravity', 'api_agent')
 TERMINAL = frozenset({'completed', 'failed', 'cancelled', 'timed_out'})
@@ -42,7 +50,7 @@ FAILOVER_PATTERNS_CONNECTION = (
 )
 
 
-def detect_failover_reason(output: str, exit_code: Optional[int] = None) -> Optional[str]:
+def detect_failover_reason(output: str, exit_code: int | None = None) -> str | None:
     """Detect if an agent output/error indicates quota exhaustion or connection refusal."""
     for pattern in FAILOVER_PATTERNS_QUOTA:
         if pattern.search(output):
@@ -200,7 +208,7 @@ class AgentOrchestrator:
         self._agent_health.pop(agent, None)
 
     def select_fallback_agent(self, agent: str, attempted: set[str],
-                              specified_fallbacks: Optional[list[str]] = None) -> Optional[str]:
+                              specified_fallbacks: list[str] | None = None) -> str | None:
         """Select next healthy available agent for failover."""
         candidates = list(specified_fallbacks) if specified_fallbacks else list(get_fallback_candidates(agent))
         for a in AGENTS:
@@ -286,7 +294,7 @@ class AgentOrchestrator:
             model: Optional model override
             checkpoint_id: Optional checkpoint identifier for resumability
         """
-        from harness.specialist_registry import SpecialistRole, BoundedTask
+        from harness.specialist_registry import BoundedTask, SpecialistRole
         validate_model(model)
         if self._closed:
             raise OrchestrationError('orchestrator has stopped; restart JARVIS')

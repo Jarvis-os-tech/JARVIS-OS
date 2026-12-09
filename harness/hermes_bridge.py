@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import fcntl
 import json
 import os
-from pathlib import Path
-import signal
 import re
-import fcntl
+import signal
 import tempfile
+from pathlib import Path
+
 from kernel.secret_env import sanitized_subprocess_env
 
 

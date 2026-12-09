@@ -8,11 +8,15 @@ import re
 import time
 
 import httpx
+
 from harness.tool_tiers import (
-    CORE_TOOLS, META_TOOLS, domain_for_tool, intent_domains, collision_safe_tools,
+    CORE_TOOLS,
+    META_TOOLS,
+    collision_safe_tools,
+    domain_for_tool,
+    intent_domains,
     routed_arguments_match,
 )
-
 
 log = logging.getLogger(__name__)
 

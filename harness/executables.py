@@ -1,7 +1,7 @@
 """Read installed local agent paths without invoking package-manager wrappers."""
-from pathlib import Path
 import os
 import shutil
+from pathlib import Path
 
 _LAYOUT = {
     'codex': ('codex/latest/bin/codex',),
