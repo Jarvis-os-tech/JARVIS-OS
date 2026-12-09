@@ -28,6 +28,7 @@ import io
 import urllib.error
 import urllib.request
 import wave
+from typing import TYPE_CHECKING
 
 import filesystem as fs
 
@@ -47,6 +48,31 @@ from .interaction import InteractionPolicy
 from control.outcomes import classify_result
 from control.execution_policy import tool_timeout
 from control.evidence import requires_action_evidence, META_TOOLS
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from typing import NotRequired, TypedDict
+
+    class _SpeechWireConfig(TypedDict):
+        voice_config: dict[str, dict[str, str]]
+        language_code: NotRequired[str]
+
+    class _ActivityWireConfig(TypedDict):
+        disabled: bool
+        prefix_padding_ms: NotRequired[int]
+        silence_duration_ms: NotRequired[int]
+
+    class _QueuedInput(TypedDict):
+        text: str
+        data: bytes
+        mime: str
+        name: str
+
+    class _RecentOSAlert(TypedDict):
+        text: str
+        source: object
+        priority: object
+        timestamp: float
 
 log = logging.getLogger('voice_layer')
 INPUT_BYTES = 640  # 20ms at 16kHz mono s16le (320 samples)
@@ -125,7 +151,7 @@ async def connect_session(client, **kwargs):
 
 def build_instruction(tools: list | None = None, *, desktop_context: str = '') -> str:
     """Build dynamically grounded system instruction reflecting currently loaded capabilities."""
-    active_tools = []
+    active_tools: list[object] | list[str] = []
     if tools:
         for t in tools:
             if isinstance(t, dict):
@@ -249,7 +275,7 @@ def live_config(voice: str = 'Aoede', resume_handle: str | None = None, barge_in
 
     lang = getattr(config, 'language', 'en-US') or 'en-US'
     lang_codes = getattr(config, 'language_codes', None) or ['en-US', 'en-IN', 'en-GB']
-    speech_cfg = {'voice_config': {'prebuilt_voice_config': {'voice_name': voice}}}
+    speech_cfg: _SpeechWireConfig = {'voice_config': {'prebuilt_voice_config': {'voice_name': voice}}}
     if lang:
         speech_cfg['language_code'] = lang
     input_transcription_cfg = {}
@@ -261,7 +287,7 @@ def live_config(voice: str = 'Aoede', resume_handle: str | None = None, barge_in
     ]
 
     auto_vad = getattr(config, 'auto_vad', True) if config is not None else True
-    auto_activity_detection = {'disabled': not auto_vad}
+    auto_activity_detection: _ActivityWireConfig = {'disabled': not auto_vad}
     if auto_vad:
         auto_activity_detection['prefix_padding_ms'] = 100
         auto_activity_detection['silence_duration_ms'] = 350
@@ -313,7 +339,7 @@ class LiveVoice:
         )
         self.last_decision = None
         self._last_turn_text = ''
-        self._local_apps = {}
+        self._local_apps: dict[str, str] = {}
         self.local_commands_executed = 0
         self.last_local_outcome = None
         self._memory_user = ''
@@ -340,7 +366,7 @@ class LiveVoice:
         self._reply_generation_done = False
         self._turn_tool_invocations = 0
         self._turn_rejected_tools = 0
-        self._turn_blocked_tools = set()
+        self._turn_blocked_tools: set[str | None] = set()
         self._waiting_notice_played = False   # Set once 'reply_waiting' has played for this turn
         self._filler_played = False           # Limits to at most one conversational filler per speech turn
         self._pending_task_ack = None
@@ -348,8 +374,8 @@ class LiveVoice:
         self._last_reply_sound_at = None      # Monotonic timestamp when local audio (filler/notice/chunk) last played
         self.interaction = InteractionPolicy()
         self._listening_backchannel = False
-        self._backchannel_microphone = deque(maxlen=240)
-        self._backchannel_frames = []
+        self._backchannel_microphone: deque[float] = deque(maxlen=240)
+        self._backchannel_frames: list[bytes] = []
         self.echo_cancellation_active = False
         self.backchannels_played = 0
         self.local_fillers_played = 0         # Cumulative count of local fillers triggered (for verification/telemetry)
@@ -368,7 +394,7 @@ class LiveVoice:
         self._confirmation_gate_turn = None
         self._decision_confirmation_turn = None
         self._decision_confirmation_text = ''
-        self._tool_results = {}
+        self._tool_results: dict[str, tuple[tuple[str, str], dict[str, object]]] = {}
         self._greeting_active = False
         self._background_active = False
         self._session = None
@@ -381,7 +407,7 @@ class LiveVoice:
         self._barge_pending = False
         self._barge_turn = False
         self._barge_started_at: float | None = None
-        self._input_queue = asyncio.Queue()
+        self._input_queue: asyncio.Queue[_QueuedInput] = asyncio.Queue()
         self._last_progress = time.monotonic()
         self._speech_opened_at: float | None = None
         self._speech_closed_at: float | None = None
@@ -389,7 +415,7 @@ class LiveVoice:
         self.response_first_audio_ms: int | None = None
         self.activity_end_sent_at: float | None = None
         self.provider_first_audio_ms: int | None = None
-        self.broadcast = None
+        self.broadcast: Callable[[dict[str, object]], None] | None = None
         silence_frames = getattr(config, 'turn_silence_frames', Config.turn_silence_frames)
         self.gate = speech_gate or SpeechTurnGate(silence_frames=silence_frames, tail_seconds=.35)
         self.barge_in_enabled = bool(barge_in)
@@ -422,10 +448,10 @@ class LiveVoice:
         self._capture_queue: asyncio.Queue | None = None
         self.vision_mode = 'off'
         self.vision_mode_event = asyncio.Event()
-        self.on_vision_mode_broadcast = None
+        self.on_vision_mode_broadcast: Callable[[str], None] | None = None
         self._camera_device = '/dev/video0'
-        self.recent_os_alerts = deque(maxlen=20)
-        self._speak_announcement_queue = asyncio.Queue()
+        self.recent_os_alerts: deque[_RecentOSAlert] = deque(maxlen=20)
+        self._speak_announcement_queue: asyncio.Queue[tuple[dict[str, object], asyncio.Future[bool]]] = asyncio.Queue()
         self._offline_speech = None
         from kernel.background_tasks import get_background_task_manager
         self.background_manager = get_background_task_manager()
@@ -1357,7 +1383,7 @@ class LiveVoice:
         # Deduplicate spoken announcements to prevent repeating alerts in quick succession
         now = time.monotonic()
         if not hasattr(self, '_recent_announcements'):
-            self._recent_announcements = {}
+            self._recent_announcements: dict[str, float] = {}
         # Prune entries older than 180 seconds
         self._recent_announcements = {k: v for k, v in self._recent_announcements.items() if now - v < 180.0}
         norm_key = re.sub(r'[^a-zA-Z0-9]+', ' ', text).strip().lower()[:32]
@@ -1367,7 +1393,7 @@ class LiveVoice:
         self._recent_announcements[norm_key] = now
 
         # 3. Enqueue for speech synthesis worker only if not silent
-        fut = asyncio.get_running_loop().create_future()
+        fut: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         await self._speak_announcement_queue.put((payload, fut))
         return {"status": "ok", "queued": True, "text": text}
 

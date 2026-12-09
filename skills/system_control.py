@@ -1091,7 +1091,8 @@ def _parse_pactl_volume_percent(volume_obj: Any) -> int | None:
 
 
 def _format_pactl_device(item: dict[str, Any], default_name: str, kind: str) -> dict[str, Any]:
-    props = item.get("properties") if isinstance(item.get("properties"), dict) else {}
+    properties = item.get("properties")
+    props = properties if isinstance(properties, dict) else {}
     wp_raw = str(props.get("object.id", "")).strip()
     wp_id = int(wp_raw) if wp_raw.isdigit() else None
     name = str(item.get("name") or "")
@@ -1181,7 +1182,8 @@ async def audio_list_devices(kind: str = "all") -> dict[str, Any]:
             for s in raw_inputs:
                 if not isinstance(s, dict):
                     continue
-                props = s.get("properties") if isinstance(s.get("properties"), dict) else {}
+                properties = s.get("properties")
+                props = properties if isinstance(properties, dict) else {}
                 output_streams.append({
                     "id": s.get("index"),
                     "sink_index": s.get("sink"),
@@ -1208,7 +1210,8 @@ async def audio_list_devices(kind: str = "all") -> dict[str, Any]:
             for s in raw_outputs:
                 if not isinstance(s, dict):
                     continue
-                props = s.get("properties") if isinstance(s.get("properties"), dict) else {}
+                properties = s.get("properties")
+                props = properties if isinstance(properties, dict) else {}
                 input_streams.append({
                     "id": s.get("index"),
                     "source_index": s.get("source"),
