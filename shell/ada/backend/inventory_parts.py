@@ -47,7 +47,7 @@ def parse_parts(content):
         unit=clean(values[headers['unit']]).lower() if headers['unit'] is not None else (match[2].lower() if match else '')
         unit={'':'each','pcs':'each','pc':'each','units':'each','unit':'each','pieces':'each','piece':'each'}.get(unit,unit)
         if quantity is not None and (quantity>1000000 or (unit=='each' and not quantity.is_integer())):quantity=None
-        key='|'.join((name.casefold(),spec.casefold(),unit))
+        key=f'{name.casefold()}|{spec.casefold()}|{unit}'
         occurrences[key]=occurrences.get(key,0)+1
         key=hashlib.sha256(f'{key}|{occurrences[key]}'.encode()).hexdigest()[:32]
         rows.append({'id':key,'name':name,'specification':spec,'quantity':quantity,'unit':unit,

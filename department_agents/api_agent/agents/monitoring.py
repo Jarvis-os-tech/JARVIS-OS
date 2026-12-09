@@ -130,7 +130,7 @@ class MonitoringAgent(BaseAgent):
         
         # Change detection
         changed = False
-        change_details = {}
+        change_details: dict[str, Any] = {}
         
         if change_detection:
             changed, change_details = await self._check_for_changes(job_id, current_data)

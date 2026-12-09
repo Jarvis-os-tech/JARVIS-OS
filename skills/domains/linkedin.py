@@ -3,8 +3,11 @@ Exposes the 12-agent LinkedIn Department to Jarvis orchestrator and handles revi
 """
 
 import re
-from typing import Any, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional
 from department_agents.linkedin import linkedin_dept
+
+if TYPE_CHECKING:
+    from kernel.workers import BoundedWorker
 
 ADAPTERS = {
     "linkedin.draft_post": "_adapter_linkedin_draft_post",
@@ -31,6 +34,9 @@ ADAPTER_COMMANDS = {
 
 class LinkedInDomain:
     """Domain adapter for LinkedIn operations in JARVIS OS."""
+
+    if TYPE_CHECKING:
+        _linkedin_worker: BoundedWorker
 
     async def _adapter_linkedin_draft_post(
         self,

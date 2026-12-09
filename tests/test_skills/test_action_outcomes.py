@@ -6,7 +6,6 @@ import pytest
 
 from skills import action_verification, ground_truth, system_control
 
-
 WINDOW = {'address': '0x123', 'pid': 42, 'class': 'editor'}
 
 
