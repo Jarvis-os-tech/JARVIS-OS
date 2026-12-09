@@ -845,3 +845,16 @@ Outcome (Milestone M2B Iter 2 / R2-1..R2-6):
 Lesson: Guarding a `not in TERMINAL` branch with `and state != 'cleanup_failed'` without an explicit branch to retain the record silently drops `cleanup_failed` reservation guards on restart. Similarly, passing capability prefixes instead of full dotted names to `capability_tier()` or unstripped `framework:` tool names to `Policy.check()` silently downgrades tier-2 tools to safe/elevated defaults.
 
 Sources: `harness/agent_orchestrator.py`, `harness/desktop_execution.py`, `control/security.py`, `control/framework_bridge.py`, `jarvis_framework/apis/hyprland.py`, `control/diagnostics.py`, `harness/integration_paths.py`, `tests/test_orchestration/test_parallel_team_and_reap.py`, `tests/test_control/test_framework_bridge.py`, `tests/test_control/test_hyprland_client.py`, `tests/test_nlu.py`, `tests/test_control/test_cli_config.py`, `tests/test_control/test_doctor_auto_repair.py`, and `docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md`.
+
+
+## 2026-12-09 — M5 Tier 4 stabilization: `JARVIS_INSTALL_HOME` test isolation, 17-contract behavior gate alignment, nested-`HOME` `path_for` guard, and root hygiene
+
+Outcome (Milestone M5 / `F14` Phase 1 Tier 4):
+- Isolated `JARVIS_INSTALL_HOME` in `tests/test_cli_release_commands.py` (`line 34`) and `tests/test_mode_switching.py` (`lines 34, 46`) via `monkeypatch.delenv("JARVIS_INSTALL_HOME", raising=False)` while preserving `"JARVIS_INSTALL_HOME": str(tmp_home)` in `tests_e2e/conftest.py` (`isolated_env`) so E2E scripts stay isolated from host state.
+- Reconciled `tests_e2e/test_tier4_acceptance.py` (`test_t4_s3`) to validate the exact `17` active contract IDs loaded from `tests/behavior/contracts.json` via `scripts.behavior_gate.load_contract`, `collected_tests`, `source_unchanged`, and `quality_passed is True`, plus `-p no:cacheprovider` in `S1`/`S2` and `jarvis-runtime`/`jarvis-voice` removal assertions in `S4`.
+- Guarded `filesystem/filesystem.py` (`path_for`, `lines 120-130`) so paths already equal to or under `Path.home()` are not rewritten by `re.sub(r'^/home/[^/]+', ...)`, preventing prefix doubling when `HOME` is nested under `/home/<user>/...`, with regression coverage in `tests/test_filesystem_audit_regressions.py` (`lines 277-283`).
+- Removed stray root `EXPLORE_summary.md` and hardened `validate_no_stray_root_files` (`tests_e2e/validators.py` and `tests_e2e/test_self_validation.py`) to reject unexpected root `.md` files and repo-root `deadcodes/` / `.agents/teamwork/` directories, and marked `ISS-30` `FIXED & VERIFIED` in `docs/ISSUE_INVENTORY.md`.
+
+Lesson: Unit tests that monkeypatch `HOME` or `XDG_DATA_HOME` must also clear higher-precedence `JARVIS_INSTALL_HOME` so isolated test harnesses (`isolated_env`) do not override test expectations, and `re.sub(r'^/home/[^/]+', str(Path.home()), ...)` must skip paths already rooted at `Path.home()` to avoid doubling nested `/home/<user>/...` prefixes.
+
+Sources: `tests/test_cli_release_commands.py`, `tests/test_mode_switching.py`, `tests_e2e/conftest.py`, `tests_e2e/test_tier4_acceptance.py`, `tests_e2e/validators.py`, `tests_e2e/test_self_validation.py`, `filesystem/filesystem.py`, `tests/test_filesystem_audit_regressions.py`, and `docs/ISSUE_INVENTORY.md`.

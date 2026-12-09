@@ -31,6 +31,7 @@ def test_prepare_widget_release_handles_symlinked_cli_and_current_repo(tmp_path,
             shutil.copytree(repo / pkg, release / pkg, symlinks=True, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache", "tests"))
     (release / "release.json").write_text('{"commit":"test","schema_version":1}\n')
     (runtime / "current").symlink_to(release)
+    monkeypatch.delenv("JARVIS_INSTALL_HOME", raising=False)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg_data"))
 
     out = tmp_path / "out"

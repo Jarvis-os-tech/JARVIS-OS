@@ -732,6 +732,18 @@ def test_self_negative_f9_broken_symlink_cse_os_and_stray_flag_caught(tmp_path: 
     assert not validate_agents_claude_sync(bad).ok
     assert not validate_no_stray_root_files(bad).ok
 
+    bad_md = _clone_repo(pos, tmp_path / "bad_stray_md")
+    (bad_md / "EXPLORE_summary.md").write_text("# Stray\n", encoding="utf-8")
+    assert not validate_no_stray_root_files(bad_md).ok
+
+    bad_deadcodes = _clone_repo(pos, tmp_path / "bad_deadcodes")
+    (bad_deadcodes / "deadcodes").mkdir()
+    assert not validate_no_stray_root_files(bad_deadcodes).ok
+
+    bad_teamwork = _clone_repo(pos, tmp_path / "bad_teamwork")
+    (bad_teamwork / ".agents" / "teamwork").mkdir(parents=True)
+    assert not validate_no_stray_root_files(bad_teamwork).ok
+
 
 def test_self_negative_f9_plugin_id_mismatch_caught(tmp_path: Path) -> None:
     pos = _build_synthetic_repo(tmp_path / "pos")

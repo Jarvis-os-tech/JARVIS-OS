@@ -41,7 +41,7 @@ pytestmark = pytest.mark.tier4
 def test_t4_s1_full_repo_unit_test_suite(repo_root: Path, isolated_env: dict[str, str]) -> None:
     """Scenario 1: Full existing pytest suite under tests/ passes in isolated HOME/XDG environment."""
     proc = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "--tb=short"],
+        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q", "--tb=short"],
         cwd=repo_root,
         env=isolated_env,
         capture_output=True,
@@ -62,6 +62,8 @@ def test_t4_s2_department_agents_and_iso_voice_test_suites(
             sys.executable,
             "-m",
             "pytest",
+            "-p",
+            "no:cacheprovider",
             "-q",
             "--tb=short",
             "department_agents/linkedin/tests/test_department.py",
@@ -80,7 +82,10 @@ def test_t4_s2_department_agents_and_iso_voice_test_suites(
 def test_t4_s3_behavior_gate_and_memory_quality_evaluation(
     repo_root: Path, tmp_path: Path
 ) -> None:
-    """Scenario 3: Behavior gate (19 contracts) and memory evaluation baseline pass with zero regressions."""
+    """Scenario 3: Behavior gate (17 contracts) and memory evaluation baseline pass with zero regressions."""
+    from scripts.behavior_gate import load_contract
+
+    expected_contracts = load_contract(repo_root / "tests/behavior/contracts.json")
     gate_report = tmp_path / "behavior-gate.json"
     gate = subprocess.run(
         [sys.executable, "scripts/behavior_gate.py", "--report", str(gate_report), "--timeout", "180"],
@@ -93,7 +98,9 @@ def test_t4_s3_behavior_gate_and_memory_quality_evaluation(
     gate_data = json.loads(gate_report.read_text(encoding="utf-8"))
     assert gate_data["passed"] is True
     assert gate_data["source_unchanged"] is True
-    assert len(gate_data["cases"]) >= 18
+    assert len(gate_data["cases"]) == len(expected_contracts) >= 17
+    assert {c["id"] for c in gate_data["cases"]} == {c["id"] for c in expected_contracts}
+    assert gate_data["collected_tests"] >= sum(len(c["tests"]) for c in expected_contracts)
     assert all(c["passed"] for c in gate_data["cases"])
 
     mem_report = tmp_path / "memory-eval.json"
@@ -114,6 +121,8 @@ def test_t4_s3_behavior_gate_and_memory_quality_evaluation(
     assert mem.returncode == 0, f"evaluate_memory failed:\n{mem.stdout}\n{mem.stderr}"
     mem_data = json.loads(mem_report.read_text(encoding="utf-8"))
     assert mem_data["evaluation_completed"] is True
+    assert mem_data.get("source_unchanged") is True
+    assert mem_data.get("quality_passed") is True
     assert mem_data.get("regressions") == []
 
 
@@ -185,6 +194,8 @@ def test_t4_s4_isolated_install_cli_smoke_and_uninstall_lifecycle(
     )
     assert uninst.returncode == 0, uninst.stdout + "\n" + uninst.stderr
     assert not (tmp_home / ".config/systemd/user/jarvis-voice.service").exists()
+    assert not (tmp_home / ".local/share/jarvis-runtime").exists()
+    assert not (tmp_home / ".local/share/jarvis-voice").exists()
     for name in ("jarvis-voice", "jarvis", "jarvis-memory", "jarvis-control"):
         assert not (bin_dir / name).exists(), f"{name} remained after uninstall.sh"
 

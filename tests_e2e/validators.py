@@ -32,6 +32,7 @@ STRAY_ROOT_FILENAMES = frozenset({
     "COMPLETION.md",
     "DELIVERED.md",
     "DONE",
+    "EXPLORE_summary.md",
     "FINAL_KERNEL_SETUP.md",
     "FINAL_SUMMARY_KERNEL.md",
     "FINAL_SUMMARY.md",
@@ -915,12 +916,16 @@ def validate_systemd_units(repo_root: Path) -> ValidationResult:
                 errors.append(f"{rel}: non-portable CPUAffinity={val}")
         for m in re.finditer(r"^\s*ExecStart\s*=\s*(.+)$", txt, re.MULTILINE):
             cmd = m.group(1).strip()
-            # Check repo-local bin/ paths if referenced via %h/... or repo paths
-            bin_match = re.search(r"\bbin/(jarvis[a-zA-Z0-9_-]*)", cmd)
+            # Check repo-local bin/ paths if referenced via current/bin, .local/bin, JARVIS-OS/bin, or bin/jarvis*
+            bin_match = re.search(
+                r"(?:(?:current|\.local|JARVIS-OS)/bin/([a-zA-Z0-9_-]+)|\bbin/(jarvis[a-zA-Z0-9_-]*))",
+                cmd,
+            )
             if bin_match:
-                target_bin = repo_root / "bin" / bin_match.group(1)
+                bin_name = bin_match.group(1) or bin_match.group(2)
+                target_bin = repo_root / "bin" / bin_name
                 if not target_bin.exists():
-                    errors.append(f"{rel}: ExecStart references missing bin/{bin_match.group(1)}")
+                    errors.append(f"{rel}: ExecStart references missing bin/{bin_name}")
 
     return ValidationResult(not errors, errors)
 
@@ -995,8 +1000,11 @@ def validate_agents_claude_sync(repo_root: Path) -> ValidationResult:
     return ValidationResult(not errors, errors)
 
 
+ALLOWED_ROOT_MARKDOWN = frozenset({"AGENTS.md", "CLAUDE.md", "README.md"})
+
+
 def validate_no_stray_root_files(repo_root: Path) -> ValidationResult:
-    """Verify no stray AI status/flag files or leading-space filenames exist in repo root."""
+    """Verify no stray AI status/flag files, unexpected root markdown files, or forbidden dirs exist in repo root."""
     errors: list[str] = []
     for entry in sorted(repo_root.iterdir(), key=lambda p: p.name):
         name = entry.name
@@ -1006,6 +1014,12 @@ def validate_no_stray_root_files(repo_root: Path) -> ValidationResult:
             errors.append(f"Stray flag file in repo root: {name!r}")
         if name.strip() in STRAY_ROOT_FILENAMES:
             errors.append(f"Stray AI status/audit file in repo root: {name!r}")
+        elif entry.is_file() and name.strip().lower().endswith(".md") and name.strip() not in ALLOWED_ROOT_MARKDOWN:
+            errors.append(f"Unexpected root markdown file in repo root: {name!r}")
+    if (repo_root / "deadcodes").exists() or (repo_root / "deadcodes").is_symlink():
+        errors.append("Removed legacy directory 'deadcodes/' must not exist at repo root")
+    if (repo_root / ".agents" / "teamwork").exists() or (repo_root / ".agents" / "teamwork").is_symlink():
+        errors.append("Teamwork metadata '.agents/teamwork/' must not exist inside repo root")
     return ValidationResult(not errors, errors)
 
 

@@ -272,3 +272,12 @@ def test_xlsx_extracts_numeric_and_inline_string_cells_without_shared_strings(tm
     res2 = files.read_text(str(xlsx_empty_ss))
     assert 'Revenue' in res2['content']
     assert '42500' in res2['content']
+
+
+def test_path_for_preserves_nested_home_without_doubling_prefix(monkeypatch):
+    nested_home = Path('/home/testuser/nested_home')
+    monkeypatch.setenv('HOME', str(nested_home))
+
+    assert files.path_for(str(nested_home)) == nested_home
+    assert files.path_for(str(nested_home / 'docs' / 'note.txt')) == nested_home / 'docs' / 'note.txt'
+    assert files.path_for('/home/otheruser/docs/note.txt') == nested_home / 'docs' / 'note.txt'

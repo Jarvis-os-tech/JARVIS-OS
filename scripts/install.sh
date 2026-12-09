@@ -170,6 +170,18 @@ if [[ "$FRESH_INSTALL" == 1 ]]; then
     ln -s "$INSTALL_DIR" "$CURRENT_LINK"
 fi
 
+# Maintain shared runtime venv pointer after validation succeeds (safe on update or broken symlink).
+if [[ -L "$RUNTIME_ROOT/venv" && ! -e "$RUNTIME_ROOT/venv" ]]; then
+    rm -f "$RUNTIME_ROOT/venv"
+fi
+if [[ ! -e "$RUNTIME_ROOT/venv" && ! -L "$RUNTIME_ROOT/venv" ]]; then
+    if [[ -d "$INSTALL_DIR/.venv" ]]; then
+        ln -s "$(readlink -f "$INSTALL_DIR/.venv")" "$RUNTIME_ROOT/venv"
+    elif [[ -x "$PYTHON_BIN" ]]; then
+        ln -s "$(cd "$(dirname "$PYTHON_BIN")/.." && pwd)" "$RUNTIME_ROOT/venv"
+    fi
+fi
+
 # Symlink CLIs to ~/.local/bin
 for bin_path in "$CURRENT_LINK/bin/jarvis" "$CURRENT_LINK/bin"/jarvis-*; do
     [[ -e "$bin_path" ]] || continue

@@ -31,6 +31,7 @@ def mode_paths(tmp_path, monkeypatch):
 
 
 def test_installed_release_uses_real_workspace(monkeypatch, tmp_path):
+    monkeypatch.delenv('JARVIS_INSTALL_HOME', raising=False)
     monkeypatch.setenv('HOME', str(tmp_path))
     monkeypatch.delenv('JARVIS_TEST_ROOT', raising=False)
     assert jm.get_test_root() == tmp_path / 'JARVIS-OS'
@@ -42,6 +43,7 @@ def test_workspace_override_is_resolved(monkeypatch, tmp_path):
 
 
 def test_production_root_respects_data_home(monkeypatch, tmp_path):
+    monkeypatch.delenv('JARVIS_INSTALL_HOME', raising=False)
     monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path))
     assert jm.get_production_root() == tmp_path / 'jarvis-runtime/current'
 
