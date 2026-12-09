@@ -114,9 +114,11 @@ def test_invalid_database_stops_activation_without_false_backup(tmp_path):
     candidate.mkdir()
     (candidate / 'release.json').write_text(json.dumps({'commit': 'candidate'}))
 
-    with patch.object(rm, '_switch_release_locked') as switch:
-        with pytest.raises(RuntimeError, match='release activation stopped'):
-            rm.activate_release(candidate)
+    with (
+        patch.object(rm, '_switch_release_locked') as switch,
+        pytest.raises(RuntimeError, match='release activation stopped'),
+    ):
+        rm.activate_release(candidate)
     switch.assert_not_called()
     assert not list(rm.data_dir.glob('*.bak.*'))
     assert not list(rm.data_dir.glob('.*.backup.*.tmp'))
@@ -184,9 +186,11 @@ def test_first_activation_failure_removes_current(tmp_path):
     candidate = tmp_path / 'candidate'
     candidate.mkdir()
     (candidate / 'release.json').write_text('{}')
-    with patch.object(rm, '_restart_services'), patch.object(rm, 'verify_health', return_value=False):
-        with pytest.raises(RuntimeError, match='no previous active release'):
-            rm.activate_release(candidate)
+    with (
+        patch.object(rm, '_restart_services'), patch.object(rm, 'verify_health', return_value=False),
+        pytest.raises(RuntimeError, match='no previous active release'),
+    ):
+        rm.activate_release(candidate)
     assert not rm.current_link.is_symlink()
 
 

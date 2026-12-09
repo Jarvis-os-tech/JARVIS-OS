@@ -6,7 +6,7 @@ import os
 import socket
 import stat
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Literal, Optional
 
 log = logging.getLogger("jarvis.ipc")
 
@@ -79,7 +79,7 @@ class JarvisIPCServer:
         self.test_voice_cb = test_voice_cb
         self.set_mute_cb = set_mute_cb
         self._server: Optional[asyncio.AbstractServer] = None
-        self._owns_socket = False
+        self._owns_socket: tuple[int, int] | Literal[False] = False
         self._subscribers: set[asyncio.StreamWriter] = set()
 
     async def start(self) -> None:

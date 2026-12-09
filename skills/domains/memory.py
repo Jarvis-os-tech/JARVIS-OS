@@ -4,7 +4,7 @@ Exposes the Sovereign Memory Department (6 specialized agents) to Jarvis orchest
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 ADAPTERS = {
     "memory.sync": "_adapter_sync_memory_department",
@@ -23,6 +23,30 @@ ADAPTER_COMMANDS = {
 
 class MemoryDomain:
     """Domain adapter for Sovereign Memory Department in JARVIS OS."""
+
+    if TYPE_CHECKING:
+        # DesktopSkills supplies this adapter and forwards the named operation
+        # to MemoryDepartment through the existing bounded memory worker.
+        @overload
+        async def _memory_operation(
+            self, method: Literal["memory_department"], *, operation: Literal["compact_all_history"],
+        ) -> list[dict[str, object]]: ...
+
+        @overload
+        async def _memory_operation(
+            self,
+            method: Literal["memory_department"],
+            *,
+            operation: Literal[
+                "sync_sessions_to_vault", "compact_date", "prune_empty_files", "run_nightly_reflection",
+            ],
+            **arguments: object,
+        ) -> dict[str, object]: ...
+
+        async def _memory_operation(
+            self, method: str, *, operation: str, **arguments: object,
+        ) -> dict[str, object] | list[dict[str, object]]:
+            raise NotImplementedError
 
     async def _adapter_sync_memory_department(self) -> dict[str, Any]:
         return await self._memory_operation("memory_department", operation="sync_sessions_to_vault")

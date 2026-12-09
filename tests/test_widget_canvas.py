@@ -179,9 +179,11 @@ class WidgetAdapterTests(unittest.TestCase):
 
     def test_ipc_timeouts_are_reported_as_tool_failures(self):
         domain = WidgetsDomain()
-        with patch("asyncio.to_thread", self.inline_worker), patch.object(backend, "shell_call", side_effect=subprocess.TimeoutExpired("omarchy-shell", 4)):
-            with self.assertRaises(SkillError):
-                asyncio.run(domain._adapter_manage_canvas("open"))
+        with (
+            patch("asyncio.to_thread", self.inline_worker), patch.object(backend, "shell_call", side_effect=subprocess.TimeoutExpired("omarchy-shell", 4)),
+            self.assertRaises(SkillError),
+        ):
+            asyncio.run(domain._adapter_manage_canvas("open"))
 
     def test_input_bar_preserves_attachments_when_canvas_is_available(self):
         from skills.skills import DesktopSkills

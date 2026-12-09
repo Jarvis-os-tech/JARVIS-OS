@@ -158,7 +158,7 @@ def _suggest(name: str) -> str:
     return f' Did you mean "{fixed}"?'
 
 
-def normalise_key(key: str) -> tuple[str | None, str | None]:
+def normalise_key(key: str) -> tuple[str, None] | tuple[None, str]:
     """(keysym, error). Exactly one of the two is set.
 
     The error is written for the model: it says the key was not pressed, which
@@ -187,7 +187,7 @@ def normalise_key(key: str) -> tuple[str | None, str | None]:
     )
 
 
-def normalise_mods(mods: str) -> tuple[str | None, str | None]:
+def normalise_mods(mods: str) -> tuple[str, None] | tuple[None, str]:
     """(mods, error). Hyprland ignores a modifier it does not recognise.
 
     Same failure shape as the keysym: `CMD + T` presses a bare T and reports

@@ -12,6 +12,7 @@ import sys
 import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Literal
 
 CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
@@ -185,7 +186,8 @@ PREFIXED_SECTIONS = {"realtime", "live", "tasks", "network", "vision", "gemini"}
 
 # List-valued policy keys union with the built-in lists unless the matching
 # `*_replace` flag is set. Unknown keys are kept so doctor can report typos.
-LIST_UNION_KEYS = {
+_PolicyListKey = Literal["confirm_patterns", "deny_patterns", "confirm_words", "cancel_words"]
+LIST_UNION_KEYS: dict[_PolicyListKey, list[str]] = {
     "confirm_patterns": DEFAULT_CONFIRM,
     "deny_patterns": DEFAULT_DENY,
     "confirm_words": DEFAULT_CONFIRM_WORDS,
@@ -377,7 +379,15 @@ def from_mapping(raw: dict, **overrides) -> Config:
     for key, builtin in LIST_UNION_KEYS.items():
         if key in data and not data.get(f"{key}_replace", False):
             merged = list(dict.fromkeys([*builtin, *data[key]]))
-            cfg = replace(cfg, **{key: merged})
+            match key:
+                case "confirm_patterns":
+                    cfg = replace(cfg, confirm_patterns=merged)
+                case "deny_patterns":
+                    cfg = replace(cfg, deny_patterns=merged)
+                case "confirm_words":
+                    cfg = replace(cfg, confirm_words=merged)
+                case "cancel_words":
+                    cfg = replace(cfg, cancel_words=merged)
 
     return replace(cfg, **{k: v for k, v in overrides.items() if v is not None})
 

@@ -8,10 +8,13 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from pathlib import Path
 import sys
 import tempfile
 import time
+from collections.abc import Set as AbstractSet
+from pathlib import Path
+from typing import Literal
+
 from kernel.secret_env import sanitized_subprocess_env
 
 
@@ -24,12 +27,13 @@ class GuiControl:
         self.executable = executable
         self.session = f'jarvis-{os.getpid()}'
         self._lock = asyncio.Lock()
-        self._elements = {}
-        self._desktop = None
-        self._screenshots = None
-        self._browser_tabs = {}
-        self._browser_routes = {}
-        self._isolated_pids = set()
+        # Snapshot IDs are opaque driver data forwarded unchanged.
+        self._elements: dict[tuple[int, int], tuple[float, object, AbstractSet[object]] | None] = {}
+        self._desktop: tuple[float, int, int] | None = None
+        self._screenshots: tempfile.TemporaryDirectory[str] | None = None
+        self._browser_tabs: dict[str, AbstractSet[object]] = {}
+        self._browser_routes: dict[str, Literal['trusted', 'dom_event']] = {}
+        self._isolated_pids: set[int] = set()
 
     async def _invoke(self, name: str, arguments: dict, timeout: int = 20) -> dict:
         try:
@@ -61,8 +65,8 @@ class GuiControl:
             raise GuiControlError('GUI driver returned an invalid response')
         if result.get('isError') or result.get('error') or result.get('code'):
             reason = result.get('error') or result.get('code') or result.get('content')
-            detail = result.get('detail') or result.get('message')
-            raise GuiControlError((f'{reason}: {detail}' if detail else str(reason))[:500])
+            driver_detail: object = result.get('detail') or result.get('message')
+            raise GuiControlError((f'{reason}: {driver_detail}' if driver_detail else str(reason))[:500])
         return result
 
     async def _call(self, name: str, arguments: dict, timeout: int = 20) -> dict:
@@ -201,7 +205,10 @@ class GuiControl:
             address=verification.get('window_address')
             if not address:
                 windows=(await self.list_windows())['windows']
-                observed=next((w for w in windows if w.get('window_id')==target_window_id and w.get('pid')==target['pid']),{})
+                observed: dict[str, object] = next(
+                    (w for w in windows if w.get('window_id') == target_window_id and w.get('pid') == target['pid']),
+                    {},
+                )
                 address=observed.get('address')
             if not self._window_address(address):raise
             process=await asyncio.create_subprocess_exec(sys.executable,

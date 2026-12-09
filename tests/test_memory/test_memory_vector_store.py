@@ -92,9 +92,11 @@ class VectorStoreTests(unittest.TestCase):
         store = VectorStore(self.path)
         provider = FakeProvider()
         for vector in ([0, 0], [math.nan, 0], [math.inf, 0], []):
-            with self.subTest(vector=vector):
-                with self.assertRaises(ValueError):
-                    store.search("facts", vector, provider.identity)
+            with (
+                self.subTest(vector=vector),
+                self.assertRaises(ValueError),
+            ):
+                store.search("facts", vector, provider.identity)
         provider.embed = lambda texts: [[0.0, 0.0] for _ in texts]
         with self.assertRaises(ValueError):
             store.sync("facts", [{"id": "a", "text": "east", "metadata": {}}], provider)

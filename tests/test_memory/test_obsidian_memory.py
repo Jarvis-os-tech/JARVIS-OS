@@ -53,9 +53,11 @@ class ObsidianMemoryTests(unittest.TestCase):
             memory.close()
             before = datetime(2026, 10, 12, 18, 29, tzinfo=UTC).timestamp()
             after = datetime(2026, 10, 12, 18, 31, tzinfo=UTC).timestamp()
-            with closing(sqlite3.connect(root / 'state/sessions.db')) as connection:
-                with connection:
-                    connection.execute('UPDATE session_messages SET timestamp = CASE WHEN id <= 2 THEN ? ELSE ? END', (before, after))
+            with (
+                closing(sqlite3.connect(root / 'state/sessions.db')) as connection,
+                connection,
+            ):
+                connection.execute('UPDATE session_messages SET timestamp = CASE WHEN id <= 2 THEN ? ELSE ? END', (before, after))
             memory = MemoryBridge(config)
             try:
                 memory.sync_obsidian()
@@ -77,9 +79,11 @@ class ObsidianMemoryTests(unittest.TestCase):
                 tuesday.write_text(tuesday.read_text() + '\nPersonal annotation\n')
                 memory.start()
                 memory.record_exchange('New entry', 'Recorded')
-                with closing(sqlite3.connect(root / 'state/sessions.db')) as connection:
-                    with connection:
-                        connection.execute('UPDATE session_messages SET timestamp=? WHERE id > 4', (after,))
+                with (
+                    closing(sqlite3.connect(root / 'state/sessions.db')) as connection,
+                    connection,
+                ):
+                    connection.execute('UPDATE session_messages SET timestamp=? WHERE id > 4', (after,))
                 self.assertIn('Conversations/2026-10-13 - Tuesday.md', memory.sync_obsidian()['conflicts'])
                 self.assertIn('Personal annotation', tuesday.read_text())
             finally:

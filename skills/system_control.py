@@ -704,6 +704,7 @@ async def _get_bindings() -> list[dict[str, Any]]:
         return _cached_bindings
 
     user_script = Path.home() / ".local/bin/omarchy-menu-keybindings"
+    script_path: str | None
     if user_script.exists():
         script_path = str(user_script)
     elif Path(_KEYBINDINGS_SCRIPT).exists():
@@ -837,6 +838,7 @@ async def execute_desktop_command(title: str) -> dict[str, Any]:
         return {"status": "error", "message": stderr or stdout or "hyprctl dispatch failed"}
 
     user_script = Path.home() / ".local/bin/omarchy-menu-keybindings"
+    script_path: str | None
     if user_script.exists():
         script_path = str(user_script)
     elif Path(_KEYBINDINGS_SCRIPT).exists():
@@ -1628,6 +1630,7 @@ async def control_power(action: str, confirm: bool = False) -> dict[str, Any]:
     if action in ("shutdown", "poweroff", "restart", "reboot", "lock", "lock-screen"):
         from skills.system_power import POWER_MANAGER
         pending = POWER_MANAGER.get_pending()
+        expected_pending: tuple[str, ...]
         if action in ("lock", "lock-screen"):
             expected_pending = ("lock", "lock_screen", "screen_lock")
         elif action in ("shutdown", "poweroff"):

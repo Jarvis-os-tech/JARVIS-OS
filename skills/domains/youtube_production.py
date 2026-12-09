@@ -3,12 +3,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import TYPE_CHECKING
 
 from department_agents.youtube_production import (
     YouTubeProductionDepartment,
     YouTubeProductionError,
 )
 from skills.errors import SkillError
+
+if TYPE_CHECKING:
+    from kernel.workers import BoundedWorker
 
 ADAPTERS = {
     "youtube_production.create_brief": "_adapter_youtube_production_create_brief",
@@ -25,6 +29,9 @@ ADAPTER_COMMANDS = {adapter: () for adapter in ADAPTERS}
 
 
 class YouTubeProductionDomain:
+    if TYPE_CHECKING:
+        _file_worker: BoundedWorker
+
     def _youtube_production(self) -> YouTubeProductionDepartment:
         department = getattr(self, "_youtube_production_department", None)
         if department is None:

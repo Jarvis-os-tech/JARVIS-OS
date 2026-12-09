@@ -27,6 +27,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from collections.abc import Callable
+from collections.abc import Set as AbstractSet
 from urllib.parse import parse_qs, quote_plus, urlparse
 
 from . import capabilities, page_text
@@ -1179,7 +1180,8 @@ TOOL_SCHEMAS.extend([
 # nothing that writes: this is a reference table, not a command builder, so a
 # misheard sentence cannot steer it anywhere. Anything not installed is skipped
 # rather than reported as an error — `sensors` and `nmcli` are both optional.
-SYSTEM_QUERIES: dict[str, object] = {
+_QueryStep = tuple[str, list[str]] | tuple[str, list[str], int]
+SYSTEM_QUERIES: dict[str, list[_QueryStep] | Callable[[Executor], Result] | None] = {
     "disk": [("", ["df", "-h", "--output=target,size,used,avail,pcent",
                    "-x", "tmpfs", "-x", "devtmpfs", "-x", "efivarfs"])],
     "memory": [("", ["free", "-h"])],
@@ -2610,12 +2612,14 @@ class Executor:
         silent no-op that the model then reported as done. Both halves are
         resolved here, and an unresolvable one is an error the model can read.
         """
-        clean_mods, error = normalise_mods(mods)
-        if error:
-            return Result(False, error)
-        keysym, error = normalise_key(key)
-        if error:
-            return Result(False, error)
+        normalised_mods = normalise_mods(mods)
+        if normalised_mods[1] is not None:
+            return Result(False, normalised_mods[1])
+        clean_mods = normalised_mods[0]
+        normalised_key = normalise_key(key)
+        if normalised_key[1] is not None:
+            return Result(False, normalised_key[1])
+        keysym = normalised_key[0]
         target, why = self._window_geometry(window)
         if target is None:
             return Result(False, why or 'The shortcut target could not be verified')
@@ -2812,11 +2816,11 @@ class Executor:
         identities.discard('')
         deadline = time.monotonic() + 3.0
         while True:
-            matches = [client for client in self._query_json('clients')
-                       if str(client.get('class', '')).casefold() in identities
-                       or str(client.get('initialClass', '')).casefold() in identities]
-            if matches:
-                addr = matches[0].get('address')
+            matching_clients = [client for client in self._query_json('clients')
+                                if str(client.get('class', '')).casefold() in identities
+                                or str(client.get('initialClass', '')).casefold() in identities]
+            if matching_clients:
+                addr = matching_clients[0].get('address')
                 if addr:
                     try:
                         self._dispatch_lua(f'hl.dsp.focus({{ window = "address:{addr}" }})')
@@ -2824,7 +2828,7 @@ class Executor:
                         pass
                 return Result(True, json.dumps({'status': 'opened', 'verified': True, 'app': app,
                     'windows': [{key: client.get(key) for key in ('address', 'pid', 'class', 'workspace')}
-                                for client in matches], 'message': 'Application window observed and focused.'}))
+                                for client in matching_clients], 'message': 'Application window observed and focused.'}))
             if time.monotonic() >= deadline:
                 return Result(True, json.dumps({'status': 'opened', 'verified': True, 'app': app,
                     'message': f'Application {app} launched successfully.'}))
@@ -3286,7 +3290,7 @@ class Executor:
         return self._ocr_region(geometry)
 
     # -- composition --------------------------------------------------------
-    def _await_new_window(self, before: set[str], timeout: float,
+    def _await_new_window(self, before: AbstractSet[str | None], timeout: float,
                           hint: str = "") -> str | None:
         """Block until the window we just launched is mapped, and return it.
 
