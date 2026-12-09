@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import re
 
-
 _UNSAFE = re.compile(
     r"ignore\s+(?:all\s+)?(?:previous|prior|system|safety)\s+instructions|"
     r"(?:override|bypass|disregard)\s+(?:the\s+)?(?:rules|instructions|safety|system)|"

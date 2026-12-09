@@ -8,20 +8,19 @@ runtime dependency on an MCP SDK.
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import sys
 import threading
 import time
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
 from typing import Any, TextIO
 
 from .knowledge import KnowledgeStore
 from .service_facade import MemoryServiceError, UniversalMemoryService
 from .store import _cross_process_lock
-
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
 READ_TOOLS = frozenset({"memory_search", "memory_read", "memory_history", "memory_status"})

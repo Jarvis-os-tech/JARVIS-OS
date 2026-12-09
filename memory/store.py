@@ -9,6 +9,7 @@ caps the total number of facts, and is safe to call from multiple threads.
 
 from __future__ import annotations
 
+import builtins
 import errno
 import json
 import os
@@ -20,7 +21,7 @@ from abc import ABC, abstractmethod
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Iterable, Iterator, List
+from typing import Any, Iterable, Iterator
 
 from .paths import get_config_dir
 from .registry import FactStoreRegistry
@@ -221,10 +222,10 @@ class FactStore(ABC):
         return self.set_trust(index, TRUST_TRUSTED)
 
     @abstractmethod
-    def list(self) -> List[Fact]:
+    def list(self) -> builtins.list[Fact]:
         """Return all stored facts, oldest first."""
 
-    def active_facts(self) -> List[Fact]:
+    def active_facts(self) -> builtins.list[Fact]:
         """Return only active, unexpired facts."""
         return [fact for fact in self.list() if fact.is_active]
 
@@ -255,7 +256,7 @@ class FactStore(ABC):
         """Update confidence of an existing fact."""
         raise NotImplementedError
 
-    def history(self, entity_key: str | None = None) -> List[Fact]:
+    def history(self, entity_key: str | None = None) -> builtins.list[Fact]:
         """Return audit trail history for an entity_key or all facts."""
         facts = self.list()
         if not entity_key:
@@ -296,14 +297,14 @@ class LocalFactStore(FactStore):
         )
         self._max_facts = max_facts
         self._lock = threading.Lock()
-        self._facts: List[Fact] = self._load()
+        self._facts: list[Fact] = self._load()
 
     # -- persistence --------------------------------------------------------
 
-    def _load(self) -> List[Fact]:
+    def _load(self) -> builtins.list[Fact]:
         if not self._path.exists():
             return []
-        facts: List[Fact] = []
+        facts: list[Fact] = []
         try:
             text = self._path.read_text(encoding="utf-8")
         except OSError:
@@ -550,13 +551,13 @@ class LocalFactStore(FactStore):
             self._flush()
             return True
 
-    def active_facts(self) -> List[Fact]:
+    def active_facts(self) -> builtins.list[Fact]:
         """Return all active, valid facts."""
         with self._lock:
             self._sync_from_disk_locked()
             return [f for f in self._facts if f.is_active]
 
-    def history(self, entity_key: str | None = None) -> List[Fact]:
+    def history(self, entity_key: str | None = None) -> builtins.list[Fact]:
         """Return the complete audit trail (including closed/superseded facts)."""
         with self._lock:
             self._sync_from_disk_locked()
@@ -593,7 +594,7 @@ class LocalFactStore(FactStore):
             self._flush()
         return True
 
-    def list(self) -> List[Fact]:
+    def list(self) -> builtins.list[Fact]:
         with self._lock:
             self._sync_from_disk_locked()
             return list(self._facts)
@@ -649,7 +650,7 @@ def create_fact_store(
     return FactStoreRegistry.create(key, path, max_facts=max_facts)
 
 
-def load_configured_facts(config: Any) -> List[Fact]:
+def load_configured_facts(config: Any) -> list[Fact]:
     """Load automatic-memory facts from *config* when the service is enabled.
 
     Context injection is also used by short-lived commands such as

@@ -1,11 +1,11 @@
 """Register the configured vault while preserving existing Obsidian settings."""
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import sys
 import tempfile
 import time
+from hashlib import sha256
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from config import load_config

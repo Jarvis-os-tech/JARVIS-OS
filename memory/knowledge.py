@@ -6,16 +6,15 @@ create a database. Forget removes an entire revision family, including evidence.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
 import json
 import math
 import os
-from pathlib import Path
 import sqlite3
 import time
-from uuid import uuid4
+from contextlib import contextmanager
 from hashlib import sha256
-
+from pathlib import Path
+from uuid import uuid4
 
 KINDS = frozenset({"fact", "preference", "identity", "instruction", "requirement", "decision", "goal", "constraint",
                    "observation", "event", "entity", "procedure", "task", "project"})

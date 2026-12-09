@@ -6,11 +6,10 @@ import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import sqlite3
 import struct
+from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
-
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS vectors (

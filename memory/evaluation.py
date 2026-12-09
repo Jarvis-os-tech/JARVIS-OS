@@ -4,10 +4,10 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from pathlib import Path
 import statistics
 import tempfile
 import time
+from pathlib import Path
 
 from .bridge import MemoryBridge, rank_all
 from .config import MemoryConfig

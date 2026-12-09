@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import List
 
 from .security_types import ScanFinding, ThreatLevel
 
@@ -108,7 +107,7 @@ class InjectionScanResult:
     """Result of an injection scan."""
 
     is_clean: bool
-    findings: List[ScanFinding]
+    findings: list[ScanFinding]
     threat_level: ThreatLevel  # highest threat found
 
 
@@ -142,7 +141,7 @@ class InjectionScanner:
         byte offsets in Rust — they agree on ASCII and are only ever used for
         display.
         """
-        findings: List[ScanFinding] = []
+        findings: list[ScanFinding] = []
         highest = -1
         for regex, name, level, desc in self._patterns:
             for m in regex.finditer(text or ""):

@@ -7,10 +7,10 @@ validation prevents malformed or non-finite vectors entering an index.
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
-from hashlib import sha256
 import json
 import math
+from abc import ABC, abstractmethod
+from hashlib import sha256
 from typing import Mapping, Sequence
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit

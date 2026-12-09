@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 import queue
 import threading
-from typing import Any, List, Optional
+from typing import Any
 
 from .events import Event, EventBus, EventType
 from .extractor import FactExtractor
@@ -57,7 +57,7 @@ class MemoryService:
         self._scanner = scanner
         self._subscribed = False
         self._queue: "queue.Queue[Any]" = queue.Queue(maxsize=max(1, max_queue))
-        self._thread: Optional[threading.Thread] = None
+        self._thread: threading.Thread | None = None
         self._running = threading.Event()
 
     # -- lifecycle ----------------------------------------------------------
@@ -166,7 +166,7 @@ class MemoryService:
             if not self._running.is_set() and self._queue.empty():
                 break
 
-    def _scan(self, text: str) -> Optional[Any]:
+    def _scan(self, text: str) -> Any | None:
         """Run the injection scanner, or return ``None`` when it is absent or
         errors. Scanning fails *open*: an outage must not silently switch off
         memory capture."""
@@ -225,8 +225,8 @@ class MemoryService:
         # the scanner is quarantined (stored for audit, filtered out of every
         # model-facing path), while clean facts stay recallable — otherwise
         # tagging everything "untrusted" would make automatic memory write-only.
-        clean: List[str] = []
-        quarantined: List[str] = []
+        clean: list[str] = []
+        quarantined: list[str] = []
         for fact in facts:
             target = quarantined if self._flagged(self._scan(fact)) else clean
             target.append(fact)
@@ -244,7 +244,7 @@ class MemoryService:
 
     # -- store passthroughs -------------------------------------------------
 
-    def list_facts(self) -> List[Fact]:
+    def list_facts(self) -> list[Fact]:
         return self._store.list()
 
     def clear_facts(self) -> int:
@@ -260,7 +260,7 @@ def build_memory_service(
     default_model: str = "",
     *,
     event_bus: EventBus | None = None,
-) -> Optional[MemoryService]:
+) -> MemoryService | None:
     """Build a :class:`MemoryService` from config, or ``None`` if disabled.
 
     Reads the ``[memory]`` section (``config.memory`` / ``config.tools.storage``)

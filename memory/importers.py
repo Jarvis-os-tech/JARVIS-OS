@@ -7,20 +7,19 @@ original identity and a stable content hash.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import datetime
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import re
 import sqlite3
 import tempfile
+from dataclasses import dataclass, field
+from datetime import datetime
+from hashlib import sha256
+from pathlib import Path
 from typing import Iterable
 
 from .scanner import InjectionScanner
 from .service_facade import UniversalMemoryService
-
 
 SUPPORTED_AGENTS = frozenset({"claude", "codex", "gemini", "opencode", "hermes", "omp"})
 SUPPORTED_FORMATS = frozenset({"markdown", "jsonl", "hermes-sqlite"})

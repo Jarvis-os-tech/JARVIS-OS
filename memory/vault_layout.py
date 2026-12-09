@@ -88,8 +88,8 @@ def sovereign_notes(notes, groups, old_folder, memory):
     """
     import json
     from pathlib import Path
-    from .categories import category_for
 
+    from .categories import category_for
     from .obsidian import MARKER
     marker = MARKER
     sovereign = {}

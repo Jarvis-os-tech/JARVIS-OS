@@ -1,7 +1,8 @@
 """Six memory layers over the existing authoritative stores and agent policy."""
-from collections import OrderedDict
 import threading
 import time
+from collections import OrderedDict
+
 
 class MemoryManager:
     def __init__(self, bridge):
@@ -65,7 +66,7 @@ class MemoryManager:
             evidence={'steps': steps, 'verified': False, 'execution': 'never automatic'}, authority='user')
 
     def shared(self, policy):
-        from .mcp_server import UniversalMemoryMCP, AuditLog, ClientPolicy
+        from .mcp_server import AuditLog, ClientPolicy, UniversalMemoryMCP
         from .service_facade import UniversalMemoryService
         if not isinstance(policy, ClientPolicy) or '*' in policy.read_scopes or '*' in policy.write_scopes:
             raise ValueError('Shared memory requires an explicit scoped client policy')

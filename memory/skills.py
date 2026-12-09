@@ -4,15 +4,16 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
-from pathlib import Path
 import sqlite3
+from pathlib import Path
 from typing import Any
 
 from kernel.workers import BoundedWorker, WorkerBusyError
 
-from .bridge import MemoryBridge, MemoryError as BridgeMemoryError
-from .config import Config, MemoryConfig
+from .bridge import MemoryBridge
+from .bridge import MemoryError as BridgeMemoryError
 from .categories import CATEGORIES
+from .config import Config, MemoryConfig
 
 log = logging.getLogger(__name__)
 

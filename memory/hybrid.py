@@ -15,7 +15,6 @@ import math
 import re
 import unicodedata
 
-
 _STRUCTURED_SOURCES = frozenset((
     "explicit-user-correction",
     "explicit-user-memory",

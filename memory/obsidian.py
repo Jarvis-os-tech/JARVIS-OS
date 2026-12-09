@@ -1,18 +1,19 @@
 """Publish memory as owned Markdown notes and links in an Obsidian vault."""
-from hashlib import sha256
-from datetime import datetime
-from zoneinfo import ZoneInfo
 import html
 import json
-from pathlib import Path
 import os
 import re
 import sqlite3
 import tempfile
 import time
+from datetime import datetime
+from hashlib import sha256
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from .categories import CATEGORIES, category_for
 from .store import _cross_process_lock
 from .summaries import render_daily_summary
-from .categories import CATEGORIES, category_for
 
 FOLDER = 'JARVIS-OMA Memory'
 MARKER = '<!-- jarvis-oma-memory-generated:v1 -->'
