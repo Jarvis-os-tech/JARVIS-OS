@@ -291,6 +291,7 @@ def serve():
                 raise RuntimeError('observer already running')
     paused, generation, commands = paused_marker(marker), 0, {}
     data, future, due = empty('paused' if paused else 'unavailable'), None, 0
+    sample_generation: int | None = None
     write_snapshot('workspace', data)
     with ThreadPoolExecutor(max_workers=1) as worker, socket.socket(socket.AF_UNIX) as server:
         server.bind(str(path))

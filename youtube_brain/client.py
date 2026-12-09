@@ -12,7 +12,7 @@ import sqlite3
 import sys
 from contextlib import closing
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 from uuid import uuid4
 
 log = logging.getLogger(__name__)
@@ -49,7 +49,7 @@ class YtBrainClient:
         self.socket_path = socket_path
         self.kb_path = kb_path
 
-    async def _bus_request(self, topic: str, payload: dict, timeout: float = 3.0) -> Optional[dict]:
+    async def _bus_request(self, topic: str, payload: dict, timeout: float = 3.0) -> dict | None:
         """Try querying the agent bus if socket exists."""
         if not self.socket_path.exists():
             return None
@@ -71,7 +71,7 @@ class YtBrainClient:
             log.debug("AgentBus query '%s' failed, falling back to SQLite: %s", topic, exc)
         return None
 
-    async def search(self, query: str, limit: int = 5) -> Dict[str, Any]:
+    async def search(self, query: str, limit: int = 5) -> dict[str, Any]:
         """Search watched video notes and transcripts."""
         if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
             return {"ok": False, "error": "limit must be a positive integer", "results": []}
@@ -85,7 +85,7 @@ class YtBrainClient:
         # Direct SQLite fallback
         return await asyncio.to_thread(self._direct_search, query, limit)
 
-    def _direct_search(self, query: str, limit: int = 5) -> Dict[str, Any]:
+    def _direct_search(self, query: str, limit: int = 5) -> dict[str, Any]:
         if not self.kb_path.exists():
             return {"ok": False, "error": f"KB not found at {self.kb_path}", "results": []}
 
@@ -139,7 +139,7 @@ class YtBrainClient:
             log.exception("Direct search failed: %s", exc)
             return {"ok": False, "error": str(exc), "results": []}
 
-    async def get(self, video_id: Optional[str] = None, path: Optional[str] = None) -> Dict[str, Any]:
+    async def get(self, video_id: str | None = None, path: str | None = None) -> dict[str, Any]:
         """Get full note content and metadata for a video."""
         bus_res = await self._bus_request("yt-brain.get", {"video_id": video_id, "path": path})
         if bus_res is not None:
@@ -154,7 +154,7 @@ class YtBrainClient:
 
         return await asyncio.to_thread(self._direct_get, video_id, path)
 
-    def _direct_get(self, video_id: Optional[str] = None, path: Optional[str] = None) -> Dict[str, Any]:
+    def _direct_get(self, video_id: str | None = None, path: str | None = None) -> dict[str, Any]:
         if not self.kb_path.exists():
             return {"ok": False, "error": f"KB not found at {self.kb_path}"}
 
@@ -192,7 +192,7 @@ class YtBrainClient:
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
-    async def topics(self) -> Dict[str, Any]:
+    async def topics(self) -> dict[str, Any]:
         """List topics and note counts."""
         bus_res = await self._bus_request("yt-brain.topics", {})
         if bus_res is not None:
@@ -202,7 +202,7 @@ class YtBrainClient:
 
         return await asyncio.to_thread(self._direct_topics)
 
-    def _direct_topics(self) -> Dict[str, Any]:
+    def _direct_topics(self) -> dict[str, Any]:
         if not self.kb_path.exists():
             return {"ok": False, "error": f"KB not found at {self.kb_path}", "topics": {}}
 
@@ -216,7 +216,7 @@ class YtBrainClient:
         except Exception as exc:
             return {"ok": False, "error": str(exc), "topics": {}}
 
-    async def status(self) -> Dict[str, Any]:
+    async def status(self) -> dict[str, Any]:
         """Get operational status and stats."""
         bus_res = await self._bus_request("yt-brain.status", {})
         if bus_res is not None:
@@ -225,7 +225,7 @@ class YtBrainClient:
 
         return await asyncio.to_thread(self._direct_status)
 
-    def _direct_status(self) -> Dict[str, Any]:
+    def _direct_status(self) -> dict[str, Any]:
         if not self.kb_path.exists():
             return {
                 "ok": False,
@@ -264,7 +264,7 @@ class YtBrainClient:
             return {"ok": False, "status": "error", "error": str(exc), "total_notes": 0}
 
 
-_CLIENT: Optional[YtBrainClient] = None
+_CLIENT: YtBrainClient | None = None
 
 
 def get_client() -> YtBrainClient:

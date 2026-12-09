@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 import math
 import os
-from pathlib import Path
 import re
+from pathlib import Path
 
 MAX_EVENT_BYTES = 16 * 1024
 MAX_PAYLOAD_DEPTH = 12

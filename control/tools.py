@@ -2936,7 +2936,7 @@ class Executor:
                     if self._tool_hypr_dispatch(f'hl.dsp.window.close({{ window = "address:{c_addr}" }})').ok:
                         closed_windows.append(f"{client.get('title') or c_class} ({c_addr})")
         except Exception as e:
-            log.warning("Hyprland client query error during close_app: %s", e)
+            logging.getLogger(__name__).warning("Hyprland client query error during close_app: %s", type(e).__name__)
 
         if closed_tabs:
             return Result(True, f"Closed browser tab for '{app}': {', '.join(closed_tabs)}.")

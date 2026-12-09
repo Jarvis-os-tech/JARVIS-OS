@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any
 import json
 import uuid
 from pathlib import Path
@@ -232,11 +232,11 @@ class Observation(_Contract):
     observed_at: float
     availability: Availability
     sensitivity: Sensitivity
-    expiry: Optional[float] = None
-    evidence_refs: List[str] = field(default_factory=list)
-    data: Dict[str, Any] = field(default_factory=dict)
+    expiry: float | None = None
+    evidence_refs: list[str] = field(default_factory=list)
+    data: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "source": self.source,
@@ -257,16 +257,16 @@ class KnowledgeClaim(_Contract):
     claim_type: str
     scope: str
     source: str
-    evidence_refs: List[str]
+    evidence_refs: list[str]
     observed_at: float
     epistemic_status: EpistemicStatus
     sensitivity: Sensitivity
     revision: int
     text: str
-    expiry: Optional[float] = None
-    superseded_by: Optional[str] = None
+    expiry: float | None = None
+    superseded_by: str | None = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "claim_type": self.claim_type,
@@ -288,13 +288,13 @@ class Task(_Contract):
     id: str
     user_goal: str
     approved_scope: str
-    dependencies: List[str]
+    dependencies: list[str]
     deadline: float
-    budgets: Dict[str, Any]
-    required_evidence: List[str]
-    acceptance_predicates: List[str]
+    budgets: dict[str, Any]
+    required_evidence: list[str]
+    acceptance_predicates: list[str]
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "user_goal": self.user_goal,
@@ -311,15 +311,15 @@ class Task(_Contract):
 class Gap(_Contract):
     id: str
     task_id: str
-    claim_ids: List[str]
+    claim_ids: list[str]
     gap_type: GapType
     reason: str
     priority: GapPriority
-    attempted_sources: List[str]
+    attempted_sources: list[str]
     deadline: float
     resolution_status: str = "open"
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "task_id": self.task_id,
@@ -338,15 +338,15 @@ class ActionIntent(_Contract):
     id: str
     task_id: str
     operation: str
-    normalized_arguments: Dict[str, Any]
+    normalized_arguments: dict[str, Any]
     target: str
-    preconditions: List[str]
-    expected_postconditions: List[str]
+    preconditions: list[str]
+    expected_postconditions: list[str]
     recovery_limitations: str
-    approval_ref: Optional[str] = None
-    expires_at: Optional[float] = None
+    approval_ref: str | None = None
+    expires_at: float | None = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "task_id": self.task_id,
@@ -364,13 +364,13 @@ class ActionIntent(_Contract):
 @dataclass
 class ExecutionOutcome(_Contract):
     intent_id: str
-    approval_ref: Optional[str]
-    receipt: Dict[str, Any]
+    approval_ref: str | None
+    receipt: dict[str, Any]
     execution_state: ExecutionState
-    verification_evidence: List[Dict[str, Any]]
-    unresolved_uncertainties: List[str]
+    verification_evidence: list[dict[str, Any]]
+    unresolved_uncertainties: list[str]
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "intent_id": self.intent_id,
             "approval_ref": self.approval_ref,
