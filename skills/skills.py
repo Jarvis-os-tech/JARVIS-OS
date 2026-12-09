@@ -27,6 +27,7 @@ import sqlite3
 import subprocess
 import time
 import uuid
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 import filesystem as fs
 from filesystem.task_runner import TaskPlanError, TaskRunner
@@ -38,23 +39,35 @@ from connectors import github
 from connectors import internet_search as web_search
 from connectors import credentials
 try:
-    from memory.config import MemoryConfig
+    from memory.config import MemoryConfig as _PackagedMemoryConfig
+
+    MemoryConfig: type[_PackagedMemoryConfig] = _PackagedMemoryConfig
 except ImportError:
-    from config import MemoryConfig
+    from config import MemoryConfig as _LegacyMemoryConfig
+
+    MemoryConfig = _LegacyMemoryConfig
 from kernel.workers import BoundedWorker, WorkerBusyError
 from kernel.secret_env import sanitized_subprocess_env
 from memory.bridge import MemoryBridge
 try:
-    from skills.input_bar import TestBar
+    from skills.input_bar import TestBar as _PackagedTestBar
+
+    TestBar: type[_PackagedTestBar] = _PackagedTestBar
 except ImportError:
-    from test_bar import TestBar
+    from test_bar import TestBar as _LegacyTestBar
+
+    TestBar = _LegacyTestBar
 from kernel.proactive.followups import Followups
 from kernel.proactive.runtime import ProactiveRuntime
 from memory.paths import get_config_dir
-try:
+# The published standalone module aliases skills.system_control in sys.modules.
+if TYPE_CHECKING:
     from skills import system_control
-except ImportError:
-    import system_control
+else:
+    try:
+        from skills import system_control
+    except ImportError:
+        import system_control
 from skills.gui_control import GuiControl, GuiControlError
 from skills.browser_decision import BrowserDecisionLoop
 

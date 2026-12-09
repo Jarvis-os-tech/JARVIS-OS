@@ -9,11 +9,16 @@ import re
 import subprocess
 import sys
 import time
+from typing import TYPE_CHECKING
 
-try:
+if TYPE_CHECKING:
+    # Both runtime paths load the neighboring module; use its package types.
     from .wayland_keyboard import Interface, Message, _function
-except ImportError:
-    from wayland_keyboard import Interface, Message, _function
+else:
+    try:
+        from .wayland_keyboard import Interface, Message, _function
+    except ImportError:
+        from wayland_keyboard import Interface, Message, _function
 
 
 def validate_click(address, pid, x, y, button='left', count=1):
