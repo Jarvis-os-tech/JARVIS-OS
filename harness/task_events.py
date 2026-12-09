@@ -10,7 +10,7 @@ import os
 import sqlite3
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
@@ -118,7 +118,7 @@ class TaskEventStore:
                     db.execute('DELETE FROM snapshots WHERE id=?', victim)
             sequence = db.execute('INSERT INTO events(event) VALUES(NULL)').lastrowid
             event = dict(payload, schema_version=1, stream_id=self.stream_id, sequence=sequence,
-                         revision=revision, updated_at=datetime.now(timezone.utc).isoformat())
+                         revision=revision, updated_at=datetime.now(UTC).isoformat())
             validate_event(event)
             encoded = json.dumps(event, ensure_ascii=False, allow_nan=False)
             db.execute('UPDATE events SET event=? WHERE sequence=?', (encoded, sequence))

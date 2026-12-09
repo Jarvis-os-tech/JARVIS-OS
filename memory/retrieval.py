@@ -12,7 +12,11 @@ import re
 import unicodedata
 from datetime import UTC, datetime
 
-_STOPWORDS = frozenset("a an and are as at be been by do does for from how i in is it me my of on or please that the this to was what when where which who with you your".split())
+_STOPWORDS = frozenset([
+    'a', 'an', 'and', 'are', 'as', 'at', 'be', 'been', 'by', 'do', 'does', 'for', 'from',
+    'how', 'i', 'in', 'is', 'it', 'me', 'my', 'of', 'on', 'or', 'please', 'that', 'the',
+    'this', 'to', 'was', 'what', 'when', 'where', 'which', 'who', 'with', 'you', 'your',
+])
 _GROUPS = (
     "remember remembered remembering recollection recollections recall recalled memory memories",
     "code codes coding programming program programmer programmers",

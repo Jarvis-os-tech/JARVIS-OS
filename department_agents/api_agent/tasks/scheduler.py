@@ -70,7 +70,7 @@ class TaskScheduler:
             del self._monitoring_jobs[job_id]
             await self._save_monitoring_jobs()
     
-    async def update_task_status(self, task_id: str, status: TaskStatus, progress: float = None):
+    async def update_task_status(self, task_id: str, status: TaskStatus, progress: float | None = None):
         """Update task status and progress."""
         task = await self._load_task(task_id)
         if task:

@@ -29,10 +29,10 @@ class MemoryConfigTests(unittest.TestCase):
         self.assertTrue(second.memory.enabled)
 
     def test_load_all_fields(self):
-        values = dict(enabled=False, path='/tmp/memory', max_facts=20,
-                      context_max_chars=500, record_sessions=True,
-                      auto_capture=True, extraction_model='local-model',
-                      extraction_url='http://localhost:11434')
+        values = {'enabled': False, 'path': '/tmp/memory', 'max_facts': 20,
+                      'context_max_chars': 500, 'record_sessions': True,
+                      'auto_capture': True, 'extraction_model': 'local-model',
+                      'extraction_url': 'http://localhost:11434'}
         self.assertEqual(self.load(values).memory, MemoryConfig(**values))
 
     def test_example_toml(self):
