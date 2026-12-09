@@ -1,29 +1,54 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../../.." && pwd)
-out=$1
-mkdir -p "$out"/{ui,runtime,browser-libs}
+out=${1:?staging output directory required}
+mkdir -p "$out"/{shell,widgets,runtime,browser-libs}
 cp -r "$root/packaging/iso/voice/prompts" "$out/"
 cp "$root"/packaging/iso/voice/{onboard,projects,hyprland.lua,start-setup,setup.py} "$out/"
 cp "$root/packaging/iso/voice/welcome.html" "$out/"
-cp "$root"/packaging/iso/voice/{Desktop,KeySetup}.qml "$out/ui/"
-cp "$root/upstream/ryoku/ryoku/hyprland/modules/resize.lua" "$out/"
-cp "$root/upstream/ryoku"/{LICENSE,NOTICE} "$out/"
-cp -r "$root"/ui/{jarvis_shell,jarvis_widgets,omarchy-jarvis-island} "$out/ui/"
-rt=$(realpath "$HOME/.local/share/jarvis-runtime/current")
+cp "$root"/packaging/iso/voice/{Desktop,KeySetup}.qml "$out/"
+cp "$root/LICENSE" "$out/"
+cp -aL "$root/shell/." "$out/shell/"
+cp -aL "$root/widgets/." "$out/widgets/"
+rt_candidate="${JARVIS_RUNTIME_DIR:-$HOME/.local/share/jarvis-runtime/current}"
+if [[ -d "$rt_candidate" ]]; then
+    rt=$(realpath "$rt_candidate")
+else
+    rt="$root"
+fi
 cd "$rt"
-find ui jarvis_voice omarchy_voice pma_voice_only core voice_layer filesystem jarvis_control jarvis_memory audio orchestration skills connectors departments learning plugins proactive skill_manifests contracts -type f \( -name '*.py' -o -name '*.pcm' -o -path 'skill_manifests/*.json' -o -path 'contracts/*.json' -o -path '*/assets/acknowledgements.json' \) ! -path '*/data/*' ! -path '*/.*' -print0 | tar --null -T - -cf - | tar -xf - -C "$out/runtime"
+pkg_dirs=()
+for d in voice control memory kernel harness shell widgets filesystem skills connectors department_agents learning youtube_brain display_server skill_manifests contracts; do
+    [[ -d "$d" ]] && pkg_dirs+=("$d")
+done
+find "${pkg_dirs[@]}" -type f \( -name '*.py' -o -name '*.pcm' -o -path 'skill_manifests/*.json' -o -path 'contracts/*.json' -o -path '*/assets/acknowledgements.json' \) ! -path '*/data/*' ! -path '*/.*' -print0 | tar --null -T - -cf - | tar -xf - -C "$out/runtime"
 cp ./*.py "$out/runtime/"
-py=$(realpath "$HOME/.local/share/jarvis-runtime/venv/bin/python")
-cp -a "$(dirname "$(dirname "$py")")" "$out/python"
-mkdir "$out/site"
-site=$(dirname "$py")
-site="$HOME/.local/share/jarvis-runtime/venv/lib/python3.13/site-packages"
+venv_candidate="${JARVIS_VENV:-$HOME/.local/share/jarvis-runtime/venv}"
+if [[ -x "$venv_candidate/bin/python" ]]; then
+    venv_dir=$(realpath "$venv_candidate")
+else
+    venv_dir="$root/.venv"
+fi
+mapfile -t py_info < <("$venv_dir/bin/python" -c 'import sys, sysconfig; print(sys.base_prefix); print(sysconfig.get_path("purelib"))')
+base_prefix="${py_info[0]}"
+site="${py_info[1]}"
+if [[ "$base_prefix" != "/usr" && -d "$base_prefix" ]]; then
+    cp -a "$base_prefix" "$out/python"
+else
+    mkdir -p "$out/python/bin"
+    cat >"$out/python/bin/python3" <<'PYWRAP'
+#!/usr/bin/env bash
+exec /usr/bin/python3 "$@"
+PYWRAP
+    chmod 755 "$out/python/bin/python3"
+    cp "$out/python/bin/python3" "$out/python/bin/python"
+fi
+mkdir -p "$out/site"
 tar -C "$site" --exclude='*.pth' --exclude='__pycache__' --exclude='direct_url.json' -cf - . | tar -xf - -C "$out/site"
 cp -a /usr/lib/chromium "$out/chromium"
 ldd /usr/lib/chromium/chromium | awk '/=> \// {print $3}' | while read -r lib; do cp -L "$lib" "$out/browser-libs/"; done
 mkdir -p "$out/ada/backend"
-cp -a "$root/ui/ada/frontend" "$out/ada/"
-cp "$root"/ui/ada/{desktop.py,desktop.js} "$out/ada/"
-cp "$root"/ui/ada/backend/{__init__,projects,config}.py "$out/ada/backend/"
+cp -a "$root/shell/ada/frontend" "$out/ada/"
+cp "$root"/shell/ada/{desktop.py,desktop.js} "$out/ada/"
+cp "$root"/shell/ada/backend/{__init__,projects,config}.py "$out/ada/backend/"
 chmod -R a+rX "$out"

@@ -11,16 +11,30 @@ import os
 import re
 from typing import Any, Dict, List, Optional
 
+import asyncio
+import os
+import re
+import json
+import httpx
+from typing import Any, Dict, List, Optional
+
 from connectors.browser import open_url
 from connectors import credentials
-
 # Ensure COMPOSIO_API_KEY is available in the environment for the Composio SDK
+# MCP key for MCP endpoint authentication
+_mcp_key = credentials.get('COMPOSIO_MCP_KEY')
+if _mcp_key and not os.environ.get('COMPOSIO_MCP_KEY'):
+    os.environ['COMPOSIO_MCP_KEY'] = _mcp_key
+
+MCP_ENDPOINT = "https://connect.composio.dev/mcp"
+
 _api_key = credentials.get('COMPOSIO_API_KEY')
 if _api_key and not os.environ.get('COMPOSIO_API_KEY'):
     os.environ['COMPOSIO_API_KEY'] = _api_key
 
 _client = None
 _sessions: Dict[str, Any] = {}
+_mcp_session_id: Optional[str] = None
 
 DEFAULT_USER_ID = 'local-user'
 
@@ -265,65 +279,137 @@ def get_connection_status(toolkit: str, user_id: str = DEFAULT_USER_ID) -> Dict[
     if native == 'google':
         return _check_native_google_status()
 
-    client = get_client()
-    slug = resolve_platform(toolkit, user_id=user_id)
-    try:
-        response = client.connected_accounts.list(user_ids=[user_id])
-        active_account = None
-        pending_account = None
-        items = list(getattr(response, 'items', []) or [])
-        # Check for ACTIVE account first, then INITIALIZING/INITIATED/PENDING
-        for item in items:
-            item_slug = getattr(getattr(item, 'toolkit', None), 'slug', '')
-            item_status = getattr(item, 'status', '').upper()
-            if item_slug.lower() == slug:
-                if item_status == 'ACTIVE':
-                    active_account = item
-                    break
-                elif item_status in ('INITIALIZING', 'INITIATED', 'PENDING') and not pending_account:
-                    pending_account = item
+    # Try SDK client first (requires production API key)
+    sdk_key = os.environ.get('COMPOSIO_API_KEY') or credentials.get('COMPOSIO_API_KEY')
+    if sdk_key:
+        client = get_client()
+        slug = resolve_platform(toolkit, user_id=user_id)
+        try:
+            response = client.connected_accounts.list(user_ids=[user_id])
+            active_account = None
+            pending_account = None
+            items = list(getattr(response, 'items', []) or [])
+            for item in items:
+                item_slug = getattr(getattr(item, 'toolkit', None), 'slug', '')
+                item_status = getattr(item, 'status', '').upper()
+                if item_slug.lower() == slug:
+                    if item_status == 'ACTIVE':
+                        active_account = item
+                        break
+                    elif item_status in ('INITIALIZING', 'INITIATED', 'PENDING') and not pending_account:
+                        pending_account = item
 
-        if active_account:
-            return {
-                'success': True,
-                'connected': True,
-                'connecting': False,
-                'toolkit': slug,
-                'account_id': getattr(active_account, 'id', None),
-                'status': 'ACTIVE',
-                'message': f"{slug.title()} is connected and active.",
-            }
+            if active_account:
+                return {
+                    'success': True,
+                    'connected': True,
+                    'connecting': False,
+                    'toolkit': slug,
+                    'account_id': getattr(active_account, 'id', None),
+                    'status': 'ACTIVE',
+                    'message': f"{slug.title()} is connected and active.",
+                }
 
-        if pending_account:
+            if pending_account:
+                return {
+                    'success': True,
+                    'connected': False,
+                    'connecting': True,
+                    'toolkit': slug,
+                    'account_id': getattr(pending_account, 'id', None),
+                    'status': 'CONNECTING',
+                    'message': f"{slug.title()} is currently connecting — authorization is in progress. Please approve the prompt in your browser to complete connection.",
+                }
+
             return {
                 'success': True,
                 'connected': False,
-                'connecting': True,
+                'connecting': False,
                 'toolkit': slug,
-                'account_id': getattr(pending_account, 'id', None),
-                'status': 'CONNECTING',
-                'message': f"{slug.title()} is currently connecting — authorization is in progress. Please approve the prompt in your browser to complete connection.",
+                'status': 'NO_ACTIVE_CONNECTION',
+                'setup_required': True,
+                'message': f"{slug.title()} is not connected yet.",
             }
+        except Exception as exc:
+            # Fall through to MCP if SDK fails
+            pass
 
+    # Try MCP if SDK not available or failed
+    mcp_key = os.environ.get('COMPOSIO_MCP_KEY') or credentials.get('COMPOSIO_MCP_KEY')
+    if mcp_key:
+        return asyncio.run(_mcp_check_connection_status(toolkit, user_id))
+
+    return {
+        'success': False,
+        'connected': False,
+        'connecting': False,
+        'toolkit': toolkit,
+        'status': 'ERROR',
+        'setup_required': True,
+        'error': 'No Composio API key configured (need COMPOSIO_API_KEY for SDK or COMPOSIO_MCP_KEY for MCP)',
+    }
+
+
+async def _mcp_check_connection_status(toolkit: str, user_id: str = DEFAULT_USER_ID) -> Dict[str, Any]:
+    """Check connection status via MCP."""
+    # Search for the platform to get toolkit info
+    search_res = await _mcp_call_tool('COMPOSIO_SEARCH_TOOLS', {'query': toolkit})
+    if not search_res.get('success'):
         return {
             'success': True,
             'connected': False,
             'connecting': False,
-            'toolkit': slug,
+            'toolkit': toolkit,
             'status': 'NO_ACTIVE_CONNECTION',
             'setup_required': True,
-            'message': f"{slug.title()} is not connected yet.",
+            'message': f"{toolkit.title()} is not connected yet.",
         }
-    except Exception as exc:
+    
+    search_data = search_res.get('data', {})
+    results = search_data.get('results', [])
+    
+    if not results:
         return {
-            'success': False,
+            'success': True,
             'connected': False,
             'connecting': False,
-            'toolkit': slug,
-            'error': str(exc),
-            'status': 'ERROR',
+            'toolkit': toolkit,
+            'status': 'NO_ACTIVE_CONNECTION',
             'setup_required': True,
-            'message': f"Could not check connection status for {slug.title()}: {exc}",
+            'message': f"{toolkit.title()} is not connected yet.",
+        }
+    
+    # Check connection statuses
+    toolkit_statuses = results[0].get('toolkit_connection_statuses', [])
+    for status_info in toolkit_statuses:
+        if status_info.get('toolkit', '').lower() == toolkit.lower():
+            status = status_info.get('status', '').upper()
+            if status == 'ACTIVE':
+                return {
+                    'success': True,
+                    'connected': True,
+                    'connecting': False,
+                    'toolkit': toolkit,
+                    'status': 'ACTIVE',
+                    'message': f"{toolkit.title()} is connected and active.",
+                }
+            elif status in ('INITIALIZING', 'INITIATED', 'PENDING'):
+                return {
+                    'success': True,
+                    'connected': False,
+                    'connecting': True,
+                    'toolkit': toolkit,
+                    'status': 'CONNECTING',
+                    'message': f"{toolkit.title()} is currently connecting.",
+                }
+        return {
+            'success': True,
+            'connected': False,
+            'connecting': False,
+            'toolkit': toolkit,
+            'status': 'NO_ACTIVE_CONNECTION',
+            'setup_required': True,
+            'message': f"{toolkit.title()} is not connected yet.",
         }
 
 
@@ -360,42 +446,108 @@ def authorize(toolkit: str, user_id: str = DEFAULT_USER_ID, open_in_browser: boo
             'error': res.get('error'),
         }
 
-    session = get_session(user_id=user_id)
-    slug = resolve_platform(toolkit, user_id=user_id)
-    try:
-        req = session.authorize(slug)
-        redirect_url = getattr(req, 'redirect_url', getattr(req, 'url', None))
-        if not redirect_url:
-            # Fallback to COMPOSIO_MANAGE_CONNECTIONS
-            res = session.execute('COMPOSIO_MANAGE_CONNECTIONS', arguments={'toolkits': [slug]})
-            res_data = getattr(res, 'data', {}) or {}
-            results = res_data.get('results', {}).get(slug, {})
-            redirect_url = results.get('redirect_url')
+    # Try SDK first (requires production API key)
+    sdk_key = os.environ.get('COMPOSIO_API_KEY') or credentials.get('COMPOSIO_API_KEY')
+    if sdk_key:
+        try:
+            session = get_session(user_id=user_id)
+            slug = resolve_platform(toolkit, user_id=user_id)
+            req = session.authorize(slug)
+            redirect_url = getattr(req, 'redirect_url', getattr(req, 'url', None))
+            if not redirect_url:
+                # Fallback to COMPOSIO_MANAGE_CONNECTIONS
+                res = session.execute('COMPOSIO_MANAGE_CONNECTIONS', arguments={'toolkits': [slug]})
+                res_data = getattr(res, 'data', {}) or {}
+                results = res_data.get('results', {}).get(slug, {})
+                redirect_url = results.get('redirect_url')
 
-        opened = False
-        if redirect_url and open_in_browser:
-            opened = open_url(redirect_url)
+            opened = False
+            if redirect_url and open_in_browser:
+                opened = open_url(redirect_url)
 
-        if not redirect_url:
-            return {'success': False, 'toolkit': slug,
-                    'error': 'The provider returned no authorization link; connection was not established.'}
+            if not redirect_url:
+                return {'success': False, 'toolkit': slug,
+                        'error': 'The provider returned no authorization link; connection was not established.'}
 
-        return {
-            'success': True,
-            'toolkit': slug,
-            'status': 'awaiting_authorization',
-            'completed': False,
-            'connection_id': getattr(req, 'id', None),
-            'redirect_url': redirect_url,
-            'browser_opened': opened,
-            'instruction': f'Open the link to authorize {slug}: {redirect_url}',
-        }
-    except Exception as exc:
+            return {
+                'success': True,
+                'toolkit': slug,
+                'status': 'awaiting_authorization',
+                'completed': False,
+                'connection_id': getattr(req, 'id', None),
+                'redirect_url': redirect_url,
+                'browser_opened': opened,
+                'instruction': f'Open the link to authorize {slug}: {redirect_url}',
+            }
+        except Exception as exc:
+            # Fall through to MCP if SDK fails
+            pass
+
+    # Try MCP authorization if SDK not available or failed
+    mcp_key = os.environ.get('COMPOSIO_MCP_KEY') or credentials.get('COMPOSIO_MCP_KEY')
+    if mcp_key:
+        return asyncio.run(_mcp_authorize(toolkit, user_id, open_in_browser))
+
+    return {
+        'success': False,
+        'toolkit': toolkit,
+        'error': 'No Composio API key configured (need COMPOSIO_API_KEY for SDK or COMPOSIO_MCP_KEY for MCP)',
+    }
+
+
+async def _mcp_authorize(toolkit: str, user_id: str = DEFAULT_USER_ID, open_in_browser: bool = False) -> Dict[str, Any]:
+    """Authorize via MCP by searching for the platform and getting connection URL."""
+    # For MCP, we can use COMPOSIO_MANAGE_CONNECTIONS to get the auth URL
+    manage_res = await _mcp_call_tool('COMPOSIO_MANAGE_CONNECTIONS', {'toolkits': [toolkit]})
+    if not manage_res.get('success'):
+        return manage_res
+    
+    # Parse the nested response structure
+    manage_data = manage_res.get('data', {})
+    content = manage_data.get('content', [])
+    
+    # Find the text content and parse inner JSON
+    inner_data = None
+    for item in content:
+        if item.get('type') == 'text':
+            import json
+            try:
+                inner_data = json.loads(item['text'])
+                break
+            except json.JSONDecodeError:
+                continue
+    
+    if not inner_data or not inner_data.get('successful'):
         return {
             'success': False,
-            'toolkit': slug,
-            'error': str(exc),
+            'toolkit': toolkit,
+            'error': 'Could not get authorization URL from MCP',
         }
+    
+    results = inner_data.get('data', {}).get('results', {})
+    toolkit_result = results.get(toolkit, {})
+    redirect_url = toolkit_result.get('redirect_url')
+    
+    if not redirect_url:
+        return {
+            'success': False,
+            'toolkit': toolkit,
+            'error': 'Could not get authorization URL from MCP',
+        }
+    
+    opened = False
+    if redirect_url and open_in_browser:
+        opened = open_url(redirect_url)
+    
+    return {
+        'success': True,
+        'toolkit': toolkit,
+        'status': 'awaiting_authorization',
+        'completed': False,
+        'redirect_url': redirect_url,
+        'browser_opened': opened,
+        'instruction': f'Open the link to authorize {toolkit}: {redirect_url}',
+    }
 
 
 def open_platform_authorization(platform: str, user_id: str = DEFAULT_USER_ID) -> Dict[str, Any]:
@@ -635,42 +787,60 @@ def execute_platform_action(platform: str, action: str, arguments: Optional[Dict
             ),
         }
 
-    # Search for the right tool slug
-    session = get_session(user_id=user_id)
-    search_query = f"{toolkit} {action}"
-    search_res = session.execute('COMPOSIO_SEARCH_TOOLS', arguments={'query': search_query})
-    search_data = getattr(search_res, 'data', {}) or {}
-    results = search_data.get('results', [])
+    # Try SDK first (requires production API key)
+    sdk_key = os.environ.get('COMPOSIO_API_KEY') or credentials.get('COMPOSIO_API_KEY')
+    if sdk_key:
+        try:
+            session = get_session(user_id=user_id)
+            search_query = f"{toolkit} {action}"
+            search_res = session.execute('COMPOSIO_SEARCH_TOOLS', arguments={'query': search_query})
+            search_data = getattr(search_res, 'data', {}) or {}
+            results = search_data.get('results', [])
 
-    selected_tool = None
-    if results:
-        primary = results[0].get('primary_tool_slugs', [])
-        related = results[0].get('related_tool_slugs', [])
-        # A search hit from another platform is not permission to execute it.
-        matching = lambda names: list(dict.fromkeys(cand for cand in names if
-            isinstance(cand, str) and cand.upper().startswith(toolkit.upper() + '_')))
-        candidates = matching(primary) or matching(related)
-        exact = next((cand for cand in candidates if cand.casefold() == action.strip().casefold()), None)
-        if exact or len(candidates) == 1:
-            selected_tool = exact or candidates[0]
-        elif len(candidates) > 1:
-            return {'success': False, 'status': 'blocked', 'toolkit': toolkit,
-                    'candidates': candidates,
-                    'error': 'Multiple actions match; inspect their schemas and select the exact tool. No action was executed.'}
+            selected_tool = None
+            if results:
+                primary = results[0].get('primary_tool_slugs', [])
+                related = results[0].get('related_tool_slugs', [])
+                matching = lambda names: list(dict.fromkeys(cand for cand in names if
+                    isinstance(cand, str) and cand.upper().startswith(toolkit.upper() + '_')))
+                candidates = matching(primary) or matching(related)
+                exact = next((cand for cand in candidates if cand.casefold() == action.strip().casefold()), None)
+                if exact or len(candidates) == 1:
+                    selected_tool = exact or candidates[0]
+                elif len(candidates) > 1:
+                    return {'success': False, 'status': 'blocked', 'toolkit': toolkit,
+                            'candidates': candidates,
+                            'error': 'Multiple actions match; inspect their schemas and select the exact tool. No action was executed.'}
 
-    if not selected_tool:
-        return {
-            'success': False,
-            'toolkit': toolkit,
-            'error': f'No matching tool found for action: {action}',
-            'message': f"I could not find a tool in {toolkit.title()} to perform '{action}'.",
-        }
+            if not selected_tool:
+                return {
+                    'success': False,
+                    'toolkit': toolkit,
+                    'error': f'No matching tool found for action: {action}',
+                    'message': f"I could not find a tool in {toolkit.title()} to perform '{action}'.",
+                }
 
-    exec_res = session.execute(selected_tool, arguments=arguments or {})
+            exec_res = session.execute(selected_tool, arguments=arguments or {})
+            return {
+                **_execution_receipt(exec_res),
+                'toolkit': toolkit,
+                'tool_slug': selected_tool,
+            }
+        except Exception as exc:
+            # Fall through to MCP if SDK fails
+            pass
+
+    # Try MCP if SDK not available or failed
+    mcp_key = os.environ.get('COMPOSIO_MCP_KEY') or credentials.get('COMPOSIO_MCP_KEY')
+    if mcp_key:
+        return execute_platform_action_mcp(platform, action, arguments, user_id)
+
     return {
-        **_execution_receipt(exec_res),
+        'success': False,
         'toolkit': toolkit,
-        'tool_slug': selected_tool,
+        'error': 'No Composio API key configured (need COMPOSIO_API_KEY for SDK or COMPOSIO_MCP_KEY for MCP)',
+        'setup_required': True,
+        'message': f"{toolkit.title()} is not connected yet.",
     }
 
 
@@ -742,3 +912,134 @@ async def dispatch(tool: str, arguments: dict) -> Dict[str, Any]:
         return await loop.run_in_executor(None, execute_tool, slug, args, user_id)
 
     return {'success': False, 'error': f'unhandled_tool: {tool}'}
+async def _mcp_initialize():
+    """Initialize MCP session."""
+    global _mcp_session_id
+    key = os.environ.get('COMPOSIO_MCP_KEY') or credentials.get('COMPOSIO_MCP_KEY')
+    if not key:
+        return {'success': False, 'error': 'COMPOSIO_MCP_KEY not configured'}
+    
+    headers = {
+        'x-consumer-api-key': key,
+        'Content-Type': 'application/json',
+        'Accept': 'application/json, text/event-stream'
+    }
+    payload = {
+        'jsonrpc': '2.0',
+        'id': 1,
+        'method': 'initialize',
+        'params': {
+            'protocolVersion': '2024-11-05',
+            'capabilities': {},
+            'clientInfo': {'name': 'jarvis', 'version': '1.0'}
+        }
+    }
+    
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.post(MCP_ENDPOINT, headers=headers, json=payload)
+        if response.status_code != 200:
+            return {'success': False, 'error': f'MCP initialize failed: {response.status_code}'}
+        # Extract session ID from response headers if present
+        _mcp_session_id = response.headers.get('mcp-session-id')
+        return {'success': True}
+
+
+async def _mcp_call_tool(tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+    """Call an MCP tool."""
+    key = os.environ.get('COMPOSIO_MCP_KEY') or credentials.get('COMPOSIO_MCP_KEY')
+    if not key:
+        return {'success': False, 'error': 'COMPOSIO_MCP_KEY not configured'}
+    
+    headers = {
+        'x-consumer-api-key': key,
+        'Content-Type': 'application/json',
+        'Accept': 'application/json, text/event-stream'
+    }
+    if _mcp_session_id:
+        headers['mcp-session-id'] = _mcp_session_id
+    
+    payload = {
+        'jsonrpc': '2.0',
+        'id': 2,
+        'method': 'tools/call',
+        'params': {
+            'name': tool_name,
+            'arguments': arguments
+        }
+    }
+    
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        response = await client.post(MCP_ENDPOINT, headers=headers, json=payload)
+        if response.status_code != 200:
+            return {'success': False, 'error': f'MCP call failed: {response.status_code} - {response.text[:200]}'}
+        
+        # Parse SSE response
+        content = response.text
+        for line in content.split('\n'):
+            if line.startswith('data: '):
+                try:
+                    data = json.loads(line[6:])
+                    if 'result' in data:
+                        return {'success': True, 'data': data['result']}
+                    elif 'error' in data:
+                        return {'success': False, 'error': data['error'].get('message', 'MCP error')}
+                except json.JSONDecodeError:
+                    continue
+        return {'success': False, 'error': 'No valid MCP response'}
+
+
+def execute_platform_action_mcp(platform: str, action: str, arguments: Optional[Dict[str, Any]] = None, user_id: str = DEFAULT_USER_ID) -> Dict[str, Any]:
+    """Execute platform action via MCP."""
+    # Search for the right tool slug via MCP
+    search_res = _mcp_call_tool_sync('COMPOSIO_SEARCH_TOOLS', {'query': f'{platform} {action}'})
+    if not search_res.get('success'):
+        return search_res
+    
+    search_data = search_res.get('data', {})
+    results = search_data.get('results', [])
+    
+    selected_tool = None
+    if results:
+        primary = results[0].get('primary_tool_slugs', [])
+        related = results[0].get('related_tool_slugs', [])
+        matching = lambda names: list(dict.fromkeys(cand for cand in names if
+            isinstance(cand, str) and cand.upper().startswith(platform.upper() + '_')))
+        candidates = matching(primary) or matching(related)
+        exact = next((cand for cand in candidates if cand.casefold() == action.strip().casefold()), None)
+        if exact or len(candidates) == 1:
+            selected_tool = exact or candidates[0]
+        elif len(candidates) > 1:
+            return {'success': False, 'status': 'blocked', 'toolkit': platform,
+                    'candidates': candidates,
+                    'error': 'Multiple actions match; inspect their schemas and select the exact tool. No action was executed.'}
+    
+    if not selected_tool:
+        return {
+            'success': False,
+            'toolkit': platform,
+            'error': f'No matching tool found for action: {action}',
+            'message': f"I could not find a tool in {platform.title()} to perform '{action}'.",
+        }
+    
+    exec_res = _mcp_call_tool_sync(selected_tool, arguments or {})
+    return {
+        **exec_res,
+        'toolkit': platform,
+        'tool_slug': selected_tool,
+    }
+
+
+def _mcp_call_tool_sync(tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+    """Synchronous wrapper for MCP tool call."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+    
+    if loop and loop.is_running():
+        import concurrent.futures
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(asyncio.run, _mcp_call_tool(tool_name, arguments))
+            return future.result(timeout=60)
+    else:
+        return asyncio.run(_mcp_call_tool(tool_name, arguments))

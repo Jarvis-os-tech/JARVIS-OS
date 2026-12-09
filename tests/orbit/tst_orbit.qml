@@ -1,7 +1,7 @@
 import QtQuick
 import QtTest
-import "../../ui/omarchy-ai.orbit/OrbitState.js" as State
-import "../../ui/omarchy-ai.orbit"
+import "../../shell/orbit/OrbitState.js" as State
+import "../../shell/orbit"
 TestCase {
     name: "OrbitReactions"
     when: windowShown

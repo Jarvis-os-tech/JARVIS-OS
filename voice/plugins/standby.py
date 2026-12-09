@@ -1,4 +1,4 @@
-"""Compatibility alias for voice_layer.standby."""
+"""Compatibility alias for voice.standby."""
 from voice.standby import (
     OpenWakeWordDetector,
     StandbyController,

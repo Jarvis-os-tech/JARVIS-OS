@@ -1,6 +1,6 @@
 import QtQuick
 import QtTest
-import "../../ui/jarvis_shell"
+import "../../shell"
 TestCase {
     name: "NativeWidgetSurface"
     when: windowShown

@@ -83,7 +83,7 @@ class ReflectionAgent(BaseMemoryAgent):
         return rules_created
 
     def _package_evolution_replays(self, traces: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Export replay packets for orchestration/evolution.py bubblewrap tests."""
+        """Export replay packets for harness/evolution.py bubblewrap tests."""
         replays_dir = self.cfg.state_dir / "evolution_replays"
         replays_dir.mkdir(parents=True, exist_ok=True)
 

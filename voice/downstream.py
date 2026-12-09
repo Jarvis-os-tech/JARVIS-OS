@@ -16,7 +16,7 @@ BYTES_PER_SAMPLE = 2
 DEFAULT_FRAME_BYTES = 960  # 20 ms at 24 kHz mono signed PCM16
 DEFAULT_DUCKING_WINDOW_MS = 50  # 50 ms ducking transition window
 DEFAULT_BUFFER_PRECHARGE = 2  # chunks pre-loaded into RAM to eliminate disk wake latency
-DEFAULT_FILLER_DIR = Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local/share')) / 'jarvis-oma/audio/fillers'
+DEFAULT_FILLER_DIR = Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local/share')) / 'jarvis/audio/fillers'
 
 
 class DownstreamRouter:

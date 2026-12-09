@@ -1,4 +1,4 @@
-"""CLI entry point: python -m voice_layer"""
+"""CLI entry point: python -m voice"""
 import argparse
 import importlib.util
 import os

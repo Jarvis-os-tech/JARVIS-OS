@@ -202,30 +202,6 @@ def _verify_unmasked(unit: str, scope: str) -> dict:
     }
 
 
-def _verify_unmasked(unit: str, scope: str) -> dict:
-    """Verify service is unmasked (not masked)."""
-    proc = _run_systemctl("systemctl", "is-enabled", unit)
-    stdout = proc.stdout.strip()
-    if proc.returncode == 0 and stdout in ("enabled", "enabled-runtime", "disabled", "disabled-runtime", "static"):
-        return {
-            "verified": True,
-            "detail": f"Service {unit} is not masked ({stdout})",
-            "observed": {"returncode": proc.returncode, "stdout": stdout, "stderr": proc.stderr}
-        }
-    if proc.returncode == 1 and stdout in ("masked", "masked-runtime"):
-        return {
-            "verified": False,
-            "detail": f"Service {unit} is still masked ({stdout})",
-            "observed": {"returncode": proc.returncode, "stdout": stdout, "stderr": proc.stderr}
-        }
-    # Not masked if not in masked state
-    return {
-        "verified": True,
-        "detail": f"Service {unit} is not masked ({stdout})",
-        "observed": {"returncode": proc.returncode, "stdout": stdout, "stderr": proc.stderr}
-    }
-
-
 def _verify_status(unit: str, scope: str, action: str) -> dict:
     """Read-only status query."""
     if action == "is-active":

@@ -116,7 +116,7 @@ jarvis widgets status
 The workspace controller also works without installing a new voice release:
 
 ```sh
-"/home/g0pi/JARVIS OS/bin/jarvis" widgets input
+bin/jarvis widgets input
 omarchy-shell jarvis-canvas close
 ```
 
@@ -176,7 +176,7 @@ system action. No new audio capture or audio-processing engine is added here.
 
 ```sh
 python3 scripts/install_widget_plugin.py --apply
-python3 scripts/check_widget_plugin.py
+.venv/bin/python -m pytest tests/test_widget_compat.py
 ```
 
 The installer backs up shell settings and any previous copy of this plugin,
@@ -225,4 +225,4 @@ ADA's project-panel behavior was inspected at
 https://github.com/nazirlouis/ada-jarvis-public/blob/7697c32b929e762836291c83b070f51385ad793b/frontend/workspace.js .
 Rendering and interactions use JARVIS's existing native components.
 
-The root `shell.qml` is the Quickshell entry so sibling `shell/` and `widgets/` imports share one configuration root. Runtime code remains in those modules.
+`shell/Theme.qml` and `shell/Desktop.qml` are the Quickshell entries so sibling `shell/` and `widgets/` imports share a clean relative layout. Runtime code remains in those modules.

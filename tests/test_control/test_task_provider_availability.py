@@ -1,4 +1,7 @@
 """Provider readiness must match what a durable worker can actually use."""
+from pathlib import Path
+from unittest.mock import Mock
+
 import pytest
 
 from control.config import Config
@@ -32,9 +35,39 @@ def test_nim_provider_requires_a_usable_key_before_admission(tmp_path, monkeypat
     assert manager.list()["tasks"] == []
 
 
+def test_admission_persists_before_launch_and_deduplicates_after_restart(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("NVIDIA_NIM_API_KEY", "test-key")
+    monkeypatch.setattr("control.tasks.shutil.which", lambda name: "/usr/bin/bwrap" if name == "bwrap" else None)
+    supervisor = Mock()
+    manager = TaskManager(Config(tasks_root=str(tmp_path)), supervisor)
+    spec = ("Read a sample", ["Describe the result"], "read-sample")
+
+    def check_launch(root, task):
+        assert manager.store.get(task["id"]) == task
+        workspace = Path(task["workspace"])
+        assert workspace == root / task["id"] / "workspace"
+        assert workspace.is_dir() and workspace.stat().st_mode & 0o777 == 0o700
+
+    supervisor.start.side_effect = check_launch
+    task = manager.submit(*spec)
+    restarted = TaskManager(manager.config, supervisor)
+    assert restarted.status(task["id"]) == task == restarted.submit(*spec)
+    with pytest.raises(ValueError, match="different specification"):
+        restarted.submit("Different goal", *spec[1:])
+    supervisor.start.assert_called_once()
 
 
-
+def test_missing_isolation_rejects_without_record_or_launch(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("NVIDIA_NIM_API_KEY", "test-key")
+    monkeypatch.setattr("control.tasks.shutil.which", lambda _: None)
+    supervisor = Mock()
+    manager = TaskManager(Config(tasks_root=str(tmp_path)), supervisor)
+    with pytest.raises(ValueError, match="install bwrap"):
+        manager.submit("Read a sample", ["Describe the result"], "read-sample")
+    assert manager.store.all() == []
+    supervisor.start.assert_not_called()
 
 
 def test_provider_reads_configured_key_before_declaring_unavailable(tmp_path, monkeypatch):

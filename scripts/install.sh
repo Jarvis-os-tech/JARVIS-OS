@@ -3,12 +3,19 @@
 set -euo pipefail
 
 INSTALL_HOME="$(realpath -m -- "${JARVIS_INSTALL_HOME:-${HOME}}")"
-RUNTIME_ROOT="$INSTALL_HOME/.local/share/jarvis-runtime"
+if [[ -n "${JARVIS_INSTALL_HOME:-}" ]]; then
+    DATA_HOME="$INSTALL_HOME/.local/share"
+    CONFIG_BASE="$INSTALL_HOME/.config"
+else
+    DATA_HOME="${XDG_DATA_HOME:-$INSTALL_HOME/.local/share}"
+    CONFIG_BASE="${XDG_CONFIG_HOME:-$INSTALL_HOME/.config}"
+fi
+RUNTIME_ROOT="$DATA_HOME/jarvis-runtime"
 RELEASES_DIR="$RUNTIME_ROOT/releases"
 CURRENT_LINK="$RUNTIME_ROOT/current"
 BIN_DIR="$INSTALL_HOME/.local/bin"
-SERVICE_DIR="$INSTALL_HOME/.config/systemd/user"
-CONFIG_DIR="$INSTALL_HOME/.config/jarvis-voice"
+SERVICE_DIR="$CONFIG_BASE/systemd/user"
+CONFIG_DIR="$CONFIG_BASE/jarvis-voice"
 
 echo "Installing JARVIS Voice Core..."
 
@@ -25,7 +32,8 @@ else
     INSTALL_DIR="$(mktemp -d "$RELEASES_DIR/install.XXXXXXXX")"
     FRESH_INSTALL=1
     runtime_packages=()
-    for package in kernel control voice memory harness shell widgets department_agents display_server youtube_brain voice_layer jarvis_memory jarvis_control skills \
+    for package in kernel control voice memory harness shell widgets mobile department_agents display_server youtube_brain voice_layer jarvis_memory jarvis_control skills \
+                   jarvis_framework jarvis_plugins \
                    core connectors filesystem orchestration proactive audio ui \
                    plugins skill_manifests quickshell scripts learning contracts configs departments packaging bin; do
         # Only copy existing directories to support both lean checkouts and legacy structures
@@ -43,8 +51,6 @@ else
     cp "$REPO_DIR/requirements.txt" "$REPO_DIR/requirements-dev.txt" "$REPO_DIR/config.toml.example" "$INSTALL_DIR/"
     if [[ -f "$REPO_DIR/sitecustomize.py" ]]; then cp "$REPO_DIR/sitecustomize.py" "$INSTALL_DIR/"; fi
     cp "$REPO_DIR/LICENSE" "$REPO_DIR/PROVENANCE.json" "$INSTALL_DIR/"
-    mkdir -p "$INSTALL_DIR/docs"
-    if [[ -f "$REPO_DIR/docs/omarchy-voice-port.md" ]]; then cp "$REPO_DIR/docs/omarchy-voice-port.md" "$INSTALL_DIR/docs/"; fi
 fi
 
 # Select the interpreter without changing an existing release.
@@ -165,20 +171,16 @@ if [[ "$FRESH_INSTALL" == 1 ]]; then
 fi
 
 # Symlink CLIs to ~/.local/bin
-ln -sf "$CURRENT_LINK/bin/jarvis-voice" "$BIN_DIR/jarvis-voice"
-ln -sf "$CURRENT_LINK/bin/jarvis" "$BIN_DIR/jarvis"
-ln -sf "$CURRENT_LINK/bin/jarvis-memory" "$BIN_DIR/jarvis-memory"
-ln -sf "$CURRENT_LINK/bin/jarvis-control" "$BIN_DIR/jarvis-control"
-if [[ -f "$CURRENT_LINK/bin/jarvis-monitor" ]]; then
-    ln -sf "$CURRENT_LINK/bin/jarvis-monitor" "$BIN_DIR/jarvis-monitor"
-fi
+for bin_path in "$CURRENT_LINK/bin/jarvis" "$CURRENT_LINK/bin"/jarvis-*; do
+    [[ -e "$bin_path" ]] || continue
+    ln -sf "$bin_path" "$BIN_DIR/$(basename "$bin_path")"
+done
 
 # Install systemd services
-cp "$REPO_DIR/systemd/jarvis-voice.service" "$SERVICE_DIR/"
-if [[ -f "$REPO_DIR/systemd/jarvis-monitor.service" ]]; then
-    cp "$REPO_DIR/systemd/jarvis-monitor.service" "$SERVICE_DIR/"
-fi
-cp "$REPO_DIR/systemd/jarvis-awareness.service" "$SERVICE_DIR/"
+for svc_path in "$REPO_DIR/systemd"/jarvis-*.service; do
+    [[ -f "$svc_path" ]] || continue
+    cp -L "$svc_path" "$SERVICE_DIR/$(basename "$svc_path")"
+done
 systemctl --user daemon-reload
 
 echo "Installed to $INSTALL_DIR"

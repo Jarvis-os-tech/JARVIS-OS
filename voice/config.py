@@ -105,7 +105,7 @@ class FillerMixingConfig:
 @dataclass
 class FillerConfig:
     enable_local_fillers: bool = True
-    filler_audio_dir: str = "~/.local/share/jarvis-oma/audio/fillers/"
+    filler_audio_dir: str = "~/.local/share/jarvis/audio/fillers/"
     phrases: list = field(default_factory=lambda: [
         {"text": "humm", "file": "humm_thoughtful.pcm", "duration_ms": 800, "context": "generic_deep_thought"},
         {"text": "wait a sec", "file": "wait_sec_system.pcm", "duration_ms": 1100, "context": "system_mutation"},

@@ -10,11 +10,12 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-import json
 import logging
 import time
 from typing import Any, Callable, Coroutine
 import uuid
+
+from control.outcomes import PENDING, classify_result
 
 log = logging.getLogger("jarvis.background_tasks")
 
@@ -29,7 +30,7 @@ class BackgroundTask:
     description: str
     tool: str = ""
     arguments: dict[str, Any] = field(default_factory=dict)
-    status: str = "queued"  # queued, running, completed, failed, cancelled
+    status: str = "queued"
     created_at: float = field(default_factory=time.time)
     started_at: float | None = None
     completed_at: float | None = None
@@ -62,6 +63,10 @@ class BackgroundTask:
             return f"Failed: {self.error or 'Unknown error'}."
         elif self.status == "cancelled":
             return "Task was cancelled."
+        elif self.status == "pending":
+            return "The tool reported pending work; its completion is not confirmed."
+        elif self.status not in ("queued", "running"):
+            return f"Completion not confirmed: {self.error or self.status}."
         elif self.status == "running":
             prog = f" ({self.progress})" if self.progress else ""
             return f"Running for {self.elapsed_seconds:.1f}s{prog}."
@@ -75,6 +80,7 @@ class BackgroundTask:
             "tool": self.tool,
             "arguments": self.arguments,
             "status": self.status,
+            "completed": self.status == "completed",
             "created_at": datetime.fromtimestamp(self.created_at, tz=timezone.utc).isoformat(),
             "started_at": datetime.fromtimestamp(self.started_at, tz=timezone.utc).isoformat() if self.started_at else None,
             "completed_at": datetime.fromtimestamp(self.completed_at, tz=timezone.utc).isoformat() if self.completed_at else None,
@@ -176,6 +182,7 @@ class BackgroundTaskManager:
             _asyncio_task=running_task,
         )
         self._tasks[task_id] = task
+        self._prune_old_tasks()
 
         # Attach completion callback
         running_task.add_done_callback(
@@ -194,11 +201,22 @@ class BackgroundTaskManager:
             task.error = str(fut.exception())
             log.warning("Detached background task %s failed: %s", task.id, task.error)
         else:
-            task.status = "completed"
-            task.result = fut.result()
-            log.info("Detached background task %s completed successfully", task.id)
+            self._record_result(task, fut.result())
 
         self._enqueue_notification(task)
+
+    @staticmethod
+    def _record_result(task: BackgroundTask, result: Any) -> None:
+        task.result = result
+        if task.tool or isinstance(result, (str, dict)):
+            outcome = classify_result(result)
+            if not outcome.completed:
+                # A downstream job can remain pending after our local runner exits.
+                task.status = "pending" if outcome.status in PENDING else outcome.status
+                if not outcome.ok:
+                    task.error = outcome.detail or outcome.status
+                return
+        task.status = "completed"
 
     async def _run_task(
         self,
@@ -217,9 +235,7 @@ class BackgroundTaskManager:
                 result = await target(n, a, *args, **kwargs)
             else:
                 result = await target(*args, **kwargs)
-            task.result = result
-            task.status = "completed"
-            log.info("Background task %s (%s) finished successfully in %.2fs", task.id, task.name, task.elapsed_seconds)
+            self._record_result(task, result)
         except asyncio.CancelledError:
             task.status = "cancelled"
             log.info("Background task %s (%s) was cancelled", task.id, task.name)
@@ -282,7 +298,7 @@ class BackgroundTaskManager:
     def cancel(self, task_id: str) -> bool:
         """Cancel a running background task."""
         task = self._tasks.get(task_id)
-        if not task or task.status in ("completed", "failed", "cancelled"):
+        if not task or task.status not in ("queued", "running"):
             return False
         task.status = "cancelled"
         if task._asyncio_task and not task._asyncio_task.done():
@@ -314,7 +330,7 @@ class BackgroundTaskManager:
         if len(active) == 1:
             t = active[0]
             prog = f", progress: {t.progress}" if t.progress else ""
-            return f'1 active background task: "{t.description}" (ID: {t.id}, running for {t.elapsed_seconds:.0f}s{prog})'
+            return f'1 active background task: "{t.description}" (ID: {t.id}, {t.status} for {t.elapsed_seconds:.0f}s{prog})'
         parts = [f'"{t.description}" ({t.id}, {t.elapsed_seconds:.0f}s)' for t in active[:3]]
         extra = f" and {len(active) - 3} more" if len(active) > 3 else ""
         return f"{len(active)} active background tasks: {', '.join(parts)}{extra}"
@@ -336,7 +352,7 @@ class BackgroundTaskManager:
         return False
 
     def _prune_old_tasks(self) -> None:
-        finished = [t for t in self._tasks.values() if t.status in ("completed", "failed", "cancelled")]
+        finished = [t for t in self._tasks.values() if t.completed_at is not None]
         if len(finished) > self._max_retained:
             finished.sort(key=lambda t: t.completed_at or t.created_at)
             for t in finished[: len(finished) - self._max_retained]:

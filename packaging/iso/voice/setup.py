@@ -193,7 +193,7 @@ async def main():
             '--password-store=basic', '--autoplay-policy=no-user-gesture-required', '--kiosk', ORIGIN], env=env)
         try:
             await finished.wait()
-            subprocess.Popen(['qs', '-p', str(BASE / 'ui/Desktop.qml')])
+            subprocess.Popen(['qs', '-p', str(BASE / 'Desktop.qml')])
         finally:
             browser.terminate()
             await asyncio.to_thread(browser.wait)

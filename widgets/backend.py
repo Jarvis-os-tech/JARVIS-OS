@@ -272,9 +272,7 @@ def running_standalone_entry():
     root = Path(__file__).resolve().parents[1]
     entries = {
         root / "shell/Desktop.qml",
-        root / "ui/JarvisDesktop.qml",
         Path("/usr/lib/jarvis-de/shell/Desktop.qml"),
-        Path("/usr/lib/jarvis-de/ui/JarvisDesktop.qml"),
     }
     try:
         result = subprocess.run(

@@ -4,7 +4,8 @@ Description=Jarvis proactive follow-ups
 [Service]
 Type=simple
 WorkingDirectory=%h/.local/share/jarvis-runtime/current
-ExecStart=/usr/bin/python3 -m kernel.proactive.followup_cli serve --desktop-notify
+ExecStart=%h/.local/share/jarvis-runtime/venv/bin/python -m kernel.proactive.followup_cli serve --desktop-notify
+Environment=PYTHONPATH=%h/.local/share/jarvis-runtime/current
 Restart=on-failure
 RestartSec=5
 UMask=0077

@@ -181,24 +181,14 @@ async def test_runtime_task_admission_blocks_content_before_any_executor(wrapper
 
 
 @pytest.mark.asyncio
-async def test_fallback_execution_rechecks_content(monkeypatch):
-    from filesystem.task_runner import TaskPlanError
-    from unittest.mock import Mock
+async def test_rejected_task_is_not_retried_on_another_executor():
+    from filesystem.task_runner import TaskRunner
     skills = object.__new__(DesktopSkills)
-    skills._task_runner = SimpleNamespace(start=Mock(side_effect=TaskPlanError('unsupported tool')))
     skills.execute = AsyncMock()
-    submitted = {}
-
-    def submit(**kwargs):
-        submitted.update(kwargs)
-        return SimpleNamespace(id='background', description='status')
-
-    manager = SimpleNamespace(submit=submit, update_progress=Mock())
-    monkeypatch.setattr('kernel.background_tasks.get_background_task_manager', lambda: manager)
-    await skills._adapter_start_task('status', json.dumps([awareness_step('status', True)]))
-    submitted['steps'][0] = awareness_step('read_selection', True)
-    with pytest.raises(SkillError, match='content reads'):
-        await submitted['target'](submitted['steps'])
+    skills._task_runner = TaskRunner(skills.execute, lambda *_: False)
+    with pytest.raises(SkillError, match='unavailable tool'):
+        await skills._adapter_start_task('status', json.dumps([awareness_step('status')]))
+    assert skills._task_runner.list_tasks() == {'tasks': []}
     skills.execute.assert_not_awaited()
 
 

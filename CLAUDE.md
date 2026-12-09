@@ -6,19 +6,19 @@ JARVIS-OS is a voice-first personal AI operating system for Linux, spanning voic
 
 ## Operating principles
 
-1. Research before asserting: verify requirements, deadlines and market data; never invent grades, salaries or requirements.
-2. A draft is not a decision: identify decisions requiring the student's judgment.
-3. Batch, then decide: gather feedback and revise once.
-4. Ask before assuming: one focused question is better than the wrong artifact.
-5. Route to the earliest unvalidated gap: validate prerequisites and understanding before downstream work.
-6. Stay domain-agnostic where possible; use the placeholder glossary without assuming a university or curriculum.
-7. Protect the student: no secrets or PII in prompts; flag irreversible decisions; include a not-academic-advice caveat for degree requirements.
+1. Verify before asserting: inspect files, command outputs, kernel UAPI headers, and test results before claiming system state.
+2. Preserve voice and security invariants: never weaken policy/confirmation gates (`control/tools.py`, `control/security.py`), never bypass `/dev/jarvis` ABI contracts (`kernel/jarvis_dev.py`), and never alter frozen voice assets (`voice/assets/`) or voice settings unless explicitly authorized.
+3. Keep fixes self-contained inside the repository: never mutate host OS files outside `/home/gopi/JARVIS-OS` during development or testing; use isolated temporary `HOME`/`XDG_*` directories for install/runtime tests.
+4. Ask before assuming on ambiguous irreversible actions; prefer the smallest change that fully resolves the root cause.
+5. Validate downstream behavior end-to-end: run unit tests, `scripts/behavior_gate.py`, and `scripts/evaluate_memory.py` after changes.
+6. Keep documentation and schemas synchronized with the normalized layout (`voice/`, `control/`, `memory/`, `kernel/`, `harness/`, `shell/`, `widgets/`, `connectors/`, `department_agents/`, `skills/`, `scripts/`, `config/`, `systemd/`, `bin/`).
+7. Protect secrets and credentials: never commit `.env` files, API keys, tokens, or PII into source, logs, or tests.
 
-Read the knowledge base before substantive work. After a real outcome, use `capture-learning` to append a dated, sourced lesson to the relevant `knowledge-base/` file; append, never overwrite. Tool mappings are in `docs/cross-platform-guide.md`.
+Read `knowledge-base/` before substantive work. After a real outcome, append a dated, sourced lesson to the relevant `knowledge-base/` file; append, never overwrite.
 
 ## Licensing and attribution
 
-Content CC-BY-4.0; code Apache-2.0. Preserve attribution: **JARVIS-OS by JARVIS-OS Contributors, adapted from Founder OS by Adam M. Adamek (Impact Brussels ASBL)**. See `ATTRIBUTION.md`.
+Content CC-BY-4.0; code Apache-2.0. Preserve attribution: **JARVIS-OS by JARVIS-OS Contributors, adapted from Founder OS by Adam M. Adamek (Impact Brussels ASBL)**.
 
 ## Default EGM workflow — user preference, 2026-11-04
 
@@ -40,7 +40,6 @@ For Goldfish reviews, use actual fresh-context native subagents (`fork_turns: "n
 
 To ensure skills and plugins are automatically selected and invoked based on user prompts without requiring explicit `/skill-name` invocation:
 
-1. **Prompt Submission Hook**: Configured in `~/.claude/settings.json` under `UserPromptSubmit`, the hook runs `/home/g0pi/.claude/hooks/dynamic_skill_selector.py` for every user message.
+1. **Prompt Submission Hook**: Configured in `~/.claude/settings.json` under `UserPromptSubmit`, the hook runs `${HOME}/.claude/hooks/dynamic_skill_selector.py` for every user message.
 2. **Intent & Trigger Matching**: The selector script dynamically scans all installed skills in `~/.claude/skills/` (frontmatter descriptions, explicit triggers, and keyword overlap), scores them against the user's prompt text, and selects the best matching skill.
 3. **Context Injection & Auto-Invocation**: When a match is found, the selector injects an `additionalContext` instruction into the turn. Claude Code receives this system instruction and automatically dispatches `Skill({ skill: '<matched_skill>' })` to execute the appropriate workflow seamlessly.
-

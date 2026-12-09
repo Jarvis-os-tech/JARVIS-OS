@@ -34,7 +34,7 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
 
     def _get_conversations_folder(self) -> Path:
         sovereign_dir = self.cfg.obsidian_vault_path.resolve() / "Conversations"
-        if sovereign_dir.is_dir() and str(self.cfg.obsidian_vault_path.resolve()).rstrip("/") == "/home/g0pi/Documents/JARVIS Memory":
+        if sovereign_dir.is_dir() and self.cfg.obsidian_vault_path.resolve() == (Path.home() / "Documents" / "JARVIS Memory").resolve():
             if sovereign_dir.is_symlink():
                 raise ValueError("Memory Department conversations folder must not be a symlink")
             return sovereign_dir

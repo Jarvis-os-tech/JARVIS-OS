@@ -306,7 +306,7 @@ class DesktopAgentOrchestrator(AgentOrchestrator):
             else:
                 command_for(agent, executable, assignment['prompt'], model=model)
 
-    def delegate(self, agent, prompt, workspace, timeout_seconds=900, task_type='coding', model=None, visible=True, batch=False, yolo=True):
+    def delegate(self, agent, prompt, workspace, timeout_seconds=900, task_type='coding', model=None, visible=True, batch=False, yolo=True, _team_id=None):
         if batch:
             visible_batch_command(agent, self.executables.get(agent), prompt, model, yolo)
         if visible:
@@ -315,7 +315,7 @@ class DesktopAgentOrchestrator(AgentOrchestrator):
                 raise OrchestrationError('Task text contains unsupported terminal control characters.')
             if not shutil.which('tmux') or not shutil.which('xdg-terminal-exec'):
                 raise OrchestrationError('Visible delegation requires tmux and xdg-terminal-exec.')
-        result = super().delegate(agent, prompt, workspace, timeout_seconds, model=model)
+        result = super().delegate(agent, prompt, workspace, timeout_seconds, model=model, _team_id=_team_id)
         job = self.jobs[result['job']['id']]
         if visible:
             job.update(surface='terminal', execution_mode='visible',
@@ -335,12 +335,12 @@ class DesktopAgentOrchestrator(AgentOrchestrator):
             job['model'] = model
         return self.status(job['id'])
 
-    def _delegate_team_assignment(self, assignment, prompt, workspace, timeout_seconds):
+    def _delegate_team_assignment(self, assignment, prompt, workspace, timeout_seconds, team_id=None):
         result = self.delegate(
             assignment['agent'], prompt, workspace, timeout_seconds,
             task_type=assignment['task_type'], model=assignment['model'],
             visible=assignment['visible'], batch=assignment.get('batch', False),
-            yolo=assignment.get('yolo', True))
+            yolo=assignment.get('yolo', True), _team_id=team_id)
         if assignment.get('_pane'):
             self.jobs[result['job']['id']].update(
                 shared_pane=assignment['_pane'], model=assignment.get('model'),

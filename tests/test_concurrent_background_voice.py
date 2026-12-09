@@ -41,6 +41,25 @@ def voice():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("wrapped", [False, True])
+@pytest.mark.parametrize("receipt", [
+    '{"status":"queued","id":"native-42"}',
+    'ERROR: Task workers are disabled',
+])
+async def test_task_submit_returns_native_admission(wrapped, receipt, clean_bg_manager):
+    name = 'execute_domain_tool' if wrapped else 'task_submit'
+    args = {'goal': 'Compile assets', 'criteria': ['Assets exist'], 'request_key': 'assets'}
+    if wrapped:
+        args = {'domain': 'tasks', 'tool_name': 'task_submit', 'arguments_json': json.dumps(args)}
+    skills = UnifiedSkills()
+    skills.execute = AsyncMock(return_value=receipt)
+
+    assert await skills.start_voice_background(name, args) == receipt
+    skills.execute.assert_awaited_once_with(name, args)
+    assert not clean_bg_manager.list_tasks()
+
+
+@pytest.mark.asyncio
 async def test_always_background_tools_admitted_immediately():
     """Verify that tools in VOICE_ALWAYS_BACKGROUND_TOOLS start in background immediately."""
     execute_mock = AsyncMock(return_value={"ok": True, "output": "Hermes goal done"})

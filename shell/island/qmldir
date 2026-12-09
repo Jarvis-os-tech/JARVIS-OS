@@ -1,5 +1,5 @@
 module OmarchyJarvisIsland
 Island 1.0 Island.qml
-Companion 1.0 Companion.qml
+Companion 1.0 views/Companion.qml
 FilletEar 1.0 FilletEar.qml
 AgentBridge 1.0 AgentBridge.qml

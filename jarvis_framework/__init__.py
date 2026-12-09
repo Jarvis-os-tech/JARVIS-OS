@@ -5,7 +5,7 @@ Modular, auto-registering tools with direct system API bindings.
 
 from .dispatcher import Dispatcher, ToolSpec, create_dispatcher
 from .base import Tool, tool, requires_capability
-from .apis import hyprland, audio, power, notifications, input, network, bluetooth, files, packages
+from .apis import hyprland, audio, power, network, bluetooth, files, packages
 
 __all__ = [
     "Dispatcher",
@@ -17,8 +17,6 @@ __all__ = [
     "hyprland",
     "audio",
     "power",
-    "notifications",
-    "input",
     "network",
     "bluetooth",
     "files",

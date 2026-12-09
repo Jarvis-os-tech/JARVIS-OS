@@ -4,7 +4,7 @@ import json
 import unittest
 from unittest.mock import ANY, AsyncMock, patch
 
-import system_control
+from skills import system_control
 from skills.skills import DesktopSkills
 
 
@@ -20,7 +20,7 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("wtype is not installed", res["message"])
 
     @patch("shutil.which", return_value="/usr/bin/wtype")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_type_text_single_line(self, mock_run, _which):
         mock_run.return_value = (0, "", "")
         res = await system_control.type_text("hello world")
@@ -29,7 +29,7 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
         mock_run.assert_awaited_once_with("/usr/bin/wtype", "--", "hello world")
 
     @patch("shutil.which")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_type_text_multi_line_terminal(self, mock_run, mock_which):
         mock_which.side_effect = lambda cmd: f"/usr/bin/{cmd}"
         mock_run.side_effect = [
@@ -56,7 +56,7 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(system_control._clean_window_target("textbar"), "")
 
     @patch("shutil.which", return_value="/usr/bin/wtype")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_type_text_with_app_textbar_query(self, mock_run, _which):
         sample_clients = [
             {"address": "0x555a", "class": "antigravity", "title": "Analyzing GitHub Repo"}
@@ -76,7 +76,7 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res["target_window"], "antigravity textbar")
 
     @patch("shutil.which", return_value="/usr/bin/wtype")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_type_text_with_target_window_success(self, mock_run, _which):
         sample_clients = [
             {"address": "0x1234", "class": "google-chrome", "title": "Google Chrome"}
@@ -96,7 +96,7 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res["target_window"], "chrome textbar")
 
     @patch("shutil.which", return_value="/usr/bin/wtype")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_type_text_blocks_keystrokes_when_focus_stuck_in_terminal(self, mock_run, _which):
         sample_clients = [
             {"address": "0x1234", "class": "JarvisInputBar", "title": "JARVIS Input Bar"},
@@ -122,7 +122,7 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("should not type in terminal", call_args[0])
 
     @patch("shutil.which", return_value="/usr/bin/wtype")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_type_text_target_window_not_found(self, mock_run, _which):
         mock_run.return_value = (0, json.dumps([]), "")
         res = await system_control.type_text("hello", target_window="nonexistent_window")
@@ -130,7 +130,7 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("target window 'nonexistent_window' not found", res["message"])
 
     @patch("shutil.which", return_value="/usr/bin/wtype")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_press_key_with_target_window(self, mock_run, _which):
         sample_clients = [{"address": "0x1234", "class": "JarvisInputBar", "title": "JARVIS Input Bar"}]
         sample_active = {"address": "0x1234", "class": "JarvisInputBar", "title": "JARVIS Input Bar"}
@@ -152,7 +152,7 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res["status"], "error")
 
     @patch("shutil.which", return_value="/usr/bin/wtype")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_press_key_modifiers_string_and_list(self, mock_run, _which):
         mock_run.return_value = (0, "", "")
         res = await system_control.press_key("Return", modifiers="super+shift")
@@ -187,7 +187,7 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(res["commands"][0]["title"], "Terminal")
 
     @patch("pathlib.Path.exists", return_value=True)
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_execute_desktop_command(self, mock_run, _exists):
         sample_output = "SUPER + RETURN                      → Terminal\texec\tomarchy-launch-terminal\n"
         proc_mock = AsyncMock()
@@ -201,7 +201,7 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
             mock_run.assert_awaited_once()
 
     @patch("shutil.which", return_value="/usr/bin/hyprctl")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_execute_desktop_voice_window_commands(self, mock_run, _which):
         mock_run.return_value = (0, "ok", "")
         # Test tile left
@@ -213,19 +213,19 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
         # Supported aliases share the exact-target verifier and preserve failure.
         for status in ("success", "error", "unverified"):
             result = {"status": status, "verified": status == "success", "action": "fullscreen"}
-            with patch("system_control.manage_window", new=AsyncMock(return_value=result)) as manage:
+            with patch("skills.system_control.manage_window", new=AsyncMock(return_value=result)) as manage:
                 res2 = await system_control.execute_desktop_command("fullscreen")
             self.assertEqual(res2, {**result, "command": "fullscreen"})
             manage.assert_awaited_once_with("fullscreen")
 
             result = {"status": status, "verified": status == "success", "target_workspace": 2}
-            with patch("system_control.switch_workspace", new=AsyncMock(return_value=result)) as switch:
+            with patch("skills.system_control.switch_workspace", new=AsyncMock(return_value=result)) as switch:
                 res3 = await system_control.execute_desktop_command("new workspace")
             self.assertEqual(res3, {**result, "command": "new workspace"})
             switch.assert_awaited_once_with("next")
 
     @patch("shutil.which", return_value="/usr/bin/omarchy-shell")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_list_bar_panels(self, mock_run, _which):
         plugins = [
             {"id": "omarchy.audio", "name": "Audio", "enabled": True, "kinds": ["bar-widget"]},
@@ -238,7 +238,7 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res["panels"][0]["id"], "omarchy.audio")
 
     @patch("shutil.which", return_value="/usr/bin/omarchy-shell")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_open_and_close_bar_panel(self, mock_run, _which):
         mock_run.return_value = (0, "ok", "")
         res_open = await system_control.open_bar_panel("omarchy.audio")
@@ -250,9 +250,9 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res_close["status"], "success")
         self.assertEqual(res_close["action"], "hidden")
 
-    @patch("system_control.get_control_panel_script", return_value=None)
+    @patch("skills.system_control.get_control_panel_script", return_value=None)
     @patch("shutil.which", return_value="/usr/bin/wpctl")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_set_volume(self, mock_run, _which, _plugin):
         mock_run.side_effect = [(0, "", ""), (0, "", ""), (0, "Volume: 0.75", "")]
         res = await system_control.set_volume(75)
@@ -262,9 +262,9 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
         mock_run.assert_any_await("/usr/bin/wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "0.75", env=ANY)
         mock_run.assert_any_await("/usr/bin/wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0", env=ANY)
 
-    @patch("system_control.get_control_panel_script", return_value=None)
+    @patch("skills.system_control.get_control_panel_script", return_value=None)
     @patch("shutil.which", return_value="/usr/bin/wpctl")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_control_microphone(self, mock_run, _which, _plugin):
         mock_run.side_effect = [(0, "", ""), (0, "Volume: 0.50 [MUTED]", "")]
         res = await system_control.control_microphone("mute")
@@ -281,9 +281,9 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(res_toggle["verified"])
         mock_run.assert_any_await("/usr/bin/wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "0", env=ANY)
 
-    @patch("system_control.get_control_panel_script", return_value=None)
+    @patch("skills.system_control.get_control_panel_script", return_value=None)
     @patch("shutil.which", return_value="/usr/bin/brightnessctl")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_set_brightness(self, mock_run, _which, _plugin):
         mock_run.side_effect = [(0, "", ""), (0, "60", ""), (0, "100", "")]
         res = await system_control.set_brightness(60)
@@ -295,7 +295,7 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
         mock_run.assert_any_await("/usr/bin/brightnessctl", "max", env=ANY)
 
     @patch("shutil.which", return_value="/usr/bin/hyprctl")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_move_window_to_workspace(self, mock_run, _which):
         window = {"address": "0x123", "pid": 42, "workspace": {"id": 1}}
         mock_run.side_effect = [(0, json.dumps(window), ""), (0, "", ""),
@@ -319,8 +319,8 @@ class ControlPanelPluginUnitTests(unittest.IsolatedAsyncioTestCase):
         which.start()
         self.addCleanup(which.stop)
 
-    @patch("system_control.get_control_panel_script")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control.get_control_panel_script")
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_plugin_volume_exact_and_relative(self, mock_run, mock_script):
         mock_script.return_value = "/mock/plugins/scripts/system-control.sh"
         mock_run.side_effect = [(0, "", ""), (0, "", ""), (0, "Volume: 0.80", "")]
@@ -349,8 +349,8 @@ class ControlPanelPluginUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(res_mute["verified"])
         mock_run.assert_any_await("/mock/plugins/scripts/system-control.sh", "audio-set-mute", "1", env=ANY)
 
-    @patch("system_control.get_control_panel_script")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control.get_control_panel_script")
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_plugin_microphone(self, mock_run, mock_script):
         mock_script.return_value = "/mock/plugins/scripts/system-control.sh"
         mock_run.side_effect = [(0, "", ""), (0, "Volume: 0.50 [MUTED]", "")]
@@ -368,8 +368,8 @@ class ControlPanelPluginUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res_vol["input_volume_percent"], 70)
         mock_run.assert_any_await("/mock/plugins/scripts/system-control.sh", "audio-set-input-volume", "70", env=ANY)
 
-    @patch("system_control.get_control_panel_script")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control.get_control_panel_script")
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_plugin_brightness(self, mock_run, mock_script):
         mock_script.return_value = "/mock/plugins/scripts/display-control.sh"
         mock_run.side_effect = [(0, "", ""), (0, "70", ""), (0, "100", "")]
@@ -390,8 +390,8 @@ class ControlPanelPluginUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(res_lower["verified"])
         mock_run.assert_any_await("/mock/plugins/scripts/display-control.sh", "set-brightness", "25", env=ANY)
 
-    @patch("system_control.get_control_panel_script")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control.get_control_panel_script")
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_plugin_night_light(self, mock_run, mock_script):
         mock_script.return_value = "/mock/plugins/scripts/display-control.sh"
         mock_run.return_value = (0, "4000", "")
@@ -409,8 +409,8 @@ class ControlPanelPluginUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(res_temp["verified"])
         mock_run.assert_any_await("/mock/plugins/scripts/display-control.sh", "set-nightlight-temp", "3500", env=ANY)
 
-    @patch("system_control.get_control_panel_script")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control.get_control_panel_script")
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_plugin_wifi(self, mock_run, mock_script):
         mock_script.return_value = "/mock/plugins/scripts/network-control.sh"
         mock_run.return_value = (0, "enabled", "")
@@ -429,8 +429,8 @@ class ControlPanelPluginUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res_conn["requested_ssid"], "Office_5G")
         mock_run.assert_awaited_once_with("/mock/plugins/scripts/network-control.sh", "wifi-connect", "Office_5G", "secretpassword", env=ANY)
 
-    @patch("system_control.get_control_panel_script")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control.get_control_panel_script")
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_plugin_bluetooth(self, mock_run, mock_script):
         mock_script.return_value = "/mock/plugins/scripts/bluetooth-control.sh"
         mock_run.return_value = (0, "Controller AA:BB:CC:DD:EE:00\n\tPowered: yes", "")
@@ -450,8 +450,8 @@ class ControlPanelPluginUnitTests(unittest.IsolatedAsyncioTestCase):
         mock_run.assert_any_await("/usr/bin/bluetoothctl", "connect", "AA:BB:CC:DD:EE:FF", env=ANY)
         mock_run.assert_any_await("/usr/bin/bluetoothctl", "info", "AA:BB:CC:DD:EE:FF", env=ANY)
 
-    @patch("system_control.get_control_panel_script")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control.get_control_panel_script")
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_plugin_power(self, mock_run, mock_script):
         mock_script.return_value = "/mock/plugins/scripts/power-control.sh"
         mock_run.side_effect = [(0, "", ""), (0, "performance", "")]
@@ -478,8 +478,8 @@ class ControlPanelPluginUnitTests(unittest.IsolatedAsyncioTestCase):
         mock_run.assert_any_await("/usr/bin/omarchy-toggle-idle", "stay-awake", env=ANY)
         self.assertEqual(mock_run.await_count, 3)
 
-    @patch("system_control.get_control_panel_script")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control.get_control_panel_script")
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_plugin_notifications(self, mock_run, mock_script):
         mock_script.return_value = "/mock/plugins/scripts/notifications-control.sh"
         mock_run.side_effect = [(0, "off", ""), (0, "", ""), (0, "on", "")]
@@ -490,8 +490,8 @@ class ControlPanelPluginUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(res["verified"])
         mock_run.assert_any_await("/mock/plugins/scripts/notifications-control.sh", "set-dnd", "true", env=ANY)
 
-    @patch("system_control.get_control_panel_script")
-    @patch("system_control._run_command", new_callable=AsyncMock)
+    @patch("skills.system_control.get_control_panel_script")
+    @patch("skills.system_control._run_command", new_callable=AsyncMock)
     async def test_plugin_theme(self, mock_run, mock_script):
         mock_script.return_value = "/mock/plugins/scripts/system-control.sh"
         mock_run.return_value = (0, "Nord\nTokyo Night", "")

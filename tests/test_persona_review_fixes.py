@@ -73,33 +73,28 @@ def test_reprepare_replaces_an_existing_reasoning_prompt(tmp_path, monkeypatch):
     runtime = home / '.local/share/jarvis-runtime'
     parent = runtime / 'releases/base'
     source = tmp_path / 'source'
-    for relative in ('voice_layer/persona.py', 'voice_layer/daemon.py', 'core/harness_config.py',
-                     'orchestration/model_routes.py', 'orchestration/tool_tiers.py',
-                     'jarvis_control/skills.py', 'orchestration/model_notices.py',
-                     'orchestration/release_manager.py', 'jarvis_control/nlu.py',
+    for relative in ('voice/persona.py', 'voice/daemon.py', 'kernel/harness_config.py',
+                     'harness/model_routes.py', 'harness/tool_tiers.py',
+                     'control/skills.py', 'harness/model_notices.py',
+                     'harness/release_manager.py', 'control/nlu.py',
                      'skill_manifests/standby.json'):
         src = source / relative
         src.parent.mkdir(parents=True, exist_ok=True)
         real_source = repo / relative
-        if not real_source.exists():
-            for old_p, new_p in [('voice_layer/', 'voice/'), ('core/', 'kernel/'), ('orchestration/', 'harness/'), ('jarvis_control/', 'control/')]:
-                if relative.startswith(old_p) and (repo / (new_p + relative[len(old_p):])).exists():
-                    real_source = repo / (new_p + relative[len(old_p):])
-                    break
         shutil.copyfile(real_source, src)
         installed = parent / relative
         installed.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(real_source, installed)
     (parent / 'release.json').write_text('{}')
     (runtime / 'current').symlink_to(parent)
-    prompt = source / 'orchestration/model_routes.py'
+    prompt = source / 'harness/model_routes.py'
     prompt.write_text(prompt.read_text().replace('analysis worker for JARVIS OS', 'UPDATED analysis worker for JARVIS OS'))
-    daemon = parent / 'voice_layer/daemon.py'
+    daemon = parent / 'voice/daemon.py'
     body = daemon.read_text()
     original = deploy.function_text(body, 'send_wake_confirmation', 'LiveVoice')
     body = body.replace(original, "    async def send_wake_confirmation(self, session):\n        raise RuntimeError('legacy wake behavior')\n")
     daemon.write_text(body + '\nKEEP_INSTALLED_MARKER = True\n')
-    harness = parent / 'core/harness_config.py'
+    harness = parent / 'kernel/harness_config.py'
     body = harness.read_text().replace("            'JARVIS is never permitted",
         "            'Interpret a bare “mute”, legacy standby override. '\n            'JARVIS is never permitted")
     body = body.replace("            'For switching between production mode",
@@ -109,14 +104,14 @@ def test_reprepare_replaces_an_existing_reasoning_prompt(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, 'home', lambda: home)
     monkeypatch.setattr(deploy.subprocess, 'run', Mock())
     candidate, _ = deploy.prepare(tmp_path)
-    body = (candidate / 'orchestration/model_routes.py').read_text()
+    body = (candidate / 'harness/model_routes.py').read_text()
     assert 'UPDATED analysis worker for JARVIS OS' in body
     assert body.count('REASONING_INSTRUCTION =') == 1
-    daemon_body = (candidate / 'voice_layer/daemon.py').read_text()
+    daemon_body = (candidate / 'voice/daemon.py').read_text()
     assert deploy.function_text(daemon_body, 'send_wake_confirmation', 'LiveVoice') == deploy.function_text(
-        (source / 'voice_layer/daemon.py').read_text(), 'send_wake_confirmation', 'LiveVoice')
+        (source / 'voice/daemon.py').read_text(), 'send_wake_confirmation', 'LiveVoice')
     assert 'KEEP_INSTALLED_MARKER = True' in daemon_body
-    harness_body = (candidate / 'core/harness_config.py').read_text()
+    harness_body = (candidate / 'kernel/harness_config.py').read_text()
     assert 'legacy standby override' not in harness_body
     assert 'conversational silence legacy override' not in harness_body
     assert 'JARVIS is never permitted' in harness_body

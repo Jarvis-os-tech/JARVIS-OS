@@ -102,8 +102,8 @@ jobs:
 
       - name: Ruff lint
         run: |
-          ruff check . --exclude=.venv,deadcodes,__pycache__,.git
+          ruff check . --exclude=.venv,__pycache__,.git
 
       - name: MyPy type check (control, skills, memory, kernel, voice)
         run: |
-          mypy control/ skills/ memory/ kernel/ voice/ --ignore-missing-imports --exclude=.venv,deadcodes
+          mypy control/ skills/ memory/ kernel/ voice/ --ignore-missing-imports --exclude=.venv

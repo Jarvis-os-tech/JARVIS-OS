@@ -308,7 +308,7 @@ class Companion:
             self.reason = "inspecting"
             stage = "provider"
             prepared_ms = round((time.monotonic() - began) * 1000, 1)
-            pkg = __package__ or "jarvis_control"
+            pkg = __package__ or "control"
             self.inference = await asyncio.create_subprocess_exec(sys.executable, "-m", f"{pkg}.vision_provider",
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
             if epoch != self.epoch or not self.camera.active:

@@ -20,7 +20,7 @@ if [[ ! -s "$settings/env" ]]; then
     export JARVIS_SETUP_TEMP=$(mktemp "$settings/.key.XXXXXX")
     trap 'rm -f -- "$JARVIS_SETUP_TEMP"' EXIT
 speak key
-    qs -p "$base/ui/KeySetup.qml"
+    qs -p "$base/KeySetup.qml"
     test -s "$JARVIS_SETUP_TEMP" || exit 1
     mv -- "$JARVIS_SETUP_TEMP" "$settings/env"
     trap - EXIT
@@ -38,4 +38,4 @@ fi
 cd "$base/runtime"
 export GOOGLE_GENAI_API_VERSION=v1beta
 export PYTHONPATH="$PWD:$base/site" PYTHONDONTWRITEBYTECODE=1
-exec "$base/python/bin/python3.13" -m voice_layer run
+exec "$base/python/bin/python3" -m voice run

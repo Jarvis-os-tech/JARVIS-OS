@@ -308,6 +308,11 @@ class TaskManager:
             # nim provider disabled; no model
             # Resolve the executable while the voice daemon still has its configured PATH.
             settings["codex_executable"] = shutil.which("codex")
+            identity = uuid.uuid4().hex
+            task_root = self.store.root / identity
+            task_root.mkdir(mode=0o700)
+            workspace = task_root / "workspace"
+            workspace.mkdir(mode=0o700)
             task = {"id": identity, "request_key": request_key, "fingerprint": fingerprint,
                     "spec": spec, "workspace": str(workspace), "settings": settings,
                     "status": "queued", "summary": "Worker queued", "attempt": 1,

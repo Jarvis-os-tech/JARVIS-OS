@@ -51,3 +51,32 @@ async def test_mobile_release_download_requires_pairing_and_serves_exact_file(tm
         assert (await request('/v1/mobile-release/apk', 'x' * 64))[0] == 404
     finally:
         server.close();await server.wait_closed()
+
+
+def test_mobile_wireless_saves_private_link_via_mobile_phone_control(tmp_path, monkeypatch):
+    import sys
+    import subprocess
+    from scripts import mobile_wireless
+
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'xdg_cfg'))
+    calls = []
+
+    def fake_run(cmd, check=True, capture_output=True, text=True):
+        calls.append(cmd)
+        if 'connect' in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout='connected to 192.168.1.50:5555\n', stderr='')
+        if 'ro.product.model' in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout='Pixel 9\n', stderr='')
+        if 'ro.serialno' in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout='SER12345\n', stderr='')
+        return subprocess.CompletedProcess(cmd, 0, stdout='', stderr='')
+
+    monkeypatch.setattr(mobile_wireless.subprocess, 'run', fake_run)
+    monkeypatch.setattr(sys, 'argv', ['mobile_wireless.py', '--address', '192.168.1.50'])
+    mobile_wireless.main()
+
+    link_file = tmp_path / 'xdg_cfg' / 'jarvis' / 'phone_link.json'
+    assert link_file.is_file()
+    saved = json.loads(link_file.read_text())
+    assert saved == {'target': '192.168.1.50:5555', 'serial': 'SER12345', 'model': 'Pixel 9'}
+    assert any(cmd[:2] == ['adb', 'connect'] for cmd in calls)

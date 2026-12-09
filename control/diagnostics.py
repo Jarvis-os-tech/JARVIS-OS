@@ -596,9 +596,11 @@ def check_and_fix_state_directories(project_root: Path, fix: bool = True) -> Tup
         Path(f"/run/user/{uid}/jarvis-api-agent"),
         Path(f"/run/user/{uid}/jarvis_screen"),
         Path(f"/run/user/{uid}/jarvis_webcam"),
+        project_root / "memory",
+    ]
+    legacy_dirs = [
         project_root / ".jarvis-learning",
         project_root / ".jarvis-orchestration",
-        project_root / "memory",
     ]
 
     for d in dirs:
@@ -616,6 +618,19 @@ def check_and_fix_state_directories(project_root: Path, fix: bool = True) -> Tup
                     if fix:
                         os.chmod(d, 0o700)
                         repairs.append(f"Secured directory permissions (0700): {d}")
+        except Exception as e:
+            continue
+
+    for d in legacy_dirs:
+        try:
+            if not d.exists():
+                continue
+            mode = d.stat().st_mode & 0o777
+            if mode & 0o077 != 0:
+                issues.append({"type": "state_dir_insecure", "detail": f"Directory {d} permissions {oct(mode)} too open"})
+                if fix:
+                    os.chmod(d, 0o700)
+                    repairs.append(f"Secured directory permissions (0700): {d}")
         except Exception as e:
             continue
 

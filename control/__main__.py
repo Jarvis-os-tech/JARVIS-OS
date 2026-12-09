@@ -207,6 +207,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         except (GuiControlError, ValueError, RuntimeError, OSError, TimeoutError) as error:
             print(f'Browser: {error}', file=sys.stderr)
+            return 1
     elif args.command == 'framework':
         from .framework_bridge import FrameworkBridge
         import asyncio

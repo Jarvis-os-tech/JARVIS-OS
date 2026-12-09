@@ -1,2 +1,2 @@
-import "jarvis_shell"
+import "shell"
 HudPreview { standaloneMode: true }

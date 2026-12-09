@@ -15,6 +15,7 @@ import sys
 import importlib
 import importlib.abc
 import importlib.machinery
+import importlib.util
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -32,63 +33,84 @@ ALIASES = {
     "proactive": "kernel.proactive",
 }
 
-class DummyLoader(importlib.abc.Loader):
-    def __init__(self, target_mod):
-        self.target_mod = target_mod
+
+class AliasLoader(importlib.abc.Loader):
+    def __init__(self, fullname, target_fullname):
+        self.fullname = fullname
+        self.target_fullname = target_fullname
 
     def create_module(self, spec):
-        return self.target_mod
+        # Return None so _init_module_attrs mutates a throwaway module,
+        # preserving target_mod.__spec__ (canonical name & real loader).
+        return None
 
     def exec_module(self, module):
-        pass
-
-class UniversalAliasFinder(importlib.abc.MetaPathFinder):
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname in sys.modules:
-            mod = sys.modules[fullname]
-            loader = DummyLoader(mod)
-            spec = importlib.machinery.ModuleSpec(fullname, loader, origin=getattr(mod, "__file__", None))
-            if hasattr(mod, "__path__"):
-                spec.submodule_search_locations = list(mod.__path__)
-            return spec
-
-        parts = fullname.split(".")
-        root_pkg = parts[0]
-
-        # If root_pkg exists directly as a real package on disk, do not intercept
-        root_dir = ROOT / root_pkg
-        if (root_dir / "__init__.py").exists():
-            return None
-
-        # Check if root_pkg is an alias
-        if root_pkg not in ALIASES:
-            return None
-
-        # Ensure parent packages are loaded first in hierarchical order
-        for i in range(1, len(parts)):
-            parent_alias = ".".join(parts[:i])
-            if parent_alias not in sys.modules:
-                importlib.import_module(parent_alias)
-
-        target_root = ALIASES[root_pkg]
-        target_fullname = ".".join([target_root] + parts[1:])
-
-        if target_fullname in sys.modules:
-            mod = sys.modules[target_fullname]
-        else:
-            mod = importlib.import_module(target_fullname)
-
-        sys.modules[fullname] = mod
+        mod = importlib.import_module(self.target_fullname)
+        sys.modules[self.fullname] = mod
+        parts = self.fullname.split(".")
         if len(parts) > 1:
             parent_name = ".".join(parts[:-1])
             if parent_name in sys.modules:
                 setattr(sys.modules[parent_name], parts[-1], mod)
 
-        loader = DummyLoader(mod)
-        spec = importlib.machinery.ModuleSpec(fullname, loader, origin=getattr(mod, "__file__", None))
-        if hasattr(mod, "__path__"):
-            spec.submodule_search_locations = list(mod.__path__)
+
+class UniversalAliasFinder(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        parts = fullname.split(".")
+        root_pkg = parts[0]
+
+        # Only intercept known legacy alias roots; never intercept canonical
+        # modules (including during importlib.reload()).
+        if root_pkg not in ALIASES:
+            return None
+
+        root_dir = ROOT / root_pkg
+        if (root_dir / "__init__.py").exists() or (ROOT / f"{root_pkg}.py").exists():
+            return None
+
+        # If a real non-alias package with this name is already loaded or
+        # exists on sys.path, do not shadow it.
+        if root_pkg in sys.modules and getattr(sys.modules[root_pkg], "__name__", None) == root_pkg:
+            return None
+        if len(parts) == 1:
+            real_spec = importlib.machinery.PathFinder.find_spec(root_pkg, path)
+            if real_spec is not None and real_spec.has_location:
+                return None
+
+        target_root = ALIASES[root_pkg]
+        target_fullname = ".".join([target_root] + parts[1:])
+
+        if target_fullname in sys.modules:
+            target_mod = sys.modules[target_fullname]
+            target_spec = getattr(target_mod, "__spec__", None)
+            if target_spec is None:
+                is_pkg = hasattr(target_mod, "__path__")
+                spec = importlib.machinery.ModuleSpec(
+                    fullname,
+                    AliasLoader(fullname, target_fullname),
+                    origin=getattr(target_mod, "__file__", None),
+                    is_package=is_pkg,
+                )
+                if is_pkg:
+                    spec.submodule_search_locations = list(target_mod.__path__)
+                return spec
+        else:
+            target_spec = importlib.util.find_spec(target_fullname)
+
+        if target_spec is None:
+            return None
+
+        is_pkg = target_spec.submodule_search_locations is not None
+        spec = importlib.machinery.ModuleSpec(
+            fullname,
+            AliasLoader(fullname, target_fullname),
+            origin=getattr(target_spec, "origin", None),
+            is_package=is_pkg,
+        )
+        if is_pkg:
+            spec.submodule_search_locations = list(target_spec.submodule_search_locations)
         return spec
+
 
 if not any(isinstance(finder, UniversalAliasFinder) for finder in sys.meta_path):
     sys.meta_path.insert(0, UniversalAliasFinder())

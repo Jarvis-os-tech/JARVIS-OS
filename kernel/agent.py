@@ -2010,6 +2010,10 @@ async def run(args, key, *, config=None, semantic_api_keys=None):
         failures = 0
         resume_recovery = ResumeRecovery()
         await voice.preload_memory_context()
+        # Enable continuous proactive mode (not just on-demand polling)
+        if voice.skills is not None and hasattr(voice.skills, 'proactive_service_requested'):
+            voice.skills.proactive_continuous_requested = True
+            voice.skills.proactive_service_requested.set()
         voice.start_observers()
         live_models = tuple(dict.fromkeys((config.agent.model,
                             'gemini-3.8-live', 'gemini-3.1-flash-live-preview')))

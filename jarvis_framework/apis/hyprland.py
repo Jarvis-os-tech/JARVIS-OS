@@ -6,8 +6,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shlex
 import socket
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -19,16 +20,41 @@ SOCKET_DIR = Path("/run/user") / str(os.getuid()) / "hypr" if os.getuid() else P
 class HyprMonitor:
     id: int
     name: str
-    description: str
-    width: int
-    height: int
-    refresh_rate: float
-    x: int
-    y: int
-    active_workspace: dict
-    reserved: list[int]
-    scale: float
-    transform: int
+    description: str = ""
+    width: int = 0
+    height: int = 0
+    refresh_rate: float = 60.0
+    x: int = 0
+    y: int = 0
+    active_workspace: dict = field(default_factory=dict)
+    reserved: list[int] = field(default_factory=lambda: [0, 0, 0, 0])
+    scale: float = 1.0
+    transform: int = 0
+
+    @classmethod
+    def from_hyprctl(cls, data: dict) -> "HyprMonitor":
+        """Create HyprMonitor from hyprctl JSON (camelCase or snake_case keys)."""
+        mapping = {
+            "id": "id",
+            "name": "name",
+            "description": "description",
+            "width": "width",
+            "height": "height",
+            "refreshRate": "refresh_rate",
+            "refresh_rate": "refresh_rate",
+            "x": "x",
+            "y": "y",
+            "activeWorkspace": "active_workspace",
+            "active_workspace": "active_workspace",
+            "reserved": "reserved",
+            "scale": "scale",
+            "transform": "transform",
+        }
+        kwargs = {}
+        for json_key, field_name in mapping.items():
+            if json_key in data:
+                kwargs[field_name] = data[json_key]
+        return cls(**kwargs)
 
 
 @dataclass
@@ -195,10 +221,15 @@ class HyprlandClient:
     async def _send_command(self, command: str) -> str:
         # Use hyprctl as subprocess for reliable JSON output
         # Hyprland socket protocol is unreliable; hyprctl -j is stable
-        # Remove 'j/' prefix if present, use -j flag instead
+        # Remove 'j/' prefix if present, use -j flag for query commands
         raw_cmd = command[2:] if command.startswith("j/") else command
+        parts = shlex.split(raw_cmd)
+        args = ["hyprctl"]
+        if not parts or parts[0] not in ("dispatch", "keyword", "reload"):
+            args.append("-j")
+        args.extend(parts)
         proc = await asyncio.create_subprocess_exec(
-            "hyprctl", "-j", raw_cmd,
+            *args,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE
         )
@@ -213,9 +244,8 @@ class HyprlandClient:
 
     # --- Query commands ---
     async def get_monitors(self) -> list:
-        from . import HyprMonitor
         raw = await self._send_command("j/monitors")
-        return [HyprMonitor(**m) for m in json.loads(raw)]
+        return [HyprMonitor.from_hyprctl(m) for m in json.loads(raw)]
 
     async def get_workspaces(self) -> list:
         raw = await self._send_command("j/workspaces")
@@ -259,9 +289,9 @@ class HyprlandClient:
         full = f"dispatch {command} {args}".strip()
         return await self._send_async_command(full)
 
-    # Window actions via hl.dsp.window
     async def focus_window(self, address: str) -> str:
-        return await self.dispatch("hl.dsp.window.focus", f"({address})")
+        target = address if address.startswith("address:") else f"address:{address}"
+        return await self.dispatch("focuswindow", target)
 
     async def close_window(self, address: str) -> str:
         return await self.dispatch("hl.dsp.window.close", f"({address})")
@@ -276,7 +306,8 @@ class HyprlandClient:
         return await self.dispatch("hl.dsp.window.movetoworkspace", f"({address}, {workspace})")
 
     async def toggle_floating(self, address: str) -> str:
-        return await self.dispatch("hl.dsp.window.floating", f"({address})")
+        target = address if address.startswith("address:") else f"address:{address}"
+        return await self.dispatch("togglefloating", target)
 
     async def toggle_fullscreen(self, address: str) -> str:
         return await self.dispatch("hl.dsp.window.fullscreen", f"({address})")
@@ -287,55 +318,27 @@ class HyprlandClient:
     async def set_opacity(self, address: str, opacity: float) -> str:
         return await self.dispatch("setprop", f"address:{address}, opacity {opacity}")
 
-    # Workspace actions - workspace switching via dispatch doesn't work; use hyprctl directly if needed
+    # Workspace & focus actions via hyprctl dispatch
     async def workspace(self, name: str) -> str:
-        return f"Workspace switching not available via dispatch for {name}"
+        return await self.dispatch("workspace", str(name))
 
     async def workspace_next(self) -> str:
-        return "Workspace next not available via dispatch"
+        return await self.dispatch("workspace", "e+1")
 
     async def workspace_prev(self) -> str:
-        return "Workspace previous not available via dispatch"
+        return await self.dispatch("workspace", "e-1")
 
     async def move_focus(self, direction: str) -> str:
-        return f"Move focus not available via dispatch for {direction}"
+        return await self.dispatch("movefocus", direction)
 
     async def exec(self, command: str) -> str:
         return await self.dispatch("exec", f"({command})")
-
-    async def focus_window(self, address: str) -> str:
-        # Focus not available via hl.dsp.window; focus follows workspace switch
-        return f"Focus not available via dispatch for {address}"
-
-    async def close_window(self, address: str) -> str:
-        return await self.dispatch("hl.dsp.window.close", f"({address})")
-
-    async def move_window(self, address: str, x: int, y: int) -> str:
-        return await self.dispatch("hl.dsp.window.move", f"({address}, {x} {y})")
-
-    async def resize_window(self, address: str, width: int, height: int) -> str:
-        return await self.dispatch("hl.dsp.window.resize", f"({address}, {width} {height})")
-
-    async def move_to_workspace(self, address: str, workspace: str) -> str:
-        return await self.dispatch("hl.dsp.window.movetoworkspace", f"({address}, {workspace})")
-
-    async def toggle_floating(self, address: str) -> str:
-        return f"Floating toggle not available via dispatch for {address}"
-
-    async def toggle_fullscreen(self, address: str) -> str:
-        return await self.dispatch("hl.dsp.window.fullscreen", f"({address})")
-
-    async def pin_window(self, address: str) -> str:
-        return await self.dispatch("hl.dsp.window.pin", f"({address})")
 
     async def exec_silent(self, command: str) -> str:
         return await self.dispatch("exec", f"[silent] {command}")
 
     async def kill_active(self) -> str:
         return await self.dispatch("killactive")
-
-    async def set_opacity(self, address: str, opacity: float) -> str:
-        return await self.dispatch("setprop", f"address:{address}, opacity {opacity}")
 
     # --- Event listening ---
     async def listen_events(self, callback: callable) -> None:

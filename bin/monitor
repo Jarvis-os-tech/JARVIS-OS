@@ -21,8 +21,6 @@ fi
 export PYTHONPATH="${SCRIPT_DIR}:${PYTHONPATH:-}"
 if [[ -f "${SCRIPT_DIR}/scripts/system_monitor.py" ]]; then
     exec "$PYTHON" "${SCRIPT_DIR}/scripts/system_monitor.py" "$@"
-elif [[ -f "${SCRIPT_DIR}/kernel/system_monitor.py" ]]; then
-    exec "$PYTHON" "${SCRIPT_DIR}/kernel/system_monitor.py" "$@"
 else
-    exec "$PYTHON" "${SCRIPT_DIR}/core/system_monitor.py" "$@"
+    exec "$PYTHON" "${SCRIPT_DIR}/kernel/system_monitor.py" "$@"
 fi

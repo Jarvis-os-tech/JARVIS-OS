@@ -438,13 +438,52 @@ def test_t2_f7_widgets_backend_drops_deleted_ui_desktop_entry(repo_root: Path) -
     assert "ui/JarvisDesktop.qml" not in txt
 
 
-def test_t2_f7_prepare_persona_release_canonical_tree(tmp_path: Path) -> None:
-    from scripts.prepare_persona_release import prepare
+def test_t2_f7_prepare_persona_release_canonical_tree(
+    tmp_path: Path, repo_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import scripts.prepare_persona_release as prep
+
+    home = tmp_path / "home"
+    runtime = home / ".local/share/jarvis-runtime"
+    parent = runtime / "releases/base"
+    parent.mkdir(parents=True, exist_ok=True)
+    for rel_dir in (
+        "voice",
+        "kernel",
+        "harness",
+        "control",
+        "skills",
+        "widgets",
+        "memory",
+        "filesystem",
+        "connectors",
+        "department_agents",
+        "youtube_brain",
+        "skill_manifests",
+        "contracts",
+        "config",
+        "learning",
+    ):
+        src_dir = repo_root / rel_dir
+        if src_dir.is_dir():
+            shutil.copytree(
+                src_dir,
+                parent / rel_dir,
+                symlinks=True,
+                ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache", "state", "tests"),
+            )
+    if (repo_root / "sitecustomize.py").is_file():
+        shutil.copyfile(repo_root / "sitecustomize.py", parent / "sitecustomize.py")
+    (parent / "release.json").write_text("{}", encoding="utf-8")
+    (runtime / "current").symlink_to(parent)
+
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(prep, "SOURCE", repo_root)
 
     out = tmp_path / "persona_rel"
-    prepare(out)
-    assert (out / "voice").is_dir()
-    assert not (out / "voice_layer").exists()
+    target, _ = prep.prepare(out)
+    assert (target / "voice").is_dir()
+    assert not (target / "voice_layer").exists()
 
 
 # ---------------------------------------------------------------------------
@@ -605,8 +644,12 @@ def test_t2_f11_removed_stray_root_files_confirmed_absent(repo_root: Path) -> No
 def test_t2_f11_inventory_mentions_zero_host_os_mutations(repo_root: Path) -> None:
     inv = repo_root / "docs/ISSUE_INVENTORY.md"
     assert inv.is_file()
-    txt = inv.read_text(encoding="utf-8")
-    assert "host OS" in txt or "within `/home/gopi/JARVIS-OS`" in txt or "JARVIS-OS" in txt
+    low = inv.read_text(encoding="utf-8").lower()
+    assert (
+        "zero host os" in low
+        or "no host os" in low
+        or ("host os" in low and ("within `/home/gopi/jarvis-os`" in low or "outside `/home/gopi/jarvis-os`" in low))
+    )
 
 
 # ---------------------------------------------------------------------------

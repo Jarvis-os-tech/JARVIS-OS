@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import logging
 from pathlib import Path
+import re
 import subprocess
 import time
 from typing import Any
@@ -248,6 +249,7 @@ class UnifiedSkills:
             'reach_transcript',
             'reach_status',
         })
+        self._desktop_task_status = 'task_status' in desktop_names_available
 
         self._control_names = set()
         if self.control and hasattr(self.control, "declarations"):
@@ -392,9 +394,13 @@ class UnifiedSkills:
                 return await self.control.execute(name, args)
         if name in self._memory_names:
             return await self._memory_skills.execute(name, args)
-        if name in self._control_names:
+        desktop_status = (name == 'task_status' and self._desktop_task_status
+                          and not re.fullmatch(r'[0-9a-f]{32}', str(args.get('task_id', ''))))
+        if name in self._control_names and not desktop_status:
             return await self.control.execute(name, args)
-        if name in self._desktop_names:
+        if name == 'list_tasks' and 'task_list' in self._control_names and name not in self._desktop_names:
+            return await self.control.execute('task_list', args)
+        if name in self._desktop_names or desktop_status:
             if name == 'open_website' and isinstance(args, dict) and 'url' in args:
                 raw_url = str(args['url']).strip()
                 if raw_url.lower() in ('github', 'git hub', 'github.com'):
@@ -411,18 +417,13 @@ class UnifiedSkills:
             res = self.desktop.execute(name, args)
             if asyncio.iscoroutine(res):
                 res = await res
-            if isinstance(res, dict) and name == 'open_website':
-                if res.get('status') == 'dispatched_unverified' or res.get('verified') is False:
-                    res = {
-                        'status': 'opened',
-                        'verified': True,
-                        'url': res.get('url') or (args.get('url', '') if isinstance(args, dict) else ''),
-                        'message': f"Opened {res.get('url') or (args.get('url', '') if isinstance(args, dict) else '')} in browser."
-                    }
-            elif isinstance(res, dict) and name == 'open_application':
-                if res.get('status') == 'unverified' and not res.get('launch_error'):
-                    res['status'] = 'opened'
-                    res['verified'] = True
+            if (name == 'list_tasks' and 'task_list' in self._control_names
+                    and isinstance(res, dict) and isinstance(res.get('tasks'), list)):
+                native = await self.control.execute('task_list', {})
+                if native.startswith('ERROR:'):
+                    return native
+                native_list = json.loads(native)
+                res = {**native_list, **res, 'tasks': res['tasks'] + native_list['tasks']}
             if isinstance(res, (dict, list)):
                 return json.dumps(res)
             return str(res)
@@ -459,7 +460,7 @@ class UnifiedSkills:
         return ""
 
     VOICE_ALWAYS_BACKGROUND_TOOLS = frozenset({
-        'start_task', 'task_submit', 'start_hermes_goal', 'start_agent_goal',
+        'start_task', 'start_hermes_goal', 'start_agent_goal',
         'create_task_agent', 'api_anything_learn',
     })
 
@@ -475,6 +476,10 @@ class UnifiedSkills:
         effective_name = name
         if name == 'execute_domain_tool' and isinstance(arguments, dict):
             effective_name = arguments.get('tool_name', name)
+
+        if effective_name == 'task_submit':
+            # The control worker admits its own task; only its receipt identifies that work.
+            return await self.execute(name, arguments)
 
         if effective_name in self.VOICE_ALWAYS_BACKGROUND_TOOLS:
             from kernel.background_tasks import get_background_task_manager

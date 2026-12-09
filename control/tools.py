@@ -2152,22 +2152,22 @@ class Executor:
         return self._framework_bridge_instance
 
     def _tool_framework_execute(self, tool: str, args: dict):
-        import asyncio
+        from .framework_bridge import _run_coro_sync
         bridge = self._framework_bridge()
-        return asyncio.run(bridge.execute(tool, args, dry_run=self.config.dry_run))
+        return _run_coro_sync(bridge.execute(tool, args, dry_run=self.config.dry_run))
 
     def _tool_framework_list(self):
+        from .framework_bridge import _run_coro_sync
         bridge = self._framework_bridge()
-        import asyncio
-        asyncio.run(bridge.initialize())
+        _run_coro_sync(bridge.initialize())
         tools = bridge.list_tools()
         import json
         return Result(True, json.dumps(tools, indent=2))
 
     def _tool_framework_schema(self, tool: str):
+        from .framework_bridge import _run_coro_sync
         bridge = self._framework_bridge()
-        import asyncio
-        asyncio.run(bridge.initialize())
+        _run_coro_sync(bridge.initialize())
         schema = bridge.get_tool_schema(tool)
         if not schema:
             return Result(False, f"Tool not found: {tool}")

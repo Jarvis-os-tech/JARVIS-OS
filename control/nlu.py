@@ -3,8 +3,7 @@
 Provides phonetic normalization, multilingual (Hindi/Hinglish/Indian English) understanding,
 intent classification, entity extraction, and semantic tool gating for JARVIS.
 """
-from __future__ import annotations
-
+from .command_values import mask_protected
 import enum
 import json
 import logging
@@ -103,7 +102,6 @@ class NLUEngine:
     HINGLISH_CONTROL_PATTERNS = [
         (r'\b(awaaz badhao|volume badhao|sound badhao|awaaz tez karo)\b', 'volume_up'),
         (r'\b(awaaz kam karo|volume kam karo|sound kam karo|dheeme karo)\b', 'volume_down'),
-        (r'\b(chup raho|shant raho|ruko|ruk jao|band karo)\b', 'standby'),
         (r'\b(gaana chalao|song play karo|play karo)\b', 'media_play'),
     ]
 
@@ -113,13 +111,6 @@ class NLUEngine:
         r'\b(start pairing|scan qr|display qr)\b',
     ]
 
-    # Standby triggers
-    STANDBY_TRIGGERS = [
-        r'\b(enter standby|go to standby|standby mode|go to sleep|sleep now|shut up|be quiet|mute yourself)\b',
-        r'\b(stop listening|standby jarvis|jarvis standby)\b',
-        r"\b(?:don't|don’t|do not) (?:speak|talk|respond)(?: again)? until i (?:call|wake|recall|say hey jarvis)\b",
-        r'\b(goodbye|bye jarvis|goodbye jarvis|bye bye|see you later|i have to go|i gotta go|alvida|chalta hoon)\b',
-    ]
 
     # System control triggers
     SYSTEM_CONTROL_TRIGGERS = {
@@ -169,16 +160,16 @@ class NLUEngine:
         Quoted content is data (e.g. text being typed), not a device instruction.
         Negated phone references cannot authorize the Android adapter.
         """
-        text = re.sub(r'"[^"\n]*"|`[^`\n]*`|“[^”\n]*”|(?<!\w)\x27[^\x27\n]*\x27(?!\w)',
-                      ' ', text or '').casefold()
-        text = re.sub(
+        masked = mask_protected(text or '')
+        live = masked.casefold()
+        live = re.sub(
             r"\b(?:not|never|don't|do not|without)\s+"
             r'(?:(?:on|from|using|use|control|touch|the|my|this|a|your|android)\s+)*'
-            r'(?:phone|mobile|smartphone)\b', ' ', text)
+            r'(?:phone|mobile|smartphone)\b', ' ', live)
         targets = set()
-        if re.search(r'\b(phone|mobile|android|smartphone|vivo)\b', text):
+        if re.search(r'\b(phone|mobile|android|smartphone|vivo)\b', live):
             targets.add('phone')
-        if re.search(r'\b(pc|computer|desktop|laptop)\b', text):
+        if re.search(r'\b(pc|computer|desktop|laptop)\b', live):
             targets.add('pc')
         return targets or {'pc'}
 
@@ -190,8 +181,7 @@ class NLUEngine:
                 r'^(?:(?:can|could|would|will) you\s+|'
                 r'(?:kya aap|kya tum|zara|ek baar|bhai|yaar)\s+|'
                 r'(?:please|kindly|first|then|now)\b[\s,:-]*)',
-                '', text, flags=re.IGNORECASE
-            )
+                '', text, flags=re.IGNORECASE)
             if stripped == text:
                 break
             text = stripped
@@ -199,8 +189,7 @@ class NLUEngine:
             r'^(open|launch|close|focus|switch|move|resize|maximize|minimize|set|increase|'
             r'decrease|reduce|raise|lower|turn|mute|unmute|play|pause|resume|stop|start|'
             r'click|tap|scroll|type|press|copy|paste|send|call|dial|pair|connect|disconnect)\b',
-            text, flags=re.IGNORECASE
-        ))
+            text, flags=re.IGNORECASE))
 
     @classmethod
     def normalize_text(cls, text: str) -> str:
@@ -227,7 +216,7 @@ class NLUEngine:
         from .command_values import number_slots, parse_control_command
         result = cls._classify(text)
         command = parse_control_command(text)
-        if command:
+        if command and command[0] == 'system_control':
             result.entities.update(control_arguments=command[1], values=number_slots(text))
         return result
 
@@ -235,31 +224,17 @@ class NLUEngine:
     def _classify(cls, text: str) -> NLUResult:
         """Classify user utterance into semantic intent category with entity extraction."""
         normalized = cls.normalize_text(text)
-        from .command_values import mask_protected
+        from .command_values import mask_protected, standby_request
         lower = mask_protected(normalized).casefold()
 
         # 1. Check Standby Intent
-        for pattern in cls.STANDBY_TRIGGERS:
-            if re.search(pattern, lower):
-                return NLUResult(
-                    raw_text=text,
-                    normalized_text=normalized,
-                    category=IntentCategory.STANDBY,
-                    confidence=0.95,
-                    suggested_action="enter_standby",
-                )
+        if standby_request(text):
+            return NLUResult(raw_text=text, normalized_text=normalized, category=IntentCategory.STANDBY,
+                             confidence=0.95, suggested_action='enter_standby')
 
         # 2. Check Hinglish Control Commands
         for pattern, action in cls.HINGLISH_CONTROL_PATTERNS:
             if re.search(pattern, lower):
-                if action == 'standby':
-                    return NLUResult(
-                        raw_text=text,
-                        normalized_text=normalized,
-                        category=IntentCategory.STANDBY,
-                        confidence=0.90,
-                        suggested_action="enter_standby",
-                    )
                 return NLUResult(
                     raw_text=text,
                     normalized_text=normalized,
@@ -536,6 +511,22 @@ class NLUEngine:
                     'switch_workspace', 'manage_window', 'focus_window', 'omarchy_cli', 'omarchy_help'}
         if targets == {'phone'} and tool_name in pc_tools:
             return False, 'The user explicitly targeted the phone. Use phone_control; do not act on the PC.'
+        if tool_name == 'type_text':
+            raw_text = (arguments.get('text') if isinstance(arguments, dict) else '')
+            if isinstance(raw_text, str) and len(raw_text) <= 256:
+                lower_user = (user_text or '').casefold()
+                # Require an unambiguous literal typing request in the current transcript
+                if not (re.search(r'\btype\b', lower_user) and
+                        (raw_text.casefold() in lower_user or raw_text in (user_text or ''))):
+                    return False, ('Literal typing requires an explicit "type" request in the current turn; '
+                                   'model may not substitute or translate the spoken text.')
+            if not user_text and tool_name != 'phone_pair':
+                return True, ""
+
+        if tool_name == 'enter_standby':
+            from .command_values import standby_request
+            return ((True, '') if standby_request(user_text)
+                    else (False, 'User did not command to enter standby mode.'))
 
         if not user_text and tool_name != 'phone_pair':
             return True, ""
@@ -613,7 +604,7 @@ class NLUEngine:
                 if tool_name == 'github_authorize':
                     return False, (
                         "Do NOT invoke github_authorize. The user asked: "
-                        f"'{user_text}'. All repositories and agent architectures are local on this PC ({Path.home()}/JARVIS OS and ~/.gemini/config/plugins/agency-agents). "
+                        f"'{user_text}'. All repositories and agent architectures are local on this PC ({Path(__file__).resolve().parents[1]} and ~/.gemini/config/plugins/agency-agents). "
                         "Use local inspection tools (such as list_files, search_files, read_file) or discuss the repository directly."
                     )
                 return False, (
@@ -706,12 +697,6 @@ class NLUEngine:
                     f"Do NOT execute tool '{tool_name}'. "
                     f"Please respond directly in spoken words with clear advice or explanation."
                 )
-
-        # Guard 3: Standby gating
-        if tool_name == 'enter_standby' and analysis.category != IntentCategory.STANDBY:
-            lower = lower_user
-            if not any(w in lower for w in ('standby', 'sleep', 'quiet', 'mute', 'chup', 'ruko', 'bye', 'goodbye', 'have to go', 'gotta go', 'alvida')):
-                return False, "User did not command to enter standby mode."
 
         return True, ""
 

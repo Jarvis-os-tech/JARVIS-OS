@@ -15,6 +15,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import time
 
 from connectors.browser import open_url
 from connectors import credentials
@@ -77,6 +78,8 @@ def github_authorize():
     port = _find_free_oauth_port()
     redirect_uri = f'http://localhost:{port}{_CALLBACK_PATH}'
 
+    completed = threading.Event()
+
     class CallbackHandler(BaseHTTPRequestHandler):
         def do_GET(self):
             url = urllib.parse.urlsplit(self.path)
@@ -128,6 +131,7 @@ def github_authorize():
                     b"<html><body style='font-family:sans-serif;text-align:center;padding-top:50px'>"
                     b"<h2>GitHub authorization failed</h2>"
                     b"<p>No token was saved. Return to JARVIS and try again.</p></body></html>")
+            completed.set()
 
         def log_message(self, *args):
             pass
@@ -141,7 +145,6 @@ def github_authorize():
             _auth_server = None
         try:
             server = HTTPServer(('127.0.0.1', port), CallbackHandler)
-            server.timeout = 300
             _auth_server = server
         except OSError:
             return {'success': False, 'error': 'GitHub authorization callback could not start.'}
@@ -149,7 +152,7 @@ def github_authorize():
         def _run_server():
             global _auth_server
             try:
-                server.handle_request()
+                _serve_auth_callbacks(server, completed)
             finally:
                 with _auth_lock:
                     if _auth_server == server:
@@ -169,6 +172,16 @@ def github_authorize():
             'message': 'Opened GitHub authorization in your browser. Approve access to connect your account.',
             'auth_url': auth_url,
             **({} if opened else {'error': 'Could not open a visible browser window.'})}
+
+
+def _serve_auth_callbacks(server, completed, timeout=300):
+    deadline = time.monotonic() + timeout
+    while not completed.is_set():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        server.timeout = min(1, remaining)
+        server.handle_request()
 
 
 def _segment(value, name):

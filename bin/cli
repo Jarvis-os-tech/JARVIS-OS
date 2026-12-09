@@ -223,23 +223,19 @@ case "$cmd" in
     history)
         shift || true
         export PYTHONPATH="${SCRIPT_DIR}:${PYTHONPATH:-}"
-        MEM_MOD="memory"
-        [[ -d "${SCRIPT_DIR}/memory" ]] || MEM_MOD="jarvis_memory"
         if [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
-            exec "${SCRIPT_DIR}/.venv/bin/python" -m "$MEM_MOD" history "$@"
+            exec "${SCRIPT_DIR}/.venv/bin/python" -m memory history "$@"
         else
-            exec python3 -m "$MEM_MOD" history "$@"
+            exec python3 -m memory history "$@"
         fi
         ;;
     memory)
         shift || true
         export PYTHONPATH="${SCRIPT_DIR}:${PYTHONPATH:-}"
-        MEM_MOD="memory"
-        [[ -d "${SCRIPT_DIR}/memory" ]] || MEM_MOD="jarvis_memory"
         if [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
-            exec "${SCRIPT_DIR}/.venv/bin/python" -m "$MEM_MOD" "$@"
+            exec "${SCRIPT_DIR}/.venv/bin/python" -m memory "$@"
         else
-            exec python3 -m "$MEM_MOD" "$@"
+            exec python3 -m memory "$@"
         fi
         ;;
     update)
@@ -346,9 +342,7 @@ case "$cmd" in
             PYTHON="${SCRIPT_DIR}/.venv/bin/python"
         fi
         export PYTHONPATH="${SCRIPT_DIR}:${PYTHONPATH:-}"
-        BRIDGE_MOD="control.bridge"
-        [[ -d "${SCRIPT_DIR}/control/bridge" ]] || BRIDGE_MOD="jarvis_os_bridge"
-        exec "$PYTHON" -m "$BRIDGE_MOD" "$@"
+        exec "$PYTHON" -m control.bridge "$@"
         ;;
     control|task|vision|say|doctor|browser)
         control_cmd="$cmd"

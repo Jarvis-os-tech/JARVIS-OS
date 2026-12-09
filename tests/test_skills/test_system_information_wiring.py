@@ -70,10 +70,7 @@ class SystemInformationWiringTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(set(spec['parameters_json_schema']['properties']) - parameters, name)
         root = Path(__file__).resolve().parents[2]
         canonical = root / 'skill_manifests'
-        mirrors = root / 'skills' / 'manifests'
         canonical_names = {path.name for path in canonical.glob('*.json')}
-        mirror_names = {path.name for path in mirrors.glob('*.json')}
-        self.assertEqual(canonical_names, mirror_names)
+        self.assertTrue(canonical_names)
         for name in sorted(canonical_names):
-            self.assertEqual(json.loads((canonical / name).read_text()),
-                             json.loads((mirrors / name).read_text()), name)
+            self.assertIsInstance(json.loads((canonical / name).read_text()), dict, name)

@@ -62,7 +62,7 @@ max_write_bytes = 5242880                # Maximum bytes per write/append (5 MiB
 
 [memory]
 enabled = true
-path = ""                               # Bridge default: $XDG_STATE_HOME/jarvis-oma/memory
+path = ""                               # Bridge default: $XDG_STATE_HOME/jarvis/memory
 max_facts = 1000                         # Positive integer
 context_max_chars = 6000                 # Positive integer
 record_sessions = true                  # Continuous text memory; never expires automatically
