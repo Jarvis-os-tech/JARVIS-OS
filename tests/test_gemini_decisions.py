@@ -9,9 +9,9 @@ Validates single-pass decision routing:
 """
 import asyncio
 import io
+import wave
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock, patch
-import wave
 
 import pytest
 

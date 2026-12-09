@@ -4,14 +4,14 @@ This journal observes authoritative jobs. Replaying it never executes work.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from contextlib import contextmanager
 import hashlib
 import json
 import os
-from pathlib import Path
 import sqlite3
 import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
 
 from jsonschema import Draft202012Validator
 

@@ -183,7 +183,7 @@ class MemoryDepartment:
         with self._vault_lock():
             today = date.today()
             folder = self.a5_compactor._get_conversations_folder()
-            cursors = {}
+            cursors: dict[str, int] = {}
             for note in folder.glob("*.md"):
                 if note.is_file() and not note.is_symlink():
                     for key, row_id in SYNC_CURSOR.findall(note.read_text(encoding="utf-8")):

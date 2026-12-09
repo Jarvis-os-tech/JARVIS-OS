@@ -401,7 +401,7 @@ class DayRolloverCompactorAgent(BaseMemoryAgent):
         else:
             full_note_content = summary_text + "\n"
 
-        cursors = {}
+        cursors: dict[str, int] = {}
         for source, row_id in SYNC_CURSOR.findall(source_content):
             cursors[source] = max(int(row_id), cursors.get(source, 0))
         for source, row_id in cursors.items():

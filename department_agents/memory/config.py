@@ -2,8 +2,8 @@
 Manages database paths, Obsidian vault bindings, TTL rules, and thresholds.
 """
 
-from dataclasses import dataclass, field
 import os
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
