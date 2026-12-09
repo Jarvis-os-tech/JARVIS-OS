@@ -1,5 +1,6 @@
 """Conservative recognition of clear operational turns, independent of the model."""
 import re
+
 from .nlu import NLUEngine
 
 META_TOOLS=frozenset({'discover_domain_tools','list_capabilities','get_assistant_status','play_local_filler','parse_command_values'})

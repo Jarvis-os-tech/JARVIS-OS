@@ -1,13 +1,12 @@
 """Allowlisted phone adapter for the existing PC executor, over authorized wireless ADB."""
 from __future__ import annotations
 
-import ipaddress
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
-from pathlib import Path
 import re
 import shlex
 import subprocess
@@ -15,6 +14,7 @@ import tempfile
 import time
 import uuid
 import xml.etree.ElementTree as ET
+from pathlib import Path
 from urllib.parse import urlsplit
 
 LINK_FILE = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config')) / 'jarvis' / 'phone_link.json'

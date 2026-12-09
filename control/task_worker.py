@@ -9,7 +9,6 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import selectors
 import shutil
 import signal
@@ -20,6 +19,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from pathlib import Path
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

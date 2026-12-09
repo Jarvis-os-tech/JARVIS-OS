@@ -1,10 +1,10 @@
 """Open a private phone-pairing QR using the PC's existing credential loader."""
-from pathlib import Path
 import json
 import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 SCHEMA = {
     'name': 'phone_pair',

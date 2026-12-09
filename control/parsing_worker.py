@@ -1,8 +1,8 @@
 """One bounded parsing request per process, outside the real-time audio loop."""
 import contextlib
-from datetime import datetime
 import json
 import sys
+from datetime import datetime
 
 from control.command_values import MAX_TEXT, parse_values
 

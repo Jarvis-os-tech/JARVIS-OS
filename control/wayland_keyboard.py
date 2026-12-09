@@ -8,10 +8,10 @@ It requires only the Wayland and XKB libraries already used by the desktop.
 from __future__ import annotations
 
 import ctypes as c
-from functools import lru_cache
 import sys
 import tempfile
 import time
+from functools import lru_cache
 
 
 class Interface(c.Structure):

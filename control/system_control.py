@@ -9,8 +9,9 @@ from __future__ import annotations
 import json
 import math
 import os
-from pathlib import Path
 import re
+from pathlib import Path
+
 ACTIONS = (
     'volume_get', 'volume_set', 'volume_adjust',
     'mute_get', 'mute_set',

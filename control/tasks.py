@@ -9,7 +9,6 @@ import contextlib
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import sqlite3
@@ -17,6 +16,7 @@ import subprocess
 import sys
 import time
 import uuid
+from pathlib import Path
 
 from . import config as cfg
 from .workspace_files import open_file

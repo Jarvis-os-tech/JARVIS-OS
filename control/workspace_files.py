@@ -1,10 +1,10 @@
 """Descriptor-relative workspace I/O; never follow attacker-swapped symlinks."""
-from contextlib import contextmanager
 import errno
 import os
-from pathlib import PurePosixPath
 import stat
 import uuid
+from contextlib import contextmanager
+from pathlib import PurePosixPath
 
 
 @contextmanager

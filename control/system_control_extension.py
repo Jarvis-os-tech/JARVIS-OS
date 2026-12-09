@@ -16,7 +16,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict
 
 log = logging.getLogger("jarvis.control.extension")
 
@@ -86,7 +86,7 @@ class SystemControlExtensionError(ValueError):
     pass
 
 
-def validate(action: str, target: str = '', password: str = '') -> Optional[str]:
+def validate(action: str, target: str = '', password: str = '') -> str | None:
     """Return an argument error without touching the system."""
     if action not in EXTENSION_ACTIONS:
         return 'Unknown extension action; choose one of: ' + ', '.join(EXTENSION_ACTIONS)
@@ -98,7 +98,7 @@ def validate(action: str, target: str = '', password: str = '') -> Optional[str]
     return None
 
 
-def _run_cmd(cmd: List[str], timeout: float = 10.0) -> Tuple[int, str, str]:
+def _run_cmd(cmd: list[str], timeout: float = 10.0) -> tuple[int, str, str]:
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
         return res.returncode, res.stdout.strip(), res.stderr.strip()

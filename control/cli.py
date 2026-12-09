@@ -6,12 +6,13 @@ import argparse
 import json
 import os
 import shutil
-import textwrap
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
-from . import __version__, capabilities, config as cfg
+from . import __version__, capabilities
+from . import config as cfg
 from .planner import Planner
 from .session import daemon_running, send_control
 from .tools import Executor

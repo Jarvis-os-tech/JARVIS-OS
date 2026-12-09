@@ -5,9 +5,9 @@ Only English is admitted in this pilot; unsupported language is explicit.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import math
 import re
+from datetime import datetime, timezone
 
 from connectors.calendar_time import DEFAULT_ZONE, calendar_datetime, calendar_zone
 

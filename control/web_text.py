@@ -1,10 +1,17 @@
 """Bounded public-page retrieval without browser cookies or clipboard changes."""
-from html.parser import HTMLParser
-import ipaddress
 import http.client
+import ipaddress
 import socket
+from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
-from urllib.request import HTTPHandler, HTTPSHandler, HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from urllib.request import (
+    HTTPHandler,
+    HTTPRedirectHandler,
+    HTTPSHandler,
+    ProxyHandler,
+    Request,
+    build_opener,
+)
 
 MAX_BYTES = 3_000_000
 MAX_TEXT = 16_000
@@ -146,9 +153,9 @@ def fetch_page_text(url, *, timeout=7):
 def bounded_page_text(url, *, timeout=7):
     """Bound DNS as well as HTTP; socket timeouts alone do not bound DNS lookup."""
     import json
-    from pathlib import Path
     import subprocess
     import sys
+    from pathlib import Path
     try:
         result = subprocess.run(
             [sys.executable, '-B', str(Path(__file__).resolve()), url],

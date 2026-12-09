@@ -15,7 +15,7 @@ import socket
 import threading
 from typing import Callable
 
-from .config import SOCKET_PATH, RUNTIME_DIR, dir_is_private
+from .config import RUNTIME_DIR, SOCKET_PATH, dir_is_private
 
 _FILLERS = frozenset({
     "please", "thanks", "thank", "you", "yeah", "yep", "ok", "okay",

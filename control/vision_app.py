@@ -19,9 +19,15 @@ import struct
 import sys
 import time
 
-from .vision import fingerprint, image_filters, secure_runtime, validate_request, validate_settings
 from . import config
 from .trace import Trace
+from .vision import (
+    fingerprint,
+    image_filters,
+    secure_runtime,
+    validate_request,
+    validate_settings,
+)
 
 
 async def terminate(process):

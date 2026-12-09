@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import quote, urlencode, urlsplit
 
 import httpx
+
 from connectors import internet_search as web_search
 
 log = logging.getLogger(__name__)

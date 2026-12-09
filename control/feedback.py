@@ -16,7 +16,7 @@ import subprocess
 import threading
 import time
 
-from .config import Config, LEVEL_FILE, LOG_FILE, STATE_DIR, STATE_FILE, RUNTIME_DIR
+from .config import LEVEL_FILE, LOG_FILE, RUNTIME_DIR, STATE_DIR, STATE_FILE, Config
 from .security import redact_text
 
 ICONS = {

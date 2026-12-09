@@ -1,6 +1,6 @@
 """Compact routing plus on-demand bundled Omarchy topic guides."""
-from pathlib import Path
 import re
+from pathlib import Path
 
 ROUTING = """
 OMARCHY DESKTOP SKILL:

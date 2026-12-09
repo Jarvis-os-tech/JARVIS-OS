@@ -1,9 +1,8 @@
 """Shared result semantics: delivery, admission and completion are distinct."""
 from __future__ import annotations
 
-from dataclasses import dataclass
 import json
-
+from dataclasses import dataclass
 
 PENDING = frozenset({'queued', 'running', 'started', 'submitted', 'accepted',
                      'pending', 'waiting', 'validating', 'cancelling', 'in_progress',

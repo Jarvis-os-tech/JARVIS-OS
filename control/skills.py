@@ -2,18 +2,18 @@
 from __future__ import annotations
 
 import asyncio
-from concurrent.futures import ThreadPoolExecutor
 import json
 import logging
-from pathlib import Path
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 
+from . import to_gemini_tools
 from .config import Config
 from .session import _matches
 from .tools import Executor, tools_for
-from . import to_gemini_tools
 
 log = logging.getLogger(__name__)
 
@@ -163,7 +163,7 @@ class ControlSkills:
         held = approval["description"]
         confirm_words = getattr(self.config, "confirm_words", None)
         cancel_words = getattr(self.config, "cancel_words", None)
-        from .nlu import NLUEngine, ConfirmationDecision
+        from .nlu import ConfirmationDecision, NLUEngine
         decision = NLUEngine.evaluate_confirmation(
             heard_phrase,
             confirm_words=confirm_words,
@@ -292,13 +292,13 @@ class UnifiedSkills:
             })
 
         # Ensure full-range OS control tools are present in declarations
+        from . import to_gemini_tools
         from .tools import (
+            EXECUTE_SYSTEM_COMMAND_SCHEMA,
             MANAGE_PACKAGES_SCHEMA,
             MANAGE_SYSTEM_SERVICE_SCHEMA,
             MODIFY_SYSTEM_CONFIG_SCHEMA,
-            EXECUTE_SYSTEM_COMMAND_SCHEMA,
         )
-        from . import to_gemini_tools
         extra_schemas = [MANAGE_PACKAGES_SCHEMA, MANAGE_SYSTEM_SERVICE_SCHEMA, MODIFY_SYSTEM_CONFIG_SCHEMA, EXECUTE_SYSTEM_COMMAND_SCHEMA]
         extra_gems = to_gemini_tools(extra_schemas)[0]["function_declarations"]
         existing_names = {d["name"] for d in self.declarations}

@@ -10,9 +10,8 @@ import sqlite3
 import time
 from pathlib import Path
 
-from .outcomes import classify_result
 from .execution_policy import tool_timeout
-
+from .outcomes import classify_result
 
 DEVICE_RESPONSE_DEADLINE = 170
 
