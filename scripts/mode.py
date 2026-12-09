@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
 import fcntl
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import time
-from typing import Any
 import uuid
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
 
 
 def get_production_root() -> Path:
@@ -203,7 +203,7 @@ def switch_mode(mode: str, *, restart: bool = True, sync: bool = False) -> dict[
             if restart:
                 try:
                     restart_services()
-                except Exception as recovery_error:
+                except (OSError, subprocess.SubprocessError) as recovery_error:
                     raise RuntimeError(f'Mode switch failed: {error}; recovery restart failed: {recovery_error}') from error
             raise RuntimeError(f'Mode switch failed; original configuration restored: {error}') from error
     return {'status': 'success' if restart else 'configured', 'mode': mode,
@@ -233,7 +233,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.delay:
             time.sleep(max(0, args.delay))
         result = switch_mode(args.mode, restart=not args.no_restart)
-    except Exception as exc:
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f'Error: {exc}', file=sys.stderr)
         return 1
     if args.mode == 'status':

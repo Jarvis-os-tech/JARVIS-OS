@@ -1,6 +1,6 @@
 import importlib.util
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "ci_repair_candidate.py"
 spec = importlib.util.spec_from_file_location("repair_candidate", SCRIPT)

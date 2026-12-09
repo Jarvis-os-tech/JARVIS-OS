@@ -1,6 +1,7 @@
+#!/usr/bin/env python3
 """Derive the QML consumer contract from the canonical JSON Schema."""
-from pathlib import Path
 import json
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -11,4 +12,4 @@ def generated():
 
 
 if __name__ == '__main__':
-    (ROOT / 'ui/jarvis_widgets/TaskEventContract.js').write_text(generated())
+    (ROOT / 'widgets/TaskEventContract.js').write_text(generated())

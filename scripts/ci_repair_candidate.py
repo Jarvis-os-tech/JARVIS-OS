@@ -4,8 +4,8 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
-from pathlib import Path
 import re
+from pathlib import Path
 
 CI_PATH = ".github/workflows/ci.yml"
 

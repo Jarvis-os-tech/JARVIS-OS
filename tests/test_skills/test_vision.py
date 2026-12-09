@@ -1,7 +1,9 @@
 """Offline unit tests for JARVIS Vision & Video Streaming skills."""
 import json
-from pathlib import Path
+import os
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
 
 from skills import DesktopSkills, SkillError
@@ -72,9 +74,9 @@ class VisionSkillsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_capture_camera_frame(self):
         skills = self.make_desktop_skills()
-        sample_path = '/tmp/test_webcam_frame.jpg'
-        Path(sample_path).write_bytes(b'\xff\xd8\xff\xe0test_jpg_data')
-        try:
+        with TemporaryDirectory() as runtime_dir:
+            sample_path = str(Path(runtime_dir) / 'test_webcam_frame.jpg')
+            Path(sample_path).write_bytes(b'\xff\xd8\xff\xe0test_jpg_data')
             mock_out = json.dumps({
                 'status': 'ok',
                 'action': 'capture_frame',
@@ -84,13 +86,11 @@ class VisionSkillsTests(unittest.IsolatedAsyncioTestCase):
             })
             skills._run = AsyncMock(return_value=mock_out)
 
-            res = await skills.execute('capture_camera_frame', {'device': '/dev/video0'})
+            with patch.dict(os.environ, {'XDG_RUNTIME_DIR': runtime_dir}):
+                res = await skills.execute('capture_camera_frame', {'device': '/dev/video0'})
             self.assertEqual(res['status'], 'captured')
             self.assertEqual(res['screenshot_path'], sample_path)
             self.assertEqual(res['method'], 'ffmpeg-mjpeg')
-        finally:
-            if Path(sample_path).exists():
-                Path(sample_path).unlink()
 
     async def test_check_vision_hardware(self):
         skills = self.make_desktop_skills()

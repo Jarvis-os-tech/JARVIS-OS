@@ -1,5 +1,4 @@
 """Tests for native Omarchy desktop and system control skills."""
-import asyncio
 import json
 import unittest
 from unittest.mock import ANY, AsyncMock, patch
@@ -31,7 +30,7 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
     @patch("shutil.which")
     @patch("system_control._run_command", new_callable=AsyncMock)
     async def test_type_text_multi_line_terminal(self, mock_run, mock_which):
-        mock_which.side_effect = lambda cmd: f"/usr/bin/{cmd}"
+        mock_which.side_effect = lambda cmd, *, path=None: f"/usr/bin/{cmd}"
         mock_run.side_effect = [
             (0, json.dumps({"class": "foot"}), ""),
             (0, "", ""),
@@ -315,7 +314,7 @@ class ControlPanelPluginUnitTests(unittest.IsolatedAsyncioTestCase):
 
     def setUp(self):
         # All native observations are mocked. No installed CLI is called by tests.
-        which = patch("shutil.which", side_effect=lambda name: "/usr/bin/" + name)
+        which = patch("shutil.which", side_effect=lambda name, *, path=None: "/usr/bin/" + name)
         which.start()
         self.addCleanup(which.stop)
 

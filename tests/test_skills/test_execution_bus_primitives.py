@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
 import signal
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,12 +9,12 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from skills import DesktopSkills, ground_truth, system_control
+from skills import DesktopSkills, system_control
 
 
 @pytest.mark.asyncio
 async def test_audio_list_devices_filters_monitors_and_reads_streams(monkeypatch):
-    monkeypatch.setattr(system_control.shutil, "which", lambda cmd: f"/usr/bin/{cmd}" if cmd in ("pactl", "wpctl") else None)
+    monkeypatch.setattr(system_control.shutil, "which", lambda cmd, *, path=None: f"/usr/bin/{cmd}" if cmd in ("pactl", "wpctl") else None)
     sinks_json = json.dumps([
         {
             "index": 41,
@@ -91,7 +90,7 @@ async def test_audio_list_devices_filters_monitors_and_reads_streams(monkeypatch
 
 @pytest.mark.asyncio
 async def test_audio_set_device_switches_default_moves_streams_and_verifies(monkeypatch):
-    monkeypatch.setattr(system_control.shutil, "which", lambda cmd: f"/usr/bin/{cmd}" if cmd in ("pactl", "wpctl") else None)
+    monkeypatch.setattr(system_control.shutil, "which", lambda cmd, *, path=None: f"/usr/bin/{cmd}" if cmd in ("pactl", "wpctl") else None)
     state = {"default_sink": "alsa_output.pci.analog"}
     calls = []
 
@@ -140,7 +139,7 @@ async def test_audio_set_device_switches_default_moves_streams_and_verifies(monk
 
 @pytest.mark.asyncio
 async def test_audio_set_device_reports_readback_mismatch(monkeypatch):
-    monkeypatch.setattr(system_control.shutil, "which", lambda cmd: f"/usr/bin/{cmd}" if cmd in ("pactl", "wpctl") else None)
+    monkeypatch.setattr(system_control.shutil, "which", lambda cmd, *, path=None: f"/usr/bin/{cmd}" if cmd in ("pactl", "wpctl") else None)
     sinks = [{"id": 48, "wp_id": 82, "kind": "output", "name": "bluez_output.XM5", "description": "Headphones", "nick": "", "ports": [], "is_default": False}]
     monkeypatch.setattr(system_control, "audio_list_devices", AsyncMock(return_value={"status": "success", "outputs": sinks}))
     monkeypatch.setattr(system_control.asyncio, "sleep", AsyncMock())
@@ -162,7 +161,7 @@ async def test_audio_set_device_reports_readback_mismatch(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_manage_window_directional_monitor_swap_split_resize(monkeypatch):
-    monkeypatch.setattr(system_control.shutil, "which", lambda cmd: "/usr/bin/hyprctl" if cmd == "hyprctl" else None)
+    monkeypatch.setattr(system_control.shutil, "which", lambda cmd, *, path=None: "/usr/bin/hyprctl" if cmd == "hyprctl" else None)
     dispatched_lua = []
     state = {
         "active": {"address": "0x123", "pid": 42, "monitor": 0, "at": [0, 0], "size": [900, 1000], "workspace": {"id": 1}},
@@ -223,7 +222,7 @@ async def test_manage_window_directional_monitor_swap_split_resize(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_control_display_list_scale_extend_mirror_and_rejects_bad_monitor(monkeypatch):
-    monkeypatch.setattr(system_control.shutil, "which", lambda cmd: "/usr/bin/hyprctl" if cmd == "hyprctl" else None)
+    monkeypatch.setattr(system_control.shutil, "which", lambda cmd, *, path=None: "/usr/bin/hyprctl" if cmd == "hyprctl" else None)
     monitors_state = [
         {"id": 0, "name": "eDP-1", "description": "Internal", "width": 1920, "height": 1080, "refreshRate": 60.0, "x": 0, "y": 0, "scale": 1.0, "transform": 0, "focused": True, "disabled": False, "mirrorOf": ""},
         {"id": 1, "name": "DP-1", "description": "External", "width": 2560, "height": 1440, "refreshRate": 144.0, "x": 1920, "y": 0, "scale": 1.0, "transform": 0, "focused": False, "disabled": False, "mirrorOf": ""},
@@ -266,7 +265,7 @@ async def test_control_display_list_scale_extend_mirror_and_rejects_bad_monitor(
 
 @pytest.mark.asyncio
 async def test_cliphist_history_and_paste_item_via_desktop_skills(monkeypatch):
-    monkeypatch.setattr(system_control.shutil, "which", lambda cmd: f"/usr/bin/{cmd}" if cmd in ("cliphist", "wl-copy", "wl-paste", "wtype") else None)
+    monkeypatch.setattr(system_control.shutil, "which", lambda cmd, *, path=None: f"/usr/bin/{cmd}" if cmd in ("cliphist", "wl-copy", "wl-paste", "wtype") else None)
     clipboard_buf = {"data": b""}
     active_win = {"address": "0x222", "pid": 77, "class": "foot"}
 
@@ -306,7 +305,7 @@ async def test_cliphist_history_and_paste_item_via_desktop_skills(monkeypatch):
 async def test_screen_record_start_status_stop(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "runtime"))
     out_file = tmp_path / "capture.mp4"
-    monkeypatch.setattr(system_control.shutil, "which", lambda cmd: f"/usr/bin/{cmd}" if cmd in ("gpu-screen-recorder", "hyprctl") else None)
+    monkeypatch.setattr(system_control.shutil, "which", lambda cmd, *, path=None: f"/usr/bin/{cmd}" if cmd in ("gpu-screen-recorder", "hyprctl") else None)
     monkeypatch.setattr(system_control, "_desktop_observe", AsyncMock(return_value={
         "status": "success",
         "data": [{"name": "DP-1", "focused": True, "disabled": False}],
@@ -323,7 +322,7 @@ async def test_screen_record_start_status_stop(tmp_path: Path, monkeypatch):
         if sig == signal.SIGINT:
             out_file.write_bytes(b"\x00\x00\x00\x20ftypmp42")
             alive["running"] = False
-            return None
+            return
         if sig == 0 and not alive["running"]:
             raise ProcessLookupError()
 
@@ -350,7 +349,7 @@ async def test_type_text_electron_paste_and_tmux_effect_observed(monkeypatch):
     monkeypatch.setattr(
         system_control.shutil,
         "which",
-        lambda cmd: f"/usr/bin/{cmd}" if cmd in ("wtype", "wl-copy", "wl-paste", "tmux", "hyprctl") else None,
+        lambda cmd, *, path=None: f"/usr/bin/{cmd}" if cmd in ("wtype", "wl-copy", "wl-paste", "tmux", "hyprctl") else None,
     )
     electron_win = {"address": "0x999", "pid": 88, "class": "antigravity", "title": "Editor", "xwayland": False}
     monkeypatch.setattr(system_control, "_query_active_window", AsyncMock(return_value=electron_win))

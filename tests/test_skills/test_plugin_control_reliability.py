@@ -12,7 +12,7 @@ from skills import system_control as controls
 @pytest.fixture
 def runtime(monkeypatch):
     monkeypatch.setattr(controls, "get_control_panel_script", lambda name: "/plugin/" + name)
-    monkeypatch.setattr(controls.shutil, "which", lambda name: "/bin/" + name)
+    monkeypatch.setattr(controls.shutil, "which", lambda name, *, path=None: "/bin/" + name)
     runner = AsyncMock()
     monkeypatch.setattr(controls, "_run_command", runner)
     return runner

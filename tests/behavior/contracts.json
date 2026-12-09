@@ -15,7 +15,7 @@
       "tests": [
         "tests/behavior/test_multimodal_contracts.py::test_attachment_bytes_and_metadata_reach_session",
         "tests/behavior/test_multimodal_contracts.py::test_input_submission_requires_token_and_preserves_bytes",
-        "tests/test_daemon.py::test_send_inputs_formats_code_and_image_attachments"
+        "tests/behavior/test_voice_contracts.py::test_send_inputs_formats_code_and_image_attachments"
       ]
     },
     {
@@ -34,7 +34,7 @@
       "expectation": "Cancellation reaches local callbacks, cleans workers and kills and reaps the owned desktop command.",
       "tests": [
         "tests/test_ipc.py::test_local_confirm_and_cancel_await_control_callbacks",
-        "tests/test_daemon.py::test_supervise_cancellation_awaits_workers",
+        "tests/behavior/test_voice_contracts.py::test_supervise_cancellation_awaits_workers",
         "tests/test_ground_truth_contracts.py::test_cancelled_desktop_command_is_killed_and_reaped"
       ]
     },
@@ -45,7 +45,7 @@
         "tests/test_control/test_policy.py::test_destructive_commands_are_denied",
         "tests/test_control/test_policy.py::test_confirm_patterns_trigger_needs_confirmation",
         "tests/test_control/test_policy.py::test_executor_catches_needs_confirmation_into_held_result",
-        "tests/test_daemon.py::test_spoken_confirmation_needs_real_new_turn"
+        "tests/behavior/test_voice_contracts.py::test_spoken_confirmation_needs_real_new_turn"
       ]
     },
     {
@@ -57,7 +57,7 @@
         "tests/test_action_speech_evidence.py::test_verified_result_allows_normal_model_speech_and_new_turn_resets_proof",
         "tests/test_action_speech_evidence.py::test_capability_discovery_is_not_evidence_that_an_action_happened",
         "tests/test_ground_truth_contracts.py::test_authorization_link_does_not_complete_service_connection",
-        "tests/test_daemon.py::test_tool_call_id_deduplicates_control_effect"
+        "tests/behavior/test_voice_contracts.py::test_tool_call_id_deduplicates_control_effect"
       ]
     },
     {
@@ -146,7 +146,7 @@
       "id": "HIE-TURN-1",
       "expectation": "Brief thinking pauses remain in one turn and early interruptions require speech and playback evidence.",
       "tests": [
-        "tests/test_daemon.py::test_default_turn_wait_preserves_thinking_pauses_and_closes_after_1_2s",
+        "tests/behavior/test_voice_contracts.py::test_default_turn_wait_preserves_thinking_pauses_and_closes_after_1_2s",
         "tests/test_hie_startup_interruption.py::test_capture_admits_verified_interruption_100ms_after_first_write",
         "tests/test_hie_startup_interruption.py::test_playback_reference_rejects_startup_echo_without_startup_holdoff"
       ]
