@@ -12,12 +12,17 @@ import shutil
 import sqlite3
 import subprocess
 import time
+from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfoNotFoundError
 
 from memory.config import load_config
 from memory.paths import get_config_dir
 
 from .followups import Followups, QuietHours
+
+if TYPE_CHECKING:
+    from .control import AutonomyState
+    from .followups import Followup
 
 
 def _default_root() -> Path:
@@ -26,8 +31,12 @@ def _default_root() -> Path:
     return Path(config.memory.path or get_config_dir()).expanduser() / "proactive"
 
 
-def _print(value) -> None:
-    print(json.dumps(value, default=lambda obj: asdict(obj) if is_dataclass(obj) else str(obj),
+def _json_default(obj: Followup | AutonomyState) -> dict[str, object] | str:
+    return asdict(obj) if is_dataclass(obj) else str(obj)
+
+
+def _print(value: Followup | AutonomyState | list[Followup] | list[str]) -> None:
+    print(json.dumps(value, default=_json_default,
                      ensure_ascii=False, indent=2), flush=True)
 
 
@@ -85,6 +94,7 @@ def main(argv=None) -> int:
     try:
         store = Followups(args.root or _default_root())
         command = args.command
+        value: Followup | AutonomyState | list[Followup] | list[str]
         if command == "add":
             value = store.add(args.goal, args.due, checkpoint=args.checkpoint,
                               grace_minutes=args.grace_minutes)

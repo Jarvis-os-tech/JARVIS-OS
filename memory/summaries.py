@@ -8,7 +8,7 @@ def render_daily_summary(turns) -> str:
     Categories are lexical cues only. The exporter escapes the returned text
     with its existing plain-text policy before publishing it.
     """
-    buckets = {name: [] for name in (
+    buckets: dict[str, list[str]] = {name: [] for name in (
         'User requests', 'User decisions', 'User preferences', 'Other user statements',
         'Assistant reported outcomes (unverified)', 'Other assistant statements',
         'Explicit follow-up mentions')}

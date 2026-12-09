@@ -113,7 +113,7 @@ class OllamaEmbeddingProvider(EmbeddingProvider):
         self.max_response_bytes = max_response_bytes
         self._opener = opener if opener is not None else build_opener(ProxyHandler({}), _NoRedirect())
         self._state = "unknown"
-        self._last_error = None
+        self._last_error: str | None = None
 
     @property
     def identity(self) -> str:
