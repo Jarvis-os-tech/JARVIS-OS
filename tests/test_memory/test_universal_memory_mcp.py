@@ -1,8 +1,8 @@
 import io
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from memory.knowledge import KnowledgeStore
 from memory.mcp_server import AuditLog, ClientPolicy, MCPMemoryError, UniversalMemoryMCP

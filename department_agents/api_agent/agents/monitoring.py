@@ -1,7 +1,7 @@
 """Monitoring Agent — scheduled checks, change detection, and proactive event delivery."""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from .base import BaseAgent, AgentContext
 from ..tasks.contracts import Task, TaskResult, TaskStatus, PermissionScope, MonitoringEvent
@@ -100,7 +100,7 @@ class MonitoringAgent(BaseAgent):
         job_id: str,
         site: str,
         operation: str,
-        args: Dict[str, Any],
+        args: dict[str, Any],
         change_detection: bool
     ) -> TaskResult:
         """Execute a monitoring check and detect changes."""
@@ -161,7 +161,7 @@ class MonitoringAgent(BaseAgent):
             },
         )
     
-    async def _check_for_changes(self, job_id: str, current_data: Any) -> tuple[bool, Dict[str, Any]]:
+    async def _check_for_changes(self, job_id: str, current_data: Any) -> tuple[bool, dict[str, Any]]:
         """Compare current data with previous snapshot."""
         memory = getattr(self, '_memory', None)
         if not memory:
@@ -187,7 +187,7 @@ class MonitoringAgent(BaseAgent):
         
         return False, {}
     
-    def _calculate_diff(self, old: Any, new: Any) -> Dict[str, Any]:
+    def _calculate_diff(self, old: Any, new: Any) -> dict[str, Any]:
         """Calculate difference between old and new data."""
         if type(old) != type(new):
             return {"type_changed": True, "old_type": type(old).__name__, "new_type": type(new).__name__}

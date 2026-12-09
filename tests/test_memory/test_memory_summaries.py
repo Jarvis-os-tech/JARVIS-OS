@@ -1,11 +1,11 @@
-from datetime import datetime, timezone
-from contextlib import closing
-from pathlib import Path
 import re
 import sqlite3
 import tempfile
-from types import SimpleNamespace
 import unittest
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
 
 from memory.obsidian import FOLDER, plain, publish
 from memory.summaries import render_daily_summary

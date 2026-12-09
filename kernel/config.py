@@ -429,6 +429,7 @@ def _apply_env_overrides(config: Config):
             # Parse using the schema default, even if the file supplied null or
             # a malformed value which this higher-priority override replaces.
             curr = getattr(getattr(defaults, section), attr)
+            val: bool | int | float | str
             if env_key == 'JARVIS_MEMORY_ENABLED':
                 normalized = value.strip().lower()
                 if normalized not in ('true', '1', 'yes', 'false', '0', 'no'):

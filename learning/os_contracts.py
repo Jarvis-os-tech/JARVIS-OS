@@ -1,15 +1,14 @@
 """Phase-one OS contracts: validation only, with no execution or activation path."""
 import argparse
-from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import stat
 import sys
-
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 MAX_INPUT_BYTES = 64 * 1024
 OBSERVATIONS = {
@@ -134,7 +133,7 @@ def parse_incident(raw, *, baseline_sha256, now, allow_healer_metadata=False):
     _hash(baseline_sha256)
     if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
         raise ValueError('Admission clock must be timezone-aware')
-    now = now.astimezone(timezone.utc)
+    now = now.astimezone(UTC)
     value = _json(raw)
     _fields(value, 'schema_version producer source_incident_id observed_at component '
                    'kind state baseline_sha256 evidence')
@@ -316,7 +315,7 @@ def main(argv=None):
         elif args.command == 'check-paths':
             result = check_change_paths(Path(__file__).resolve().parents[1], args.paths)
         else:
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             raw = sys.stdin.buffer.read(MAX_INPUT_BYTES + 1)
             if args.command == 'validate-incident':
                 incident = parse_incident(raw, baseline_sha256=args.baseline, now=now)

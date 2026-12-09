@@ -1,7 +1,7 @@
 """Discovery Agent — discovers websites, APIs, and available operations."""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from .base import BaseAgent, AgentContext
 from ..tasks.contracts import Task, TaskResult, TaskStatus, PermissionScope
@@ -152,7 +152,7 @@ class DiscoveryAgent(BaseAgent):
         # Fallback to search
         return await self._discover(task)
     
-    def _search_registry(self, query: str, permission_scope: PermissionScope) -> List[Dict[str, Any]]:
+    def _search_registry(self, query: str, permission_scope: PermissionScope) -> list[dict[str, Any]]:
         """Search the persistent registry for verified integrations."""
         registry = getattr(self, '_registry', None)
         if not registry or not hasattr(registry, 'search'):
@@ -183,9 +183,9 @@ class DiscoveryAgent(BaseAgent):
     
     def _combine_results(
         self,
-        api_results: List[Dict[str, Any]],
-        registry_results: List[Dict[str, Any]]
-    ) -> List[Dict[str, Any]]:
+        api_results: list[dict[str, Any]],
+        registry_results: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
         """Combine and deduplicate API Anything and registry results."""
         # Key by site/operation
         combined = {}
