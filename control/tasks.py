@@ -303,6 +303,9 @@ class TaskManager:
                 if provider == "nim":
                     raise ValueError("NIM provider not configured")
                 raise ValueError("Provider runtime missing: install Codex CLI")
+            identity = uuid.uuid4().hex
+            workspace = self.store.root / identity / "workspace"
+            workspace.mkdir(parents=True, mode=0o700)
             settings = {k.removeprefix("tasks_"): v for k, v in vars(self.config).items() if k.startswith("tasks_")}
             settings["api_key_env"] = "NVIDIA_NIM_API_KEY" if provider == "nim" else self.config.api_key_env
             # nim provider disabled; no model

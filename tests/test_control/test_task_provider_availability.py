@@ -54,3 +54,29 @@ def test_worker_refuses_placeholder_key_without_model_request(monkeypatch):
 
     with pytest.raises(RuntimeError, match="Worker API key unavailable"):
         worker.responses()
+
+
+def test_ready_submission_creates_private_workspace_once(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-key")
+    monkeypatch.setattr("voice.config.load_env", lambda *_: None)
+    monkeypatch.setattr("control.tasks.shutil.which", lambda name: "/usr/bin/bwrap" if name == "bwrap" else None)
+    starts = []
+
+    class RecordingSupervisor:
+        def start(self, root, task):
+            starts.append((root, task["id"], task["unit"]))
+            assert (root / task["id"] / "workspace").is_dir()
+            assert manager.store.get(task["id"])["workspace"] == task["workspace"]
+
+    manager = TaskManager(Config(tasks_root=str(tmp_path)), supervisor=RecordingSupervisor())
+    goal, criteria, key = "Read a sample", ["Describe the result"], "sample-request"
+    task = manager.submit(goal, criteria, key)
+    workspace = tmp_path / task["id"] / "workspace"
+
+    assert len(task["id"]) == 32 and bytes.fromhex(task["id"]).hex() == task["id"]
+    assert task["workspace"] == str(workspace)
+    assert workspace.stat().st_mode & 0o777 == 0o700
+    assert manager.submit(goal, criteria, key)["id"] == task["id"]
+    with pytest.raises(ValueError, match="request_key already belongs to a different specification"):
+        manager.submit("Read a different sample", criteria, key)
+    assert starts == [(tmp_path, task["id"], f"oma-task-{task['id']}-1.service")]
