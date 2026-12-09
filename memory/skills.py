@@ -6,7 +6,7 @@ import inspect
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, Protocol
 
 from kernel.workers import BoundedWorker, WorkerBusyError
 
@@ -22,10 +22,17 @@ class SkillError(Exception):
     """Raised when a skill or memory tool fails."""
 
 
+class _MemoryConfigSource(Protocol):
+    """The memory settings shared by native and voice configurations."""
+
+    @property
+    def memory(self) -> MemoryConfig: ...
+
+
 class MemorySkills:
     """Memory skill router and worker adapter."""
 
-    def __init__(self, config: Config | None = None, api_key: str | None = None):
+    def __init__(self, config: _MemoryConfigSource | None = None, api_key: str | None = None):
         self.config = config or Config()
         self._memory_config = getattr(self.config, "memory", MemoryConfig())
         self._memory_api_key = api_key

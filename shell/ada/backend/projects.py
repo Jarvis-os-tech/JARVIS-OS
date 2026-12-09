@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from .config import ROOT
@@ -34,7 +34,7 @@ class WorkspaceError(ValueError):
 
 
 def now():
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def identifier(value):
@@ -247,7 +247,7 @@ class ProjectStore:
                         if im.width * im.height > 25_000_000 or im.format not in {'PNG', 'JPEG', 'WEBP'}:
                             raise ValueError()
                         im.verify()
-                except Exception as e:
+                except Exception:
                     raise WorkspaceError('Choose a valid PNG, JPEG or WebP image under 25 megapixels.') from None
             result = self.put(project_id, path, data)
             if suffix in IMAGE_EXTENSIONS:

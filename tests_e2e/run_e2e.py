@@ -5,12 +5,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 import time
-
+from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TESTS_E2E_DIR = Path(__file__).resolve().parent
@@ -106,6 +105,7 @@ def _collect_per_tier_counts() -> dict[str, int]:
             ],
             cwd=REPO_ROOT,
             capture_output=True,
+            check=False,
             text=True,
             timeout=30,
         )
@@ -140,6 +140,7 @@ def main(argv: list[str] | None = None) -> int:
             cwd=REPO_ROOT,
             env=env,
             capture_output=True,
+            check=False,
             text=True,
             timeout=args.timeout,
         )

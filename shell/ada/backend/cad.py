@@ -119,7 +119,7 @@ def source_snapshot(project_id):
     if not plan.get('content', '').strip() or plan.get('truncated'):
         raise WorkspaceError('CAD needs a complete saved plan of at most 60,000 characters.')
     parts_file = next((f['path'] for f in store.files(project_id)
-                       if not f['folder'] and re.fullmatch(r'parts[ _-]+list\.md', f['path'], re.I)), '')
+                       if not f['folder'] and re.fullmatch(r'parts[ _-]+list\.md', f['path'], re.IGNORECASE)), '')
     parts = store.read_file(project_id, parts_file, limit=30000) if parts_file else None
     if parts and parts.get('truncated'):
         raise WorkspaceError('Shorten the parts list to 30,000 characters before generating CAD.')

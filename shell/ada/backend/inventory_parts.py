@@ -60,7 +60,7 @@ def report(project_id):
     with store.lock:
         project=store.project(project_id)
         paths=[f['path'] for f in store.files(project_id) if not f['folder']]
-        path=next((p for p in paths if re.search(r'(?:^|/)parts[ _-]+list\.md$',p,re.I)), '')
+        path=next((p for p in paths if re.search(r'(?:^|/)parts[ _-]+list\.md$',p,re.IGNORECASE)), '')
         document=store.read_file(project_id,path,limit=262144) if path else {'content':'','revision':''}
         plan=find_plan(store,project_id)
         plan_revision=store.file_revision(store.path(project_id,plan)) if plan else ''
