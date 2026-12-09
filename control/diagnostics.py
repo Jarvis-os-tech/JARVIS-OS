@@ -265,8 +265,8 @@ def check_and_fix_audio(fix: bool = True) -> tuple[list[dict[str, Any]], list[st
 
 def check_and_fix_failed_units(fix: bool = True) -> tuple[list[dict[str, Any]], list[str]]:
     """Clear transient failed systemd user units and restart down core services."""
-    issues = []
-    repairs = []
+    issues: list[dict[str, Any]] = []
+    repairs: list[str] = []
 
     if not shutil.which("systemctl"):
         return issues, repairs
@@ -327,8 +327,8 @@ def check_and_fix_failed_units(fix: bool = True) -> tuple[list[dict[str, Any]], 
 
 def check_and_fix_systemd_services(project_root: Path, fix: bool = True) -> tuple[list[dict[str, Any]], list[str]]:
     """Synchronize unit files and ensure core services are enabled for boot startup."""
-    issues = []
-    repairs = []
+    issues: list[dict[str, Any]] = []
+    repairs: list[str] = []
 
     if not shutil.which("systemctl"):
         return issues, repairs

@@ -1,16 +1,15 @@
 """Validated Phase 1 records and read-only task admission; never admin authority."""
 from __future__ import annotations
 
+import json
+import time
+import uuid
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
-import json
-import uuid
 from pathlib import Path
-import time
+from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
-
 
 SCHEMA_VERSION = 1
 _SCHEMA = json.loads(Path(__file__).with_name("phase1-contracts.json").read_text())

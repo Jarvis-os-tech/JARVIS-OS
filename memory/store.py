@@ -48,7 +48,9 @@ def _lock_windows_blocking(
     turns an otherwise valid store operation into a spurious failure.
     """
     if locking_api is None:
-        import msvcrt as locking_api
+        import msvcrt
+
+        locking_api = msvcrt
 
     while True:
         file_obj.seek(0)
@@ -66,7 +68,9 @@ def _lock_windows_blocking(
 
 def _unlock_windows(file_obj: Any, *, locking_api: Any | None = None) -> None:
     if locking_api is None:
-        import msvcrt as locking_api
+        import msvcrt
+
+        locking_api = msvcrt
 
     file_obj.seek(0)
     locking_api.locking(file_obj.fileno(), locking_api.LK_UNLCK, 1)
