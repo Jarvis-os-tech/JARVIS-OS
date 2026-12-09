@@ -3,14 +3,13 @@ Wraps the OpenAI-compatible chat completions endpoint with automatic model fallb
 reasoning token extraction, and retry resilience.
 """
 
-from dataclasses import dataclass, field
-import json
 import logging
 import time
-from typing import Any
+from dataclasses import dataclass, field
+
 import requests
 
-from .config import config, LinkedInConfig
+from .config import LinkedInConfig, config
 
 logger = logging.getLogger("departments.linkedin.nim")
 

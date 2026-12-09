@@ -6,7 +6,6 @@ from connectors import google_workspace
 
 from .agents import AGENT_BY_TOOL, AGENTS
 
-
 CONTROL_TOOLS = frozenset({"google_authorize", "google_connection_status"})
 
 

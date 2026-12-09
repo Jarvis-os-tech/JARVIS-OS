@@ -8,13 +8,13 @@ through the background announcement bus.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
-import json
 import logging
 import time
-from typing import Any, Callable, Coroutine
 import uuid
+from collections.abc import Callable, Coroutine
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
 
 log = logging.getLogger("jarvis.background_tasks")
 
@@ -75,9 +75,9 @@ class BackgroundTask:
             "tool": self.tool,
             "arguments": self.arguments,
             "status": self.status,
-            "created_at": datetime.fromtimestamp(self.created_at, tz=timezone.utc).isoformat(),
-            "started_at": datetime.fromtimestamp(self.started_at, tz=timezone.utc).isoformat() if self.started_at else None,
-            "completed_at": datetime.fromtimestamp(self.completed_at, tz=timezone.utc).isoformat() if self.completed_at else None,
+            "created_at": datetime.fromtimestamp(self.created_at, tz=UTC).isoformat(),
+            "started_at": datetime.fromtimestamp(self.started_at, tz=UTC).isoformat() if self.started_at else None,
+            "completed_at": datetime.fromtimestamp(self.completed_at, tz=UTC).isoformat() if self.completed_at else None,
             "elapsed_seconds": round(self.elapsed_seconds, 2),
             "progress": self.progress,
             "progress_percent": self.progress_percent,

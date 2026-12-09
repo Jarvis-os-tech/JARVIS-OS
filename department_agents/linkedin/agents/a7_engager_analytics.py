@@ -4,7 +4,8 @@ Analyzes post performance metrics and provides data-driven recommendations to re
 
 import json
 from typing import Any
-from .base_agent import BaseLinkedInAgent, AgentResult
+
+from .base_agent import AgentResult, BaseLinkedInAgent
 
 
 class EngagerAnalyticsAgent(BaseLinkedInAgent):
@@ -17,7 +18,7 @@ class EngagerAnalyticsAgent(BaseLinkedInAgent):
         horizon = task_input.get("horizon", "Last 14 days")
 
         benchmarks = self.read_reference("industry-benchmarks.md")
-        taxonomy = self.read_reference("engagement-metrics-taxonomy.md")
+        self.read_reference("engagement-metrics-taxonomy.md")
 
         system_prompt = (
             "You are the LinkedIn Engager Analytics Agent (A7) in JARVIS OS. "

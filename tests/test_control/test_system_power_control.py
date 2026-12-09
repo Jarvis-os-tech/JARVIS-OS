@@ -1,7 +1,7 @@
 import unittest
 
 from control.config import Config
-from control.tools import Executor, NeedsConfirmation, Result
+from control.tools import Executor
 
 
 class SystemPowerControlTests(unittest.TestCase):

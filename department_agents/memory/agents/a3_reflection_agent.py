@@ -3,9 +3,9 @@ The Self-Learning Loop: audits failure traces, synthesizes procedural rules,
 packages replay test harnesses for evolution.py, and updates the user profile.
 """
 
+import json
 from collections import defaultdict
 from datetime import datetime
-import json
 from hashlib import sha256
 from typing import Any
 

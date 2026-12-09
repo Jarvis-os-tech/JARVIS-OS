@@ -1,7 +1,6 @@
 """Orchestration adapters extracted from the registry facade."""
 import logging
 import sqlite3
-from pathlib import Path
 from harness.agent_orchestrator import OrchestrationError
 from harness.evolution import EvolutionManager
 from kernel.workers import WorkerBusyError

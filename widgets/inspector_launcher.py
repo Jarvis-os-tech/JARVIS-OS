@@ -1,7 +1,6 @@
 """Action dispatcher for 3D widget interactions."""
 from __future__ import annotations
 
-import os
 import shutil
 import webbrowser
 from pathlib import Path

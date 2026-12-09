@@ -3,7 +3,7 @@ Coordinates the 12 specialized agents into collaborative pipelines, maintains sh
 and generates structured Review Packages for Jarvis to deliver to the user.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 import json
 import logging
@@ -11,9 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from .config import config, LinkedInConfig
-from .tools import linkedin_tools, LinkedInTools, ToolExecutionResult
+from .tools import linkedin_tools, LinkedInTools
 from .agents import (
-    AGENT_REGISTRY,
     ProfileOptimizerAgent,
     ContentPlannerAgent,
     PostWriterAgent,
@@ -181,7 +180,7 @@ class LinkedInDepartment:
                 data = json.loads(file.read_text(encoding="utf-8"))
                 if data.get("status") == "PENDING_JARVIS_USER_REVIEW":
                     pending.append(data)
-            except Exception as e:
+            except Exception:
                 pass
         return pending
 

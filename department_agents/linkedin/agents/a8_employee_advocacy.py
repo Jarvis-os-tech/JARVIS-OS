@@ -3,7 +3,8 @@ Creates tailored, natural variations of flagship company posts for team members 
 """
 
 from typing import Any
-from .base_agent import BaseLinkedInAgent, AgentResult
+
+from .base_agent import AgentResult, BaseLinkedInAgent
 
 
 class EmployeeAdvocacyAgent(BaseLinkedInAgent):

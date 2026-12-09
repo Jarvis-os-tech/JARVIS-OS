@@ -3,7 +3,6 @@ import urllib.request
 
 from kernel.system_monitor import (
     NetworkProbe,
-    ProbeResult,
     ResourceProbe,
     ServerProbe,
     ServiceProbe,

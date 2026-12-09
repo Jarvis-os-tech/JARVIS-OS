@@ -321,7 +321,7 @@ def serve():
                     future = worker.submit(snapshot, False, {pid: dict(event) for pid, event in commands.items()})
                 try:
                     client, _ = server.accept()
-                except socket.timeout:
+                except TimeoutError:
                     continue
                 with client:
                     client.settimeout(.025)

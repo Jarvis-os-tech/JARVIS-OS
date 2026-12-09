@@ -11,7 +11,6 @@ from scripts.ci_self_heal import (
     FailureParser,
     GitManager,
     HeuristicHealer,
-    run_test_command,
     self_heal_pipeline,
 )
 

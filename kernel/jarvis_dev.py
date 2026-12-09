@@ -4,9 +4,9 @@ from __future__ import annotations
 import ctypes
 import fcntl
 import os
-from pathlib import Path
 import struct
-from typing import Any, Optional
+from pathlib import Path
+from typing import Any
 
 DEV_PATH = Path("/dev/jarvis")
 SYSFS_PATH = Path("/sys/class/misc/jarvis")
@@ -103,7 +103,7 @@ IOC_POLICY_CHECK = _ioc(_IOC_READ | _IOC_WRITE, 22, ctypes.sizeof(JarvisPolicyCh
 IOC_POLICY_RESET = _ioc(_IOC_NONE, 23, 0)
 
 
-def _read_text(path: Path) -> Optional[str]:
+def _read_text(path: Path) -> str | None:
     try:
         return path.read_text(encoding="utf-8").strip()
     except OSError:
@@ -128,7 +128,7 @@ def _fill_bytes(buf: ctypes.Array[ctypes.c_ubyte], text: str) -> None:
         buf[i] = b
 
 
-def sysfs_snapshot(sysfs_root: Path = SYSFS_PATH) -> Optional[dict[str, Any]]:
+def sysfs_snapshot(sysfs_root: Path = SYSFS_PATH) -> dict[str, Any] | None:
     """Read live kernel state and sysmon telemetry from /sys/class/misc/jarvis."""
     if not sysfs_root.exists():
         return None
@@ -136,7 +136,7 @@ def sysfs_snapshot(sysfs_root: Path = SYSFS_PATH) -> Optional[dict[str, Any]]:
     thermals_raw = _read_text(sysmon / "thermal") or ""
     thermals = [int(x) for x in thermals_raw.split() if x.lstrip("-").isdigit()]
 
-    def _int(name: str) -> Optional[int]:
+    def _int(name: str) -> int | None:
         val = _read_text(sysmon / name)
         return int(val) if val is not None and val.lstrip("-").isdigit() else None
 
@@ -168,14 +168,14 @@ def device_access_status(dev_path: Path = DEV_PATH, sysfs_root: Path = SYSFS_PAT
         return {"loaded": loaded, "device_exists": True, "accessible": False, "error": exc.strerror or str(exc)}
 
 
-def _open_rw(dev_path: Path) -> Optional[int]:
+def _open_rw(dev_path: Path) -> int | None:
     try:
         return os.open(str(dev_path), os.O_RDWR)
     except OSError:
         return None
 
 
-def ioctl_status(dev_path: Path = DEV_PATH) -> Optional[dict[str, Any]]:
+def ioctl_status(dev_path: Path = DEV_PATH) -> dict[str, Any] | None:
     fd = _open_rw(dev_path)
     if fd is None:
         return None
@@ -196,7 +196,7 @@ def ioctl_status(dev_path: Path = DEV_PATH) -> Optional[dict[str, Any]]:
         os.close(fd)
 
 
-def ioctl_sysmon(dev_path: Path = DEV_PATH) -> Optional[dict[str, Any]]:
+def ioctl_sysmon(dev_path: Path = DEV_PATH) -> dict[str, Any] | None:
     fd = _open_rw(dev_path)
     if fd is None:
         return None
@@ -226,8 +226,8 @@ def ioctl_sysmon(dev_path: Path = DEV_PATH) -> Optional[dict[str, Any]]:
 def set_daemon_state(
     state: int,
     *,
-    provider: Optional[int] = None,
-    model: Optional[str] = None,
+    provider: int | None = None,
+    model: str | None = None,
     dev_path: Path = DEV_PATH,
 ) -> bool:
     """Publish daemon state/provider/model to /dev/jarvis when accessible."""
@@ -249,7 +249,7 @@ def set_daemon_state(
         os.close(fd)
 
 
-def policy_check(server: str, tool: str, path: str = "", dev_path: Path = DEV_PATH) -> Optional[tuple[int, bool]]:
+def policy_check(server: str, tool: str, path: str = "", dev_path: Path = DEV_PATH) -> tuple[int, bool] | None:
     """Query the kernel jarvis_policy engine; returns (tier, allowed) or None."""
     fd = _open_rw(dev_path)
     if fd is None:
@@ -324,7 +324,7 @@ def policy_reset(dev_path: Path = DEV_PATH) -> bool:
         os.close(fd)
 
 
-def policy_list(sysfs_root: Path = SYSFS_PATH) -> Optional[list[dict[str, Any]]]:
+def policy_list(sysfs_root: Path = SYSFS_PATH) -> list[dict[str, Any]] | None:
     """Read the current kernel policy table from sysfs policy/policy_table."""
     raw = _read_text(sysfs_root / "policy" / "policy_table")
     if raw is None:

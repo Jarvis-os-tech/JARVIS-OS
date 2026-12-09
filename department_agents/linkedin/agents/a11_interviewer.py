@@ -3,7 +3,8 @@ Interviews the user asynchronously to mine raw engineering stories and append th
 """
 
 from typing import Any
-from .base_agent import BaseLinkedInAgent, AgentResult
+
+from .base_agent import AgentResult, BaseLinkedInAgent
 
 
 class InterviewerAgent(BaseLinkedInAgent):

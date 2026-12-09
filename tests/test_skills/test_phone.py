@@ -144,7 +144,7 @@ class PhoneConnectorTests(unittest.IsolatedAsyncioTestCase):
     async def test_answer_and_hangup(self):
         mock_calls = [{"path": "/org/pipewire/Telephony/ag0/call0", "state": "incoming", "number": "+919949617551", "name": "Dad"}]
         with patch.object(self.connector, "get_calls", new=AsyncMock(return_value=mock_calls)), \
-             patch.object(self.connector, "_run_busctl", new=AsyncMock(return_value=(0, "", ""))) as mock_busctl:
+             patch.object(self.connector, "_run_busctl", new=AsyncMock(return_value=(0, "", ""))) as _unused_mock_busctl:
             ans = await self.connector.answer()
             self.assertEqual(ans["status"], "answered")
 
@@ -153,7 +153,7 @@ class PhoneConnectorTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_send_tones(self):
         with patch.object(self.connector, "get_gateways", new=AsyncMock(return_value=["/org/pipewire/Telephony/ag0"])), \
-             patch.object(self.connector, "_run_busctl", new=AsyncMock(return_value=(0, "", ""))) as mock_busctl:
+             patch.object(self.connector, "_run_busctl", new=AsyncMock(return_value=(0, "", ""))) as _unused_mock_busctl:
             res = await self.connector.send_tones("123#")
             self.assertEqual(res["status"], "sent")
             self.assertEqual(res["digits"], "123#")
@@ -222,7 +222,7 @@ class PhoneSkillIntegrationTests(unittest.IsolatedAsyncioTestCase):
             mock_mute.assert_awaited_once_with("mute")
 
         # Test phone_list_contacts execution
-        with patch.object(skills.phone, "list_contacts", return_value=[{"name": "Alice"}]) as mock_list:
+        with patch.object(skills.phone, "list_contacts", return_value=[{"name": "Alice"}]) as _unused_mock_list:
             res = await skills.execute("phone_list_contacts", {"query": "Alice"})
             self.assertEqual(res["count"], 1)
             self.assertEqual(res["contacts"][0]["name"], "Alice")

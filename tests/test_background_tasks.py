@@ -4,10 +4,7 @@ import asyncio
 import pytest
 
 from kernel.background_tasks import (
-    BackgroundTask,
     BackgroundTaskManager,
-    get_background_task_manager,
-    reset_background_task_manager,
 )
 
 

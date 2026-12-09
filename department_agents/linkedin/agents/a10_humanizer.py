@@ -4,7 +4,8 @@ producing natural, bursty, human copy.
 """
 
 from typing import Any
-from .base_agent import BaseLinkedInAgent, AgentResult
+
+from .base_agent import AgentResult, BaseLinkedInAgent
 
 BANNED_AI_MARKERS = [
     "delve", "delving", "game-changer", "testament", "beacon",
@@ -22,7 +23,7 @@ class HumanizerAgent(BaseLinkedInAgent):
 
     def execute(self, task_input: dict[str, Any]) -> AgentResult:
         draft_text = task_input.get("draft", "")
-        context = task_input.get("context", "")
+        task_input.get("context", "")
 
         voice_profile = self.read_state("voice-profile.md")
         voice_rules = self.read_reference("voice-rules.md")

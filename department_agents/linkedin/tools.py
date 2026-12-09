@@ -4,10 +4,8 @@ Connects all live LinkedIn capabilities:
 2. API-Anything / Omarchy API Agent: Voyager API reverse-engineering for search, company scraping, and learning missing endpoints.
 """
 
-import asyncio
-from dataclasses import dataclass
-import json
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -92,6 +90,7 @@ class LinkedInTools:
 
         if image_path is not None:
             from composio.core.models._files import FileUploadable
+
             from connectors import composio
 
             image = Path(image_path).expanduser()

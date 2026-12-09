@@ -17,9 +17,8 @@ from control.grounding import (
     get_key_cooldown,
     clear_cooldowns,
     encyclopedia_eligible,
-    GROUNDING_MODELS,
 )
-from control.tools import Executor, Result
+from control.tools import Executor
 from control.config import Config
 
 

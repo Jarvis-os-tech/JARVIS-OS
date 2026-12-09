@@ -3,7 +3,8 @@ Transforms long-form technical documents, meeting notes, or blog posts into caro
 """
 
 from typing import Any
-from .base_agent import BaseLinkedInAgent, AgentResult
+
+from .base_agent import AgentResult, BaseLinkedInAgent
 
 
 class RepurposerAgent(BaseLinkedInAgent):

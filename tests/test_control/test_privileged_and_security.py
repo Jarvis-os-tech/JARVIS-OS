@@ -348,7 +348,7 @@ def test_execute_manage_packages_install_flag_filtering_and_yay_fallback():
     # When pacman fails with 'target not found', fallback to unprivileged yay with SUDO_ASKPASS
     with patch("control.privileged.run_privileged_action") as mock_pacman, \
          patch("control.privileged.subprocess.run") as mock_yay, \
-         patch("control.privileged.set_voice_listening_paused") as mock_pause:
+         patch("control.privileged.set_voice_listening_paused") as _unused_mock_pause:
         
         mock_pacman.return_value = {"ok": False, "output": "error: target not found: custom-aur-pkg", "code": 1}
         mock_yay.return_value = MagicMock(returncode=0, stdout="Installed from AUR", stderr="")

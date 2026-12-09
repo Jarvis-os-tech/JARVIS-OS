@@ -65,7 +65,7 @@ class CLIAgentService:
                 raise ValueError('Unknown CLI Agent operation or invalid arguments')
         except (ValueError, TimeoutError) as error:
             result = {'ok': False, 'error': str(error) or 'CLI Agent request timed out'}
-        except Exception as e:
+        except Exception:
             result = {'ok': False, 'error': 'CLI Agent planning failed'}
         try:
             writer.write((json.dumps(result) + '\n').encode())

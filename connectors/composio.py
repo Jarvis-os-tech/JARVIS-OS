@@ -252,7 +252,7 @@ def resolve_platform(platform: str, user_id: str = DEFAULT_USER_ID) -> str:
         results = data.get('results', [])
         if results and results[0].get('toolkits'):
             return results[0]['toolkits'][0].lower()
-    except Exception as e:
+    except Exception:
         pass
 
     return compact or clean
@@ -525,14 +525,14 @@ def list_connected_platforms(user_id: str = DEFAULT_USER_ID) -> dict[str, Any]:
         gh = _check_native_github_status()
         if gh.get('connected'):
             active.append('github')
-    except Exception as e:
+    except Exception:
         pass
     # Include native Google Workspace if connected
     try:
         gw = _check_native_google_status()
         if gw.get('connected'):
             active.append('google')
-    except Exception as e:
+    except Exception:
         pass
 
     try:

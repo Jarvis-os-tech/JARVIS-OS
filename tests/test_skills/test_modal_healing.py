@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from skills import modal_healing, system_control
-from skills.modal_healing import DesktopDialog, DialogType
+from skills.modal_healing import DialogType
 from skills.skills import DesktopSkills
 
 

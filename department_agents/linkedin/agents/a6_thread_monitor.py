@@ -3,7 +3,8 @@ Monitors industry posts and identifies high-visibility discussion opportunities.
 """
 
 from typing import Any
-from .base_agent import BaseLinkedInAgent, AgentResult
+
+from .base_agent import AgentResult, BaseLinkedInAgent
 
 
 class ThreadMonitorAgent(BaseLinkedInAgent):

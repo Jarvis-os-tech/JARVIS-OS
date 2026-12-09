@@ -3,11 +3,11 @@ The Write Path airlock: sanitizes secrets, filters small talk, assigns importanc
 tags provenance and TTL, and traps tool failures into episodic_traces.
 """
 
-from hashlib import sha256
 import re
 import time
-from typing import Any
 import uuid
+from hashlib import sha256
+from typing import Any
 
 from .base_memory_agent import BaseMemoryAgent, MemoryCandidate
 

@@ -1,6 +1,6 @@
 """Unit tests for JARVIS Prompt Style engine and DesktopSkill integration."""
 import pytest
-from harness.prompt_style import format_prompt, ROLE_GUIDELINES
+from harness.prompt_style import format_prompt
 from harness.harness2_adapter import Harness2Adapter
 from harness.personas import software_assignments
 from control.omarchy_skill import guide_sections

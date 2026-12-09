@@ -2,8 +2,8 @@
 Manages database paths, Obsidian vault bindings, TTL rules, and thresholds.
 """
 
-from dataclasses import dataclass, field
 import os
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -19,7 +19,7 @@ def _load_env_file(env_path: Path) -> dict[str, str]:
                     if "=" in line:
                         k, v = line.split("=", 1)
                         env_vars[k.strip()] = v.strip().strip("\"'")
-        except Exception as e:
+        except Exception:
             pass
     return env_vars
 

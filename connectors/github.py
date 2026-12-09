@@ -113,7 +113,7 @@ def github_authorize():
                             'GITHUB_TOKEN': token['access_token'],
                         })
                         success = True
-                except (Exception, ValueError) as e:
+                except (Exception, ValueError):
                     success = False
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -136,7 +136,7 @@ def github_authorize():
         if _auth_server is not None:
             try:
                 _auth_server.server_close()
-            except Exception as e:
+            except Exception:
                 pass
             _auth_server = None
         try:
@@ -452,7 +452,7 @@ async def _read_repository_files(args):
                 data = await _fetch(f'/repos/{owner}/{repository}/contents/{encoded_path}',
                                     {'ref': ref})
                 mapped = _mapped('github_read_repository_file', data)
-            except Exception as e:
+            except Exception:
                 mapped = {'success': False, 'error': 'GitHub file read failed'}
             if not mapped.get('success'):
                 return {'path': path, 'success': False, 'error': mapped.get('error', 'File unavailable')}

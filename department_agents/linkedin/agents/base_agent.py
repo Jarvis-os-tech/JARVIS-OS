@@ -2,16 +2,16 @@
 Provides shared tooling for reference retrieval, state management, and LLM calls via NVIDIA NIM.
 """
 
-from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
 import json
 import logging
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..config import config, LinkedInConfig
-from ..nim_client import nim_client, NIMClient
-from ..tools import linkedin_tools, LinkedInTools
+from ..config import LinkedInConfig, config
+from ..nim_client import NIMClient, nim_client
+from ..tools import LinkedInTools, linkedin_tools
 
 logger = logging.getLogger("departments.linkedin.agents")
 

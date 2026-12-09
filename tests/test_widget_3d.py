@@ -1,6 +1,6 @@
 import pytest
 
-from widgets.backend import FIELDS, KINDS, make_widget, validate
+from widgets.backend import FIELDS, KINDS, make_widget
 from widgets.three_compiler import is_three_live_available
 
 requires_three_live = pytest.mark.skipif(

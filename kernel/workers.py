@@ -60,7 +60,7 @@ class BoundedWorker:
             while not wrapped.done():
                 try:
                     await asyncio.wait_for(asyncio.shield(wrapped), .05)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     continue
             return wrapped.result()
         except asyncio.CancelledError:
@@ -118,13 +118,13 @@ class BoundedWorker:
             while not shutdown.done():
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise asyncio.TimeoutError()
+                    raise TimeoutError()
                 try:
                     await asyncio.wait_for(asyncio.shield(shutdown), min(.05, remaining))
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     continue
             shutdown.result()
-        except asyncio.TimeoutError as error:
+        except TimeoutError as error:
             # A finalizer can itself raise TimeoutError. Preserve that error
             # when shutdown finished, rather than describing it as pending.
             if shutdown.done():

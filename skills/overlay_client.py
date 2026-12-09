@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Native Wayland transparent floating overlay client for JARVIS Input Bar."""
-import os
 import signal
 import sys
 

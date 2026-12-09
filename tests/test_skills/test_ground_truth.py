@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from filesystem.task_runner import TaskPlanError, TaskRunner
+from filesystem.task_runner import TaskRunner
 from skills import ground_truth, system_control
 from skills.skills import DesktopSkills
 

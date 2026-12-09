@@ -5,27 +5,26 @@ playing distinct procedurally synthesized audio alerts and emitting desktop noti
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import logging
 import math
 import os
-from pathlib import Path
-import re
 import shutil
 import socket
 import struct
 import subprocess
 import threading
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple
-import urllib.request
 import urllib.error
+import urllib.request
 import wave
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
 
 log = logging.getLogger(__name__)
 
 # Supported alert types mapped to descriptive names
-SUPPORTED_ALERTS: Dict[str, str] = {
+SUPPORTED_ALERTS: dict[str, str] = {
     "network_down": "Alternating dual-frequency siren (880Hz / 587Hz)",
     "server_down": "Descending minor triad alert (900Hz -> 675Hz -> 450Hz)",
     "cpu_overload": "Rapid high-pitch pulsing trill (1200Hz)",
@@ -53,7 +52,7 @@ class DesktopNotifier:
         message: str,
         urgency: str = "normal",
         timeout_ms: int = 5000,
-        icon: Optional[str] = None,
+        icon: str | None = None,
         suppress_sound: bool = True,
     ) -> bool:
         if not self.notify_bin:
@@ -90,7 +89,7 @@ class DesktopNotifier:
 class AlertAudioEngine:
     """Generates procedural PCM WAV alert sounds and handles non-blocking playback."""
 
-    def __init__(self, cache_dir: Optional[Path] = None) -> None:
+    def __init__(self, cache_dir: Path | None = None) -> None:
         if cache_dir is None:
             self.cache_dir = Path.home() / ".cache" / "jarvis" / "alerts"
         else:
@@ -99,7 +98,7 @@ class AlertAudioEngine:
         self._player_cmd = self.detect_player()
 
     @staticmethod
-    def detect_player() -> Optional[List[str]]:
+    def detect_player() -> list[str] | None:
         """Detect available Linux audio playback binaries."""
         if shutil.which("pw-play"):
             return ["pw-play"]
@@ -115,12 +114,12 @@ class AlertAudioEngine:
             return ["canberra-gtk-play", "-f"]
         return None
 
-    def list_supported_alerts(self) -> List[str]:
+    def list_supported_alerts(self) -> list[str]:
         return list(SUPPORTED_ALERTS.keys())
 
-    def _generate_pcm_samples(self, alert_type: str, sample_rate: int = 44100) -> List[int]:
+    def _generate_pcm_samples(self, alert_type: str, sample_rate: int = 44100) -> list[int]:
         """Synthesize 16-bit signed PCM audio samples mathematically."""
-        samples: List[int] = []
+        samples: list[int] = []
         max_amplitude = 28000  # Leave headroom below 32767 to avoid clipping
 
         def add_tone(
@@ -129,7 +128,7 @@ class AlertAudioEngine:
             attack: float = 0.02,
             decay: float = 0.03,
             volume: float = 1.0,
-            freq_end: Optional[float] = None,
+            freq_end: float | None = None,
         ):
             n_samples = int(duration * sample_rate)
             att_samples = int(attack * sample_rate)
@@ -284,7 +283,7 @@ class AlertAudioEngine:
         self,
         alert_type: str,
         async_play: bool = True,
-        custom_path: Optional[Path] = None,
+        custom_path: Path | None = None,
     ) -> bool:
         """Play alert sound asynchronously or synchronously."""
         if not self._player_cmd:
@@ -324,8 +323,8 @@ class ProbeResult:
     category: str  # "network", "server", "resource", "service"
     status: str    # "OK", "WARN", "CRITICAL"
     message: str
-    metrics: Dict[str, Any] = field(default_factory=dict)
-    alert_type: Optional[str] = None
+    metrics: dict[str, Any] = field(default_factory=dict)
+    alert_type: str | None = None
 
 
 class NetworkProbe:
@@ -333,8 +332,8 @@ class NetworkProbe:
 
     def __init__(
         self,
-        dns_targets: Optional[List[str]] = None,
-        wan_urls: Optional[List[str]] = None,
+        dns_targets: list[str] | None = None,
+        wan_urls: list[str] | None = None,
     ) -> None:
         self.dns_targets = dns_targets or ["google.com", "1.1.1.1"]
         self.wan_urls = wan_urls or [
@@ -342,7 +341,7 @@ class NetworkProbe:
             "https://1.1.1.1",
         ]
 
-    def check_dns(self, hosts: Optional[List[str]] = None) -> ProbeResult:
+    def check_dns(self, hosts: list[str] | None = None) -> ProbeResult:
         targets = hosts if hosts is not None else self.dns_targets
         failed = []
         latencies = []
@@ -385,7 +384,7 @@ class NetworkProbe:
                 metrics={"avg_latency_ms": avg_lat, "tested": len(targets)},
             )
 
-    def check_wan_http(self, urls: Optional[List[str]] = None, timeout: float = 3.0) -> ProbeResult:
+    def check_wan_http(self, urls: list[str] | None = None, timeout: float = 3.0) -> ProbeResult:
         targets = urls if urls is not None else self.wan_urls
         for url in targets:
             start = time.perf_counter()
@@ -484,7 +483,7 @@ class ServerProbe:
                 metrics={"host": host, "port": port},
                 alert_type="server_down",
             )
-        except (TimeoutError, socket.timeout):
+        except TimeoutError:
             return ProbeResult(
                 name=name,
                 category="server",
@@ -506,7 +505,7 @@ class ServerProbe:
     def check_http(
         self,
         url: str,
-        expected_codes: Optional[List[int]] = None,
+        expected_codes: list[int] | None = None,
         timeout: float = 3.0,
     ) -> ProbeResult:
         name = f"HTTP {url}"
@@ -571,13 +570,13 @@ class ResourceProbe:
 
     def __init__(
         self,
-        proc_path: Optional[Path] = None,
-        sys_path: Optional[Path] = None,
+        proc_path: Path | None = None,
+        sys_path: Path | None = None,
     ) -> None:
         self.proc_path = Path(proc_path) if proc_path else Path("/proc")
         self.sys_path = Path(sys_path) if sys_path else Path("/sys")
 
-    def _read_cpu_counters(self) -> Tuple[int, int]:
+    def _read_cpu_counters(self) -> tuple[int, int]:
         stat_path = self.proc_path / "stat"
         with stat_path.open("r", encoding="utf-8") as f:
             first_line = f.readline()
@@ -699,7 +698,7 @@ class ResourceProbe:
             raw_capacity = _read_prop("capacity")
             status = _read_prop("status") or "Unknown"
 
-            pct: Optional[float] = None
+            pct: float | None = None
             if raw_capacity:
                 try:
                     pct = float(raw_capacity)
@@ -790,7 +789,7 @@ class ResourceProbe:
                 message="Memory check bypassed (/proc/meminfo missing)",
             )
 
-        values: Dict[str, int] = {}
+        values: dict[str, int] = {}
         try:
             with meminfo_path.open("r", encoding="utf-8") as f:
                 for line in f:
@@ -901,8 +900,8 @@ class ResourceProbe:
                 message=f"Could not read disk usage for {mount_point}: {err}",
             )
 
-    def check_thermals(self, threshold_celsius: float = 85.0) -> List[ProbeResult]:
-        results: List[ProbeResult] = []
+    def check_thermals(self, threshold_celsius: float = 85.0) -> list[ProbeResult]:
+        results: list[ProbeResult] = []
         thermal_base = self.sys_path / "class" / "thermal"
         if not thermal_base.exists():
             return results
@@ -1025,13 +1024,13 @@ class AlertStateManager:
 
     def __init__(self, cooldown_seconds: float = 300.0) -> None:
         self.cooldown_seconds = cooldown_seconds
-        self._states: Dict[str, Dict[str, Any]] = {}
+        self._states: dict[str, dict[str, Any]] = {}
 
-    def get_state(self, name: str) -> Optional[Dict[str, Any]]:
+    def get_state(self, name: str) -> dict[str, Any] | None:
         return self._states.get(name)
 
-    def process_results(self, results: List[ProbeResult]) -> List[AlertAction]:
-        actions: List[AlertAction] = []
+    def process_results(self, results: list[ProbeResult]) -> list[AlertAction]:
+        actions: list[AlertAction] = []
         now = time.monotonic()
 
         for res in results:
@@ -1110,10 +1109,10 @@ class AlertStateManager:
 
     def dispatch_actions(
         self,
-        actions: List[AlertAction],
-        audio_engine: Optional[AlertAudioEngine] = None,
-        notifier: Optional[DesktopNotifier] = None,
-        jarvis_speaker: Optional[JarvisVoiceSpeaker] = None,
+        actions: list[AlertAction],
+        audio_engine: AlertAudioEngine | None = None,
+        notifier: DesktopNotifier | None = None,
+        jarvis_speaker: JarvisVoiceSpeaker | None = None,
         voice_alert: bool = True,
         sound_alert: bool = False,
         desktop_notify: bool = True,
@@ -1199,7 +1198,7 @@ def format_alert_speech(action: AlertAction) -> str:
 class JarvisVoiceSpeaker:
     """Dispatches verbal alerts directly into JARVIS's live voice pipeline via Unix socket IPC."""
 
-    def __init__(self, socket_path: Optional[Path] = None) -> None:
+    def __init__(self, socket_path: Path | None = None) -> None:
         if socket_path:
             self.socket_path = Path(socket_path)
         else:
@@ -1225,7 +1224,7 @@ class JarvisVoiceSpeaker:
                 s.sendall(b"status\n")
                 data = s.recv(512)
                 return bool(data)
-        except (OSError, socket.timeout):
+        except (TimeoutError, OSError):
             return False
 
     def speak_alert(self, text: str, timeout: float = 2.0) -> bool:
@@ -1241,7 +1240,7 @@ class JarvisVoiceSpeaker:
                 s.sendall(prompt.encode("utf-8"))
                 resp = s.recv(512)
                 return bool(resp)
-        except (OSError, socket.timeout):
+        except (TimeoutError, OSError):
             return False
 
 

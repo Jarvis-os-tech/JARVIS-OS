@@ -8,7 +8,6 @@ import pytest
 
 from control.admin_execution import (
     AdminExecutionJournal,
-    AdminExecutionBlocked,
 )
 
 
@@ -84,7 +83,7 @@ def test_concurrent_reservation_collision(tmp_path):
     journal1 = AdminExecutionJournal(ledger)
     journal2 = AdminExecutionJournal(ledger)
 
-    id1, _ = journal1.begin(["systemctl", "start", "test.service"])
+    _unused_id1, _ = journal1.begin(["systemctl", "start", "test.service"])
 
     from control.admin_execution import AdminExecutionBlocked
     import pytest

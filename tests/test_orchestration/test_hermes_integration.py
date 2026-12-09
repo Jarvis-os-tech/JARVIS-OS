@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from harness.agent_orchestrator import AgentOrchestrator
-from harness.mcp_server import OrchestratorMCP, TOOLS
+from harness.mcp_server import OrchestratorMCP
 from control.skills import UnifiedSkills
 from harness.task_agents import TaskAgents
 from harness.task_presentation import TaskPresentation

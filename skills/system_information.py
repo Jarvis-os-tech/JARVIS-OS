@@ -9,7 +9,6 @@ import shutil
 from datetime import UTC, datetime
 from itertools import islice
 from pathlib import Path
-from typing import Any
 
 SECTIONS = ('overview', 'cpu', 'memory', 'disks', 'battery', 'temperatures',
             'hardware', 'os', 'network', 'displays', 'audio', 'services',

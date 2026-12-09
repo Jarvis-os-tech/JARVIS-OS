@@ -7,16 +7,11 @@ import pytest
 
 from memory.store import Fact, LocalFactStore
 from memory.staleness_detector import (
-    ClarificationRequest,
     KeyCollisionDetector,
     OsRealityDetector,
-    StalenessIssue,
     TemporalDecayDetector,
     TtlDetector,
-    add_pending_clarification,
     get_pending_clarifications,
-    resolve_clarification,
-    scan_memory_staleness,
 )
 from kernel.self_healer import AutoHealer
 
@@ -178,7 +173,7 @@ def test_temporal_decay_detector():
 
 
 def test_local_fact_store_bitemporal_operations(temp_store: LocalFactStore):
-    now = time.time()
+    _unused_now = time.time()
 
     # Add facts
     assert temp_store.add("Fact 1: Lives in Seattle", entity_key="user:location")

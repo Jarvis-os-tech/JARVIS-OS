@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from connectors.agent_reach import AgentReachClient, AgentReachError
+from connectors.agent_reach import AgentReachClient
 
 
 @pytest.fixture

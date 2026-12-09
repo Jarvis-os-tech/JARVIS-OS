@@ -26,14 +26,7 @@ from connectors.internet_search import (
 )
 from kernel.proactive.verification import capture_workspace, verify_workspace_changes
 from memory.staleness_detector import (
-    ClarificationRequest,
-    KeyCollisionDetector,
-    OsRealityDetector,
     StalenessIssue,
-    TemporalDecayDetector,
-    TtlDetector,
-    add_pending_clarification,
-    get_pending_clarifications,
     scan_memory_staleness,
 )
 

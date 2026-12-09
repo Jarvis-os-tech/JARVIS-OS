@@ -3,7 +3,8 @@ Reverse-engineers viral LinkedIn posts into modular hook formulas and reusable s
 """
 
 from typing import Any
-from .base_agent import BaseLinkedInAgent, AgentResult
+
+from .base_agent import AgentResult, BaseLinkedInAgent
 
 
 class HookExtractorAgent(BaseLinkedInAgent):

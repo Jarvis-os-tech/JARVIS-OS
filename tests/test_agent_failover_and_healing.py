@@ -17,17 +17,14 @@ import time
 import pytest
 
 from harness.agent_orchestrator import (
-    AGENTS,
     AgentOrchestrator,
     detect_failover_reason,
 )
 from harness.personas import (
-    AGENT_FALLBACK_CANDIDATES,
-    PERSONAS,
     get_fallback_candidates,
     software_assignments,
 )
-from kernel.self_healer import AutoHealer, HealResult
+from kernel.self_healer import AutoHealer
 
 # ==============================================================================
 # 1. ERROR PATTERN DETECTION TESTS
@@ -300,7 +297,7 @@ def test_auto_healer_test_job_watchdog(tmp_path):
 
 def test_auto_healer_action_dispatch():
     """Verify composite remediation dispatcher routes delegation alerts."""
-    res_del = AutoHealer.auto_heal_action("delegation_failure", "orchestrator")
+    _unused_res_del = AutoHealer.auto_heal_action("delegation_failure", "orchestrator")
     # Might be None or HealResult depending on local delegations.sqlite3
-    res_wd = AutoHealer.auto_heal_action("test_job_stalled", "test_runner")
+    _unused_res_wd = AutoHealer.auto_heal_action("test_job_stalled", "test_runner")
     # Should not raise exception

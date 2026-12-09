@@ -10,7 +10,7 @@ from google.genai import types
 from kernel.agent import LiveVoice
 from learning.bundles import BundleRegistry
 from learning.evidence import EpisodeCapture, EpisodeStore
-from learning.jobs import LocalHarnessJobs, local_status, read_limited
+from learning.jobs import LocalHarnessJobs, read_limited
 from learning.research import seed_bundle
 from learning.service import LearningService
 from skills.skills import DesktopSkills, SkillError

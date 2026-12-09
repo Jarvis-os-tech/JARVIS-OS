@@ -3,8 +3,8 @@ The Update Path: executes the 4-way decision matrix (ADD, UPDATE, SUPERSEDE, NO-
 prevents duplicate facts, generates graph edges, and syncs to Obsidian notes.
 """
 
-from pathlib import Path
 import re
+from pathlib import Path
 from typing import Any
 
 from .base_memory_agent import BaseMemoryAgent, MemoryCandidate, write_private_text

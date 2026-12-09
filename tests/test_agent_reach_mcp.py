@@ -26,7 +26,7 @@ def test_mcp_initialize():
             "clientInfo": {"name": "test", "version": "1.0"}
         }
     }
-    stdout, stderr = proc.communicate(input=json.dumps(req) + "\n", timeout=5)
+    stdout, _unused_stderr = proc.communicate(input=json.dumps(req) + "\n", timeout=5)
     assert proc.returncode == 0
     resp = json.loads(stdout.strip())
     assert resp["id"] == 1
@@ -42,7 +42,7 @@ def test_mcp_tools_list():
         text=True
     )
     req = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
-    stdout, stderr = proc.communicate(input=json.dumps(req) + "\n", timeout=5)
+    stdout, _unused_stderr = proc.communicate(input=json.dumps(req) + "\n", timeout=5)
     assert proc.returncode == 0
     resp = json.loads(stdout.strip())
     assert resp["id"] == 2

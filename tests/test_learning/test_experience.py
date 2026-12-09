@@ -54,7 +54,7 @@ def test_published_procedure_reuses_ledger_and_is_strictly_scoped(tmp_path):
 
 
 def test_feedback_is_unverified_redacted_and_never_exported(tmp_path, monkeypatch):
-    registry, _, library, _, _, candidate = reviewed_trial(tmp_path)
+    _unused_registry, _, library, _, _, candidate = reviewed_trial(tmp_path)
     monkeypatch.setenv('SAMPLE_API_KEY', 'private-credential-value')
     result = library.feedback('Wrong source private-credential-value', 'missing_source',
         project=PROJECT, model='unit-test-live', bundle=candidate.digest, episode='voice-research')

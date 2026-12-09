@@ -1,5 +1,5 @@
 """Unit tests for FsWatcher filtering."""
-from control.bridge.fs_watcher import INCOMPLETE_EXTENSIONS, FsWatcher
+from control.bridge.fs_watcher import INCOMPLETE_EXTENSIONS
 
 
 def test_fs_watcher_extensions():

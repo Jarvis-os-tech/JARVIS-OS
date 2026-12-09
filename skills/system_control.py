@@ -286,13 +286,13 @@ async def _focus_window_target(target: str) -> tuple[bool, str, dict[str, Any] |
 
     # Pre-action active window verification
     if active:
-        active_addr = active.get("address", "").casefold()
+        active.get("address", "").casefold()
         active_class = active.get("class", "").casefold()
         active_title = active.get("title", "").casefold()
 
         # Check if active window is what was targeted
-        match_addr = match.get("address", "").casefold()
-        match_class = match.get("class", "").casefold()
+        match.get("address", "").casefold()
+        match.get("class", "").casefold()
 
         if ground_truth.same_window(match, active):
             return True, "verified_active", active
@@ -2611,7 +2611,7 @@ async def take_screenshot(region: str = "full") -> dict[str, Any]:
                     at = win.get("at", [0, 0])
                     size = win.get("size", [1920, 1080])
                     args.extend(["-g", f"{at[0]},{at[1]} {size[0]}x{size[1]}"])
-                except Exception as e:
+                except Exception:
                     pass
 
     args.append(filename)

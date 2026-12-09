@@ -4,12 +4,13 @@ Strips bash/JSON dumps from yesterday's note, distills decisions,
 carries forward unfinished tasks, and writes a clean executive summary to Obsidian & SQLite.
 """
 
-from datetime import datetime, date
-from pathlib import Path
 import re
+from datetime import date, datetime
+from pathlib import Path
 from typing import Any
 
-from .base_memory_agent import BaseMemoryAgent, write_private_text as write_note
+from .base_memory_agent import BaseMemoryAgent
+from .base_memory_agent import write_private_text as write_note
 
 # Noise patterns to strip from raw daily notes
 CODE_BLOCK_REGEX = re.compile(r"```(?:bash|sh|json|text|output)?[\s\S]*?```", re.MULTILINE)

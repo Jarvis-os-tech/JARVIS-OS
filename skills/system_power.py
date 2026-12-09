@@ -5,13 +5,13 @@ spoken and programmatic confirmation gates to prevent accidental invocations.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
 import shutil
 import subprocess
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 log = logging.getLogger("system_power")
 
@@ -86,7 +86,7 @@ class SystemPowerManager:
         try:
             from widgets import backend
             backend.shell_call("manage", {"id": "jarvis-power-confirm", "action": "dismiss"})
-        except Exception as e:
+        except Exception:
             pass
 
     def _get_action_command(self, action: str) -> list[str]:

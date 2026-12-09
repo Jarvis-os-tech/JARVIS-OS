@@ -695,7 +695,7 @@ class PhoneConnector:
                     await asyncio.sleep(0.15)
                     try:
                         active_calls = await self.get_calls()
-                    except Exception as e:
+                    except Exception:
                         active_calls = []
 
                     active_by_path = {c["path"]: c for c in active_calls}

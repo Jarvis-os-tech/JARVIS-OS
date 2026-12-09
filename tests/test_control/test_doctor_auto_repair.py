@@ -82,7 +82,7 @@ def test_audio_unmute_repair():
         return mock_res
 
     with patch("shutil.which", return_value="/usr/bin/pactl"):
-        with patch("subprocess.run", side_effect=fake_subprocess_run) as mock_run:
+        with patch("subprocess.run", side_effect=fake_subprocess_run) as _unused_mock_run:
             issues, repairs = diagnostics.check_and_fix_audio(fix=True)
             assert any("mic_muted" == iss["type"] for iss in issues)
             assert any("speaker_muted" == iss["type"] for iss in issues)
@@ -102,7 +102,7 @@ def test_secrets_and_env_permissions_repair(tmp_path):
     fake_home.mkdir()
 
     with patch("control.diagnostics.Path.home", return_value=fake_home):
-        issues, repairs = diagnostics.check_and_fix_secrets_and_env(tmp_path, fix=True)
+        _unused_issues, repairs = diagnostics.check_and_fix_secrets_and_env(tmp_path, fix=True)
         # Check hardened permission
         assert project_env.stat().st_mode & 0o777 == 0o600
         # Check synced file
@@ -128,7 +128,7 @@ def test_database_integrity_and_wal_maintenance(tmp_path):
     db_file.chmod(0o644)
     assert db_file.stat().st_mode & 0o777 == 0o644
 
-    issues, repairs = diagnostics.check_and_fix_databases(tmp_path, fix=True)
+    _unused_issues, repairs = diagnostics.check_and_fix_databases(tmp_path, fix=True)
     assert db_file.stat().st_mode & 0o777 == 0o600
     assert any("Secured database permissions (0600)" in r for r in repairs)
     assert any("Flushed WAL journal & vacuumed database" in r for r in repairs)
@@ -160,7 +160,7 @@ def test_systemd_services_sync_and_enable(tmp_path):
     with patch("shutil.which", return_value="/usr/bin/systemctl"):
         with patch("subprocess.run", side_effect=fake_subprocess_run):
             with patch("control.diagnostics.Path.home", return_value=fake_home):
-                issues, repairs = diagnostics.check_and_fix_systemd_services(tmp_path, fix=True)
+                _unused_issues, repairs = diagnostics.check_and_fix_systemd_services(tmp_path, fix=True)
                 assert (user_systemd / "jarvis-voice.service").exists()
                 assert (user_systemd / "jarvis-memory-sync.timer").exists()
                 assert any("Synchronized and reloaded" in r for r in repairs)

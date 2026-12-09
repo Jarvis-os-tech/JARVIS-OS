@@ -1329,7 +1329,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
                 if await proc.wait() == 0:
                     await self._launch('/usr/bin/python3', overlay_script, url)
                     return {'status': 'opened', 'accepts': ['text', 'image', 'audio', 'pdf', 'file']}
-            except Exception as e:
+            except Exception:
                 pass
         await self._launch(self._command('omarchy-launch-webapp'), url)
         return {'status': 'opened', 'accepts': ['text', 'image', 'audio', 'pdf', 'file']}
@@ -1588,7 +1588,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             # fall back to executing multi-step workflow via BackgroundTaskManager
             try:
                 parsed = json.loads(plan_json)
-            except Exception as e:
+            except Exception:
                 raise SkillError(str(error)) from None
             if not isinstance(parsed, list):
                 raise SkillError(str(error)) from None
@@ -1888,10 +1888,10 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
                 res = await get_client().read(url)
                 if res.get("ok"):
                     return {'status': 'success', 'url': url, 'content': res.get("text", "")}
-            except Exception as e:
+            except Exception:
                 pass
 
-        from control.web_text import bounded_page_text, PageReadError
+        from control.web_text import bounded_page_text
         try:
             text = await asyncio.to_thread(bounded_page_text, url, timeout=12)
             return {'status': 'success', 'url': url, 'content': text}
@@ -1901,7 +1901,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
                 res = await get_client().read(url)
                 if res.get("ok"):
                     return {'status': 'success', 'url': url, 'content': res.get("text", "")}
-            except Exception as e:
+            except Exception:
                 pass
             return {'status': 'error', 'url': url, 'error': str(error)}
 

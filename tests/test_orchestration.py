@@ -19,10 +19,8 @@ from harness.agent_orchestrator import (
     AgentOrchestrator,
     OrchestrationError,
     command_for,
-    clear_task_brief,
-    validate_model,
 )
-from harness.personas import PERSONAS, software_assignments
+from harness.personas import PERSONAS
 from harness.model_policy import apply_model_policy
 from harness.evolution import EvolutionManager, _emit_hud_proposal, verification_command
 from skills.skills import DesktopSkills

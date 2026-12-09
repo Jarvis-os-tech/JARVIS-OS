@@ -1,5 +1,5 @@
 """Unit tests for system_control_extension validation and execution dispatch."""
-from control.system_control_extension import EXTENSION_ACTIONS, execute, validate
+from control.system_control_extension import EXTENSION_ACTIONS, validate
 
 
 def test_validate_actions():

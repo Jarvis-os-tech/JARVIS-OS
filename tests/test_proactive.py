@@ -15,10 +15,8 @@ from kernel.proactive.policy import (
     AutonomyLevel,
     DecisionStatus,
     PolicyEngine,
-    PolicyLimits,
-    ProactivePolicy,
 )
-from kernel.proactive.system_watch import SystemWatch, sample_system
+from kernel.proactive.system_watch import SystemWatch
 from kernel.proactive.monitor import ProactiveMonitor
 from skills.skills import DesktopSkills
 

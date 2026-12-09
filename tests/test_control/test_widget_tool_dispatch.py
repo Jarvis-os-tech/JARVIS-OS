@@ -35,7 +35,7 @@ def test_executor_show_widget_success():
         assert res.ok is True
         assert "test-w1" in res.output
         mock_shell_call.assert_called_once()
-        args, kwargs = mock_shell_call.call_args
+        args, _unused_kwargs = mock_shell_call.call_args
         assert args[0] == "present"
         assert args[1]["title"] == "System Summary"
         assert args[1]["kind"] == "text"
@@ -84,7 +84,7 @@ def test_executor_capture_vision_widget_screen():
     executor = Executor(config)
 
     with tempfile.NamedTemporaryFile(suffix=".png") as tmp:
-        with patch.object(executor, "_capture_screen_image", return_value=tmp.name) as mock_cap, \
+        with patch.object(executor, "_capture_screen_image", return_value=tmp.name) as _unused_mock_cap, \
              patch("widgets.backend.shell_call") as mock_shell_call:
             mock_shell_call.return_value = {"ok": True, "id": "vision-screen-1"}
             res = executor.call("capture_vision_widget", {
@@ -95,7 +95,7 @@ def test_executor_capture_vision_widget_screen():
             assert res.ok is True
             assert "vision-screen-1" in res.output or "Desktop Screen" in res.output
             mock_shell_call.assert_called_once()
-            args, kwargs = mock_shell_call.call_args
+            args, _unused_kwargs = mock_shell_call.call_args
             assert args[0] == "present"
             assert args[1]["kind"] == "image"
             assert args[1]["title"] == "Desktop Screen"
@@ -107,7 +107,7 @@ def test_executor_capture_vision_widget_camera():
     executor = Executor(config)
 
     with tempfile.NamedTemporaryFile(suffix=".jpg") as tmp:
-        with patch.object(executor, "_capture_camera_frame", return_value=tmp.name) as mock_cam, \
+        with patch.object(executor, "_capture_camera_frame", return_value=tmp.name) as _unused_mock_cam, \
              patch("widgets.backend.shell_call") as mock_shell_call:
             mock_shell_call.return_value = {"ok": True, "id": "vision-cam-1"}
             res = executor.call("capture_vision_widget", {
@@ -116,7 +116,7 @@ def test_executor_capture_vision_widget_camera():
             })
             assert res.ok is True
             mock_shell_call.assert_called_once()
-            args, kwargs = mock_shell_call.call_args
+            args, _unused_kwargs = mock_shell_call.call_args
             assert args[0] == "present"
             assert args[1]["kind"] == "pip"
             assert args[1]["title"] == "Camera Snapshot"

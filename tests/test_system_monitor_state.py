@@ -1,7 +1,6 @@
 
 
 from kernel.system_monitor import (
-    AlertAction,
     AlertStateManager,
     ProbeResult,
 )

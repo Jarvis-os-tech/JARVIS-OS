@@ -3,7 +3,8 @@ Drafts value-first, relationship-building comment replies that deepen dialogue.
 """
 
 from typing import Any
-from .base_agent import BaseLinkedInAgent, AgentResult
+
+from .base_agent import AgentResult, BaseLinkedInAgent
 
 
 class ReplyHandlerAgent(BaseLinkedInAgent):

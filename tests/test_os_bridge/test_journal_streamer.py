@@ -5,7 +5,6 @@ from control.bridge.journal_streamer import (
     PATTERN_SEGFAULT,
     PATTERN_COREDUMP,
     PATTERN_DISK_ERROR,
-    PATTERN_SERVICE_FAIL,
 )
 from control.bridge.constants import EVENT_JOURNAL_OOM_KILL
 

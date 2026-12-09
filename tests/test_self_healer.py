@@ -39,7 +39,7 @@ class TestSelfHealer(unittest.IsolatedAsyncioTestCase):
             (0, "", ""),          # restart
             (0, "active", ""),    # is-active
         ]
-        with patch.object(AutoHealer, "_run_cmd", side_effect=responses) as mock_run:
+        with patch.object(AutoHealer, "_run_cmd", side_effect=responses) as _unused_mock_run:
             with patch.object(AutoHealer, "heal_stale_sockets", return_value=[]):
                 res = AutoHealer.heal_service("jarvis-voice")
                 self.assertTrue(res.success)
@@ -139,7 +139,7 @@ class TestSelfHealer(unittest.IsolatedAsyncioTestCase):
 
             # Notifier should receive the resolved notice
             notifier.notify.assert_called_once()
-            args, kwargs = notifier.notify.call_args
+            args, _unused_kwargs = notifier.notify.call_args
             self.assertIn("[RESOLVED] jarvis-voice", args[0])
             self.assertIn("[Auto-Healed]", args[1])
 

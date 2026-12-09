@@ -2,10 +2,11 @@
 Generates structured content calendars balancing content pillars, hook formulas, and audience goals.
 """
 
-from datetime import datetime, timedelta
 import json
+from datetime import datetime, timedelta
 from typing import Any
-from .base_agent import BaseLinkedInAgent, AgentResult
+
+from .base_agent import AgentResult, BaseLinkedInAgent
 
 
 class ContentPlannerAgent(BaseLinkedInAgent):

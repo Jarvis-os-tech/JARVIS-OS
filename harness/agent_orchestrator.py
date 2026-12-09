@@ -14,13 +14,10 @@ from pathlib import Path
 from harness.executables import installed_executables, installed_path
 from harness.harness2_adapter import Harness2Adapter
 from harness.personas import (
-    AGENT_FALLBACK_CANDIDATES,
     PERSONAS,
     get_fallback_candidates,
 )
 from harness.specialist_registry import (
-    BoundedTask,
-    SpecialistRegistry,
     SpecialistRole,
     get_specialist_registry,
 )
@@ -293,7 +290,7 @@ class AgentOrchestrator:
             model: Optional model override
             checkpoint_id: Optional checkpoint identifier for resumability
         """
-        from harness.specialist_registry import BoundedTask, SpecialistRole
+        from harness.specialist_registry import SpecialistRole
         validate_model(model)
         if self._closed:
             raise OrchestrationError('orchestrator has stopped; restart JARVIS')

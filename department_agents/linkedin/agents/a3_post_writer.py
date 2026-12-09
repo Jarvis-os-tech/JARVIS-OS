@@ -3,7 +3,8 @@ Drafts high-converting long-form LinkedIn posts using 20 proven hook formulas.
 """
 
 from typing import Any
-from .base_agent import BaseLinkedInAgent, AgentResult
+
+from .base_agent import AgentResult, BaseLinkedInAgent
 
 
 class PostWriterAgent(BaseLinkedInAgent):

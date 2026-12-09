@@ -2,18 +2,17 @@
 Provides secret redacting, database handles, and Obsidian vault access.
 """
 
-from abc import ABC
-from dataclasses import dataclass, field
 import logging
 import os
-from pathlib import Path
 import re
+from abc import ABC
+from dataclasses import dataclass, field
+from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any
 
 from kernel.secret_env import is_secret_name
 
-from ..config import config, MemoryConfig
+from ..config import MemoryConfig, config
 from ..db import MemoryDatabase
 
 logger = logging.getLogger("departments.memory.agents")

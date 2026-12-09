@@ -1,8 +1,7 @@
 """Service-bounded agents for the Google Workspace department."""
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Awaitable, Callable
-
 
 Dispatch = Callable[[str, dict], Awaitable[dict]]
 

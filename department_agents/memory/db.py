@@ -3,14 +3,14 @@ Provides SQLite WAL connectivity, FTS5 full-text search, zero-RAM Recursive CTE 
 and TTL expiration purging.
 """
 
-from contextlib import contextmanager
 import json
 import logging
-from pathlib import Path
 import sqlite3
 import time
-from threading import local
 from collections.abc import Generator
+from contextlib import contextmanager
+from pathlib import Path
+from threading import local
 from typing import Any
 
 logger = logging.getLogger("departments.memory.db")
