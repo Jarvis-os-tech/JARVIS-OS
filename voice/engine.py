@@ -17,7 +17,6 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable
-from typing import Optional
 
 import numpy as np
 import sounddevice as sd
@@ -123,8 +122,8 @@ class NativeAudioEngine:
         echo_cancellation_ratio: float = 1.0,
         hangover_ms: int = 240,
         preroll_ms: int = 60,
-        on_barge_in: Optional[Callable[[], None]] = None,
-        on_state_change: Optional[Callable[[str], None]] = None,
+        on_barge_in: Callable[[], None] | None = None,
+        on_state_change: Callable[[str], None] | None = None,
     ):
         self.loop = loop or asyncio.get_running_loop()
         self.on_barge_in = on_barge_in
@@ -134,7 +133,7 @@ class NativeAudioEngine:
         self._input_queue_capacity = input_queue_capacity
         self.async_input_queue: asyncio.Queue[bytes] = _CaptureQueue(self._capture_max_age)
         self._capture_lock = threading.Lock()
-        self._capture_buffer = collections.deque()
+        self._capture_buffer: collections.deque[tuple[int, float, bytes]] = collections.deque()
         self._capture_drain_scheduled = False
         self._capture_enabled = True
         self._stream_epoch = 0
@@ -698,7 +697,7 @@ class NativeAudioEngine:
         if started:
             self._set_state('speaking')
 
-    def enqueue_playback(self, raw_pcm_24k: bytes, generation: Optional[int] = None) -> None:
+    def enqueue_playback(self, raw_pcm_24k: bytes, generation: int | None = None) -> None:
         """Enqueue arbitrary raw 24kHz PCM bytes sliced into 20ms frames."""
         if self.muted:
             return
