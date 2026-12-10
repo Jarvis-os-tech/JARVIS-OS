@@ -47,7 +47,7 @@ def parse_parts(content):
         unit=clean(values[headers['unit']]).lower() if headers['unit'] is not None else (match[2].lower() if match else '')
         unit={'':'each','pcs':'each','pc':'each','units':'each','unit':'each','pieces':'each','piece':'each'}.get(unit,unit)
         if quantity is not None and (quantity>1000000 or (unit=='each' and not quantity.is_integer())):quantity=None
-        key='|'.join((name.casefold(),spec.casefold(),unit))
+        key=f'{name.casefold()}|{spec.casefold()}|{unit}'
         occurrences[key]=occurrences.get(key,0)+1
         key=hashlib.sha256(f'{key}|{occurrences[key]}'.encode()).hexdigest()[:32]
         rows.append({'id':key,'name':name,'specification':spec,'quantity':quantity,'unit':unit,
@@ -60,7 +60,7 @@ def report(project_id):
     with store.lock:
         project=store.project(project_id)
         paths=[f['path'] for f in store.files(project_id) if not f['folder']]
-        path=next((p for p in paths if re.search(r'(?:^|/)parts[ _-]+list\.md$',p,re.I)), '')
+        path=next((p for p in paths if re.search(r'(?:^|/)parts[ _-]+list\.md$',p,re.IGNORECASE)), '')
         document=store.read_file(project_id,path,limit=262144) if path else {'content':'','revision':''}
         plan=find_plan(store,project_id)
         plan_revision=store.file_revision(store.path(project_id,plan)) if plan else ''

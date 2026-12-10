@@ -6,13 +6,34 @@ import inspect
 import logging
 from pathlib import Path
 import sqlite3
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from kernel.workers import BoundedWorker, WorkerBusyError
 
 from .bridge import MemoryBridge, MemoryError as BridgeMemoryError
 from .config import Config, MemoryConfig
 from .categories import CATEGORIES
+
+if TYPE_CHECKING:
+    from typing import Literal, NotRequired, TypedDict
+
+    class _PropertySchema(TypedDict):
+        type: Literal['string', 'integer', 'array']
+        minimum: NotRequired[int]
+        maximum: NotRequired[int]
+        enum: NotRequired[list[str]]
+        items: NotRequired[_PropertySchema]
+
+    class _ParameterSchema(TypedDict):
+        type: Literal['object']
+        properties: dict[str, _PropertySchema]
+        required: list[str]
+
+    class _Declaration(TypedDict):
+        name: str
+        description: str
+        parameters_json_schema: NotRequired[_ParameterSchema]
+
 
 log = logging.getLogger(__name__)
 
@@ -37,7 +58,7 @@ class MemorySkills:
 
         # Declarations matching manifest
         if self._memory_config.enabled:
-            self.declarations = [
+            self.declarations: list[_Declaration] = [
                 {"name": "remember_memory", "description": "Save a verified user preference or fact."},
                 {"name": "recall_memory", "description": "Search persistent continuous memory across all past conversations, dialogue history, facts, user preferences, and profile notes."},
                 {"name": "recall_conversation", "description": "Recall past conversation turns and dialogue history across continuous memory. Use this to remember what the user and assistant discussed yesterday, earlier, or in previous interactions."},
@@ -52,7 +73,7 @@ class MemorySkills:
             ]
         else:
             self.declarations = []
-        parameters = {
+        parameters: dict[str, tuple[dict[str, _PropertySchema], list[str]]] = {
             'remember_memory': ({'text': {'type': 'string'}, 'category': {'type': 'string'}, 'scope': {'type': 'string'}}, ['text']),
             'recall_memory': ({'query': {'type': 'string'}, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50}, 'device': {'type': 'string', 'enum': ['all', 'pc', 'mobile']}}, []),
             'recall_conversation': ({'query': {'type': 'string'}, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50}, 'device': {'type': 'string', 'enum': ['all', 'pc', 'mobile']}}, []),

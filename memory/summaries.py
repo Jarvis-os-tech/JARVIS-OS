@@ -8,7 +8,7 @@ def render_daily_summary(turns) -> str:
     Categories are lexical cues only. The exporter escapes the returned text
     with its existing plain-text policy before publishing it.
     """
-    buckets = {name: [] for name in (
+    buckets: dict[str, list[str]] = {name: [] for name in (
         'User requests', 'User decisions', 'User preferences', 'Other user statements',
         'Assistant reported outcomes (unverified)', 'Other assistant statements',
         'Explicit follow-up mentions')}
@@ -24,25 +24,25 @@ def render_daily_summary(turns) -> str:
         excerpt = text if len(text) <= 400 else text[:400] + '\n[Excerpt ends; see source message for the remainder.]'
         quote = f'message {identifier} ({role}), verbatim excerpt:\n{excerpt}'
         if role == 'user':
-            if re.search(r'\b(prefer|prefers|preference|favorite|favourite)\b', text, re.I):
+            if re.search(r'\b(prefer|prefers|preference|favorite|favourite)\b', text, re.IGNORECASE):
                 category = 'User preferences'
-            elif re.search(r'\b(decided|choose|chosen|decision|let[’\']s|go with)\b', text, re.I):
+            elif re.search(r'\b(decided|choose|chosen|decision|let[’\']s|go with)\b', text, re.IGNORECASE):
                 category = 'User decisions'
-            elif re.search(r'\b(please|can you|could you|help me|i want|i need)\b', text, re.I):
+            elif re.search(r'\b(please|can you|could you|help me|i want|i need)\b', text, re.IGNORECASE):
                 category = 'User requests'
             else:
                 category = 'Other user statements'
         else:
             category = ('Assistant reported outcomes (unverified)' if re.search(
                 r'\b(completed|finished|done|implemented|fixed|created|updated|tested|passed|failed)\b',
-                text, re.I) else 'Other assistant statements')
+                text, re.IGNORECASE) else 'Other assistant statements')
         buckets[category].append(quote)
-        if re.search(r'\b(follow[ -]?up|later|tomorrow|next step|next steps|todo|to-do)\b', text, re.I):
+        if re.search(r'\b(follow[ -]?up|later|tomorrow|next step|next steps|todo|to-do)\b', text, re.IGNORECASE):
             buckets['Explicit follow-up mentions'].append(quote)
     sections = [
-        'Extractive daily summary. Categories use wording cues only; each entry is a verbatim '
+        ('Extractive daily summary. Categories use wording cues only; each entry is a verbatim '
         'source message, not an inferred fact. Assistant reports are unverified claims, '
-        'including any claims of completion. Follow-up mentions do not establish pending tasks.'
+        'including any claims of completion. Follow-up mentions do not establish pending tasks.')
     ]
     for name, entries in buckets.items():
         if entries:

@@ -31,6 +31,7 @@ def mode_paths(tmp_path, monkeypatch):
 
 
 def test_installed_release_uses_real_workspace(monkeypatch, tmp_path):
+    monkeypatch.delenv('JARVIS_INSTALL_HOME', raising=False)
     monkeypatch.setenv('HOME', str(tmp_path))
     monkeypatch.delenv('JARVIS_TEST_ROOT', raising=False)
     assert jm.get_test_root() == tmp_path / 'JARVIS-OS'
@@ -42,8 +43,16 @@ def test_workspace_override_is_resolved(monkeypatch, tmp_path):
 
 
 def test_production_root_respects_data_home(monkeypatch, tmp_path):
+    monkeypatch.delenv('JARVIS_INSTALL_HOME', raising=False)
     monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path))
     assert jm.get_production_root() == tmp_path / 'jarvis-runtime/current'
+
+
+def test_production_root_handles_empty_xdg_data_home(monkeypatch, tmp_path):
+    monkeypatch.delenv('JARVIS_INSTALL_HOME', raising=False)
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('XDG_DATA_HOME', '')
+    assert jm.get_production_root() == tmp_path / '.local/share/jarvis-runtime/current'
 
 
 @pytest.mark.parametrize('mode', ['status', 'test'])
@@ -138,3 +147,14 @@ def test_explicit_restart_clears_start_limit():
     commands = [call.args[0] for call in run.call_args_list]
     assert commands[1] == ['systemctl', '--user', 'reset-failed', *jm.SERVICES]
     assert commands[2] == ['systemctl', '--user', 'restart', *jm.SERVICES]
+
+
+def test_switch_production_accepts_release_dot_venv(mode_paths):
+    (jm.PRODUCTION_ROOT.parent / 'venv/bin/python').unlink()
+    rel_py = jm.PRODUCTION_ROOT / '.venv/bin/python'
+    rel_py.parent.mkdir(parents=True, exist_ok=True)
+    rel_py.touch()
+    result = jm.switch_mode('production', restart=False)
+    assert result['status'] == 'configured'
+    assert result['mode'] == 'production'
+    assert jm.SHARE_VOICE.resolve() == jm.PRODUCTION_ROOT

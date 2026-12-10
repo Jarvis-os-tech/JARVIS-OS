@@ -1,4 +1,5 @@
 import time
+
 import pytest
 
 from kernel.system_monitor import (

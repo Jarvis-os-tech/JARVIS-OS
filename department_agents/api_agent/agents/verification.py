@@ -1,7 +1,7 @@
 """Verification Agent — validates integrations, response schemas, data relevance, and reliability."""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from .base import BaseAgent, AgentContext
 from ..tasks.contracts import Task, TaskResult, TaskStatus, PermissionScope
@@ -190,7 +190,7 @@ class VerificationAgent(BaseAgent):
             },
         )
     
-    def _validate_response_schema(self, results: List[Dict[str, Any]]) -> bool:
+    def _validate_response_schema(self, results: list[dict[str, Any]]) -> bool:
         """Check that successful responses have consistent structure."""
         successful = [r for r in results if r["passed"]]
         if len(successful) < 2:
@@ -200,7 +200,7 @@ class VerificationAgent(BaseAgent):
         first_type = type(successful[0]["result"])
         return all(type(r["result"]) == first_type for r in successful)
     
-    def _match_schema(self, data: Any, expected: Dict[str, Any]) -> bool:
+    def _match_schema(self, data: Any, expected: dict[str, Any]) -> bool:
         """Simple schema matching (can be extended with jsonschema)."""
         if not expected:
             return True

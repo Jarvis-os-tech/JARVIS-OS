@@ -8,7 +8,7 @@ Implements the 4 foundational Multi-Agent concepts:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
@@ -50,7 +50,7 @@ class TeamStateGraph:
     created_at: str = field(default_factory=lambda: datetime.now().astimezone().isoformat(timespec='seconds'))
     updated_at: str = field(default_factory=lambda: datetime.now().astimezone().isoformat(timespec='seconds'))
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "team_id": self.team_id,
             "goal": self.goal,
@@ -67,7 +67,7 @@ class TeamStateGraph:
         }
 
     def record_step(self, job_id: str, agent: str, index: int, prompt: str, state: str,
-                    output: str, error: Optional[str] = None) -> NodeExecutionRecord:
+                    output: str, error: str | None = None) -> NodeExecutionRecord:
         snippet = output[-3000:] if output else ""
         retry_num = self.retry_counts.get(index, 0)
         rec = NodeExecutionRecord(
@@ -102,11 +102,11 @@ class TeamStateGraph:
             return EdgeAction.RETRY
         return EdgeAction.FAIL
 
-    def build_node_context(self, assignment: Dict[str, Any], index: int,
+    def build_node_context(self, assignment: dict[str, Any], index: int,
                            is_retry: bool = False, last_failure_output: str = "") -> str:
         """Construct structured working-memory prompt with artifact context and retry loops."""
         lines = [
-            f"=== MULTI-AGENT STATE GRAPH CONTEXT ===",
+            "=== MULTI-AGENT STATE GRAPH CONTEXT ===",
             f"Team Goal: {self.goal}",
             f"Active Node: {assignment['agent']} (Stage {index + 1}/{self.total_assignments})",
         ]
@@ -122,7 +122,7 @@ class TeamStateGraph:
             ])
 
         lines.extend([
-            f"\nAssigned Stage Prompt:",
+            "\nAssigned Stage Prompt:",
             f"{assignment['prompt']}",
             "\nGuidelines:",
             "- Inspect the workspace working memory and previous specialist artifacts.",

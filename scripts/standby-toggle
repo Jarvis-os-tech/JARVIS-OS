@@ -1,0 +1,9 @@
+#!/bin/sh
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+if [ -x "${HOME}/.local/bin/jarvis-voice" ]; then
+    exec "${HOME}/.local/bin/jarvis-voice" standby toggle
+elif [ -x "${SCRIPT_DIR}/bin/jarvis-voice" ]; then
+    exec "${SCRIPT_DIR}/bin/jarvis-voice" standby toggle
+else
+    exec jarvis-voice standby toggle
+fi

@@ -40,7 +40,7 @@ class GoalSupervisor:
             '--property=Restart=on-failure', '--property=RestartSec=2',
             '--property=StartLimitIntervalSec=60', '--property=StartLimitBurst=3',
             '--working-directory=' + str(Path(__file__).resolve().parents[1]),
-            sys.executable, '-m', 'orchestration.durable_hermes', '--root', str(root),
+            sys.executable, '-m', 'harness.durable_hermes', '--root', str(root),
             '--job', job['id']], check=True, timeout=15, capture_output=True,
             env=sanitized_subprocess_env())
 

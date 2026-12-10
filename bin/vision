@@ -14,17 +14,11 @@ fi
 # Prefer project virtualenv with installed dependencies
 if [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
     PYTHON="${SCRIPT_DIR}/.venv/bin/python"
-elif [[ -x "${HOME}/Projects/JARVIS-OMA/.venv/bin/python" ]]; then
-    PYTHON="${HOME}/Projects/JARVIS-OMA/.venv/bin/python"
-elif [[ -x "${HOME}/.local/share/jarvis-voice/.venv/bin/python" ]]; then
-    PYTHON="${HOME}/.local/share/jarvis-voice/.venv/bin/python"
+elif [[ -x "${HOME}/.local/share/jarvis-runtime/venv/bin/python" ]]; then
+    PYTHON="${HOME}/.local/share/jarvis-runtime/venv/bin/python"
 else
     PYTHON="python3"
 fi
 
 export PYTHONPATH="${SCRIPT_DIR}:${PYTHONPATH:-}"
-if [[ -d "${SCRIPT_DIR}/control" ]]; then
-    exec "$PYTHON" -m control.vision "$@"
-else
-    exec "$PYTHON" -m jarvis_control.vision "$@"
-fi
+exec "$PYTHON" -m control.vision "$@"

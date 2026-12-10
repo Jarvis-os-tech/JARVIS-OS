@@ -1,9 +1,7 @@
 """Tests for Bitemporal Cognitive Self-Healing Memory and Deterministic Staleness Detectors."""
 from __future__ import annotations
 
-import os
 from pathlib import Path
-import tempfile
 import time
 import pytest
 

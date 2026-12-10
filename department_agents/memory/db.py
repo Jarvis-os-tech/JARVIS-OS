@@ -214,7 +214,7 @@ class MemoryDatabase:
         Zero memory footprint: runs natively in the SQLite engine.
         """
         rel_filter = ""
-        params: List[Any] = [start_node_id]
+        params: list[Any] = [start_node_id]
 
         if relations:
             placeholders = ",".join("?" for _ in relations)
@@ -266,7 +266,7 @@ class MemoryDatabase:
 
         with self.connection() as conn:
             # We must duplicate rel_filter params for the UNION ALL step
-            expanded_params: List[Any] = [start_node_id]
+            expanded_params: list[Any] = [start_node_id]
             if relations:
                 expanded_params.extend(relations)
             expanded_params.append(max_depth)
@@ -297,7 +297,7 @@ class MemoryDatabase:
             return []
         fts_expr = " OR ".join(terms)
 
-        params: List[Any] = [fts_expr]
+        params: list[Any] = [fts_expr]
         layer_clause = ""
         if layer:
             layer_clause = "AND n.layer = ?"

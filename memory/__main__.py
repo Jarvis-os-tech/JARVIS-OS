@@ -1,4 +1,4 @@
-"""CLI entrypoint for jarvis-memory (python -m jarvis_memory)."""
+"""CLI entrypoint for jarvis-memory (python -m memory)."""
 from __future__ import annotations
 
 import argparse

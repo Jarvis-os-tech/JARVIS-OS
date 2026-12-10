@@ -1,7 +1,7 @@
 """Bounded feedback and speech-only recovery for missing provider audio."""
 import asyncio
-from pathlib import Path
 import struct
+from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
 

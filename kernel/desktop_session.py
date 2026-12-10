@@ -82,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
     wait_seconds = 0.0
     if args:
         if len(args) != 2 or args[0] != "--wait-seconds":
-            print("usage: python -m core.desktop_session [--wait-seconds SECONDS]", file=sys.stderr)
+            print("usage: python -m kernel.desktop_session [--wait-seconds SECONDS]", file=sys.stderr)
             return 2
         try:
             wait_seconds = max(0.0, float(args[1]))

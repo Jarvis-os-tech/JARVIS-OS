@@ -9,7 +9,6 @@ ExecStart=%h/.local/share/jarvis-runtime/current/bin/os-speaker
 WorkingDirectory=%h/.local/share/jarvis-runtime/current
 Environment="PYTHONPATH=%h/.local/share/jarvis-runtime/current"
 Environment="PYTHONUNBUFFERED=1"
-CPUAffinity=4-11
 Nice=5
 Restart=always
 RestartSec=3

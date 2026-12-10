@@ -94,9 +94,18 @@ model = "synthetic-worker-model"
     assert args.text == ['open', 'a', 'terminal'] and config.dry_run
 
 
-def test_doctor_checks_jarvis_settings_without_disclosing_credentials(config_file, monkeypatch, capsys):
+def test_doctor_checks_jarvis_settings_without_disclosing_credentials(config_file, tmp_path, monkeypatch, capsys):
     import json
+
     from control import diagnostics
+    fake_home = tmp_path / 'home'
+    fake_repo = tmp_path / 'repo'
+    fake_home.mkdir()
+    fake_repo.mkdir()
+    monkeypatch.setenv('HOME', str(fake_home))
+    monkeypatch.setenv('XDG_STATE_HOME', str(fake_home / '.local/state'))
+    monkeypatch.setenv('XDG_DATA_HOME', str(fake_home / '.local/share'))
+    monkeypatch.setenv('JARVIS_TEST_ROOT', str(fake_repo))
     config_file.write_text('''api_key_env = "SYNTHETIC_VOICE_KEY"
 tasks_enabled = false
 vision_enabled = false
@@ -104,7 +113,7 @@ vision_enabled = false
     monkeypatch.setenv('SYNTHETIC_VOICE_KEY', 'synthetic-secret-not-for-output')
     monkeypatch.setattr(diagnostics.shutil, 'which', lambda command: '/synthetic/' + command)
     monkeypatch.setattr(diagnostics.importlib.util, 'find_spec', lambda name: object())
-    assert cli.main(['doctor', '--json']) == 0
+    assert cli.main(['doctor', '--check-only', '--json']) == 0
     output = capsys.readouterr().out
     assert 'synthetic-secret-not-for-output' not in output
     report = json.loads(output)
@@ -112,10 +121,19 @@ vision_enabled = false
     assert not report['tasks_enabled'] and not report['vision_enabled']
 
 
-def test_doctor_uses_nim_key_without_disclosing_it(config_file, monkeypatch, capsys):
+def test_doctor_uses_nim_key_without_disclosing_it(config_file, tmp_path, monkeypatch, capsys):
     import json
+
     from control import diagnostics
 
+    fake_home = tmp_path / 'home'
+    fake_repo = tmp_path / 'repo'
+    fake_home.mkdir()
+    fake_repo.mkdir()
+    monkeypatch.setenv('HOME', str(fake_home))
+    monkeypatch.setenv('XDG_STATE_HOME', str(fake_home / '.local/state'))
+    monkeypatch.setenv('XDG_DATA_HOME', str(fake_home / '.local/share'))
+    monkeypatch.setenv('JARVIS_TEST_ROOT', str(fake_repo))
     config_file.write_text('''api_key_env = "SYNTHETIC_VOICE_KEY"
 tasks_enabled = true
 vision_enabled = false
@@ -127,7 +145,7 @@ provider = "nim"
     monkeypatch.setattr(diagnostics.shutil, 'which', lambda command: '/synthetic/' + command)
     monkeypatch.setattr(diagnostics.importlib.util, 'find_spec', lambda name: object())
 
-    cli.main(['doctor', '--json'])
+    cli.main(['doctor', '--check-only', '--json'])
     output = capsys.readouterr().out
     assert 'synthetic-nim-secret' not in output
     report = json.loads(output)
@@ -139,6 +157,7 @@ def test_browser_command_cleans_up_prepared_pid_on_success_and_error(config_file
     import shutil
     import signal
     from unittest.mock import AsyncMock
+
     from skills import browser_decision, gui_control
 
     monkeypatch.setattr(shutil, 'which', lambda name: '/usr/bin/cua-driver' if name == 'cua-driver' else None)
@@ -183,3 +202,16 @@ def test_browser_command_cleans_up_prepared_pid_on_success_and_error(config_file
     assert cli.main(['browser', 'read page', '--url', 'https://example.com']) == 1
     assert kills == [(43210, signal.SIGTERM)]
     assert 'bind failed' in capsys.readouterr().err
+
+
+def test_control_cli_build_parser_returns_parser_with_log_and_framework():
+    from control import cli as control_cli
+
+    parser = control_cli.build_parser()
+    assert parser is not None
+    log_args = parser.parse_args(['log', '-n', '5'])
+    assert log_args.command == 'log'
+    assert log_args.lines == 5
+    fw_args = parser.parse_args(['framework', 'list'])
+    assert fw_args.command == 'framework'
+    assert fw_args.framework_action == 'list'

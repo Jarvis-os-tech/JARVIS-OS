@@ -54,8 +54,8 @@ def test_lock_change_discards_selection():
 
 
 def test_tmux_success_and_active_shell_metadata():
-    commands = {50: dict(identity='start', pane_id='%3', command='make',
-                         lifecycle='completed', exit_status=2)}
+    commands = {50: {'identity': 'start', 'pane_id': '%3', 'command': 'make',
+                         'lifecycle': 'completed', 'exit_status': 2}}
     with patch.object(observer, 'bounded', side_effect=[
         b'false', WINDOW, b'selected', b'20\t%3\n', b'build failed', WINDOW, b'false',
     ]), patch.object(observer, 'descendant', return_value=True), \
@@ -71,8 +71,8 @@ def test_tmux_success_and_active_shell_metadata():
 
 
 def test_non_tmux_metadata_does_not_claim_output():
-    commands = {50: dict(identity='start', pane_id='', command='false',
-                         lifecycle='completed', exit_status=1)}
+    commands = {50: {'identity': 'start', 'pane_id': '', 'command': 'false',
+                         'lifecycle': 'completed', 'exit_status': 1}}
     with patch.object(observer, 'bounded', side_effect=[
         b'false', WINDOW, None, None, WINDOW, b'false',
     ]), patch.object(observer, 'descendant', return_value=True), \
@@ -90,7 +90,7 @@ def test_non_tmux_metadata_does_not_claim_output():
 
 def test_command_events_bind_peer_shell_and_pane():
     commands = {}
-    start = dict(shell_pid=50, pane_id='%3', lifecycle='start', command='make')
+    start = {'shell_pid': 50, 'pane_id': '%3', 'lifecycle': 'start', 'command': 'make'}
     with patch.object(observer, 'process', side_effect=lambda pid: (50, 'peer') if pid == 51 else (12, 'shell')), \
             patch.object(observer, 'bounded', return_value=b'50'), \
             patch.object(observer, 'descendant', return_value=True):

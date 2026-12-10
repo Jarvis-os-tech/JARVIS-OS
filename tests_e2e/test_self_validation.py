@@ -8,6 +8,8 @@ import shutil
 import pytest
 
 from tests_e2e.validators import (
+    check_acyclic_dag,
+    parse_roadmap_phases,
     run_build_jarvis_de_dry_run,
     validate_agents_claude_sync,
     validate_askpass_and_privileged,
@@ -730,6 +732,18 @@ def test_self_negative_f9_broken_symlink_cse_os_and_stray_flag_caught(tmp_path: 
     assert not validate_agents_claude_sync(bad).ok
     assert not validate_no_stray_root_files(bad).ok
 
+    bad_md = _clone_repo(pos, tmp_path / "bad_stray_md")
+    (bad_md / "EXPLORE_summary.md").write_text("# Stray\n", encoding="utf-8")
+    assert not validate_no_stray_root_files(bad_md).ok
+
+    bad_deadcodes = _clone_repo(pos, tmp_path / "bad_deadcodes")
+    (bad_deadcodes / "deadcodes").mkdir()
+    assert not validate_no_stray_root_files(bad_deadcodes).ok
+
+    bad_teamwork = _clone_repo(pos, tmp_path / "bad_teamwork")
+    (bad_teamwork / ".agents" / "teamwork").mkdir(parents=True)
+    assert not validate_no_stray_root_files(bad_teamwork).ok
+
 
 def test_self_negative_f9_plugin_id_mismatch_caught(tmp_path: Path) -> None:
     pos = _build_synthetic_repo(tmp_path / "pos")
@@ -1214,3 +1228,224 @@ def test_self_positive_roadmap_migrated_verb_and_table_scoping_with_k6_caught(tm
         encoding="utf-8",
     )
     validate_roadmap_rubric(pos_clauses, check_live_host=False).assert_ok()
+
+    # 10. Inline **Prerequisite:** / **Done when:** DAG extraction & cycle rejection
+    pos_inline_dag = _clone_repo(pos, tmp_path / "pos_inline_dag")
+    inline_rm = (
+        base_rm.replace(
+            "- **Dependencies**: None\n- **Verification Criteria**: `.venv/bin/python -m pytest -q` passes.",
+            "**Goal:** establish baseline. **Prerequisite:** none.\n**Done when:** `.venv/bin/python -m pytest -q` passes.",
+        )
+        .replace(
+            "- **Dependencies**: P0\n- **Verification Criteria**: `makepkg` builds `linux-jarvisos` and `jarvis-os-*`.",
+            "**Goal:** build packages. **Prerequisite:** Phase 0 passed.\n**Done when:** `makepkg` builds `linux-jarvisos` and `jarvis-os-*`.",
+        )
+    )
+    (pos_inline_dag / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(inline_rm, encoding="utf-8")
+    res_inline = validate_roadmap_rubric(pos_inline_dag, check_live_host=False)
+    res_inline.assert_ok()
+    assert res_inline.details["topological_order"] == ["Phase 0", "Phase 1", "Phase 2", "Phase 3", "Phase 4"]
+
+    bad_inline_cycle = _clone_repo(pos_inline_dag, tmp_path / "bad_inline_cycle")
+    (bad_inline_cycle / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(
+        inline_rm.replace("**Prerequisite:** none.", "**Prerequisite:** Phase 2 passed."),
+        encoding="utf-8",
+    )
+    assert not validate_roadmap_rubric(bad_inline_cycle, check_live_host=False).ok
+
+    # 11. "Target Whole-OS State" cell-scoped table enforcement & "target deliverables" marker
+    pos_target_col = _clone_repo(pos, tmp_path / "pos_target_col")
+    (pos_target_col / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(
+        base_rm
+        + "\n| Observed Current State | Target Whole-OS State | Notes |\n"
+        + "|---|---|---|\n"
+        + "| `control/tools.py` | `scripts/build_iso.sh` | active |\n"
+        + "\n**Primary areas:** `packaging/arch/` (target deliverables), `control/`.\n",
+        encoding="utf-8",
+    )
+    validate_roadmap_rubric(pos_target_col, check_live_host=False).assert_ok()
+
+    bad_target_col1 = _clone_repo(pos, tmp_path / "bad_target_col1")
+    (bad_target_col1 / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(
+        base_rm
+        + "\n| Observed Current State | Target Whole-OS State | Notes |\n"
+        + "|---|---|---|\n"
+        + "| `control/fake_col1.py` | `scripts/build_iso.sh` | active |\n",
+        encoding="utf-8",
+    )
+    assert not validate_roadmap_rubric(bad_target_col1, check_live_host=False).ok
+
+    bad_target_col3 = _clone_repo(pos, tmp_path / "bad_target_col3")
+    (bad_target_col3 / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(
+        base_rm
+        + "\n| Observed Current State | Target Whole-OS State | Notes |\n"
+        + "|---|---|---|\n"
+        + "| `control/tools.py` | `scripts/build_iso.sh` | `control/fake_col3.py` |\n",
+        encoding="utf-8",
+    )
+    assert not validate_roadmap_rubric(bad_target_col3, check_live_host=False).ok
+
+    # 12. Empty **Prerequisite:**, empty mid-block **Done when:**, and broken non-none prerequisite fail closed
+    bad_empty_prereq = _clone_repo(pos_inline_dag, tmp_path / "bad_empty_prereq")
+    (bad_empty_prereq / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(
+        inline_rm.replace("**Prerequisite:** Phase 0 passed.", "**Prerequisite:**   "),
+        encoding="utf-8",
+    )
+    assert not validate_roadmap_rubric(bad_empty_prereq, check_live_host=False).ok
+
+    bad_empty_done_mid = _clone_repo(pos_inline_dag, tmp_path / "bad_empty_done_mid")
+    (bad_empty_done_mid / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(
+        inline_rm.replace(
+            "**Done when:** `.venv/bin/python -m pytest -q` passes.",
+            "**Done when:**   \n**Acceptance correction:** Phase 0 remains open.",
+        ),
+        encoding="utf-8",
+    )
+    assert not validate_roadmap_rubric(bad_empty_done_mid, check_live_host=False).ok
+
+    bad_broken_prereq = _clone_repo(pos_inline_dag, tmp_path / "bad_broken_prereq")
+    broken_rm = inline_rm.replace("**Prerequisite:** Phase 0 passed.", "**Prerequisite:** earlier steps.")
+    (bad_broken_prereq / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(broken_rm, encoding="utf-8")
+    assert not validate_roadmap_rubric(bad_broken_prereq, check_live_host=False).ok
+    _, broken_dag_errs = check_acyclic_dag(parse_roadmap_phases(broken_rm))
+    assert broken_dag_errs
+
+    # 13. Nonexistent repo path, ui/... hallucination, and fake host path in sentence 3 must NOT inherit sentence 1 "absent"
+    for tag, bad_sentence in (
+        ("repo", "Also active in `voice/nonexistent_gap_probe.py`."),
+        ("ui", "Also renders `ui/fake_bleed.qml`."),
+        ("host", "Also reads `/usr/share/omarchy/fake_bleed.sh`."),
+    ):
+        bad_bleed = _clone_repo(pos, tmp_path / f"bad_cell_bleed_{tag}")
+        (bad_bleed / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(
+            base_rm
+            + "\n| Pillar | Observed Current State & Gaps | Target Whole-OS State |\n"
+            + "|---|---|---|\n"
+            + f"| `voice/` | `voice/assets/wake-model` is absent on disk. Omarchy 4.5.0 e.g. `control/tools.py` works. {bad_sentence} | `scripts/build_iso.sh` |\n",
+            encoding="utf-8",
+        )
+        assert not validate_roadmap_rubric(bad_bleed, check_live_host=False).ok
+
+    # 14. Regression coverage for challenger_t2_2 vectors & bold-without-colon / dot-only parser cases
+    # 14a. Unscoped "These are/remain/represent ..." backward disclaimer must fail in tables and non-deliverable prose,
+    # while explicit "**Primary areas:** ... These are target deliverables..." in prose stays valid.
+    pos_these_areas = _clone_repo(pos, tmp_path / "pos_these_areas")
+    (pos_these_areas / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(
+        base_rm
+        + "\n**Primary areas:** `packaging/archiso/`, `scripts/build_iso.sh`. These are target deliverables.\n",
+        encoding="utf-8",
+    )
+    validate_roadmap_rubric(pos_these_areas, check_live_host=False).assert_ok()
+
+    for tag, cell_txt in (
+        ("cell_repo", "`voice/fabricated_non_target.py`. These are target deliverables."),
+        ("cell_ui", "`ui/fabricated_non_target.qml`. These are target deliverables."),
+        ("cell_host", "`/usr/share/omarchy/fabricated_non_target.sh`. These are target deliverables."),
+        ("cell_remain", "`voice/fabricated_remain.py`. These remain planned files."),
+        ("cell_represent", "`voice/fabricated_represent.py`. These represent future artifacts."),
+    ):
+        bad_these_cell = _clone_repo(pos, tmp_path / f"bad_these_{tag}")
+        (bad_these_cell / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(
+            base_rm
+            + "\n| Pillar | Observed Current State & Gaps | Target Whole-OS State |\n"
+            + "|---|---|---|\n"
+            + f"| `voice/` | {cell_txt} | `scripts/build_iso.sh` |\n",
+            encoding="utf-8",
+        )
+        assert not validate_roadmap_rubric(bad_these_cell, check_live_host=False).ok
+
+    bad_these_prose = _clone_repo(pos, tmp_path / "bad_these_prose")
+    (bad_these_prose / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(
+        base_rm
+        + "\n`voice/fabricated_prose_abuse.py` and `ui/fake_prose.qml`. These are target deliverables.\n",
+        encoding="utf-8",
+    )
+    assert not validate_roadmap_rubric(bad_these_prose, check_live_host=False).ok
+
+    # 14b. Sentence-ending digits ("Phase 1.", "ioctl 22.", "layer 11.") must still split sentences
+    for tag, cell_txt in (
+        ("repo", "Absent in Phase 1. Also active in `voice/nonexistent_num_bleed.py`."),
+        ("ui", "Absent in ioctl 22. Also renders `ui/fake_num_bleed.qml`."),
+        ("host", "Absent in layer 11. Also reads `/usr/share/omarchy/fake_num_bleed.sh`."),
+    ):
+        bad_num = _clone_repo(pos, tmp_path / f"bad_sent_end_num_{tag}")
+        (bad_num / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(
+            base_rm
+            + "\n| Pillar | Observed Current State & Gaps | Target Whole-OS State |\n"
+            + "|---|---|---|\n"
+            + f"| `voice/` | {cell_txt} | `scripts/build_iso.sh` |\n",
+            encoding="utf-8",
+        )
+        assert not validate_roadmap_rubric(bad_num, check_live_host=False).ok
+
+    # 14c. Arrowed sentence with prose LHS must split on top-level ';'
+    bad_arrow_semi = _clone_repo(pos, tmp_path / "bad_arrow_semi")
+    (bad_arrow_semi / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(
+        base_rm
+        + "\n| Pillar | Observed Current State & Gaps | Target Whole-OS State |\n"
+        + "|---|---|---|\n"
+        + "| `voice/` | Legacy mode -> target: `control/tools.py`; also `voice/nonexistent_arrow_bleed.py`. | `scripts/build_iso.sh` |\n",
+        encoding="utf-8",
+    )
+    assert not validate_roadmap_rubric(bad_arrow_semi, check_live_host=False).ok
+
+    # 14d. Bold header without colon and punctuation-only '.' values must be rejected in phase fields
+    for tag, old_tok, new_tok in (
+        ("done_bold", "**Done when:** `.venv/bin/python -m pytest -q` passes.", "**Done when:** **Goal**"),
+        ("prereq_bold", "**Prerequisite:** Phase 0 passed.", "**Prerequisite:** **Goal**"),
+        ("done_dot", "**Done when:** `.venv/bin/python -m pytest -q` passes.", "**Done when:** ."),
+        ("prereq_dot", "**Prerequisite:** Phase 0 passed.", "**Prerequisite:** ."),
+    ):
+        bad_hdr = _clone_repo(pos_inline_dag, tmp_path / f"bad_phase_val_{tag}")
+        (bad_hdr / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(
+            inline_rm.replace(old_tok, new_tok),
+            encoding="utf-8",
+        )
+        assert not validate_roadmap_rubric(bad_hdr, check_live_host=False).ok
+
+    # 15. Regression coverage for challenger_t2_3 vectors:
+    # 15a. No-arrow ';' / ' — ' / 'Absent; 1.' table-cell splits must isolate historical clauses
+    for tag, cell_txt in (
+        ("noarrow_semi_bleed_cell", "`voice/assets/wake-model` is absent on disk; also active in `voice/nonexistent_noarrow_semi.py`."),
+        ("noarrow_semi_ui", "`voice/assets/wake-model` is absent on disk; also renders `ui/fake_noarrow_semi.qml`."),
+        ("noarrow_semi_host", "`voice/assets/wake-model` is absent on disk; also reads `/usr/share/omarchy/fake_noarrow_semi.sh`."),
+        ("noarrow_dash_bleed_cell", "`voice/assets/wake-model` is absent on disk — also active in `voice/nonexistent_noarrow_dash.py`."),
+        ("noarrow_dash_ui", "`voice/assets/wake-model` is absent on disk — also renders `ui/fake_noarrow_dash.qml`."),
+        ("noarrow_dash_host", "`voice/assets/wake-model` is absent on disk — also reads `/usr/share/omarchy/fake_noarrow_dash.sh`."),
+        ("sent_end_semi_num_bleed", "Absent; 1. Also active in `voice/nonexistent_semi_num.py`."),
+    ):
+        bad_noarrow = _clone_repo(pos, tmp_path / f"bad_{tag}")
+        (bad_noarrow / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(
+            base_rm
+            + "\n| Pillar | Observed Current State & Gaps | Target Whole-OS State |\n"
+            + "|---|---|---|\n"
+            + f"| `voice/` | {cell_txt} | `scripts/build_iso.sh` |\n",
+            encoding="utf-8",
+        )
+        assert not validate_roadmap_rubric(bad_noarrow, check_live_host=False).ok, tag
+
+    # 15b. Bold-without-colon + trailing punctuation, comma/semicolon-only values, and duplicate phase IDs
+    for tag, old_tok, new_tok in (
+        ("done_when_bold_trailing_dot", "**Done when:** `.venv/bin/python -m pytest -q` passes.", "**Done when:** **Goal**."),
+        ("prereq_bold_trailing_dot", "**Prerequisite:** Phase 0 passed.", "**Prerequisite:** **Goal**."),
+        ("done_when_comma_only", "**Done when:** `.venv/bin/python -m pytest -q` passes.", "**Done when:** ,"),
+        ("prereq_semi_only", "**Prerequisite:** Phase 0 passed.", "**Prerequisite:** ;"),
+    ):
+        bad_punct = _clone_repo(pos_inline_dag, tmp_path / f"bad_{tag}")
+        (bad_punct / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(
+            inline_rm.replace(old_tok, new_tok),
+            encoding="utf-8",
+        )
+        assert not validate_roadmap_rubric(bad_punct, check_live_host=False).ok, tag
+
+    bad_dup_phase = _clone_repo(pos_inline_dag, tmp_path / "bad_dup_phase_heading")
+    (bad_dup_phase / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(
+        inline_rm
+        + "\n### Phase 1: Duplicate Phase Declaration\n"
+        + "**Prerequisite:** Phase 0 passed.\n"
+        + "**Done when:** duplicate declaration check fails.\n",
+        encoding="utf-8",
+    )
+    res_dup = validate_roadmap_rubric(bad_dup_phase, check_live_host=False)
+    assert not res_dup.ok
+    assert any("duplicate phase declaration" in err for err in res_dup.errors)

@@ -1,6 +1,4 @@
-import tempfile
 import time
-from pathlib import Path
 
 import pytest
 
@@ -10,7 +8,7 @@ from memory.session import SessionStore
 
 
 def record(identifier='mobile-1', content='I prefer concise answers.'):
-    return dict(id=identifier, role='user', content=content, timestamp=int(time.time() * 1000) - 60000)
+    return {'id': identifier, 'role': 'user', 'content': content, 'timestamp': int(time.time() * 1000) - 60000}
 
 
 def test_acknowledges_durable_history_once_across_restart(tmp_path):

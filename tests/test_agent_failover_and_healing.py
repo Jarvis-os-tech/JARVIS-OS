@@ -32,6 +32,11 @@ from harness.personas import (
 from kernel.self_healer import AutoHealer, HealResult
 
 
+@pytest.fixture(autouse=True)
+def _isolate_xdg_state(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg_state"))
+
+
 # ==============================================================================
 # 1. ERROR PATTERN DETECTION TESTS
 # ==============================================================================
@@ -307,3 +312,41 @@ def test_auto_healer_action_dispatch():
     # Might be None or HealResult depending on local delegations.sqlite3
     res_wd = AutoHealer.auto_heal_action("test_job_stalled", "test_runner")
     # Should not raise exception
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_persists_terminal_job_transitions(tmp_path):
+    """Completed and cancelled jobs must be cleared from active orchestrator_state.json."""
+    state_file = tmp_path / "jarvis" / "orchestrator_state.json"
+
+    def mock_builder(agent, executable, prompt, model=None):
+        return ["python3", "-c", "import sys; print('done'); sys.exit(0)"]
+
+    orch = AgentOrchestrator(
+        executables={"claude": "/bin/claude"},
+        command_builder=mock_builder,
+        persist_path=state_file,
+    )
+    res = orch.delegate("claude", "Short task", str(tmp_path), timeout_seconds=30)
+    job_id = res["job"]["id"]
+    assert state_file.exists()
+    queued_data = json.loads(state_file.read_text())
+    assert [j["id"] for j in queued_data["jobs"]] == [job_id]
+
+    worker = orch.workers.get(job_id)
+    if worker:
+        await worker
+    await orch.close()
+
+    final_data = json.loads(state_file.read_text())
+    assert final_data["jobs"] == []
+    assert final_data["teams"] == []
+
+    # Fresh orchestrator loading the same state file has zero active jobs
+    orch2 = AgentOrchestrator(
+        executables={"claude": "/bin/claude"},
+        command_builder=mock_builder,
+        persist_path=state_file,
+    )
+    assert orch2.jobs == {}
+    await orch2.close()

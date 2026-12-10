@@ -34,7 +34,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y portaudio19-dev libasound2-dev libsndfile1 \
             alsa-utils libnotify-bin pipewire-bin qrencode grim \
-            sqlite3 bwrap
+            sqlite3 bubblewrap
 
       - name: Start dummy audio server
         run: |
@@ -62,13 +62,13 @@ jobs:
         env:
           PYTHONPATH: .
         run: |
-          .venv/bin/python -m pytest tests/test_control/ tests/test_skills/ tests/test_memory/ -q
+          python -m pytest tests/test_control/ tests/test_skills/ tests/test_memory/ -q
 
       - name: Voice latency & responsiveness tests
         env:
           PYTHONPATH: .
         run: |
-          .venv/bin/python -m pytest tests/test_voice_latency.py tests/test_voice_responsiveness.py tests/test_voice_tool_catalog.py -q
+          python -m pytest tests/test_voice_latency.py tests/test_voice_responsiveness.py tests/test_voice_tool_catalog.py -q
 
       - name: Memory quality evaluation
         env:
@@ -96,14 +96,16 @@ jobs:
           python-version: "3.13"
 
       - name: Install dependencies
+        id: install_tooling
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt -r requirements-dev.txt ruff mypy
+          pip install -r requirements.txt -r requirements-dev.txt ruff==0.17.6 mypy==2.4.1
 
       - name: Ruff lint
         run: |
-          ruff check . --exclude=.venv,deadcodes,__pycache__,.git
+          ruff check . --exclude=.venv,__pycache__,.git
 
       - name: MyPy type check (control, skills, memory, kernel, voice)
+        if: ${{ !cancelled() && steps.install_tooling.outcome == 'success' }}
         run: |
-          mypy control/ skills/ memory/ kernel/ voice/ --ignore-missing-imports --exclude=.venv,deadcodes
+          mypy control/ skills/ memory/ kernel/ voice/ --ignore-missing-imports --exclude=.venv

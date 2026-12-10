@@ -3,3 +3,10 @@ pytest>=8.0
 pytest-cov>=5.0
 pytest-asyncio>=0.24
 -r config/parsing-requirements.txt
+
+# Import-time dependencies of the core and voice verification suites.
+google-genai
+jsonschema
+numpy
+scipy
+websockets

@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
+import json
 import logging
 from typing import Any
 
 from .tools import Policy, Result, Denied, NeedsConfirmation
 from .config import Config
+from .security import TIER_DANGEROUS, TIER_FORBIDDEN, get_admin_tier
 
 log = logging.getLogger("jarvis.framework_bridge")
 
@@ -71,7 +74,6 @@ CAPABILITY_TIER = {
     "bluetooth.profile": 1,
     "network.wifi_scan": 1,
     "network.wifi_connect": 1,
-    "network.wifi_disconnect": 1,
     "network.connection_up": 1,
     "network.connection_down": 1,
     "network.vpn_connect": 1,
@@ -80,8 +82,6 @@ CAPABILITY_TIER = {
     "network.wifi_toggle": 1,
     "packages.install": 1,
     "packages.install_aur": 1,
-    "packages.remove": 1,
-    "packages.clean_cache": 1,
     "packages.upgrade": 1,
     "packages.upgrade_aur": 1,
     "packages.remove_orphans": 1,
@@ -161,7 +161,7 @@ class FrameworkBridge:
         for spec in self._dispatcher.list_tools():
             # Extract capability from tool name (e.g., "audio.volume_set" -> "audio")
             cap = spec.name.split(".")[0] if "." in spec.name else "unknown"
-            tier = capability_tier(cap)
+            tier = max(capability_tier(spec.name), get_admin_tier(spec.name))
             tools.append({
                 "name": spec.name,
                 "description": spec.description,
@@ -181,9 +181,9 @@ class FrameworkBridge:
             return Result(False, f"Invalid framework tool name: {tool_name}")
         
         capability, actual_tool = tool_name.split(".", 1)
-        tier = capability_tier(capability)
+        tier = max(capability_tier(tool_name), get_admin_tier(tool_name, args))
         
-        # Policy check
+        # Policy check (deny_patterns and TIER_FORBIDDEN take precedence over confirmation)
         try:
             control_tool_name = framework_tool_name(capability, actual_tool)
             self.policy.check(
@@ -191,9 +191,15 @@ class FrameworkBridge:
                 tool_name=control_tool_name,
                 args=args
             )
+            if tier >= TIER_FORBIDDEN:
+                raise Denied(f"Forbidden framework tool: {tool_name} (tier={tier})")
+            if tier == TIER_DANGEROUS:
+                raise NeedsConfirmation(f"Framework tool: {tool_name}")
         except Denied as e:
             return Result(False, f"Policy denied: {e}")
         except NeedsConfirmation as e:
+            if tier >= TIER_FORBIDDEN:
+                return Result(False, f"Policy denied: Forbidden framework tool: {tool_name} (tier={tier})")
             return Result(False, f"Needs confirmation: {e}")
         
         if dry_run:
@@ -217,8 +223,7 @@ class FrameworkBridge:
         if "." not in tool_name:
             return None
         
-        capability, actual_tool = tool_name.split(".", 1)
-        spec = self._dispatcher.get_tool(actual_tool)
+        spec = self._dispatcher.get_tool(tool_name)
         if not spec:
             return None
         
@@ -264,11 +269,20 @@ FRAMEWORK_TOOLS_SCHEMA = [
 ]
 
 
+def _run_coro_sync(coro):
+    """Run a coroutine from synchronous code, safe even inside a running event loop."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
+
+
 async def _framework_execute(executor, tool: str, args: dict) -> Result:
     """Executor entry point for framework.execute tool."""
     if not hasattr(executor, "_framework_bridge"):
-        from .config import config as default_config
-        executor._framework_bridge = FrameworkBridge(default_config)
+        executor._framework_bridge = FrameworkBridge(getattr(executor, "config", None) or Config())
     
     bridge = executor._framework_bridge
     return await bridge.execute(tool, args, dry_run=executor.dry_run)
@@ -277,31 +291,25 @@ async def _framework_execute(executor, tool: str, args: dict) -> Result:
 def _framework_list(executor) -> Result:
     """Executor entry point for framework.list tool."""
     if not hasattr(executor, "_framework_bridge"):
-        from .config import config as default_config
-        executor._framework_bridge = FrameworkBridge(default_config)
+        executor._framework_bridge = FrameworkBridge(getattr(executor, "config", None) or Config())
     
     bridge = executor._framework_bridge
-    import asyncio
-    asyncio.run(bridge.initialize())
+    _run_coro_sync(bridge.initialize())
     
     tools = bridge.list_tools()
-    import json
     return Result(True, json.dumps(tools, indent=2))
 
 
 def _framework_schema(executor, tool: str) -> Result:
     """Executor entry point for framework.schema tool."""
     if not hasattr(executor, "_framework_bridge"):
-        from .config import config as default_config
-        executor._framework_bridge = FrameworkBridge(default_config)
+        executor._framework_bridge = FrameworkBridge(getattr(executor, "config", None) or Config())
     
     bridge = executor._framework_bridge
-    import asyncio
-    asyncio.run(bridge.initialize())
+    _run_coro_sync(bridge.initialize())
     
     schema = bridge.get_tool_schema(tool)
     if not schema:
         return Result(False, f"Tool not found: {tool}")
     
-    import json
     return Result(True, json.dumps(schema, indent=2))

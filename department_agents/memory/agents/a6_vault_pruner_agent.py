@@ -34,7 +34,7 @@ class VaultPrunerAgent(BaseMemoryAgent):
         today_str = datetime.now().strftime("%Y-%m-%d")
         pruned_files: List[str] = []
         bytes_freed = 0
-        removed_stems: Set[str] = set()
+        removed_stems: set[str] = set()
         failed_files: List[str] = []
 
         for md_path in sorted(root.rglob("*.md")):

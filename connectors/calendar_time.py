@@ -1,5 +1,5 @@
 """Explicit calendar wall times with an IST default and no silent offset shifts."""
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DEFAULT_ZONE = 'Asia/Kolkata'
@@ -31,7 +31,7 @@ def calendar_datetime(value, zone):
     candidates = []
     for fold in (0, 1):
         candidate = parsed.replace(tzinfo=zone, fold=fold)
-        if candidate.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None) == parsed:
+        if candidate.astimezone(UTC).astimezone(zone).replace(tzinfo=None) == parsed:
             if not any(item.utcoffset() == candidate.utcoffset() for item in candidates):
                 candidates.append(candidate)
     if len(candidates) != 1:
@@ -42,7 +42,7 @@ def calendar_datetime(value, zone):
 def calendar_interval(start, end, time_zone=DEFAULT_ZONE):
     zone = calendar_zone(time_zone)
     first, last = calendar_datetime(start, zone), calendar_datetime(end, zone)
-    if last.astimezone(timezone.utc) <= first.astimezone(timezone.utc):
+    if last.astimezone(UTC) <= first.astimezone(UTC):
         raise ValueError('Event end must be after its start.')
     return ({'dateTime': first.isoformat(), 'timeZone': zone.key},
             {'dateTime': last.isoformat(), 'timeZone': zone.key})

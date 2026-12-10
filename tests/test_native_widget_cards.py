@@ -2,6 +2,7 @@ import asyncio
 import json
 import unittest
 from unittest.mock import patch
+
 from skills.domains.widgets import WidgetsDomain
 from widgets import backend
 from widgets.view_schema import describe, validate_view

@@ -72,10 +72,17 @@ def project(source, job):
         message = 'Cancellation requested; waiting for the current operation to stop.'
     if state == 'waiting_confirmation':
         message = 'Work is waiting for your response.'
-    return dict(task_id=source + ':' + identity, source=source,
-                generation=job.get('owner_generation', 1), state=state, terminal=state in TERMINAL,
-                title=_text(title, 'Background task', 160), message=_text(message),
-                evidence={'verified': verified, 'scope': scope}, progress=progress)
+    return {
+        'task_id': source + ':' + identity,
+        'source': source,
+        'generation': job.get('owner_generation', 1),
+        'state': state,
+        'terminal': state in TERMINAL,
+        'title': _text(title, 'Background task', 160),
+        'message': _text(message),
+        'evidence': {'verified': verified, 'scope': scope},
+        'progress': progress,
+    }
 
 
 class TaskPresentation:

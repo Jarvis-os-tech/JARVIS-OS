@@ -93,7 +93,7 @@
       "expandOnHover": true,
       "glow": true,
       "holidays": "auto",
-      "id": "omarchy-jarvis-island",
+      "id": "omarchy-dynamic-island",
       "idle": "pill",
       "idleFace": "ticker",
       "inbox": true,
@@ -125,9 +125,6 @@
     },
     {
       "id": "jarvis.widgets"
-    },
-    {
-      "id": "omarchy-ai.teaching"
     },
     {
       "id": "omarchy-ai.orbit"

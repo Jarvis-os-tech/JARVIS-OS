@@ -7,7 +7,7 @@ import os
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable
 import uuid
 
 from .contracts import Task, TaskResult, TaskStatus, DepartmentTask, MonitoringEvent
@@ -16,13 +16,13 @@ from .contracts import Task, TaskResult, TaskStatus, DepartmentTask, MonitoringE
 class TaskScheduler:
     """Manages persistent scheduling of tasks and monitoring jobs."""
     
-    def __init__(self, storage_dir: Path, event_callback: Optional[Callable[[MonitoringEvent], None]] = None):
+    def __init__(self, storage_dir: Path, event_callback: Callable[[MonitoringEvent], None] | None = None):
         self.storage_dir = storage_dir
         self.storage_dir.mkdir(parents=True, exist_ok=True)
         self.event_callback = event_callback
         self._running = False
-        self._tasks: Dict[str, asyncio.Task] = {}
-        self._monitoring_jobs: Dict[str, Dict[str, Any]] = {}
+        self._tasks: dict[str, asyncio.Task] = {}
+        self._monitoring_jobs: dict[str, dict[str, Any]] = {}
     
     async def start(self):
         self._running = True
@@ -52,7 +52,7 @@ class TaskScheduler:
         job_id: str,
         interval_seconds: int,
         callback: Callable[[], Any],
-        metadata: Optional[Dict[str, Any]] = None
+        metadata: dict[str, Any] | None = None
     ):
         """Add a recurring monitoring job."""
         self._monitoring_jobs[job_id] = {
@@ -70,7 +70,7 @@ class TaskScheduler:
             del self._monitoring_jobs[job_id]
             await self._save_monitoring_jobs()
     
-    async def update_task_status(self, task_id: str, status: TaskStatus, progress: float = None):
+    async def update_task_status(self, task_id: str, status: TaskStatus, progress: float | None = None):
         """Update task status and progress."""
         task = await self._load_task(task_id)
         if task:
@@ -90,13 +90,13 @@ class TaskScheduler:
             await self._save_task(task)
             await self._save_result(task_id, result)
     
-    async def get_task(self, task_id: str) -> Optional[Task]:
+    async def get_task(self, task_id: str) -> Task | None:
         return await self._load_task(task_id)
     
-    async def get_result(self, task_id: str) -> Optional[TaskResult]:
+    async def get_result(self, task_id: str) -> TaskResult | None:
         return await self._load_result(task_id)
     
-    async def get_department_task(self, task_id: str) -> Optional[DepartmentTask]:
+    async def get_department_task(self, task_id: str) -> DepartmentTask | None:
         return await self._load_department_task(task_id)
     
     async def emit_monitoring_event(self, event: MonitoringEvent):
@@ -126,7 +126,7 @@ class TaskScheduler:
             await self._save_monitoring_jobs()
             await asyncio.sleep(10)  # Check every 10 seconds
     
-    async def _load_task(self, task_id: str) -> Optional[Task]:
+    async def _load_task(self, task_id: str) -> Task | None:
         path = self.storage_dir / "tasks" / f"{task_id}.json"
         if path.exists():
             with open(path) as f:
@@ -139,7 +139,7 @@ class TaskScheduler:
         with open(path, "w") as f:
             json.dump(task.to_dict(), f)
     
-    async def _load_result(self, task_id: str) -> Optional[TaskResult]:
+    async def _load_result(self, task_id: str) -> TaskResult | None:
         path = self.storage_dir / "results" / f"{task_id}.json"
         if path.exists():
             with open(path) as f:
@@ -152,7 +152,7 @@ class TaskScheduler:
         with open(path, "w") as f:
             json.dump(result.to_dict(), f)
     
-    async def _load_department_task(self, task_id: str) -> Optional[DepartmentTask]:
+    async def _load_department_task(self, task_id: str) -> DepartmentTask | None:
         path = self.storage_dir / "department_tasks" / f"{task_id}.json"
         if path.exists():
             with open(path) as f:

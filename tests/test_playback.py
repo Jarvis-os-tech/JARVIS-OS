@@ -1,7 +1,8 @@
 # tests/test_playback.py
 import asyncio
-from pathlib import Path
 import sys
+from pathlib import Path
+
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -66,6 +67,7 @@ async def test_cancel_pending_clears_queue():
 async def test_is_playing_with_echo_tail():
     """is_playing honors echo tail duration for acoustic reflection holdoff."""
     import time
+
     from voice.playback import Playback
 
     player = Playback(sink='default')
@@ -92,6 +94,7 @@ async def test_is_playing_with_echo_tail():
 async def test_fragmented_reply_keeps_pcm_intact_with_continuity_buffer():
     from types import SimpleNamespace
     from unittest.mock import AsyncMock, Mock, patch
+
     from voice.playback import Playback
 
     process = SimpleNamespace(returncode=None, stdin=SimpleNamespace(
@@ -126,6 +129,7 @@ async def test_fragmented_reply_keeps_pcm_intact_with_continuity_buffer():
 async def test_cancel_during_buffering_discards_old_audio_and_flushes_short_reply():
     from types import SimpleNamespace
     from unittest.mock import AsyncMock, Mock, patch
+
     from voice.playback import Playback
 
     process = SimpleNamespace(returncode=None, stdin=SimpleNamespace(

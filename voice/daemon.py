@@ -2795,7 +2795,8 @@ class LiveVoice:
                         and await self._recover_empty_reply(self._session, stalled=True)):
                     continue
                 if time.monotonic() - self._last_progress > RESPONSE_TIMEOUT_SECONDS:
-                    self.resume_handle = None
+                    if not self._reply_started:
+                        self.resume_handle = None
                     raise ConnectionError('Voice response timed out; reconnecting. Please repeat your question.')
 
 

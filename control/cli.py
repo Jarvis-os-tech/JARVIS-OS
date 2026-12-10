@@ -463,6 +463,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_framework)
 
     p = sub.add_parser("log", help="what it heard and did")
+    p.add_argument("-n", "--lines", type=int, default=40)
+    p.add_argument("-f", "--follow", action="store_true")
+    p.set_defaults(func=cmd_log)
+
+    return parser
 
 
 def main(argv: list[str] | None = None) -> int:

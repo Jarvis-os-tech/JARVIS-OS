@@ -200,7 +200,7 @@ class VisionClient:
         env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
         with (runtime_dir() / "companion.log").open("ab") as log:
             os.chmod(runtime_dir() / "companion.log", 0o600)
-            pkg = __package__ or "jarvis_control"
+            pkg = __package__ or "control"
             child = subprocess.Popen([sys.executable, "-m", f"{pkg}.vision_app"], stdin=subprocess.PIPE,
                                      stdout=log, stderr=log, env=env, start_new_session=True)
             child.stdin.write(json.dumps(s).encode())

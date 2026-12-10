@@ -5,7 +5,7 @@ extract notes, search transcripts, and inspect topics.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any
 from youtube_brain.client import get_client
 from skills.errors import SkillError
 
@@ -38,7 +38,7 @@ ADAPTER_COMMANDS = {
 class YtBrainDomain:
     """Domain adapter for YouTube Knowledge Brain in JARVIS OS."""
 
-    async def _adapter_yt_brain_search(self, query: str, limit: int = 5) -> Dict[str, Any]:
+    async def _adapter_yt_brain_search(self, query: str, limit: int = 5) -> dict[str, Any]:
         """Search watched video notes and transcripts."""
         if not query or not query.strip():
             raise SkillError("Search query must be specified.")
@@ -49,8 +49,8 @@ class YtBrainDomain:
         return res
 
     async def _adapter_yt_brain_get(
-        self, video_id: Optional[str] = None, path: Optional[str] = None
-    ) -> Dict[str, Any]:
+        self, video_id: str | None = None, path: str | None = None
+    ) -> dict[str, Any]:
         """Retrieve full note content by video_id or path."""
         if not video_id and not path:
             raise SkillError("Must specify either video_id or path.")
@@ -60,7 +60,7 @@ class YtBrainDomain:
             raise SkillError(res.get("error") or "YouTube note retrieval failed")
         return res
 
-    async def _adapter_yt_brain_topics(self) -> Dict[str, Any]:
+    async def _adapter_yt_brain_topics(self) -> dict[str, Any]:
         """List topics and categories in YouTube brain."""
         client = get_client()
         res = await client.topics()
@@ -68,7 +68,7 @@ class YtBrainDomain:
             raise SkillError(res.get("error") or "YouTube brain topics failed")
         return res
 
-    async def _adapter_yt_brain_status(self) -> Dict[str, Any]:
+    async def _adapter_yt_brain_status(self) -> dict[str, Any]:
         """Check operational status of YouTube brain."""
         client = get_client()
         return await client.status()

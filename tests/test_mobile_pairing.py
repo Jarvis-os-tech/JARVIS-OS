@@ -17,7 +17,7 @@ def test_pairing_tool_uses_own_widget_without_returning_private_output(tmp_path,
         elif '-o' in command:
             Path(command[command.index('-o') + 1]).write_bytes(b'private-qr')
         return subprocess.CompletedProcess([], 0, stdout='private-key-never-returned', stderr='')
-    with patch('control.mobile_pairing.subprocess.run', side_effect=generate) as run, \
+    with patch('mobile.mobile_pairing.subprocess.run', side_effect=generate) as run, \
          patch('widgets.backend.shell_call') as mock_shell:
         mock_shell.return_value = {"ok": True, "id": "jarvis-pairing-qr"}
         response = open_pairing_qr()
@@ -82,3 +82,19 @@ def test_bridge_acknowledgement_requires_pairing_token_and_live_session(tmp_path
             server.close()
             await server.wait_closed()
     asyncio.run(check())
+
+
+def test_pair_default_output_uses_xdg_state_home(tmp_path, monkeypatch):
+    from scripts import pair
+    monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'state'))
+    out = pair.default_qr_output_path()
+    assert out == tmp_path / 'state' / 'jarvis' / 'pairing_qr.png'
+    assert out.is_absolute()
+
+
+def test_pair_default_output_handles_empty_xdg_state_home(tmp_path, monkeypatch):
+    from scripts import pair
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('XDG_STATE_HOME', '')
+    out = pair.default_qr_output_path()
+    assert out == tmp_path / '.local/state' / 'jarvis' / 'pairing_qr.png'

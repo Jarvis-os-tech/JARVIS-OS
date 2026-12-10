@@ -1,8 +1,13 @@
-import asyncio,json,sys,subprocess
+import asyncio,json,shutil,subprocess,sys,tempfile
 from pathlib import Path
 import pytest
 from harness.agent_orchestrator import AgentOrchestrator
 from harness.mcp_server import OrchestratorMCP
+
+
+@pytest.fixture(autouse=True)
+def _isolate_xdg_state(tmp_path, monkeypatch):
+    monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'xdg_state'))
 
 
 @pytest.mark.asyncio
@@ -18,7 +23,11 @@ async def test_cancel_parent_stops_owned_process_group_and_leaves_other_work(tmp
         return [sys.executable,'-c','import time; time.sleep(30)']
     orch=AgentOrchestrator(executables={'codex':sys.executable},command_builder=command)
     bridge=OrchestratorMCP(tmp_path/'.jarvis-orchestration',workspace_roots=[tmp_path],orchestrator=orch)
-    socket=tmp_path/'control.sock'
+    sock_dir = None
+    socket = tmp_path/'control.sock'
+    if len(str(socket).encode()) >= 100:
+        sock_dir = Path(tempfile.mkdtemp(prefix='jlc_'))
+        socket = sock_dir / 'c.sock'
     server=await asyncio.start_unix_server(bridge.control,path=socket)
     try:
         first=await bridge.delegate('codex','Owned assignment','one',parent_task_id=parent,owner_generation=1)
@@ -36,6 +45,8 @@ async def test_cancel_parent_stops_owned_process_group_and_leaves_other_work(tmp
         assert bridge._get(second['id'])['state']=='running'
     finally:
         server.close();await server.wait_closed();await bridge.close()
+        if sock_dir is not None:
+            shutil.rmtree(sock_dir, ignore_errors=True)
 
 
 @pytest.mark.asyncio

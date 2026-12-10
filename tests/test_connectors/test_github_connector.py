@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import unittest
+import threading
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
@@ -223,6 +224,22 @@ class GithubConnectorTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('state=', result['auth_url'])
         opened.assert_called_once_with(result['auth_url'])
         thread.return_value.start.assert_called_once()
+
+    async def test_github_auth_callback_waits_past_unrelated_request(self):
+        completed = threading.Event()
+
+        class Server:
+            timeout = None
+            calls = 0
+
+            def handle_request(self):
+                self.calls += 1
+                if self.calls == 2:
+                    completed.set()
+
+        server = Server()
+        github._serve_auth_callbacks(server, completed)
+        self.assertEqual(server.calls, 2)
 
     async def test_validation_blocks_traversal_and_flag_injection(self):
         for owner in ('..', '../acme', '-X', 'x/y'):

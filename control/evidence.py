@@ -7,6 +7,11 @@ META_TOOLS=frozenset({'discover_domain_tools','list_capabilities','get_assistant
 
 def requires_action_evidence(text, app_names=(), *, tool_attempted=False):
     text=NLUEngine.normalize_text(text or '').casefold()
+    if re.fullmatch(r"(?:hey jarvis[, ]+|jarvis[, ]+)?(?:what(?:'s| is) (?:the )?background work|"
+                    r"what(?:'s| is) running in the background|what are you (?:doing|working on)"
+                    r"(?: in the background)?|(?:are (?:there|you)|is there) any (?:background )?"
+                    r"(?:tasks?|jobs?|work)(?: running)?)\s*[?!.]?", text.strip()):
+        return True
     live_status=bool(re.match(r"^(?:is|are)\b.*\b(?:connected|muted|active|running|open)\b|"
         r"^(?:what(?:'s| is)|which)\s+(?:(?:the|my|current|system|display|speaker)\s+)*(?:volume|brightness|workspace)\b",text))
     if not NLUEngine._is_action_request(text) and not live_status:

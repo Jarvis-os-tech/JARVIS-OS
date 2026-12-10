@@ -7,13 +7,16 @@ Only the first 32,768 text characters and 2,048 query characters are searched,
 and at most 10,000 candidates and 100 results are considered.
 """
 
-from datetime import datetime, timezone
 import math
 import re
 import unicodedata
+from datetime import UTC, datetime
 
-
-_STOPWORDS = frozenset("a an and are as at be been by do does for from how i in is it me my of on or please that the this to was what when where which who with you your".split())
+_STOPWORDS = frozenset([
+    'a', 'an', 'and', 'are', 'as', 'at', 'be', 'been', 'by', 'do', 'does', 'for', 'from',
+    'how', 'i', 'in', 'is', 'it', 'me', 'my', 'of', 'on', 'or', 'please', 'that', 'the',
+    'this', 'to', 'was', 'what', 'when', 'where', 'which', 'who', 'with', 'you', 'your',
+])
 _GROUPS = (
     "remember remembered remembering recollection recollections recall recalled memory memories",
     "code codes coding programming program programmer programmers",
@@ -73,10 +76,10 @@ def _timestamp(candidate):
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             result = float(value)
         elif isinstance(value, datetime):
-            result = (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).timestamp()
+            result = (value if value.tzinfo else value.replace(tzinfo=UTC)).timestamp()
         elif isinstance(value, str):
             parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-            result = (parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)).timestamp()
+            result = (parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)).timestamp()
         else:
             return 0.0
         return result if math.isfinite(result) else 0.0

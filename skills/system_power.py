@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import time
@@ -106,7 +107,7 @@ class SystemPowerManager:
         if norm in ("lock", "lock_screen", "screen_lock"):
             jarvis_lock = shutil.which("jarvis-lock")
             if not jarvis_lock:
-                candidate = os.path.expanduser("~/JARVIS OS/bin/jarvis-lock")
+                candidate = str(Path(__file__).resolve().parents[1] / "bin" / "jarvis-lock")
                 if os.path.exists(candidate) and os.access(candidate, os.X_OK):
                     jarvis_lock = candidate
             if jarvis_lock and os.path.exists(jarvis_lock) and os.access(jarvis_lock, os.X_OK):

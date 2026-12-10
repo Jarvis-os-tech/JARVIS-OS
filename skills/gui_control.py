@@ -205,7 +205,7 @@ class GuiControl:
                 address=observed.get('address')
             if not self._window_address(address):raise
             process=await asyncio.create_subprocess_exec(sys.executable,
-                str(Path(__file__).resolve().parents[1]/'jarvis_control/wayland_pointer.py'),
+                str(Path(__file__).resolve().parents[1]/'control/wayland_pointer.py'),
                 '--click',address,str(target['pid']),str(global_x),str(global_y),
                 stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE,env=sanitized_subprocess_env())
             try:

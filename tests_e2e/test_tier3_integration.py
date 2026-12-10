@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import json
 import os
 from pathlib import Path
+import re
+import shlex
 import subprocess
 import sys
 
@@ -43,63 +46,148 @@ def test_t3_f1_f4_policy_executor_and_behavior_gate_contracts(repo_root: Path) -
     assert "PERMISSION-1" in cases and "PARSING-1" in cases
     for cid in ("PERMISSION-1", "PARSING-1"):
         for node in cases[cid]["tests"]:
-            rel_file = node.split("::")[0]
-            assert (repo_root / rel_file).is_file(), f"Contract {cid} points to missing {rel_file}"
+            rel_file, test_name = node.split("::", 1)
+            target_file = repo_root / rel_file
+            assert target_file.is_file(), f"Contract {cid} points to missing {rel_file}"
+            src = target_file.read_text(encoding="utf-8")
+            assert re.search(rf"^\s*(?:async\s+)?def\s+{re.escape(test_name)}\b", src, re.MULTILINE), (
+                f"Contract {cid} points to missing def {test_name} in {rel_file}"
+            )
 
     executor = Executor(Config())
     res = executor.call("omarchy_cli", {"command": "update"})
     assert not res.ok and executor.pending is not None
-    executor.drop_pending()
+    assert executor.drop_pending() is not None and executor.pending is None
 
 
-def test_t3_f2_f1_init_jarvis_policy_aligns_with_uapi_and_security(repo_root: Path, kernel_uapi_header: Path) -> None:
+def test_t3_f2_f1_init_jarvis_policy_aligns_with_uapi_and_security(
+    repo_root: Path, kernel_uapi_header: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """F2 + F1: Kernel UAPI bounds match init_jarvis_policy rules and security tiers."""
     validate_kernel_abi(repo_root, kernel_uapi_header).assert_ok()
+    from control.security import (
+        TIER_DANGEROUS,
+        TIER_ELEVATED,
+        TIER_FORBIDDEN,
+        TIER_SAFE,
+    )
+    import kernel.jarvis_dev as jarvis_dev
     from scripts.init_jarvis_policy import ADMIN_POLICIES
 
+    assert (TIER_SAFE, TIER_ELEVATED, TIER_DANGEROUS, TIER_FORBIDDEN) == (0, 1, 2, 3)
+    assert (
+        jarvis_dev.JARVIS_POLICY_SAFE,
+        jarvis_dev.JARVIS_POLICY_ELEVATED,
+        jarvis_dev.JARVIS_POLICY_DANGEROUS,
+        jarvis_dev.JARVIS_POLICY_FORBIDDEN,
+    ) == (TIER_SAFE, TIER_ELEVATED, TIER_DANGEROUS, TIER_FORBIDDEN)
+
     assert 1 <= len(ADMIN_POLICIES) <= 128
+    assert ADMIN_POLICIES[-1][0] == "*:*"
+    prefix_tiers = {
+        path_prefix: tier
+        for pattern, tier, _rate, path_prefix in ADMIN_POLICIES
+        if pattern == "*:*" and path_prefix
+    }
+    for critical_prefix in ("/etc", "/usr", "/boot"):
+        assert prefix_tiers.get(critical_prefix) == TIER_FORBIDDEN
+
     for pattern, tier, rate, path_prefix in ADMIN_POLICIES:
         assert ":" in pattern
         assert len(pattern.encode("utf-8")) < 128
         assert len(path_prefix.encode("utf-8")) < 256
-        assert tier in (0, 1, 2, 3)
+        assert tier in (TIER_SAFE, TIER_ELEVATED, TIER_DANGEROUS, TIER_FORBIDDEN)
         assert rate >= 0
 
+    real_open = os.open
+    real_close = os.close
+    packed: list[tuple[str, int, int, str]] = []
+    monkeypatch.setattr(
+        os,
+        "open",
+        lambda path, flags, *a, **kw: (
+            9999 if str(path) == str(jarvis_dev.DEV_PATH) else real_open(path, flags, *a, **kw)
+        ),
+    )
+    monkeypatch.setattr(
+        os,
+        "close",
+        lambda fd: None if fd == 9999 else real_close(fd),
+    )
 
-def test_t3_f3_f6_desktop_skills_proactive_autonomy_lifecycle(isolated_env: dict[str, str], tmp_path: Path) -> None:
+    def _fake_ioctl(fd: int, req: int, arg: object, mutate: bool = False) -> int:
+        assert fd == 9999
+        assert req == jarvis_dev.IOC_POLICY_ADD
+        assert mutate is True
+        assert isinstance(arg, jarvis_dev.JarvisPolicyEntry)
+        packed.append(
+            (
+                jarvis_dev._cstr(arg.pattern),
+                int(arg.tier),
+                int(arg.ratelimit_per_min),
+                jarvis_dev._cstr(arg.path_prefix),
+            )
+        )
+        return 0
+
+    monkeypatch.setattr(fcntl, "ioctl", _fake_ioctl)
+    for pattern, tier, rate, path_prefix in ADMIN_POLICIES:
+        assert jarvis_dev.policy_add(pattern, tier, rate, path_prefix=path_prefix) is True
+    assert packed == list(ADMIN_POLICIES)
+
+
+def test_t3_f3_f6_desktop_skills_proactive_autonomy_lifecycle(
+    isolated_env: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """F3 + F6: DesktopSkills integrates with ProactiveRuntime and AutonomyControl."""
+    for var in ("HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"):
+        monkeypatch.setenv(var, isolated_env[var])
+    monkeypatch.setenv("PIPEWIRE_REMOTE", "/nonexistent")
+    monkeypatch.setenv("PULSE_SERVER", "/nonexistent")
+    monkeypatch.setenv("JACK_NO_START_SERVER", "1")
+
     from kernel.config import Config
     from skills import DesktopSkills
 
     cfg = Config()
     cfg.memory.path = str(tmp_path / "memory")
-    old = os.environ.get("XDG_STATE_HOME")
-    os.environ["XDG_STATE_HOME"] = isolated_env["XDG_STATE_HOME"]
-    try:
-        skills = DesktopSkills(config=cfg)
-        async def _exercise() -> None:
+    skills = DesktopSkills(config=cfg)
+
+    async def _exercise() -> None:
+        try:
             paused = await skills.execute("pause_jarvis", {})
             assert paused["status"] == "paused"
             assert skills.proactive.control.get_state().can_run is False
-            await skills._adapter_proactive_resume()
+            resumed = await skills.execute("resume_jarvis", {})
+            assert resumed["status"] == "active"
             assert skills.proactive.control.get_state().can_run is True
-            stopped = await skills._adapter_proactive_stop()
+            stopped = await skills.execute("stop_all_jarvis_work", {})
             assert stopped["status"] == "stopped"
             assert skills.proactive.control.get_state().can_run is False
-        asyncio.run(_exercise())
-    finally:
-        if old is None:
-            os.environ.pop("XDG_STATE_HOME", None)
-        else:
-            os.environ["XDG_STATE_HOME"] = old
+        finally:
+            if skills._proactive is not None:
+                await skills._proactive.close()
+            await skills.close_agent_jobs()
+
+    asyncio.run(_exercise())
 
 
 def test_t3_f5_f1_privileged_package_removal_and_askpass_resolution(repo_root: Path) -> None:
     """F5 + F1: Privileged package management enforces security.py protection and portable askpass."""
     validate_askpass_and_privileged(repo_root).assert_ok()
-    from control.privileged import execute_manage_packages
+    from control.config import Config
+    import control.privileged as privileged
+    from control.tools import Denied, Policy
 
-    res = execute_manage_packages("remove", ["systemd"])
+    assert privileged.ASKPASS_BIN.resolve() == (repo_root / "bin/askpass").resolve()
+    with pytest.raises(Denied):
+        Policy(Config()).check(
+            "",
+            tool_name="manage_packages",
+            args={"action": "remove", "packages": ["systemd"]},
+        )
+
+    res = privileged.execute_manage_packages("remove", ["systemd"])
     assert res["ok"] is False
     low_out = res["output"].lower()
     assert any(
@@ -131,7 +219,19 @@ def test_t3_f7_f9_shell_json_manifests_widget_install_and_inspector(repo_root: P
     assert (plugin_dir / "manifest.json").is_file()
     assert (plugin_dir / "inspector/viewer.html").is_file()
     updated_cfg = json.loads((cfg_home / "omarchy/shell.json").read_text(encoding="utf-8"))
-    assert any(p.get("id") == "jarvis.widgets" for p in updated_cfg.get("plugins", []) if isinstance(p, dict))
+    assert sum(1 for p in updated_cfg.get("plugins", []) if isinstance(p, dict) and p.get("id") == "jarvis.widgets") == 1
+
+    # Also verify insertion when jarvis.widgets is initially absent
+    cfg_absent = tmp_path / "xdg_cfg_absent"
+    (cfg_absent / "omarchy").mkdir(parents=True)
+    (cfg_absent / "omarchy/shell.json").write_text(
+        json.dumps({"version": 1, "plugins": [{"id": "omarchy-dynamic-island"}]}),
+        encoding="utf-8",
+    )
+    res_absent = install(config_home=cfg_absent)
+    assert (Path(res_absent["plugin"]) / "manifest.json").is_file()
+    absent_updated = json.loads((cfg_absent / "omarchy/shell.json").read_text(encoding="utf-8"))
+    assert sum(1 for p in absent_updated.get("plugins", []) if isinstance(p, dict) and p.get("id") == "jarvis.widgets") == 1
 
 
 def test_t3_f7_f6_contracts_task_event_js_and_hud_preview_qml(repo_root: Path) -> None:
@@ -158,6 +258,7 @@ def test_t3_f8_f6_install_sh_populates_systemd_and_importable_runtime(
     env["PATH"] = f"{fake_bin}:{env['PATH']}"
     proc = subprocess.run(
         ["bash", str(repo_root / "scripts/install.sh")],
+        check=False,
         cwd=tmp_home,
         env=env,
         capture_output=True,
@@ -167,14 +268,51 @@ def test_t3_f8_f6_install_sh_populates_systemd_and_importable_runtime(
     assert proc.returncode == 0, proc.stdout + "\n" + proc.stderr
     current = tmp_home / ".local/share/jarvis-runtime/current"
     assert current.is_dir()
+    venv_python = tmp_home / ".local/share/jarvis-runtime/venv/bin/python"
+    assert venv_python.is_file() and os.access(venv_python, os.X_OK)
+
+    installed_svcs = sorted((tmp_home / ".config/systemd/user").glob("jarvis-*.service"))
+    expected_svcs = sorted((repo_root / "systemd").glob("jarvis-*.service"))
+    assert len(installed_svcs) == len(expected_svcs) and len(installed_svcs) >= 11
+
+    module_targets: list[str] = []
+    for svc_file in installed_svcs:
+        svc_txt = svc_file.read_text(encoding="utf-8")
+        exec_matches = re.findall(r"^\s*ExecStart\s*=\s*(.+)$", svc_txt, re.MULTILINE)
+        assert exec_matches, f"{svc_file.name}: missing ExecStart"
+        for raw_cmd in exec_matches:
+            expanded_cmd = raw_cmd.strip().replace("%h", str(tmp_home))
+            argv = shlex.split(expanded_cmd)
+            assert argv, f"{svc_file.name}: empty ExecStart"
+            exe_token = argv[0].lstrip("@-+!:")
+            exe_path = Path(exe_token)
+            assert exe_path.is_file() and os.access(exe_path, os.X_OK), (
+                f"{svc_file.name}: ExecStart binary missing or not executable: {exe_path}"
+            )
+            if "-m" in argv:
+                m_idx = argv.index("-m")
+                assert m_idx + 1 < len(argv), f"{svc_file.name}: missing module after -m"
+                module_targets.append(argv[m_idx + 1])
+
     interp = current / ".venv/bin/python"
     check_imports = subprocess.run(
         [
             str(interp),
             "-c",
-            f"import sys; sys.path.insert(0, {str(current)!r}); "
-            "import voice, control, memory, kernel, harness, skills, learning",
+            "import importlib.util, pathlib, sys; "
+            f"cur = pathlib.Path({str(current)!r}).resolve(); "
+            "sys.path.insert(0, str(cur)); "
+            "import sitecustomize; "
+            "import voice, control, memory, kernel, harness, skills, learning, "
+            "widgets, connectors, department_agents, filesystem, youtube_brain; "
+            "import core, voice_layer, jarvis_control, jarvis_memory, orchestration, departments, widget_engine; "
+            "assert core is kernel and voice_layer is voice and jarvis_control is control; "
+            "assert jarvis_memory is memory and orchestration is harness and departments is department_agents and widget_engine is widgets; "
+            f"mods = {module_targets!r}; "
+            "specs = [(m, importlib.util.find_spec(m)) for m in mods]; "
+            "assert all(s is not None and s.origin and pathlib.Path(s.origin).resolve().is_relative_to(cur) for _, s in specs), specs",
         ],
+        check=False,
         cwd=tmp_home,
         env=env,
         capture_output=True,
@@ -184,6 +322,39 @@ def test_t3_f8_f6_install_sh_populates_systemd_and_importable_runtime(
     assert check_imports.returncode == 0, check_imports.stderr
     svc = (tmp_home / ".config/systemd/user/jarvis-voice.service").read_text(encoding="utf-8")
     assert "jarvis-runtime/current/bin/jarvis-voice" in svc
+
+    # Verify update re-run repairs a broken venv symlink and preserves a valid custom venv pointer
+    venv_link = tmp_home / ".local/share/jarvis-runtime/venv"
+    venv_link.unlink()
+    venv_link.symlink_to(tmp_home / "missing-venv-target")
+    repair_proc = subprocess.run(
+        ["bash", str(repo_root / "scripts/install.sh")],
+        check=False,
+        cwd=tmp_home,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert repair_proc.returncode == 0, repair_proc.stdout + "\n" + repair_proc.stderr
+    assert venv_python.is_file() and os.access(venv_python, os.X_OK)
+
+    custom_venv = tmp_home / "custom-venv"
+    (custom_venv / "bin").mkdir(parents=True)
+    (custom_venv / "bin/python").symlink_to(interp.resolve())
+    venv_link.unlink()
+    venv_link.symlink_to(custom_venv)
+    keep_proc = subprocess.run(
+        ["bash", str(repo_root / "scripts/install.sh")],
+        check=False,
+        cwd=tmp_home,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert keep_proc.returncode == 0, keep_proc.stdout + "\n" + keep_proc.stderr
+    assert venv_link.resolve() == custom_venv.resolve()
 
 
 def test_t3_f8_f9_repo_hygiene_and_path_leaks_combined(repo_root: Path) -> None:
@@ -205,12 +376,23 @@ def test_t3_f10_f7_f8_build_jarvis_de_bundles_canonical_shell_widgets_systemd_bi
         assert (session / rel).exists(), f"Missing {rel} in staged tarball"
 
 
-def test_t3_f10_f6_iso_voice_setup_and_test_setup(repo_root: Path) -> None:
+def test_t3_f10_f6_iso_voice_setup_and_test_setup(repo_root: Path, isolated_env: dict[str, str]) -> None:
     """F10 + F6: ISO voice scripts pass static checks and packaging/iso/voice/test_setup.py passes."""
     validate_packaging_vm_iso(repo_root).assert_ok()
+    env = dict(isolated_env)
+    env.update(
+        {
+            "PIPEWIRE_REMOTE": "/nonexistent",
+            "PULSE_SERVER": "/nonexistent",
+            "JACK_NO_START_SERVER": "1",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+    )
     proc = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "packaging/iso/voice/test_setup.py"],
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "packaging/iso/voice/test_setup.py"],
+        check=False,
         cwd=repo_root,
+        env=env,
         capture_output=True,
         text=True,
         timeout=45,
@@ -227,7 +409,10 @@ def test_t3_f11_f1_to_f10_issue_inventory_path_and_evidence_traceability(repo_ro
 def test_t3_f12_f11_roadmap_cross_references_inventory_and_subsystems(repo_root: Path) -> None:
     """F12 + F11: Roadmap cross-references verified ISSUE_INVENTORY.md and covers all 21 subsystems."""
     validate_issue_inventory(repo_root).assert_ok()
-    validate_roadmap_rubric(repo_root, check_live_host=True).assert_ok()
+    res = validate_roadmap_rubric(repo_root, check_live_host=True)
+    res.assert_ok()
+    assert res.details["phase_count"] >= 5
+    assert len(res.details["topological_order"]) == res.details["phase_count"]
 
 
 def test_t3_f12_f2_f8_roadmap_host_omarchy_and_kernel_paths_verified(

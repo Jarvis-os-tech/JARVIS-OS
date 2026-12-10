@@ -175,6 +175,7 @@ def test_get_admin_tier_strips_whitespace_and_handles_unhashable_action():
     assert security.get_admin_tier(["shutdown_system"]) == security.TIER_SAFE
     assert security.get_admin_tier({"a": 1}) == security.TIER_SAFE
     assert security.get_admin_tier(None) == security.TIER_SAFE
+    assert security.get_admin_tier(123) == security.TIER_SAFE
 
     policy = Policy(Config())
     with pytest.raises(NeedsConfirmation):

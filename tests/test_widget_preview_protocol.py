@@ -1,5 +1,5 @@
-from io import BytesIO
 import os
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import MagicMock
 

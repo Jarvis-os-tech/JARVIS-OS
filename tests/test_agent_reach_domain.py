@@ -1,6 +1,8 @@
 """Unit tests for AgentReachDomain in JARVIS OS."""
-import pytest
 from unittest.mock import AsyncMock, patch
+
+import pytest
+
 from skills.domains.agent_reach import AgentReachDomain
 from skills.errors import SkillError
 

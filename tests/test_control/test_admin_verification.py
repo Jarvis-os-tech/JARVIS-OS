@@ -186,12 +186,11 @@ def test_unknown_exception_returns_false(mock_run):
     assert "error" in result["detail"].lower()
 
 
-def _mock_run(returncode=0, stdout="", stderr="", timeout_expired=False):
-    """Helper to create a mock subprocess.run return."""
-    if timeout_expired:
-        raise subprocess.TimeoutExpired("systemctl", 5)
-    mock = MagicMock()
-    mock.returncode = returncode
-    mock.stdout = stdout
-    mock.stderr = stderr
-    return mock
+@patch("control.admin_verification.subprocess.run")
+def test_verify_unmasked_user_scope_uses_systemctl_user(mock_run):
+    mock_run.return_value = _mock_run(0, "enabled", "")
+    result = verify_service_state("test.service", "unmask", "user")
+    assert result["verified"] is True
+    mock_run.assert_called_once()
+    args = mock_run.call_args.args[0]
+    assert args == ["systemctl", "--user", "is-enabled", "test.service"]

@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any
 import uuid
 
 
@@ -30,21 +30,21 @@ class Task:
     type: str = ""  # e.g., "discover", "learn", "execute", "verify", "maintain", "monitor"
     objective: str = ""
     permission_scope: PermissionScope = PermissionScope.PUBLIC_READ
-    inputs: Dict[str, Any] = field(default_factory=dict)
-    context: Dict[str, Any] = field(default_factory=dict)
-    parent_task_id: Optional[str] = None
+    inputs: dict[str, Any] = field(default_factory=dict)
+    context: dict[str, Any] = field(default_factory=dict)
+    parent_task_id: str | None = None
     created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
     updated_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
     status: TaskStatus = TaskStatus.PENDING
-    assigned_agent: Optional[str] = None
+    assigned_agent: str | None = None
     progress: float = 0.0  # 0.0 to 1.0
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
     
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
     
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "Task":
+    def from_dict(cls, data: dict[str, Any]) -> "Task":
         data = data.copy()
         if "permission_scope" in data and isinstance(data["permission_scope"], str):
             data["permission_scope"] = PermissionScope(data["permission_scope"])
@@ -58,17 +58,17 @@ class TaskResult:
     """Result of a task execution."""
     task_id: str
     status: TaskStatus
-    data: Dict[str, Any] = field(default_factory=dict)
-    error: Optional[str] = None
-    source_references: List[str] = field(default_factory=list)  # API Anything spec refs, URLs, etc.
-    metrics: Dict[str, Any] = field(default_factory=dict)  # latency, tokens, etc.
+    data: dict[str, Any] = field(default_factory=dict)
+    error: str | None = None
+    source_references: list[str] = field(default_factory=list)  # API Anything spec refs, URLs, etc.
+    metrics: dict[str, Any] = field(default_factory=dict)  # latency, tokens, etc.
     completed_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
     
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
     
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "TaskResult":
+    def from_dict(cls, data: dict[str, Any]) -> "TaskResult":
         data = data.copy()
         if "status" in data and isinstance(data["status"], str):
             data["status"] = TaskStatus(data["status"])
@@ -81,14 +81,14 @@ class DepartmentTask:
     id: str = field(default_factory=lambda: str(uuid.uuid4()))
     objective: str = ""
     permission_scope: PermissionScope = PermissionScope.PUBLIC_READ
-    inputs: Dict[str, Any] = field(default_factory=dict)
-    context: Dict[str, Any] = field(default_factory=dict)
+    inputs: dict[str, Any] = field(default_factory=dict)
+    context: dict[str, Any] = field(default_factory=dict)
     created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
     status: TaskStatus = TaskStatus.PENDING
-    subtasks: List[Task] = field(default_factory=list)
-    result: Optional[TaskResult] = None
+    subtasks: list[Task] = field(default_factory=list)
+    result: TaskResult | None = None
     
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             **asdict(self),
             "subtasks": [t.to_dict() for t in self.subtasks],
@@ -104,9 +104,9 @@ class ProgressEvent:
     progress: float  # 0.0 to 1.0
     message: str
     timestamp: str = field(default_factory=lambda: datetime.utcnow().isoformat())
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
     
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
@@ -117,9 +117,9 @@ class MonitoringEvent:
     type: str = ""  # "change_detected", "integration_failed", "health_degraded", "new_operation_available"
     source_integration: str = ""  # site/operation identifier
     message: str = ""
-    data: Dict[str, Any] = field(default_factory=dict)
+    data: dict[str, Any] = field(default_factory=dict)
     severity: str = "info"  # "info", "warning", "critical"
     timestamp: str = field(default_factory=lambda: datetime.utcnow().isoformat())
     
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)

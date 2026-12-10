@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Callable
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, ClassVar
 
 if TYPE_CHECKING:
     from .store import FactStore
@@ -11,7 +12,7 @@ if TYPE_CHECKING:
 class FactStoreRegistry:
     """Register and construct fact-store backends by name."""
 
-    _entries: dict[str, type[FactStore]] = {}
+    _entries: ClassVar[dict[str, type[FactStore]]] = {}
 
     @classmethod
     def register(cls, key: str) -> Callable[[type[FactStore]], type[FactStore]]:

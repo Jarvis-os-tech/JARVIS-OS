@@ -70,11 +70,28 @@ def number_slots(text, language='en-US'):
     return slots
 
 
+def standby_request(text):
+    """Only direct requests change listening state; mentioning standby is not a request."""
+    return isinstance(text, str) and len(text) <= MAX_TEXT and bool(re.fullmatch(
+        _COMMAND_PREFIX +
+        r"(?:(?:(?:enter|activate|go to|switch to) (?:the )?)?stand[ -]?by(?: (?:mode|mood))?|"
+        r"sleep mode|go to sleep|sleep now|shut up|be quiet|keep silent|stop listening|"
+        r"mute(?: yourself| jarvis)?|(?:don't|do not) disturb me|"
+        r"(?:don't|do not) (?:speak|talk|respond)(?: again)? until i (?:call|wake|recall)(?: you)?|"
+        r"(?:don't|do not) (?:speak|talk|respond)(?: again)? until i say hey jarvis|"
+        r"bye|goodbye|bye bye|see you later|i have to go|i gotta go|alvida|chalta hoon|"
+        r"chup raho|shant raho|ruko|ruk jao|band karo)"
+        r"(?:[, ]+(?:please|jarvis|now))?[.!?]?",
+        text.strip().replace('’', "'"), re.IGNORECASE))
+
+
 def parse_control_command(text):
     """Exact single PC command only. No clamping, rounding or discarded suffixes."""
     if not isinstance(text, str) or len(text) > MAX_TEXT or protected_ranges(text):
         return None
     prefix = _COMMAND_PREFIX
+    if standby_request(text):
+        return 'enter_standby', {}
     match = re.fullmatch(prefix + r'(?:set\s+)?(?:the\s+)?(volume|brightness)(?:\s+to)?\s+(.+?)(?:\s+please)?[.!?]?\s*',
                          text.strip(), re.IGNORECASE)
     workspace = re.fullmatch(prefix + r'(?:(?:switch|go)\s+to\s+)?workspace\s+(.+?)(?:\s+please)?[.!?]?\s*',
@@ -122,6 +139,8 @@ def control_value_guidance(tool_name, arguments, text):
         if candidate and candidate[1].casefold() not in {'up', 'down'}:
             return 'The requested numeric control is ambiguous, unsupported or out of range. Ask for one explicit valid whole-number value; do not guess, round or clamp.'
         return ''
+    if parsed[0] == 'enter_standby':
+        return 'The user requested JARVIS standby, not a system control. Use enter_standby.'
     expected = parsed[1]
     if tool_name == 'system_control':
         if isinstance(arguments.get('action'), str) and arguments['action'].endswith('_status'):

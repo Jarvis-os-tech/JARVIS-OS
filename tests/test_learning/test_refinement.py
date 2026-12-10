@@ -9,8 +9,13 @@ from learning.research_runtime import CallBudget, ScriptedBackend
 from learning.research_runtime import GeminiBackend, research_rollout
 
 pytest.importorskip('harness2', reason='Install optional requirements-harness2.txt for upstream integration tests')
-from learning.refinement import (NativeProposer, ResearchAdapter, refinement_lease,
-                                 require_upstream, run_refinement)
+from learning.refinement import (
+    NativeProposer,
+    ResearchAdapter,
+    refinement_lease,
+    require_upstream,
+    run_refinement,
+)
 
 
 def test_real_upstream_loop_isolated_compared_and_never_activated(tmp_path):
@@ -165,6 +170,7 @@ def test_cloud_transport_disables_retry_and_records_usage(monkeypatch):
 @pytest.mark.asyncio
 async def test_native_dispatch_cannot_execute_undeclared_filesystem_tool():
     from google.genai import types
+
     from learning.refinement import task_set
 
     class EscapeBackend(ScriptedBackend):

@@ -1,7 +1,7 @@
 """Read one healer occurrence without repairs, incident mutations or raw-trace export."""
 import argparse
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 import fcntl
 import json
 import os
@@ -179,7 +179,7 @@ def main(argv=None):
     try:
         result = ingest_healer_incident(args.db, state_dir=args.state_dir, row_id=args.row_id,
                                        source_instance=args.source_instance, baseline_sha256=args.baseline,
-                                       now=datetime.now(timezone.utc))
+                                       now=datetime.now(UTC))
         print(json.dumps(result, sort_keys=True))
         return 0
     except (ValueError, OSError, sqlite3.Error):

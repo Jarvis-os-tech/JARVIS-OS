@@ -220,8 +220,6 @@ class OrchestrationDomain:
                 goal, assignments, workspace, timeout_seconds)
         except OrchestrationError as error:
             raise SkillError(str(error)) from None
-        except OrchestrationError as error:
-            raise SkillError(str(error)) from None
 
     async def _adapter_format_agent_prompt(self, task, context=None, constraints=None, role=None, workspace=None):
         try:

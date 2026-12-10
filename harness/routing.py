@@ -57,7 +57,7 @@ HERMES AND JARVIS ORCHESTRATION:
   to start_hermes_goal EXCEPT for tasks matching dedicated native departments
   such as the LinkedIn Department.
 - LINKEDIN DEPARTMENT ROUTING:
-  * JARVIS has a dedicated, autonomous 12-agent LinkedIn Department (departments/linkedin) powered by NVIDIA NIM.
+  * JARVIS has a dedicated, autonomous 12-agent LinkedIn Department (department_agents/linkedin) powered by NVIDIA NIM.
   * For ANY LinkedIn-related tasks (drafting posts, content sprint planning, profile audits, sync, checking pending reviews, approving or publishing posts), ALWAYS invoke the native LinkedIn tools directly:
     - linkedin_draft_post (topic, pillar, hook_style, angle)
     - linkedin_plan_sprint (sprint_name, days_count, focus_theme)

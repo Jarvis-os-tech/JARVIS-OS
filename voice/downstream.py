@@ -4,9 +4,9 @@ from __future__ import annotations
 import logging
 import math
 import os
-from pathlib import Path
 import struct
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Any
 
 log = logging.getLogger('jarvis.audio.downstream')
 
@@ -16,7 +16,7 @@ BYTES_PER_SAMPLE = 2
 DEFAULT_FRAME_BYTES = 960  # 20 ms at 24 kHz mono signed PCM16
 DEFAULT_DUCKING_WINDOW_MS = 50  # 50 ms ducking transition window
 DEFAULT_BUFFER_PRECHARGE = 2  # chunks pre-loaded into RAM to eliminate disk wake latency
-DEFAULT_FILLER_DIR = Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local/share')) / 'jarvis-oma/audio/fillers'
+DEFAULT_FILLER_DIR = Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local/share')) / 'jarvis/audio/fillers'
 
 
 class DownstreamRouter:
@@ -45,8 +45,8 @@ class DownstreamRouter:
         engine: Any = None,
         ducking_window_ms: int = DEFAULT_DUCKING_WINDOW_MS,
         local_buffer_precharge: int = DEFAULT_BUFFER_PRECHARGE,
-        filler_audio_dir: Optional[Path | str] = None,
-        phrase_definitions: Optional[List[dict]] = None,
+        filler_audio_dir: Path | str | None = None,
+        phrase_definitions: list[dict] | None = None,
     ):
         self.engine = engine
         self.frame_bytes = getattr(engine, 'output_frame_bytes', DEFAULT_FRAME_BYTES) if engine is not None else DEFAULT_FRAME_BYTES
@@ -65,7 +65,7 @@ class DownstreamRouter:
         ]
 
         # RAM-cached filler snippets (zero disk latency)
-        self._precharged_fillers: Dict[str, bytes] = {}
+        self._precharged_fillers: dict[str, bytes] = {}
         self._load_precharged_fillers()
 
         # Active filler playback & cross-fading state
@@ -114,7 +114,7 @@ class DownstreamRouter:
             struct.pack_into('<h', buf, i * 2, int(round(val)))
         return bytes(buf)
 
-    def trigger_filler(self, context_type: str = "generic_deep_thought", generation: Optional[int] = None) -> bool:
+    def trigger_filler(self, context_type: str = "generic_deep_thought", generation: int | None = None) -> bool:
         """Trigger instant playback of a pre-charged conversational filler reflex."""
         gen = generation if generation is not None else self._generation()
         filler_data = self._precharged_fillers.get(context_type) or self._precharged_fillers.get("generic_deep_thought")

@@ -70,7 +70,7 @@ class NIMClient:
         for current_model in candidate_models:
             for attempt in range(1, self.cfg.max_retries + 1):
                 try:
-                    payload = {
+                    payload: dict[str, str | int | float | list[dict[str, str]]] = {
                         "model": current_model,
                         "messages": full_messages,
                         "temperature": temperature,

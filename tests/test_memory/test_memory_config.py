@@ -29,10 +29,10 @@ class MemoryConfigTests(unittest.TestCase):
         self.assertTrue(second.memory.enabled)
 
     def test_load_all_fields(self):
-        values = dict(enabled=False, path='/tmp/memory', max_facts=20,
-                      context_max_chars=500, record_sessions=True,
-                      auto_capture=True, extraction_model='local-model',
-                      extraction_url='http://localhost:11434')
+        values = {'enabled': False, 'path': '/tmp/memory', 'max_facts': 20,
+                      'context_max_chars': 500, 'record_sessions': True,
+                      'auto_capture': True, 'extraction_model': 'local-model',
+                      'extraction_url': 'http://localhost:11434'}
         self.assertEqual(self.load(values).memory, MemoryConfig(**values))
 
     def test_example_toml(self):
@@ -51,9 +51,11 @@ class MemoryConfigTests(unittest.TestCase):
                 memory = self.load({'enabled': not expected, 'path': '/tmp/file-memory'}).memory
                 self.assertEqual(memory.enabled, expected)
                 self.assertEqual(memory.path, '/tmp/env-memory')
-        with patch.dict(os.environ, {'JARVIS_MEMORY_ENABLED': 'maybe'}):
-            with self.assertRaisesRegex(ValueError, 'JARVIS_MEMORY_ENABLED'):
-                load_config(self.path)
+        with (
+            patch.dict(os.environ, {'JARVIS_MEMORY_ENABLED': 'maybe'}),
+            self.assertRaisesRegex(ValueError, 'JARVIS_MEMORY_ENABLED'),
+        ):
+            load_config(self.path)
 
     def test_invalid_field_types_and_limits(self):
         cases = [('enabled', 'false'), ('record_sessions', 1), ('auto_capture', 'true'),
@@ -62,17 +64,15 @@ class MemoryConfigTests(unittest.TestCase):
         cases += [(name, value) for name in ('max_facts', 'context_max_chars')
                   for value in (0, -1, True, 1.5, '100')]
         for name, value in cases:
-            with self.subTest(name=name, value=value):
-                with self.assertRaisesRegex(ValueError, 'memory.' + name):
-                    self.load({name: value})
+            with self.subTest(name=name, value=value), self.assertRaisesRegex(ValueError, 'memory.' + name):
+                self.load({name: value})
         with self.assertRaisesRegex(ValueError, 'mapping'):
             self.load([])
 
     def test_auto_capture_requires_model(self):
         for model in ('', '   '):
-            with self.subTest(model=model):
-                with self.assertRaisesRegex(ValueError, 'requires a nonempty'):
-                    self.load({'auto_capture': True, 'extraction_model': model})
+            with self.subTest(model=model), self.assertRaisesRegex(ValueError, 'requires a nonempty'):
+                self.load({'auto_capture': True, 'extraction_model': model})
         self.assertFalse(self.load({'extraction_model': ''}).memory.auto_capture)
 
     def test_semantic_retrieval_requires_valid_local_configuration(self):

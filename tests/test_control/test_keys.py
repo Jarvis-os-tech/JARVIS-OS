@@ -1,5 +1,6 @@
 """Tests for key translation and keysym normalization."""
 import pytest
+
 from control.keys import normalise_key, normalise_mods
 
 

@@ -38,10 +38,10 @@ def _resolve_bun() -> str:
 
 
 def _child_env() -> Dict[str, str]:
-    """Prepare environment for child processes with required keys from /home/g0pi/JARVIS OS/.env."""
+    """Prepare environment for child processes with required keys from the repository .env."""
     env = sanitized_subprocess_env()
 
-    # Explicitly supply all Gemini keys loaded from /home/g0pi/JARVIS OS/.env
+    # Explicitly supply all Gemini keys loaded from the repository .env
     for k in (
         "GEMINI_API_KEY",
         "GEMINI_API_KEY_4",

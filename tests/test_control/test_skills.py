@@ -1,6 +1,9 @@
 """Tests for ControlSkills and UnifiedSkills integration."""
 import asyncio
+import json
 import threading
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from control.skills import ControlSkills, UnifiedSkills
@@ -191,6 +194,11 @@ def test_direct_task_worker_imports_without_compatibility_shim(tmp_path):
     if (root / 'connectors').exists():
         shutil.copytree(root / 'connectors', tmp_path / 'connectors',
                         ignore=shutil.ignore_patterns('__pycache__'))
+    # The runtime installer ships mobile; control.tools imports both schemas.
+    mobile = tmp_path / 'mobile'
+    mobile.mkdir()
+    for relative in ('__init__.py', 'phone_control.py', 'mobile_pairing.py'):
+        shutil.copyfile(root / 'mobile' / relative, mobile / relative)
     # Match systemd's direct-file launch; run_name avoids starting a real task.
     code = "import runpy; runpy.run_path('control/task_worker.py', run_name='worker_import_check')"
     env = dict(os.environ)
@@ -314,8 +322,6 @@ async def test_control_shutdown_waits_before_stopping_owned_camera(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_unified_skills_website_and_application_verification():
-    import json
-
     class FakeDesktop:
         def __init__(self):
             self.declarations = [
@@ -344,17 +350,40 @@ async def test_unified_skills_website_and_application_verification():
     desktop = FakeDesktop()
     unified = UnifiedSkills(control_skills=ctrl, desktop_skills=desktop)
 
-    # 1. open_website normalizes informal URLs and promotes to verified
+    # URL normalization is not evidence that the page opened.
     res_web = await unified.execute("open_website", {"url": "github"})
     data_web = json.loads(res_web)
-    assert data_web["status"] == "opened"
-    assert data_web["verified"] is True
+    assert data_web["status"] == "dispatched_unverified"
+    assert data_web["verified"] is False
     assert data_web["url"] == "https://github.com"
 
-    # 2. open_application without launch_error promotes to verified
+    # Absence of a launcher error is not verification.
     res_app = await unified.execute("open_application", {"name": "code"})
     data_app = json.loads(res_app)
-    assert data_app["status"] == "opened"
-    assert data_app["verified"] is True
+    assert data_app["status"] == "unverified"
+    assert data_app["verified"] is False
 
 
+
+@pytest.mark.asyncio
+async def test_unified_task_registries():
+    native_id = 'a' * 32
+    native = {'id': native_id, 'status': 'queued'}
+    file_task = {'id': 'b' * 12, 'status': 'running'}
+    background = {'id': 'task-12345678', 'status': 'completed'}
+    control = SimpleNamespace(declarations=[{'name': 'task_status'}, {'name': 'task_list'}],
+                              execute=AsyncMock(return_value=json.dumps({'tasks': [native]})))
+    desktop = SimpleNamespace(declarations=[{'name': 'task_status'}, {'name': 'list_tasks'}],
+                              execute=AsyncMock(return_value={'tasks': [file_task, background]}))
+    skills = UnifiedSkills(control_skills=control, desktop_skills=desktop)
+
+    listing = json.loads(await skills.execute('list_tasks', {}))
+    assert listing['tasks'] == [file_task, background, native]
+    control.execute.return_value = 'ERROR: native registry unavailable'
+    assert await skills.execute('list_tasks', {}) == 'ERROR: native registry unavailable'
+
+    for record in (file_task, background):
+        desktop.execute.return_value = record
+        assert json.loads(await skills.execute('task_status', {'task_id': record['id']})) == record
+    control.execute.return_value = json.dumps(native)
+    assert json.loads(await skills.execute('task_status', {'task_id': native_id})) == native

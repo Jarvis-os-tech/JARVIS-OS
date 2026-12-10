@@ -12,16 +12,16 @@ Based on the bitemporal cognitive memory architecture ("What happens to that mem
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import shutil
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
 
 from .paths import get_config_dir
 from .store import Fact, LocalFactStore
@@ -39,14 +39,14 @@ class StalenessIssue:
     reason: str
     suggested_action: str  # "close", "supersede", "escalate", "decay"
     entity_key: str = ""
-    new_confidence: Optional[float] = None
-    expiry_time: Optional[float] = None
-    colliding_with_index: Optional[int] = None
-    colliding_text: Optional[str] = None
-    clarification_prompt: Optional[str] = None
+    new_confidence: float | None = None
+    expiry_time: float | None = None
+    colliding_with_index: int | None = None
+    colliding_text: str | None = None
+    clarification_prompt: str | None = None
     safe_to_auto_heal: bool = True
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
@@ -58,12 +58,12 @@ class ClarificationRequest:
     created_at: float
     detector: str
     entity_key: str
-    fact_indexes: List[int]
-    fact_texts: List[str]
+    fact_indexes: list[int]
+    fact_texts: list[str]
     prompt: str
     status: str = "pending"  # "pending", "resolved", "dismissed"
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
@@ -75,7 +75,7 @@ def _clarifications_path() -> Path:
     return get_config_dir() / "pending_clarifications.json"
 
 
-def get_pending_clarifications(path: Optional[Path] = None) -> List[ClarificationRequest]:
+def get_pending_clarifications(path: Path | None = None) -> list[ClarificationRequest]:
     p = path or _clarifications_path()
     if not p.exists():
         return []
@@ -83,7 +83,7 @@ def get_pending_clarifications(path: Optional[Path] = None) -> List[Clarificatio
         data = json.loads(p.read_text(encoding="utf-8"))
         if not isinstance(data, list):
             return []
-        requests: List[ClarificationRequest] = []
+        requests: list[ClarificationRequest] = []
         for item in data:
             if isinstance(item, dict) and item.get("status") == "pending":
                 requests.append(
@@ -105,17 +105,17 @@ def get_pending_clarifications(path: Optional[Path] = None) -> List[Clarificatio
 
 
 def add_pending_clarification(
-    req: ClarificationRequest, path: Optional[Path] = None
+    req: ClarificationRequest, path: Path | None = None
 ) -> None:
     p = path or _clarifications_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    existing: List[Dict[str, Any]] = []
+    existing: list[dict[str, Any]] = []
     if p.exists():
         try:
             existing = json.loads(p.read_text(encoding="utf-8"))
             if not isinstance(existing, list):
                 existing = []
-        except Exception as e:
+        except Exception:
             existing = []
 
     # Deduplicate by prompt
@@ -132,7 +132,7 @@ def add_pending_clarification(
 def resolve_clarification(
     clarification_id: str,
     status: str = "resolved",
-    path: Optional[Path] = None,
+    path: Path | None = None,
 ) -> bool:
     p = path or _clarifications_path()
     if not p.exists():
@@ -179,7 +179,7 @@ class TtlDetector:
     _RE_TEMPORARY = re.compile(r"\b(?:temporarily|for\s+now|temporary(?:\s+status)?)\b", re.IGNORECASE)
 
     @classmethod
-    def parse_ttl(cls, text: str, created_at: float) -> Optional[float]:
+    def parse_ttl(cls, text: str, created_at: float) -> float | None:
         """Extract a deterministic expiration timestamp from fact text without model calls."""
         # 1. "until HH[:MM] [am/pm]"
         m_time = cls._RE_UNTIL_TIME.search(text)
@@ -247,8 +247,8 @@ class TtlDetector:
 
     @classmethod
     def check_fact(
-        cls, fact: Fact, index: int, now: Optional[float] = None
-    ) -> Optional[StalenessIssue]:
+        cls, fact: Fact, index: int, now: float | None = None
+    ) -> StalenessIssue | None:
         current_time = now if now is not None else time.time()
 
         # Check explicit valid_to field first
@@ -289,7 +289,7 @@ class KeyCollisionDetector:
     """Detects singleton entity key collisions and contradictory preferences."""
 
     # Regex rules for extracting canonical entity keys
-    _KEY_RULES: List[Tuple[str, re.Pattern]] = [
+    _KEY_RULES: list[tuple[str, re.Pattern]] = [
         ("preference:theme", re.compile(r"\b(?:prefers?|uses?|switched to|theme is)\s+(dark|light)\s+mode\b", re.IGNORECASE)),
         ("preference:shell", re.compile(r"\b(?:prefers?|default shell is|uses shell|switched to)\s+(zsh|bash|fish)\b", re.IGNORECASE)),
         ("preference:editor", re.compile(r"\b(?:prefers?|default editor is|uses?)\s+(neovim|nvim|vim|vscode|emacs|cursor|sublime)\b", re.IGNORECASE)),
@@ -317,11 +317,11 @@ class KeyCollisionDetector:
         return ""
 
     @classmethod
-    def check_collisions(cls, facts: List[Fact]) -> List[StalenessIssue]:
-        issues: List[StalenessIssue] = []
+    def check_collisions(cls, facts: list[Fact]) -> list[StalenessIssue]:
+        issues: list[StalenessIssue] = []
 
         # Map entity_key -> list of (index, Fact)
-        by_key: Dict[str, List[Tuple[int, Fact]]] = {}
+        by_key: dict[str, list[tuple[int, Fact]]] = {}
         for idx, fact in enumerate(facts):
             if not fact.is_active:
                 continue
@@ -410,7 +410,7 @@ class OsRealityDetector:
     ]
 
     @classmethod
-    def check_fact(cls, fact: Fact, index: int) -> Optional[StalenessIssue]:
+    def check_fact(cls, fact: Fact, index: int) -> StalenessIssue | None:
         text = fact.text
 
         # 1. Check Filesystem Paths
@@ -494,8 +494,8 @@ class TemporalDecayDetector:
 
     @classmethod
     def check_fact(
-        cls, fact: Fact, index: int, now: Optional[float] = None
-    ) -> Optional[StalenessIssue]:
+        cls, fact: Fact, index: int, now: float | None = None
+    ) -> StalenessIssue | None:
         current_time = now if now is not None else time.time()
         last_verified = fact.last_verified_at or fact.created_at
         if last_verified <= 0:
@@ -545,11 +545,11 @@ class TemporalDecayDetector:
 # ---------------------------------------------------------------------------
 
 def scan_memory_staleness(
-    store: LocalFactStore, now: Optional[float] = None
-) -> List[StalenessIssue]:
+    store: LocalFactStore, now: float | None = None
+) -> list[StalenessIssue]:
     """Scan all active facts in *store* using the 4 deterministic staleness detectors."""
     facts = store.list()
-    issues: List[StalenessIssue] = []
+    issues: list[StalenessIssue] = []
     current_time = now if now is not None else time.time()
 
     # 1. TTL Expiration & OS Reality & Temporal Decay per fact

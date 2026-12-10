@@ -21,7 +21,7 @@ from harness.state_graph import TeamStateGraph, EdgeAction
 from harness.specialist_registry import get_specialist_registry, SpecialistRole, BoundedTask, SpecialistRegistry
 
 AGENTS = ('codex', 'claude', 'opencode', 'gemini', 'hermes', 'omp', 'pi', 'crush', 'antigravity', 'api_agent')
-TERMINAL = frozenset({'completed', 'failed', 'cancelled', 'timed_out'})
+TERMINAL = frozenset({'completed', 'failed', 'cancelled', 'timed_out', 'rejected'})
 
 FAILOVER_PATTERNS_QUOTA = (
     re.compile(r"\busage\s+limit\b", re.IGNORECASE),
@@ -32,24 +32,38 @@ FAILOVER_PATTERNS_QUOTA = (
         re.IGNORECASE,
     ),
     re.compile(r"\btoo\s+many\s+requests\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:quota\s+exceeded|exceeded\s+your\s+(?:current\s+)?quota|insufficient_quota|out\s+of\s+quota)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\bcredit\s+balance\s+is\s+too\s+low\b", re.IGNORECASE),
+    re.compile(r"\bresource_?exhausted\b", re.IGNORECASE),
 )
 
 FAILOVER_PATTERNS_CONNECTION = (
+    re.compile(r"\bECONNREFUSED\b", re.IGNORECASE),
     re.compile(r"\bconnection\s+refused\b", re.IGNORECASE),
+    re.compile(r"\bconnecterror\b", re.IGNORECASE),
+    re.compile(r"\bfailed\s+to\s+connect\b", re.IGNORECASE),
+    re.compile(r"\bnetwork\s+(?:is\s+)?unreachable\b", re.IGNORECASE),
+    re.compile(r"\btemporary\s+failure\s+in\s+name\s+resolution\b", re.IGNORECASE),
+    re.compile(r"\bfailed\s+to\s+refresh\s+available\s+models:\s*request\s+timed\s+out\b", re.IGNORECASE),
+    re.compile(r"\bsocket\s+hang\s+up\b", re.IGNORECASE),
     re.compile(r"\bconnect\s+timeout\b", re.IGNORECASE),
-    re.compile(r"\bnetwork\s+unreachable\b", re.IGNORECASE),
     re.compile(r"\btls|ssl\b.*\bfailed\b", re.IGNORECASE),
 )
 
 
 def detect_failover_reason(output: str, exit_code: Optional[int] = None) -> Optional[str]:
     """Detect if an agent output/error indicates quota exhaustion or connection refusal."""
-    for pattern in FAILOVER_PATTERNS_QUOTA:
-        if pattern.search(output):
-            return 'quota'
-    for pattern in FAILOVER_PATTERNS_CONNECTION:
-        if pattern.search(output):
-            return 'connection'
+    if not output or exit_code == 0:
+        return None
+    for pat in FAILOVER_PATTERNS_QUOTA:
+        if pat.search(output):
+            return "quota_limit"
+    for pat in FAILOVER_PATTERNS_CONNECTION:
+        if pat.search(output):
+            return "connection_refused"
     return None
 
 
@@ -62,56 +76,83 @@ def now():
 
 
 def validate_model(model):
-    if model is not None and (not isinstance(model, str) or not model.strip()):
-        raise OrchestrationError('model must be a non-empty string')
+    if model is not None and (not isinstance(model, str) or not model.strip()
+                              or len(model) > 200 or model.startswith('-')
+                              or any(char.isspace() or ord(char) < 32 for char in model)):
+        raise OrchestrationError('model must be a nonempty model identifier of at most 200 characters')
     return model
 
 
 def clear_task_brief(prompt):
-    """Turn a voice/orchestrator payload into a concise English agent brief."""
+    """Turn a voice/orchestrator payload into a concise English agent brief.
+
+    Voice routing sometimes hands the supervisor a serialized envelope.  That
+    envelope is useful internally, but exposing it to a worker makes the task
+    look like a protocol dump.  Keep recognised context fields and render them
+    as readable instructions; ordinary prompts pass through unchanged.
+    """
     if not isinstance(prompt, str):
-        return str(prompt)
-    lines = []
-    for line in prompt.splitlines():
-        stripped = line.strip()
-        if stripped and not stripped.startswith(('[', '{', '<', '{', 'http')):
-            lines.append(stripped)
-        if len(lines) >= 12:
-            break
+        return prompt
+    text = prompt.strip()
+    if not text.startswith('{'):
+        return text
+    try:
+        payload = json.loads(text)
+    except (TypeError, ValueError):
+        return text
+    if not isinstance(payload, dict):
+        return text
+    task = payload.get('task') or payload.get('prompt') or payload.get('goal')
+    if not isinstance(task, str) or not task.strip():
+        return text
+    lines = ["Task", task.strip()]
+    context = payload.get('context') or payload.get('background')
+    if isinstance(context, str) and context.strip():
+        lines.extend(["", "Context", context.strip()])
+    deliverables = payload.get('deliverables') or payload.get('requirements')
+    if isinstance(deliverables, list):
+        items = [str(item).strip() for item in deliverables if str(item).strip()]
+        if items:
+            lines.extend(["", "Expected result", *[f"- {item}" for item in items]])
+    constraints = payload.get('constraints')
+    if isinstance(constraints, list):
+        items = [str(item).strip() for item in constraints if str(item).strip()]
+        if items:
+            lines.extend(["", "Constraints", *[f"- {item}" for item in items]])
     return "\n".join(lines)
 
 
 def command_for(agent, executable, prompt, model=None):
     validate_model(model)
-    if agent == 'codex':
-        cmd = [executable, 'exec', '--approval-mode', 'on-failure', '--sandbox', 'read-only']
-        if model:
-            cmd += ['--model', model]
-        return cmd + ['--', prompt]
-    if agent == 'claude':
-        cmd = [executable, '--dangerously-skip-permissions']
-        if model:
-            cmd += ['--model', model]
-        return cmd + ['-p', prompt]
-    if agent == 'opencode':
-        return [executable, 'run', '--', prompt]
-    if agent == 'gemini':
-        return [executable, '--prompt', prompt]
-    if agent == 'omp':
-        return [executable, 'chat', '--model', model or 'auto', '--', prompt]
-    if agent == 'pi':
-        return [executable, 'chat', '--', prompt]
-    if agent == 'crush':
-        return [executable, 'run', '--', prompt]
-    if agent == 'antigravity':
-        return [executable, 'chat', '--', prompt]
-    if agent == 'api_agent':
-        return [executable, 'run', '--', prompt]
-    raise OrchestrationError(f'unknown agent: {agent}')
+    prompt = clear_task_brief(prompt)
+    message = prompt
+    commands = {
+        'codex': [executable, 'exec', '--sandbox', 'workspace-write', message],
+        'claude': [executable, '--print', '--permission-mode', 'acceptEdits',
+                   '--permission-prompts', 'none', message],
+        'opencode': [executable, 'run', '--standalone', message],
+        'gemini': [executable, '--prompt', message,
+                   '--approval-mode', 'auto_edit', '--skip-trust'],
+        'antigravity': [executable, '--mode', 'accept-edits', '--sandbox',
+                        '--disable-slash-commands', '--print=' + message],
+        'hermes': [executable, '-z', message],
+        'omp': [executable, '--print', '--approval-mode', 'write', message],
+        'pi': [executable, '--print', message],
+        'crush': [executable, 'run', '--quiet', message],
+        'api_agent': [executable, message],
+    }
+    if agent not in commands:
+        raise OrchestrationError(f'unknown agent: {agent}')
+    command = commands[agent]
+    if model:
+        # Keep option values (such as Hermes -z and Gemini --prompt) intact.
+        position = 2 if agent in ('codex', 'opencode', 'crush') else 1
+        command[position:position] = ['--model', model]
+    return command
 
 
 class AgentOrchestrator:
-    def __init__(self, executables=None, command_builder=command_for):
+    def __init__(self, executables=None, command_builder=command_for, persist_path=None):
         self.executables = (dict(executables) if executables is not None else
                             installed_executables())
         self._command_builder = command_builder
@@ -126,52 +167,85 @@ class AgentOrchestrator:
         self._closed = False
         self._stopped = False
         self._stop_task = None
+        self._dirty = False
         self.harness2 = Harness2Adapter()
         self._agent_health = {}
         self._secrets = [value for name, value in os.environ.items()
                          if any(word in name.upper() for word in ('API_KEY', 'TOKEN', 'PASSWORD', 'SECRET'))
                          and len(value) >= 8]
-        # Persistence
-        self._persist_path = Path(os.environ.get('XDG_STATE_HOME', f'{Path.home()}/.local/state')) / 'jarvis' / 'orchestrator_state.json'
-        self._persist_path.parent.mkdir(parents=True, exist_ok=True)
-        self._load_state()
+        # Persistence (disabled by default for injected test command builders unless persist_path is given)
+        if persist_path is False:
+            self._persist_path = None
+        elif persist_path is not None:
+            self._persist_path = Path(persist_path)
+        elif command_builder is not command_for:
+            self._persist_path = None
+        else:
+            state_home = os.environ.get('XDG_STATE_HOME') or f'{Path.home()}/.local/state'
+            self._persist_path = Path(state_home) / 'jarvis' / 'orchestrator_state.json'
+        if self._persist_path is not None:
+            self._persist_path.parent.mkdir(parents=True, exist_ok=True)
+            self._load_state()
 
     def _load_state(self):
-        """Load orchestrator state from disk."""
+        """Load orchestrator state from disk, reaping stale interrupted jobs/teams."""
+        if self._persist_path is None:
+            return
         try:
             if self._persist_path.exists():
                 data = json.loads(self._persist_path.read_text())
-                # Restore jobs (only non-terminal states to allow resumption)
+                reaped_at = now()
+                # Reap non-terminal jobs from crashed sessions without mutating disk on read-only init.
                 for job_data in data.get('jobs', []):
-                    if job_data.get('state') not in TERMINAL:
+                    state = job_data.get('state')
+                    if state == 'cleanup_failed':
                         self.jobs[job_data['id']] = job_data
-                # Restore teams
+                    elif state not in TERMINAL:
+                        job_data['state'] = 'cancelled' if job_data.get('cancel_requested') else 'failed'
+                        job_data['updated_at'] = reaped_at
+                        job_data['reaped'] = True
+                        job_data.setdefault('error', 'Reaped stale interrupted job on orchestrator reload')
+                        self.jobs[job_data['id']] = job_data
+                # Reap non-terminal teams (preserving cleanup_failed reservation guards).
                 for team_data in data.get('teams', []):
-                    if team_data.get('state') not in TERMINAL:
+                    state = team_data.get('state')
+                    if state == 'cleanup_failed':
+                        self.teams[team_data['id']] = team_data
+                    elif state not in TERMINAL:
+                        team_data['state'] = 'cancelled' if team_data.get('cancel_requested') else 'failed'
+                        team_data['updated_at'] = reaped_at
+                        team_data['reaped'] = True
+                        team_data.setdefault('error', 'Reaped stale interrupted team on orchestrator reload')
                         self.teams[team_data['id']] = team_data
         except Exception:
             pass  # Start fresh if load fails
 
     def _save_state(self):
         """Persist orchestrator state to disk."""
+        if self._persist_path is None:
+            return
         try:
+            self._persist_path.parent.mkdir(parents=True, exist_ok=True)
             data = {
                 'jobs': [job for job in self.jobs.values() if job.get('state') not in TERMINAL],
                 'teams': [team for team in self.teams.values() if team.get('state') not in TERMINAL],
                 'updated_at': now(),
             }
             self._persist_path.write_text(json.dumps(data, ensure_ascii=False, indent=2))
+            self._dirty = False
         except Exception:
             pass
 
     def _persist_job_update(self, job_id: str):
         """Persist state when a job changes."""
         if job_id in self.jobs:
+            self._dirty = True
             self._save_state()
 
     def _persist_team_update(self, team_id: str):
         """Persist state when a team changes."""
         if team_id in self.teams:
+            self._dirty = True
             self._save_state()
 
     def is_agent_healthy(self, agent: str) -> bool:
@@ -366,7 +440,6 @@ class AgentOrchestrator:
         checkpoint_data = {}
         if checkpoint_path and checkpoint_path.exists():
             try:
-                import json
                 checkpoint_data = json.loads(checkpoint_path.read_text())
                 job['checkpoint_data'] = checkpoint_data
                 job['state'] = 'resumed'
@@ -374,7 +447,6 @@ class AgentOrchestrator:
                 pass
 
         attempted_agents = set()
-        original_prompt = f"Execute {capability} for specialist {role}"
 
         async def save_checkpoint(state: str, output: str = None, result: dict = None):
             """Persist task checkpoint to disk."""
@@ -397,10 +469,6 @@ class AgentOrchestrator:
                 checkpoint_path.write_text(json.dumps(data, ensure_ascii=False))
             except Exception:
                 pass
-
-        import json
-        attempted_agents = set()
-        original_prompt = f"Execute {capability} for specialist {role}"
 
         try:
             while True:
@@ -437,6 +505,7 @@ class AgentOrchestrator:
                         start_new_session=True, env=sanitized_subprocess_env(PATH=installed_path()))
                     self.processes[job_id] = process
                     job['state'] = 'running'
+                    self._persist_job_update(job_id)
                     await save_checkpoint('running')
                     if job['cancel_requested']:
                         await self._stop_process(process)
@@ -519,8 +588,12 @@ class AgentOrchestrator:
                 except Exception:
                     break
         finally:
+            if job.get('cancel_requested'):
+                job['state'] = 'cancelled'
+            job['updated_at'] = now()
             self.processes.pop(job_id, None)
             self._append(job, f"\n[State] {job['state']}\n")
+            self._persist_job_update(job_id)
             await save_checkpoint(job['state'])
             if self.events.full():
                 self.events.get_nowait()
@@ -528,8 +601,30 @@ class AgentOrchestrator:
                                    'workspace': job['workspace'], 'role': job.get('specialist_role'),
                                    'capability': job.get('specialist_capability')})
 
+    def _check_workspace_available(self, root: Path, _team_id: Optional[str] = None):
+        for job in self.jobs.values():
+            if job['state'] in TERMINAL:
+                continue
+            if _team_id and job.get('team_id') == _team_id:
+                continue
+            other = Path(job['workspace'])
+            if root == other or root in other.parents or other in root.parents:
+                raise OrchestrationError(f'workspace is reserved by job {job["id"]}; wait or use a separate checkout')
+        for team in self.teams.values():
+            if team['state'] in TERMINAL:
+                continue
+            if _team_id and team['id'] == _team_id:
+                continue
+            other = Path(team['workspace'])
+            if root == other or root in other.parents or other in root.parents:
+                if team['state'] == 'cleanup_failed':
+                    raise OrchestrationError(
+                        f'workspace is reserved by team {team["id"]}; terminal cleanup is unconfirmed')
+                raise OrchestrationError(
+                    f'workspace is reserved by team {team["id"]}; wait or use a separate checkout')
+
     def delegate(self, agent, prompt, workspace, timeout_seconds=900, model=None, role=None, task_type=None,
-                 fallback_agents=None, auto_failover=True, **extra):
+                 fallback_agents=None, auto_failover=True, _team_id=None, **extra):
         validate_model(model)
         if self._closed:
             raise OrchestrationError('orchestrator has stopped; restart JARVIS')
@@ -552,17 +647,7 @@ class AgentOrchestrator:
         active = [job for job in self.jobs.values() if job['state'] not in TERMINAL]
         if len(active) >= 4:
             raise OrchestrationError('four agents are already active; wait or cancel a job')
-        for job in active:
-            other = Path(job['workspace'])
-            if root == other or root in other.parents or other in root.parents:
-                raise OrchestrationError(f'workspace is reserved by job {job["id"]}; wait or use a separate checkout')
-        for team in self.teams.values():
-            if team['state'] != 'cleanup_failed':
-                continue
-            other = Path(team['workspace'])
-            if root == other or root in other.parents or other in root.parents:
-                raise OrchestrationError(
-                    f'workspace is reserved by team {team["id"]}; terminal cleanup is unconfirmed')
+        self._check_workspace_available(root, _team_id=_team_id)
         if len(self.jobs) >= 50:
             oldest = next(key for key, job in self.jobs.items() if job['state'] in TERMINAL)
             del self.jobs[oldest]
@@ -576,6 +661,8 @@ class AgentOrchestrator:
                'fallback_agents': list(fallback_agents) if fallback_agents else None,
                'failover_history': [],
                'auto_healed': False}
+        if _team_id:
+            job['team_id'] = _team_id
         self.jobs[job_id] = job
         self._persist_job_update(job_id)
         self.workers[job_id] = asyncio.create_task(self._run(job_id, prompt, timeout_seconds))
@@ -646,6 +733,7 @@ class AgentOrchestrator:
                         start_new_session=True, env=sanitized_subprocess_env(PATH=installed_path()))
                     self.processes[job_id] = process
                     job['state'] = 'running'
+                    self._persist_job_update(job_id)
                     if job['cancel_requested']:
                         await self._stop_process(process)
                     readers = [asyncio.create_task(self._read(job, stream))
@@ -689,59 +777,153 @@ class AgentOrchestrator:
                                     continue
                             job['state'] = 'cancelled' if job['cancel_requested'] else 'failed'
                             break
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         job['state'] = 'timed_out'
                         break
-                    except asyncio.CancelledError:
+                    if job['cancel_requested']:
                         job['state'] = 'cancelled'
                         break
-                    except Exception as e:
-                        job['state'] = 'failed'
-                        self._append(job, f"\n[Error] {e}\n")
-                        break
-                    finally:
-                        for r in readers:
-                            if not r.done():
-                                r.cancel()
-                        await asyncio.gather(*readers, return_exceptions=True)
-                        self.processes.pop(job_id, None)
-                        self._append(job, f"\n[State] {job['state']}\n")
-                except Exception:
+                except asyncio.CancelledError:
+                    job['state'] = 'cancelled'
                     break
+                except Exception as error:
+                    if job['cancel_requested']:
+                        job['state'] = 'cancelled'
+                        break
+                    reason = detect_failover_reason(str(error)) or f"Launch error: {type(error).__name__}"
+                    if job.get('auto_failover', True):
+                        fallback = self.select_fallback_agent(
+                            current_agent,
+                            attempted=attempted_agents,
+                            specified_fallbacks=job.get('fallback_agents'),
+                        )
+                        if fallback:
+                            self.mark_agent_unhealthy(current_agent, reason=reason)
+                            job['failover_history'].append({
+                                'agent': current_agent,
+                                'exit_code': None,
+                                'reason': reason,
+                                'timestamp': now(),
+                            })
+                            msg = (
+                                f"\n[Auto-Healing] Agent '{current_agent}' launch failure ({reason}). "
+                                f"Attempting failover to healthy agent '{fallback}'...\n"
+                            )
+                            self._append(job, msg)
+                            job['agent'] = fallback
+                            job['role'] = PERSONAS.get(fallback, {}).get('role', job.get('role'))
+                            continue
+                    job['state'] = 'failed'
+                    self._append(job, f'\nLaunch failed: {type(error).__name__}: {error}\n')
+                    break
+                finally:
+                    await self._stop_process(process)
+                    for reader in readers:
+                        if not reader.done():
+                            reader.cancel()
+                    if readers:
+                        await asyncio.gather(*readers, return_exceptions=True)
+                    if process is not None:
+                        job['exit_code'] = process.returncode
+                    self.processes.pop(job_id, None)
         finally:
-            self.processes.pop(job_id, None)
-            self._append(job, f"\n[State] {job['state']}\n")
+            if job.get('cancel_requested'):
+                job['state'] = 'cancelled'
+            job['updated_at'] = now()
+            self._persist_job_update(job_id)
             if self.events.full():
                 self.events.get_nowait()
-            self.events.put_nowait({'kind': 'job', 'id': job_id, 'state': job['state'],
-                                   'workspace': job['workspace']})
+            self.events.put_nowait({key: job[key] for key in ('id', 'agent', 'state', 'workspace')})
+            self.harness2.record_outcome(agent=job['agent'], task=job['task_summary'],
+                                         state=job['state'], output=job['output'])
 
-    def _delegate_team_assignment(self, assignment, prompt, workspace, timeout_seconds):
+    def _delegate_team_assignment(self, assignment, prompt, workspace, timeout_seconds, team_id=None):
         return self.delegate(assignment['agent'], prompt, workspace, timeout_seconds,
-                             model=assignment.get('model'))
+                             model=assignment.get('model'), _team_id=team_id)
 
-    def status(self, job_id):
+    def status(self, job_id, max_chars=6000):
         job = self.jobs.get(job_id)
         if job is None:
             raise OrchestrationError('agent job not found; use list_agent_jobs')
-        return self._response(f'Agent job is {job["state"]}.', job={**job})
+        if isinstance(max_chars, bool) or not isinstance(max_chars, int) or not 100 <= max_chars <= 20000:
+            raise OrchestrationError('output limit must be from 100 to 20000 characters')
+        result = {**job, 'output': job['output'][-max_chars:],
+                  'output_truncated': job['output_truncated'] or len(job['output']) > max_chars}
+        return self._response(f'{job["agent"]} job is {job["state"]}.', job=result,
+            next_actions=(['check_agent_job', 'cancel_agent_job'] if job['state'] not in TERMINAL else []),
+            artifacts=[job_id, job['workspace']])
 
     def list_jobs(self):
-        return self._response(f'{len(self.jobs)} jobs registered.',
-            jobs=[self.status(jid)['job'] for jid in self.jobs])
+        return self._response('Agent job summaries.', jobs=[
+            {key: value for key, value in job.items() if key != 'output'}
+            for job in self.jobs.values()])
 
-    async def cancel(self, job_id):
-        if job_id not in self.jobs:
-            raise OrchestrationError('agent job not found; use list_agent_jobs')
-        job = self.jobs[job_id]
-        if job['state'] not in TERMINAL:
-            job['cancel_requested'] = True
-            # Wait for spawn to resolve rather than cancelling during process creation.
-            await self._stop_process(self.processes.get(job_id))
-            worker = self.workers.get(job_id)
-            if worker:
-                await worker
-        return self.status(job_id)
+    def delegate_team(self, goal, assignments, workspace, timeout_seconds=900, max_retries_per_stage=0):
+        """Run a bounded, model-planned team sequentially in one workspace with StateGraph tracking."""
+        if self._closed:
+            raise OrchestrationError('orchestrator has stopped; restart JARVIS')
+        if self._stopped:
+            raise OrchestrationError('agent work is stopped; resume JARVIS before delegating')
+        if not isinstance(goal, str) or not 1 <= len(goal.strip()) <= 4000:
+            raise OrchestrationError('team goal must be 1 to 4000 characters')
+        if not isinstance(assignments, list) or not 1 <= len(assignments) <= 6:
+            raise OrchestrationError('team assignments must contain 1 to 6 tasks')
+        if isinstance(max_retries_per_stage, bool) or not isinstance(max_retries_per_stage, int) or not 0 <= max_retries_per_stage <= 5:
+            raise OrchestrationError('max_retries_per_stage must be an integer from 0 to 5')
+        if not isinstance(workspace, str) or not Path(workspace).expanduser().is_absolute():
+            raise OrchestrationError('workspace must be an absolute directory path')
+        try:
+            root = Path(workspace).expanduser().resolve(strict=True)
+        except (OSError, ValueError):
+            raise OrchestrationError('workspace does not exist') from None
+        if not root.is_dir() or root == Path('/'):
+            raise OrchestrationError('workspace must be a specific existing directory')
+        self._check_workspace_available(root)
+        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int) or not 10 <= timeout_seconds <= 7200:
+            raise OrchestrationError('timeout must be from 10 to 7200 seconds')
+        normalized = []
+        for index, item in enumerate(assignments):
+            if not isinstance(item, dict):
+                raise OrchestrationError(f'assignment {index + 1} must be an object')
+            agent = item.get('agent')
+            prompt = item.get('prompt')
+            validate_model(item.get('model'))
+            if agent not in AGENTS or not self.executables.get(agent):
+                raise OrchestrationError(f'assignment {index + 1} agent is unavailable')
+            if not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 20000:
+                raise OrchestrationError(f'assignment {index + 1} prompt must be 1 to 20000 characters')
+            normalized.append({
+                'agent': agent,
+                'prompt': prompt.strip(),
+                'task_type': item.get('task_type', 'coding'),
+                'model': item.get('model'),
+                'visible': item.get('visible', True),
+                'batch': item.get('batch', False),
+                'yolo': item.get('yolo', False),
+            })
+        self._preflight_team(normalized)
+        team_id = 'team-' + uuid.uuid4().hex[:10]
+        state_graph = TeamStateGraph(
+            team_id=team_id,
+            goal=goal.strip(),
+            workspace=str(root),
+            total_assignments=len(normalized),
+            max_retries_per_stage=max_retries_per_stage,
+        )
+        self._graphs[team_id] = state_graph
+        team = {
+            'id': team_id, 'goal': goal.strip(), 'workspace': str(root),
+            'state': 'queued', 'assignments': normalized, 'current_assignment': None,
+            'jobs': [], 'cancel_requested': False, 'created_at': now(), 'updated_at': now(),
+            'max_retries_per_stage': max_retries_per_stage,
+            'state_graph': state_graph.to_dict(),
+        }
+        self.teams[team_id] = team
+        self._persist_team_update(team_id)
+        worker = asyncio.create_task(self._run_team(team_id, timeout_seconds))
+        self.team_workers[team_id] = worker
+        worker.add_done_callback(lambda done, key=team_id: self.team_workers.pop(key, None))
+        return self.team_status(team_id)
 
     async def start_team(self, assignments, workspace, timeout_seconds=3600, model=None, strategy='sequential'):
         """Start a multi-agent team with a normalized plan."""
@@ -764,6 +946,7 @@ class AgentOrchestrator:
             raise OrchestrationError('timeout must be from 10 to 7200 seconds')
         if strategy not in ('sequential', 'parallel'):
             raise OrchestrationError("strategy must be 'sequential' or 'parallel'")
+        self._check_workspace_available(root)
 
         # Normalize assignments
         norm = []
@@ -777,7 +960,7 @@ class AgentOrchestrator:
             if not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 20000:
                 raise OrchestrationError(f'assignment {i}: prompt must be 1 to 20000 characters')
             role = a.get('role') or PERSONAS.get(agent, {}).get('role')
-            task_type = a.get('task_type')
+            task_type = a.get('task_type') or 'coding'
             fallback_agents = a.get('fallback_agents')
             if fallback_agents is not None and not isinstance(fallback_agents, list):
                 raise OrchestrationError('fallback_agents must be a list')
@@ -786,12 +969,25 @@ class AgentOrchestrator:
                 raise OrchestrationError('assignment timeout must be from 10 to 7200 seconds')
             norm.append({'agent': agent, 'prompt': prompt.strip(), 'role': role, 'task_type': task_type,
                          'fallback_agents': fallback_agents, 'timeout_seconds': assignment_timeout,
-                         'model': a.get('model', model)})
+                         'model': a.get('model', model),
+                         'visible': a.get('visible', False),
+                         'batch': a.get('batch', False),
+                         'yolo': a.get('yolo', False)})
 
         team_id = uuid.uuid4().hex[:12]
-        team = {'id': team_id, 'workspace': str(root), 'state': 'running', 'strategy': strategy,
-                'assignments': norm, 'current_index': 0, 'jobs': [],
-                'created_at': now(), 'updated_at': now(), 'cancel_requested': False}
+        state_graph = TeamStateGraph(
+            team_id=team_id,
+            goal='Multi-agent team',
+            workspace=str(root),
+            total_assignments=len(norm),
+            max_retries_per_stage=0,
+        )
+        self._graphs[team_id] = state_graph
+        team = {'id': team_id, 'goal': 'Multi-agent team', 'workspace': str(root),
+                'state': 'running', 'strategy': strategy,
+                'assignments': norm, 'current_index': 0, 'current_assignment': None, 'jobs': [],
+                'created_at': now(), 'updated_at': now(), 'cancel_requested': False,
+                'max_retries_per_stage': 0, 'state_graph': state_graph.to_dict()}
         self.teams[team_id] = team
         self._persist_team_update(team_id)
         self.team_workers[team_id] = asyncio.create_task(self._run_team(team_id, timeout_seconds))
@@ -800,49 +996,170 @@ class AgentOrchestrator:
 
     async def _run_team(self, team_id, timeout_seconds):
         team = self.teams[team_id]
-        strategy = team['strategy']
-        if strategy == 'parallel':
-            for idx, assignment in enumerate(team['assignments']):
-                job_result = self._delegate_team_assignment(assignment, assignment['prompt'],
-                                                             team['workspace'], assignment['timeout_seconds'])
-                team['jobs'].append(job_result['job']['id'])
-            team['current_index'] = len(team['assignments'])
-        else:
-            # Sequential: wait for each assignment to complete before starting the next
-            while team['current_index'] < len(team['assignments']):
-                if team['cancel_requested']:
-                    team['state'] = 'cancelled'
-                    break
-                assignment = team['assignments'][team['current_index']]
-                job_result = self._delegate_team_assignment(assignment, assignment['prompt'],
-                                                             team['workspace'], assignment['timeout_seconds'])
-                job_id = job_result['job']['id']
-                team['jobs'].append(job_id)
-                # Wait for this job to complete
-                while self.jobs[job_id]['state'] not in TERMINAL:
-                    await asyncio.sleep(0.5)
-                    if team['cancel_requested']:
-                        team['state'] = 'cancelled'
+        team['state'] = 'running'
+        self._persist_team_update(team_id)
+
+        if team.get('strategy') == 'parallel':
+            try:
+                in_flight: list[asyncio.Task] = []
+                for assignment in team['assignments']:
+                    if team['cancel_requested'] or self._closed or self._stopped:
                         break
-                if team['cancel_requested']:
+                    while sum(1 for j in self.jobs.values() if j['state'] not in TERMINAL) >= 4:
+                        active_team_tasks = [w for w in in_flight if not w.done()]
+                        if not active_team_tasks:
+                            break
+                        await asyncio.wait(active_team_tasks, return_when=asyncio.FIRST_COMPLETED)
+                        in_flight = [w for w in in_flight if not w.done()]
+                    job_result = self._delegate_team_assignment(
+                        assignment, assignment['prompt'], team['workspace'],
+                        assignment.get('timeout_seconds', timeout_seconds), team_id=team_id)
+                    jid = job_result['job']['id']
+                    team['jobs'].append(jid)
+                    worker = self.workers.get(jid)
+                    if worker is not None:
+                        in_flight.append(worker)
+                team['current_index'] = len(team['assignments'])
+                workers = [self.workers[jid] for jid in team['jobs'] if jid in self.workers]
+                if workers:
+                    await asyncio.gather(*workers, return_exceptions=True)
+                if team['cancel_requested'] or self._closed or self._stopped:
                     team['state'] = 'cancelled'
-                    break
-                team['current_index'] += 1
+                elif any(self.jobs[jid]['state'] != 'completed' for jid in team['jobs'] if jid in self.jobs):
+                    team['state'] = 'failed'
+                else:
+                    team['state'] = 'completed'
+            except asyncio.CancelledError:
+                for jid in list(team['jobs']):
+                    if jid in self.jobs and self.jobs[jid]['state'] not in TERMINAL:
+                        await self.cancel(jid)
+                team['state'] = 'cancelled'
+                raise
+            except Exception as error:
+                for jid in list(team['jobs']):
+                    if jid in self.jobs and self.jobs[jid]['state'] not in TERMINAL:
+                        await self.cancel(jid)
+                team['state'] = 'failed'
+                team['error'] = str(error)[:500]
+            finally:
                 team['updated_at'] = now()
                 self._persist_team_update(team_id)
-        if team['cancel_requested']:
-            team['state'] = 'cancelled'
-        else:
-            team['state'] = 'completed'
-        team['updated_at'] = now()
-        if self.events.full():
-            self.events.get_nowait()
-        self.events.put_nowait({'kind': 'team', 'id': team_id, 'state': team['state'],
-                               'workspace': team['workspace']})
+                if self.events.full():
+                    self.events.get_nowait()
+                self.events.put_nowait({'kind': 'team', 'id': team_id, 'state': team['state'],
+                                        'workspace': team['workspace']})
+            return
 
-    def _delegate_team_assignment(self, assignment, prompt, workspace, timeout_seconds):
-        return self.delegate(assignment['agent'], prompt, workspace, timeout_seconds,
-                             model=assignment.get('model'))
+        state_graph = self._graphs.get(team_id)
+        if state_graph is None:
+            state_graph = TeamStateGraph(
+                team_id=team_id,
+                goal=team.get('goal', 'Multi-agent team'),
+                workspace=team['workspace'],
+                total_assignments=len(team['assignments']),
+                max_retries_per_stage=team.get('max_retries_per_stage', 0),
+            )
+            self._graphs[team_id] = state_graph
+        state_graph.state = 'running'
+        team['state_graph'] = state_graph.to_dict()
+
+        try:
+            index = 0
+            while index < len(team['assignments']):
+                if team['cancel_requested'] or self._closed or self._stopped:
+                    team['state'] = 'cancelled'
+                    state_graph.state = 'cancelled'
+                    team['state_graph'] = state_graph.to_dict()
+                    return
+
+                assignment = team['assignments'][index]
+                team['current_assignment'] = index
+                team['current_index'] = index
+                state_graph.current_index = index
+
+                retry_count = state_graph.retry_counts.get(index, 0)
+                is_retry = retry_count > 0
+                last_err = ""
+                if is_retry and team['jobs']:
+                    last_job_id = team['jobs'][-1]
+                    if last_job_id in self.jobs:
+                        last_err = self.jobs[last_job_id]['output']
+
+                context = state_graph.build_node_context(
+                    assignment=assignment,
+                    index=index,
+                    is_retry=is_retry,
+                    last_failure_output=last_err
+                )
+
+                stage_timeout = assignment.get('timeout_seconds', timeout_seconds)
+                result = self._delegate_team_assignment(
+                    assignment, context, team['workspace'], stage_timeout, team_id=team_id)
+                job_id = result['job']['id']
+                team['jobs'].append(job_id)
+                team['updated_at'] = now()
+                self._persist_team_update(team_id)
+                worker = self.workers.get(job_id)
+                if worker:
+                    await worker
+                if team['cancel_requested'] or self._closed or self._stopped:
+                    team['state'] = 'cancelled'
+                    state_graph.state = 'cancelled'
+                    team['state_graph'] = state_graph.to_dict()
+                    return
+
+                job_res = self.jobs[job_id]
+                state_graph.record_step(
+                    job_id=job_id,
+                    agent=assignment['agent'],
+                    index=index,
+                    prompt=assignment['prompt'],
+                    state=job_res['state'],
+                    output=job_res.get('output', ''),
+                    error=job_res.get('error')
+                )
+                team['state_graph'] = state_graph.to_dict()
+
+                edge_action = state_graph.evaluate_edge(index, job_res['state'])
+                if edge_action == EdgeAction.COMPLETE:
+                    team['state'] = 'completed'
+                    state_graph.state = 'completed'
+                    team['state_graph'] = state_graph.to_dict()
+                    team['verification'] = 'Agent stages finished; inspect QA and review evidence before claiming success.'
+                    return
+                elif edge_action == EdgeAction.PROCEED:
+                    index += 1
+                elif edge_action == EdgeAction.RETRY:
+                    # Self-healing cyclic retry loop: repeat this stage with diagnostic context
+                    continue
+                else:  # EdgeAction.FAIL
+                    team['state'] = 'failed'
+                    state_graph.state = 'failed'
+                    team['state_graph'] = state_graph.to_dict()
+                    return
+
+            team['state'] = 'completed'
+            state_graph.state = 'completed'
+            team['state_graph'] = state_graph.to_dict()
+            team['verification'] = 'Agent stages finished; inspect QA and review evidence before claiming success.'
+        except asyncio.CancelledError:
+            team['state'] = 'cancelled'
+            state_graph.state = 'cancelled'
+            team['state_graph'] = state_graph.to_dict()
+            raise
+        except Exception as error:
+            team['state'] = 'failed'
+            state_graph.state = 'failed'
+            team['error'] = str(error)[:500]
+            team['state_graph'] = state_graph.to_dict()
+        finally:
+            team['current_assignment'] = None
+            team['updated_at'] = now()
+            self._persist_team_update(team_id)
+            if self.events.full():
+                self.events.get_nowait()
+            self.events.put_nowait({'kind': 'team', 'id': team_id, 'state': team['state'],
+                                   'workspace': team['workspace']})
 
     def team_status(self, team_id):
         team = self.teams.get(team_id)
@@ -868,6 +1185,7 @@ class AgentOrchestrator:
             await asyncio.gather(worker, return_exceptions=True)
         team['state'] = 'cancelled'
         team['updated_at'] = now()
+        self._persist_team_update(team_id)
         return self.team_status(team_id)
 
     def stop_admission(self):
@@ -910,8 +1228,15 @@ class AgentOrchestrator:
             worker = self.workers.get(job_id)
             if worker:
                 await worker
+            if job['state'] not in TERMINAL:
+                job['state'] = 'cancelled'
+                job['updated_at'] = now()
+            self._persist_job_update(job_id)
         return self.status(job_id)
 
     async def close(self):
         self._closed = True
+        had_active = bool(self.workers or self.team_workers or self._dirty)
         await self.stop_all()
+        if had_active or self._dirty:
+            self._save_state()

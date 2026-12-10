@@ -1,6 +1,6 @@
 # Final Normalized Directory Structure & Migration Blueprint
 
-* **Repository:** `/home/g0pi/JARVIS OS/`
+* **Repository:** `JARVIS-OS/`
 * **Target Architecture:** 10 Normalized Functional Pillars + 7 Standard Tooling Directories
 * **Date:** 2026-11-26
 
@@ -11,25 +11,29 @@
 All brand prefixes (`jarvis_`, `jarvis-`, `omarchy-`) are removed from all directory and file names. The 24+ scattered root directories and loose scripts are consolidated into a clean, modular hierarchy:
 
 ```text
-/home/g0pi/JARVIS OS/
-├── bin/                   # System CLI wrappers and entrypoint executables
+JARVIS-OS/
+├── bin/                   # System CLI wrappers and compatibility symlinks
 ├── config/                # Static system configs, environment templates, and monitor schemas
+├── connectors/            # External API and third-party integration connectors
+├── contracts/             # Standardized task lifecycle schema (`task-event-v1.json`)
 ├── control/               # Hardware/desktop actuation, Wayland input, window manager, and OS bridge
-│   ├── bridge/            # D-Bus, udev, network, and Bluetooth system watchers
-│   ├── connectors/        # External API and third-party integration connectors
-│   └── skills/            # Desktop actuation skills (GUI control, input bar, power)
+│   └── bridge/            # D-Bus, udev, network, and Bluetooth system watchers
 ├── department_agents/     # Autonomous multi-agent departments (api, cli, google, linkedin, memory, youtube)
 ├── display_server/        # Wayland compositor integration, Hyprland hooks/rules, virtual outputs
 ├── docs/                  # Architectural documentation, designs, guides, and consolidated archives
 │   ├── archive/           # Consolidated legacy documentation (formerly 'JARVIS OS DOCS')
 │   └── designs/           # Design specifications and RFCs
+├── filesystem/            # Bounded file operations and document parsing
 ├── harness/               # Multi-agent execution harnesses, model policy routing, durable gateways
 ├── kernel/                # OS substrate runtime: process supervisor, IPC message bus, monitor, self-healer
+├── learning/              # Experience capture, trials, refinement, OS contract ingestion
 ├── memory/                # Unified 4-tier memory vault: SQLite WAL, vector store, embeddings, Obsidian sync
 ├── packaging/             # Distribution packages, Arch PKGBUILD, VM/ISO installers
 ├── scripts/               # Operational tooling, install scripts, and behavior gate verification
 ├── shell/                 # Quickshell desktop environment UI, ArcReactor HUD, telemetry, panels, themes
-├── systemd/               # User-level systemd service definitions (voice.service, os-bridge.service, etc.)
+├── skill_manifests/       # 36 JSON tool manifests
+├── skills/                # Desktop actuation skills (`DesktopSkills` registry, domain adapters, native C++ `vision_ctrl`)
+├── systemd/               # User-level systemd service definitions (`voice.service`, `os-bridge.service`, etc.)
 ├── tests/                 # Comprehensive test suite covering all domains
 ├── voice/                 # Speech interaction engine: PipeWire capture, Silero VAD, Cactus/Needle router, TTS
 ├── widgets/               # Reactive desktop widget engine: protocols, dynamic schema, native cards, workspace
@@ -41,7 +45,7 @@ All brand prefixes (`jarvis_`, `jarvis-`, `omarchy-`) are removed from all direc
 ## 2. Exhaustive Folder-by-Folder Breakdown
 
 ### 1. `control/` (Hardware & Desktop Actuation)
-* **Source:** Merges `jarvis_control/`, `jarvis_os_bridge/`, `filesystem/`, and desktop actuation `skills/`.
+* **Source:** Merges `jarvis_control/` and `jarvis_os_bridge/`. (`connectors/`, `skills/`, and `filesystem/` remain top-level packages.)
 * **Internal Structure:**
   ```text
   control/
@@ -53,16 +57,6 @@ All brand prefixes (`jarvis_`, `jarvis-`, `omarchy-`) are removed from all direc
   │   ├── journal_streamer.py     # Systemd journald log streamer
   │   ├── network_control.py      # NetworkManager D-Bus integration
   │   └── service.py              # Main OS bridge daemon service
-  ├── connectors/                 # Formerly connectors/
-  │   ├── api_service.py          # Generic HTTP/GraphQL API executor
-  │   ├── composio_bridge.py      # Composio tool integration
-  │   ├── github.py               # GitHub API client
-  │   └── google_workspace.py     # Google OAuth and workspace tool client
-  ├── skills/                     # Formerly skills/
-  │   ├── gui_control.py          # Wayland window and click skills
-  │   ├── input_bar.py            # Floating input bar trigger
-  │   ├── system_control.py       # Desktop brightness/volume actuators
-  │   └── system_power.py         # Lock, suspend, shutdown commands
   ├── browser.py                  # Headless and automated browser actuator
   ├── device_bridge.py            # Android/mobile pairing bridge
   ├── execution_policy.py         # Shell command safety and deny list gate
@@ -71,7 +65,7 @@ All brand prefixes (`jarvis_`, `jarvis-`, `omarchy-`) are removed from all direc
   ├── package_manager.py          # Pacman / yay system package manager
   ├── parsing_service.py          # Natural language speech-to-command worker
   ├── phone_control.py            # KDE Connect / scrcpy device controls
-  ├── privileged_exec.py          # PolicyKit and sudo execution boundary
+  ├── privileged.py               # PolicyKit and sudo execution boundary
   ├── wayland_keyboard.py         # Wayland uinput virtual keyboard typing
   └── wayland_pointer.py          # Wayland uinput virtual mouse pointer
   ```
@@ -117,20 +111,17 @@ All brand prefixes (`jarvis_`, `jarvis-`, `omarchy-`) are removed from all direc
   ```
 
 ### 4. `harness/` (Agent Runtime Harnesses & Model Routing)
-* **Source:** Formerly `orchestration/` and `core/harness_config.py`.
+* **Source:** Formerly `orchestration/` and `core/harness_config.py`. (`contracts/` remains top-level.)
 * **Internal Structure:**
   ```text
   harness/
-  ├── contracts/                  # Formerly contracts/
-  │   └── task-event-v1.json      # Standardized task lifecycle schema
   ├── agent_orchestrator.py       # Multi-agent dispatch and execution router
   ├── durable_hermes.py           # Durable background gateway and state persistence
   ├── groq_tool_router.py         # High-speed model routing via Groq
-  ├── harness2_adapter.py         # Subagent runtime harness adapter
   ├── hermes_api.py               # FastAPI REST endpoints for agent delegation
   ├── hermes_bridge.py            # Event bridge between subagents and UI
   ├── mcp_server.py               # Model Context Protocol stdio server
-  ├── model_policy.py             # Model selection, quota, and fallback rules
+  ├── model_routes.py             # Model selection, quota, and fallback rules
   ├── personas.py                 # System personas and prompt styles
   ├── release_manager.py          # Blue/green release switching and health probes
   └── task_events.py              # Lifecycle notifications (start, progress, completion)
@@ -246,13 +237,9 @@ All brand prefixes (`jarvis_`, `jarvis-`, `omarchy-`) are removed from all direc
 * **Internal Structure:**
   ```text
   youtube_brain/
+  ├── __init__.py                 # Package exports
   ├── client.py                   # Query client for personal YouTube knowledge base
-  ├── domain.py                   # JARVIS desktop skill adapter
-  ├── history_classifier.py       # Watch history classifier
-  ├── transcript_fetcher.py       # Automatic transcript downloader
-  ├── summarizer.py               # Multi-stage video summarizer
-  ├── note_classifier.py          # Markdown note categorization
-  └── topic_index.py              # Semantic topic search index
+  └── domain.py                   # JARVIS desktop skill adapter
   ```
 
 ---
@@ -260,7 +247,7 @@ All brand prefixes (`jarvis_`, `jarvis-`, `omarchy-`) are removed from all direc
 ## 3. Supporting Repository Infrastructure
 
 ```text
-├── bin/                          # Normalized CLI wrappers
+├── bin/                          # Normalized CLI wrappers (+ compatibility `jarvis-*` symlinks)
 │   ├── askpass                   # Formerly jarvis-askpass
 │   ├── cli                       # Formerly jarvis (main OS CLI entrypoint)
 │   ├── control                   # Formerly jarvis-control
@@ -276,7 +263,7 @@ All brand prefixes (`jarvis_`, `jarvis-`, `omarchy-`) are removed from all direc
 │   ├── voice-toggle              # Formerly jarvis-voice-toggle
 │   └── widgets                   # Formerly jarvis-widgets
 ├── config/                       # Static declarative configs
-│   ├── config.toml.example       # Global configuration template
+│   ├── config.toml.example       # Voice daemon configuration template
 │   ├── monitoring.json           # Telemetry thresholds and probes
 │   └── omarchy/                  # Shell themes and hook scripts
 ├── docs/                         # Consolidated documentation
@@ -284,11 +271,11 @@ All brand prefixes (`jarvis_`, `jarvis-`, `omarchy-`) are removed from all direc
 │   ├── designs/                  # Architectural specs and RFCs
 │   └── guides/                   # Operational and user guides
 ├── packaging/                    # Distribution packaging
-│   ├── build-de                  # Formerly build-jarvis-de
-│   ├── de                        # Desktop session wrapper
-│   ├── de.desktop                # Wayland session desktop file
+│   ├── build-jarvis-de           # Arch package builder
+│   ├── jarvis-de                 # Desktop session wrapper
+│   ├── jarvis-desktop.desktop    # Wayland session desktop file
 │   └── PKGBUILD                  # Arch Linux package build script
-├── scripts/                      # Operational automation
+├── scripts/                      # Operational automation (+ compatibility `jarvis*` symlinks)
 │   ├── behavior_gate.py          # CI/CD integrity and behavior regression gate
 │   ├── ci_self_heal.py           # Automated self-healing test repair
 │   ├── ctl.py                    # Formerly jarvisctl.py
@@ -296,7 +283,7 @@ All brand prefixes (`jarvis_`, `jarvis-`, `omarchy-`) are removed from all direc
 │   ├── mode.py                   # Formerly jarvis_mode.py
 │   ├── pair.py                   # Formerly jarvis_pair.py
 │   └── release.py                # Formerly jarvis_release.py
-├── systemd/                      # User systemd service definitions
+├── systemd/                      # User systemd service definitions (+ compatibility `jarvis-*.service` symlinks)
 │   ├── api-agent.service         # Formerly jarvis-api-agent.service
 │   ├── cli-agent.service         # Formerly jarvis-cli-agent.service
 │   ├── device-bridge.service     # Formerly jarvis-device-bridge.service
@@ -306,7 +293,7 @@ All brand prefixes (`jarvis_`, `jarvis-`, `omarchy-`) are removed from all direc
 │   ├── shell.service             # Formerly jarvis-shell.service
 │   ├── voice.service             # Formerly jarvis-voice.service
 │   └── widget-hud.service        # Formerly jarvis-widget-hud.service
-└── tests/                        # 112+ test files with canonical imports
+└── tests/                        # Comprehensive test suite (compatibility root shims `agent.py`, `task_runner.py` remain at root)
 ```
 
 ---
@@ -330,10 +317,10 @@ All brand prefixes (`jarvis_`, `jarvis-`, `omarchy-`) are removed from all direc
 | `ui/JarvisDesktop.qml` | `shell/Desktop.qml` | Desktop QML root |
 | `ui/JarvisTheme.qml` | `shell/Theme.qml` | Desktop color and geometry tokens |
 | `ui/JarvisHudPreview.qml` | `shell/PreviewWindow.qml` | Renamed to prevent collision with `shell/HudPreview.qml` |
-| `bin/jarvis*` | `bin/*` | All prefixes stripped (`de`, `lock`, `voice`, etc.) |
-| `scripts/jarvisctl.py` | `scripts/ctl.py` | Main management script |
-| `systemd/jarvis-*.service` | `systemd/*.service` | All unit prefixes stripped |
-| `agent.py` | `kernel/agent.py` | Moved from root |
-| `system_control.py` | `control/skills/system_control.py` | Moved from root |
-| `task_runner.py` | `control/task_runner.py` | Moved from root |
-| `agent_orchestrator.py` | `harness/agent_orchestrator.py` | Moved from root |
+| `bin/jarvis*` | `bin/*` | Compatibility `jarvis*` symlinks preserved |
+| `scripts/jarvisctl.py` | `scripts/ctl.py` | Compatibility `jarvisctl.py` symlink preserved |
+| `systemd/jarvis-*.service` | `systemd/*.service` | Compatibility `jarvis-*.service` symlinks preserved |
+| `agent.py` | `kernel/agent.py` | Compatibility root shim preserved |
+| `system_control.py` | `skills/system_control.py` | Compatibility root shim preserved |
+| `task_runner.py` | `filesystem/task_runner.py` | Compatibility root shim preserved |
+| `agent_orchestrator.py` | `harness/agent_orchestrator.py` | Compatibility root shim preserved |

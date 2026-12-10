@@ -34,8 +34,8 @@ def generation_status(project_id, project=None):
 
 def find_plan(store, project_id):
     files = [f['path'] for f in store.files(project_id) if not f['folder']]
-    return (next((p for p in files if re.search(r'(?:^|/)(?:project[ _-]*)?plan\.md$', p, re.I)), '')
-            or next((p for p in files if re.search(r'(?:plan|roadmap)[^/]*\.(?:md|markdown|txt)$', p, re.I)), ''))
+    return (next((p for p in files if re.search(r'(?:^|/)(?:project[ _-]*)?plan\.md$', p, re.IGNORECASE)), '')
+            or next((p for p in files if re.search(r'(?:plan|roadmap)[^/]*\.(?:md|markdown|txt)$', p, re.IGNORECASE)), ''))
 
 
 def start_initial_demo(store, project_id):
@@ -79,7 +79,7 @@ def prepare_demo_image(store, project_id, prompt='', plan_path=''):
         raise WorkspaceError('Make room on the project board before generating an image.')
     if not plan_path:
         plan_path = find_plan(store, project_id)
-    if not plan_path or not re.search(r'\.(?:md|markdown|txt)$', plan_path, re.I):
+    if not plan_path or not re.search(r'\.(?:md|markdown|txt)$', plan_path, re.IGNORECASE):
         raise WorkspaceError('Save a text project plan before generating its demo image.')
     plan = store.read_file(project_id, plan_path, limit=16000)
     if not plan.get('content', '').strip():

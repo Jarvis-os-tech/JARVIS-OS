@@ -10,7 +10,7 @@ Voice-first personal AI operating system for Linux. Built on Omarchy (Arch), run
 | **Control / Tasks** | Working (responses, codex providers) | `jarvis task`, `jarvis say`, `control/cli.py` |
 | **Memory** | Working (SQLite + vector) | `memory/store.py`, `memory/retrieval.py` |
 | **Kernel** | `/dev/jarvis` ioctl aligned | `kernel/jarvis_dev.py` |
-| **Shell** | Quickshell + Hyprland | `shell/launch.sh`, `shell/Shell.qml` |
+| **Shell** | Quickshell + Hyprland | `shell/launch.sh`, `shell/Theme.qml` |
 | **Skills** | 25 desktop capabilities | `skills/skills.py` |
 
 ## Repository Structure
@@ -35,8 +35,7 @@ JARVIS-OS/
 ├── contracts/          # JSON schemas (task-event-v1.json)
 ├── tests/              # 2800+ tests (control, skills, memory, voice, orchestration)
 ├── docs/               # Roadmap, architecture, awareness
-├── youtube_brain/      # YouTube analysis module
-└── deadcodes/          # Archived dead code (see deadcodes/DEADCODES_INDEX.md)
+└── youtube_brain/      # YouTube analysis module
 
 ## Quick Start
 

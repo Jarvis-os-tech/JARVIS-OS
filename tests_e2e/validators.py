@@ -32,6 +32,7 @@ STRAY_ROOT_FILENAMES = frozenset({
     "COMPLETION.md",
     "DELIVERED.md",
     "DONE",
+    "EXPLORE_summary.md",
     "FINAL_KERNEL_SETUP.md",
     "FINAL_SUMMARY_KERNEL.md",
     "FINAL_SUMMARY.md",
@@ -153,7 +154,7 @@ VERIFIED_HOST_AUTHORITIES = frozenset({
     "/usr/share/omarchy/install/config/snapper.sh",
     "/usr/share/omarchy/install/config/theme-system.sh",
     "/usr/share/omarchy/install/helpers/image-target.sh",
-    "/usr/share/omarchy/install/login/sddm.sh",
+    "/usr/share/omarchy/install/login/all.sh", "/usr/share/omarchy/install/login/greetd.sh",
     "/usr/share/omarchy/install/provisioning",
     "/usr/share/omarchy/migrations",
     "/usr/share/omarchy/shell",
@@ -246,6 +247,7 @@ def run_repo_python(
         env.update(env_overrides)
     return subprocess.run(
         [_resolve_python(repo_root), "-c", code],
+        check=False,
         cwd=repo_root,
         env=env,
         capture_output=True,
@@ -714,7 +716,7 @@ def validate_askpass_and_privileged(repo_root: Path) -> ValidationResult:
             errors.append("bin/askpass contains hardcoded /home/g0pi or JARVIS OS path")
         first_line = content.splitlines()[0] if content.splitlines() else ""
         if "bash" in first_line or first_line.startswith("#!/bin/sh"):
-            bproc = subprocess.run(["bash", "-n", str(askpass)], capture_output=True, text=True)
+            bproc = subprocess.run(["bash", "-n", str(askpass)], check=False, capture_output=True, text=True)
             if bproc.returncode != 0:
                 errors.append(f"bin/askpass fails bash -n: {bproc.stderr.strip()}")
         # test_privileged_and_security.py runs `[sys.executable, str(askpass_path)]`
@@ -726,6 +728,7 @@ def validate_askpass_and_privileged(repo_root: Path) -> ValidationResult:
         if jarvis_askpass.exists():
             proc = subprocess.run(
                 [_resolve_python(repo_root), str(jarvis_askpass)],
+                check=False,
                 env={"PATH": "/usr/bin:/bin"},
                 capture_output=True,
                 text=True,
@@ -915,12 +918,16 @@ def validate_systemd_units(repo_root: Path) -> ValidationResult:
                 errors.append(f"{rel}: non-portable CPUAffinity={val}")
         for m in re.finditer(r"^\s*ExecStart\s*=\s*(.+)$", txt, re.MULTILINE):
             cmd = m.group(1).strip()
-            # Check repo-local bin/ paths if referenced via %h/... or repo paths
-            bin_match = re.search(r"\bbin/(jarvis[a-zA-Z0-9_-]*)", cmd)
+            # Check repo-local bin/ paths if referenced via current/bin, .local/bin, JARVIS-OS/bin, or bin/jarvis*
+            bin_match = re.search(
+                r"(?:(?:current|\.local|JARVIS-OS)/bin/([a-zA-Z0-9_-]+)|\bbin/(jarvis[a-zA-Z0-9_-]*))",
+                cmd,
+            )
             if bin_match:
-                target_bin = repo_root / "bin" / bin_match.group(1)
+                bin_name = bin_match.group(1) or bin_match.group(2)
+                target_bin = repo_root / "bin" / bin_name
                 if not target_bin.exists():
-                    errors.append(f"{rel}: ExecStart references missing bin/{bin_match.group(1)}")
+                    errors.append(f"{rel}: ExecStart references missing bin/{bin_name}")
 
     return ValidationResult(not errors, errors)
 
@@ -995,8 +1002,11 @@ def validate_agents_claude_sync(repo_root: Path) -> ValidationResult:
     return ValidationResult(not errors, errors)
 
 
+ALLOWED_ROOT_MARKDOWN = frozenset({"AGENTS.md", "CLAUDE.md", "README.md"})
+
+
 def validate_no_stray_root_files(repo_root: Path) -> ValidationResult:
-    """Verify no stray AI status/flag files or leading-space filenames exist in repo root."""
+    """Verify no stray AI status/flag files, unexpected root markdown files, or forbidden dirs exist in repo root."""
     errors: list[str] = []
     for entry in sorted(repo_root.iterdir(), key=lambda p: p.name):
         name = entry.name
@@ -1006,6 +1016,12 @@ def validate_no_stray_root_files(repo_root: Path) -> ValidationResult:
             errors.append(f"Stray flag file in repo root: {name!r}")
         if name.strip() in STRAY_ROOT_FILENAMES:
             errors.append(f"Stray AI status/audit file in repo root: {name!r}")
+        elif entry.is_file() and name.strip().lower().endswith(".md") and name.strip() not in ALLOWED_ROOT_MARKDOWN:
+            errors.append(f"Unexpected root markdown file in repo root: {name!r}")
+    if (repo_root / "deadcodes").exists() or (repo_root / "deadcodes").is_symlink():
+        errors.append("Removed legacy directory 'deadcodes/' must not exist at repo root")
+    if (repo_root / ".agents" / "teamwork").exists() or (repo_root / ".agents" / "teamwork").is_symlink():
+        errors.append("Teamwork metadata '.agents/teamwork/' must not exist inside repo root")
     return ValidationResult(not errors, errors)
 
 
@@ -1136,7 +1152,7 @@ def validate_bash_syntax(repo_root: Path, rel_paths: list[str] | None = None) ->
     for p in candidates:
         # packaging/vm/install-init uses #!/bin/busybox sh; check with bash -n or sh -n
         shell_cmd = ["bash", "-n", str(p)]
-        proc = subprocess.run(shell_cmd, capture_output=True, text=True)
+        proc = subprocess.run(shell_cmd, check=False, capture_output=True, text=True)
         if proc.returncode != 0:
             errors.append(f"{p.relative_to(repo_root)}: bash -n failed: {proc.stderr.strip()}")
     return ValidationResult(not errors, errors, {"checked": len(candidates)})
@@ -1245,6 +1261,7 @@ cp PKGBUILD "{out_dir}/PKGBUILD"
 
     proc = subprocess.run(
         ["bash", str(build_script), "--nobuild"],
+        check=False,
         cwd=repo_root,
         env=env,
         capture_output=True,
@@ -1262,6 +1279,7 @@ cp PKGBUILD "{out_dir}/PKGBUILD"
 
     untar = subprocess.run(
         ["tar", "-xzf", str(tarball), "-C", str(extract_dir)],
+        check=False,
         capture_output=True,
         text=True,
         timeout=30,
@@ -1514,25 +1532,54 @@ def parse_roadmap_phases(text: str) -> list[dict[str, Any]]:
         block = text[start:end]
 
         deps: list[str] = []
-        dep_line = re.search(r"^\s*(?:[-*]\s*)?(?:\*\*)?Dependencies(?:\*\*)?\s*:\s*(.+)$", block, re.MULTILINE | re.IGNORECASE)
+        has_dep_field = False
+        has_invalid_deps = False
+        invalid_deps_raw = ""
+        dep_line = re.search(
+            r"(?:^\s*(?:[-*]\s*)?(?:\*\*)?(?:Dependencies|Prerequisites?)\s*(?::\*\*|\*\*\s*:|:)|\*\*(?:Dependencies|Prerequisites?)\s*:\*\*)[ \t]*([^\n]+)$",
+            block,
+            re.MULTILINE | re.IGNORECASE,
+        )
         if dep_line:
-            dep_val = dep_line.group(1).strip()
-            if not re.fullmatch(r"(?:none|n/a|-|—|`none`)", dep_val, re.IGNORECASE):
+            dep_val = re.split(r"\s+\*\*[A-Za-z][^*\n]*:\*\*", dep_line.group(1).strip(), maxsplit=1)[0].strip()
+            if re.fullmatch(r"(?:none|n/a|-|—|`none`)\.?", dep_val, re.IGNORECASE):
+                has_dep_field = True
+            elif (
+                dep_val
+                and not re.match(r"^\*\*[A-Za-z][^*\n]*(?::\*\*|\*\*\s*:)", dep_val)
+                and not re.match(r"^\*\*[A-Za-z][^*\n]*\*\*[\s.,;:!?]*$", dep_val)
+                and dep_val.strip("* \t`-_—.,;:!?")
+            ):
+                has_dep_field = True
                 deps = [
                     _normalize_phase_id(d)
                     for d in re.findall(r"\b(?:Phase\s*\d+|P\d+)\b", dep_val, re.IGNORECASE)
                 ]
+                if not deps:
+                    has_invalid_deps = True
+                    invalid_deps_raw = dep_val
 
         ver_match = re.search(
-            r"^\s*(?:[-*]\s*)?(?:\*\*)?(?:Verification(?:\s+Criteria)?|Exit\s+Criteria)(?:\*\*)?\s*:\s*(.+)$",
+            r"^\s*(?:[-*]\s*)?(?:\*\*)?(?:Verification(?:\s+Criteria)?|Exit\s+Criteria|Done\s+when)\s*(?::\*\*|\*\*\s*:|:)[ \t]*([^\n]+)$",
             block,
             re.MULTILINE | re.IGNORECASE,
         )
-        verification = ver_match.group(1).strip() if ver_match else ""
+        verification = ""
+        if ver_match:
+            ver_val = re.split(r"\s+\*\*[A-Za-z][^*\n]*:\*\*", ver_match.group(1).strip(), maxsplit=1)[0].strip()
+            if (
+                ver_val
+                and not re.match(r"^\*\*[A-Za-z][^*\n]*(?::\*\*|\*\*\s*:)", ver_val)
+                and not re.match(r"^\*\*[A-Za-z][^*\n]*\*\*[\s.,;:!?]*$", ver_val)
+                and ver_val.strip("* \t`-_—.,;:!?")
+            ):
+                verification = ver_val
         phases.append({
             "id": raw_id,
             "dependencies": deps,
-            "has_dependencies_field": dep_line is not None,
+            "has_dependencies_field": has_dep_field,
+            "has_invalid_dependencies": has_invalid_deps,
+            "invalid_dependencies_raw": invalid_deps_raw,
             "verification": verification,
             "block": block,
         })
@@ -1542,12 +1589,27 @@ def parse_roadmap_phases(text: str) -> list[dict[str, Any]]:
 def check_acyclic_dag(phases: list[dict[str, Any]]) -> tuple[list[str], list[str]]:
     """Run Kahn's topological sort on parsed roadmap phases. Returns (topo_order, errors)."""
     errors: list[str] = []
+    seen_ids: set[str] = set()
+    duplicate_ids: list[str] = []
+    for p in phases:
+        pid = p["id"]
+        if pid in seen_ids and pid not in duplicate_ids:
+            duplicate_ids.append(pid)
+        seen_ids.add(pid)
+    for pid in duplicate_ids:
+        errors.append(f"{pid}: duplicate phase declaration")
+
     id_set = {p["id"] for p in phases}
     indegree: dict[str, int] = {p["id"]: 0 for p in phases}
     adj: dict[str, list[str]] = {p["id"]: [] for p in phases}
 
     for p in phases:
         pid = p["id"]
+        if p.get("has_invalid_dependencies"):
+            errors.append(
+                f"{pid}: invalid/unparseable dependency declaration '{p.get('invalid_dependencies_raw', '')}'"
+            )
+            continue
         for dep in p["dependencies"]:
             if dep not in id_set:
                 errors.append(f"{pid} references undefined dependency '{dep}'")
@@ -1579,9 +1641,12 @@ def check_acyclic_dag(phases: list[dict[str, Any]]) -> tuple[list[str], list[str
 
 
 _EXPLICIT_TARGET_MARKER_RE = re.compile(
-    r"(?:\btarget\s*:|\bto-be-created\b|\bfuture\s*:|\bfuture\s+(?:file|path|artifact|deliverable|package|stage)\b|\bplanned\s+(?:file|path|artifact|deliverable)\b)",
+    r"(?:\btarget\s*:|\bto-be-created\b|\bfuture\s*:|\b(?:future|planned|target)\s+(?:files?|paths?|artifacts?|deliverables?|packages?|stages?)\b)",
     re.IGNORECASE,
 )
+
+_TARGET_TABLE_COL_RE = re.compile(r"\bTarget\s+Whole-OS\s+State\b", re.IGNORECASE)
+_TABLE_SEP_RE = re.compile(r"^\s*\|(?:\s*:?-{3,}:?\s*\|)+\s*$")
 
 _TARGET_SECTION_RE = re.compile(
     r"^#{1,4}\s+.*\b(?:target\s+(?:architecture|layout|files|deliverables|artifacts|iso)|to-be-created|future\s+(?:files|artifacts|deliverables)|proposed\s+(?:files|deliverables))\b",
@@ -1597,6 +1662,34 @@ def _line_target_sections(text: str) -> dict[int, bool]:
         if re.match(r"^#{1,4}\s+", line):
             in_target = bool(_TARGET_SECTION_RE.match(line))
         mapping[lineno] = in_target
+    return mapping
+
+
+def _line_target_table_columns(text: str) -> dict[int, set[int]]:
+    """Map 1-based line number -> set of cell indices in markdown tables whose header matches Target Whole-OS State."""
+    lines = text.splitlines()
+    mapping: dict[int, set[int]] = {}
+    active_cols: set[int] = set()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if (
+            i + 1 < len(lines)
+            and line.lstrip().startswith("|")
+            and _TABLE_SEP_RE.match(lines[i + 1])
+        ):
+            active_cols = {
+                idx
+                for idx, (cell, _, _) in enumerate(_split_table_cells_with_spans(line))
+                if _TARGET_TABLE_COL_RE.search(cell)
+            }
+            i += 2
+            continue
+        if line.lstrip().startswith("|") and active_cols:
+            mapping[i + 1] = set(active_cols)
+        elif not line.lstrip().startswith("|"):
+            active_cols = set()
+        i += 1
     return mapping
 
 
@@ -1704,19 +1797,21 @@ def validate_roadmap_rubric(
         errors.append("Roadmap does not cross-reference docs/ISSUE_INVENTORY.md")
 
     target_sections = _line_target_sections(text)
+    target_table_cols = _line_target_table_columns(text)
 
-    def _is_exempt_segment(segment: str, lineno: int, *, allow_historical: bool = True) -> bool:
+    def _is_exempt_segment(segment: str, lineno: int, *, allow_historical: bool = True, in_target_col: bool = False) -> bool:
         prose = re.sub(r"`[^`\n]+`", "``", segment)
-        if target_sections.get(lineno, False) or _EXPLICIT_TARGET_MARKER_RE.search(prose):
+        if target_sections.get(lineno, False) or in_target_col or _EXPLICIT_TARGET_MARKER_RE.search(prose):
             return True
         if allow_historical and _HISTORICAL_LINE_RE.search(prose):
             return True
         return False
 
-    def _is_exempt_rhs(rhs: str, lineno: int) -> bool:
+    def _is_exempt_rhs(rhs: str, lineno: int, *, in_target_col: bool = False) -> bool:
         rhs_prose = re.sub(r"`[^`\n]+`", " ", rhs)
         return (
             target_sections.get(lineno, False)
+            or in_target_col
             or bool(_EXPLICIT_TARGET_MARKER_RE.search(rhs_prose))
             or bool(_RIGHT_REMOVED_RE.search(rhs_prose))
         )
@@ -1729,12 +1824,14 @@ def validate_roadmap_rubric(
                 return True
         return False
 
-    def _split_prose_clauses(segment: str) -> list[tuple[str, int]]:
-        """Split a prose segment at top-level `;`, ` — `, or ` -- ` when an arrow clause has its own LHS path."""
-        if not _find_prose_arrows(segment):
-            return [(segment, 0)]
+    def _split_prose_clauses(
+        segment: str,
+        *,
+        split_top_level_delims: bool = False,
+    ) -> list[tuple[str, int]]:
+        """Split prose/table cells on sentence boundaries, `<br>`, and top-level `;`/` — `/` -- ` outside backticks."""
         masked = _mask_backticks_preserve_len(segment)
-        split_points: list[tuple[int, int]] = []
+        sent_splits: list[tuple[int, int]] = []
         depth = 0
         i = 0
         n = len(masked)
@@ -1745,30 +1842,130 @@ def validate_roadmap_rubric(
             elif ch == ")" and depth > 0:
                 depth -= 1
             elif depth == 0:
-                if ch == ";":
-                    split_points.append((i, i + 1))
-                elif masked[i:].startswith(" — "):
-                    split_points.append((i, i + 3))
-                    i += 2
-                elif masked[i:].startswith(" -- "):
-                    split_points.append((i, i + 4))
-                    i += 3
+                br_m = re.match(r"<br\s*/?>", masked[i:], re.IGNORECASE)
+                if br_m:
+                    sent_splits.append((i, i + len(br_m.group(0))))
+                    i += len(br_m.group(0))
+                    continue
+                if ch in ".!?":
+                    j = i + 1
+                    if j + 1 < n and masked[j:j + 2] == "**":
+                        j += 2
+                    if j < n and segment[j] in (" ", "\t"):
+                        k = j
+                        while k < n and segment[k] in (" ", "\t"):
+                            k += 1
+                        if k < n:
+                            before = masked[:i]
+                            is_list_num = ch == "." and bool(
+                                re.search(r"(?:^\s*|<br\s*/?>\s*|;\s*)\d+$", before, re.IGNORECASE)
+                            )
+                            is_abbrev = ch == "." and (
+                                bool(re.search(r"(?:\b(?:e\.g|i\.e|vs|fig|no)|(?:^|\s)[A-Za-z])$", before, re.IGNORECASE))
+                                or (
+                                    bool(re.search(r"\betc$", before, re.IGNORECASE))
+                                    and segment[k].islower()
+                                )
+                            )
+                            if not is_list_num and not is_abbrev:
+                                sent_splits.append((j, k))
+                                i = k
+                                continue
             i += 1
-        if not split_points:
-            return [(segment, 0)]
-        clauses: list[tuple[str, int]] = []
+
+        sentences: list[tuple[str, int]] = []
         cur = 0
-        for sep_start, sep_end in split_points:
-            clauses.append((segment[cur:sep_start], cur))
+        for sep_start, sep_end in sent_splits:
+            if sep_start > cur:
+                sentences.append((segment[cur:sep_start], cur))
             cur = sep_end
-        clauses.append((segment[cur:], cur))
+        if cur < n:
+            sentences.append((segment[cur:], cur))
+        if not sentences:
+            sentences = [(segment, 0)]
+
         path_hint_re = re.compile(r"`[^`\n]+`|\b(?:ui|configs)/|shell/drone/|omarchy-healer@\.service")
-        if not any(
-            (ca := _find_prose_arrows(c)) and path_hint_re.search(c[:ca[0].start()])
-            for c, _ in clauses
+        final_clauses: list[tuple[str, int]] = []
+        for s_text, s_off in sentences:
+            if not (split_top_level_delims or _find_prose_arrows(s_text)):
+                final_clauses.append((s_text, s_off))
+                continue
+            s_masked = _mask_backticks_preserve_len(s_text)
+            split_points: list[tuple[int, int]] = []
+            depth = 0
+            idx = 0
+            sn = len(s_masked)
+            while idx < sn:
+                ch = s_masked[idx]
+                if ch == "(":
+                    depth += 1
+                elif ch == ")" and depth > 0:
+                    depth -= 1
+                elif depth == 0:
+                    if ch == ";":
+                        split_points.append((idx, idx + 1))
+                    elif s_masked[idx:].startswith(" — "):
+                        split_points.append((idx, idx + 3))
+                        idx += 2
+                    elif s_masked[idx:].startswith(" -- "):
+                        split_points.append((idx, idx + 4))
+                        idx += 3
+                idx += 1
+            if not split_points:
+                final_clauses.append((s_text, s_off))
+                continue
+            sub_clauses: list[tuple[str, int]] = []
+            scur = 0
+            for sep_start, sep_end in split_points:
+                sub_clauses.append((s_text[scur:sep_start], s_off + scur))
+                scur = sep_end
+            sub_clauses.append((s_text[scur:], s_off + scur))
+            if any(path_hint_re.search(c) for c, _ in sub_clauses):
+                final_clauses.extend((c, off) for c, off in sub_clauses if c)
+            else:
+                final_clauses.append((s_text, s_off))
+        return final_clauses or [(segment, 0)]
+
+    legacy_ref_clause_re = re.compile(
+        r"^\s*`([^`:\n]+):\d+(?:-\d+)?`\s+(?:references|targets)\s+`([^`\n]+)`[.\s]*$",
+        re.IGNORECASE,
+    )
+    these_target_re = re.compile(r"^\s*These\s+(?:are|remain|represent)\b", re.IGNORECASE)
+    primary_deliverable_clause_re = re.compile(
+        r"^\s*\*\*(?:Primary\s+areas|Target\s+deliverables)\s*:\*\*",
+        re.IGNORECASE,
+    )
+
+    def _is_legacy_reference_clause(clause: str) -> bool:
+        m = legacy_ref_clause_re.match(clause)
+        if not m:
+            return False
+        src_rel = m.group(1).strip()
+        target_rel = m.group(2).strip()
+        return (repo_root / src_rel).exists() and any(target_rel.startswith(p) for p in _LEGACY_PREFIXES)
+
+    def _is_clause_exempt(
+        clauses: list[tuple[str, int]],
+        clause_idx: int,
+        clause: str,
+        lineno: int,
+        *,
+        in_target_col: bool,
+        is_table_row: bool,
+    ) -> bool:
+        if _is_exempt_segment(clause, lineno, allow_historical=True, in_target_col=in_target_col):
+            return True
+        if _is_legacy_reference_clause(clause):
+            return True
+        if (
+            not is_table_row
+            and primary_deliverable_clause_re.match(clause)
+            and clause_idx + 1 < len(clauses)
         ):
-            return [(segment, 0)]
-        return [(c, off) for c, off in clauses if c]
+            nxt_prose = re.sub(r"`[^`\n]+`", "``", clauses[clause_idx + 1][0])
+            if these_target_re.match(nxt_prose) and _EXPLICIT_TARGET_MARKER_RE.search(nxt_prose):
+                return True
+        return False
 
     # 6. Current-state repo & host path traceability
     for lineno, line, rel, span_start, span_end in _extract_backticked_repo_paths_with_spans(text):
@@ -1786,18 +1983,22 @@ def validate_roadmap_rubric(
                     break
         cell_rel_start = span_start - cell_start
         cell_rel_end = span_end - cell_start
+        clauses = _split_prose_clauses(cell, split_top_level_delims=is_table_row)
         clause = cell
         clause_start = 0
-        for c_text, c_off in _split_prose_clauses(cell):
+        clause_idx = 0
+        for idx_c, (c_text, c_off) in enumerate(clauses):
             if c_off <= cell_rel_start and cell_rel_end <= c_off + len(c_text):
                 clause = c_text
                 clause_start = c_off
+                clause_idx = idx_c
                 break
         rel_start = cell_rel_start - clause_start
         rel_end = cell_rel_end - clause_start
+        in_target_col = is_table_row and cell_idx in target_table_cols.get(lineno, ())
         arrows = _find_prose_arrows(clause)
         if arrows and rel_end <= arrows[0].start():
-            exempt = _is_exempt_segment(clause[:arrows[0].start()], lineno, allow_historical=True) or (
+            exempt = _is_exempt_segment(clause[:arrows[0].start()], lineno, allow_historical=True, in_target_col=in_target_col) or (
                 is_table_row and _other_cell_has_historical(cells, cell_idx)
             )
         elif arrows and rel_start >= arrows[0].end():
@@ -1807,9 +2008,16 @@ def validate_roadmap_rubric(
                 if rel_start >= a.end() and rel_end <= nxt_start:
                     seg_rhs = clause[a.end():nxt_start]
                     break
-            exempt = _is_exempt_rhs(seg_rhs, lineno)
+            exempt = _is_exempt_rhs(seg_rhs, lineno, in_target_col=in_target_col)
         else:
-            exempt = _is_exempt_segment(clause, lineno, allow_historical=True)
+            exempt = _is_clause_exempt(
+                clauses,
+                clause_idx,
+                clause,
+                lineno,
+                in_target_col=in_target_col,
+                is_table_row=is_table_row,
+            )
         if not exempt:
             if not (repo_root / rel).exists():
                 errors.append(f"docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md:{lineno}: fabricated/nonexistent current repo path `{rel}`")
@@ -1827,11 +2035,13 @@ def validate_roadmap_rubric(
         is_table_row = line.lstrip().startswith("|")
         cells = _split_table_cells_with_spans(line)
         for cell_idx, (cell, _, _) in enumerate(cells):
-            for clause, _ in _split_prose_clauses(cell):
+            in_target_col = is_table_row and cell_idx in target_table_cols.get(lineno, ())
+            clauses = _split_prose_clauses(cell, split_top_level_delims=is_table_row)
+            for clause_idx, (clause, _) in enumerate(clauses):
                 arrows = _find_prose_arrows(clause)
                 if arrows:
                     lhs = clause[:arrows[0].start()]
-                    lhs_exempt = _is_exempt_segment(lhs, lineno, allow_historical=True) or (
+                    lhs_exempt = _is_exempt_segment(lhs, lineno, allow_historical=True, in_target_col=in_target_col) or (
                         is_table_row and _other_cell_has_historical(cells, cell_idx)
                     )
                     if not lhs_exempt:
@@ -1839,10 +2049,17 @@ def validate_roadmap_rubric(
                     for idx_a, a in enumerate(arrows):
                         nxt_start = arrows[idx_a + 1].start() if idx_a + 1 < len(arrows) else len(clause)
                         rhs = clause[a.end():nxt_start]
-                        if not _is_exempt_rhs(rhs, lineno):
+                        if not _is_exempt_rhs(rhs, lineno, in_target_col=in_target_col):
                             _check_hallucinated_segment(rhs, lineno)
                 else:
-                    if not _is_exempt_segment(clause, lineno, allow_historical=True):
+                    if not _is_clause_exempt(
+                        clauses,
+                        clause_idx,
+                        clause,
+                        lineno,
+                        in_target_col=in_target_col,
+                        is_table_row=is_table_row,
+                    ):
                         _check_hallucinated_segment(clause, lineno)
 
     # Check host Omarchy/kernel path citations when cited as current authority
@@ -1883,11 +2100,13 @@ def validate_roadmap_rubric(
         is_table_row = line.lstrip().startswith("|")
         cells = _split_table_cells_with_spans(line)
         for cell_idx, (cell, _, _) in enumerate(cells):
-            for clause, _ in _split_prose_clauses(cell):
+            in_target_col = is_table_row and cell_idx in target_table_cols.get(lineno, ())
+            clauses = _split_prose_clauses(cell, split_top_level_delims=is_table_row)
+            for clause_idx, (clause, _) in enumerate(clauses):
                 arrows = _find_prose_arrows(clause)
                 if arrows:
                     lhs = clause[:arrows[0].start()]
-                    lhs_exempt = _is_exempt_segment(lhs, lineno, allow_historical=True) or (
+                    lhs_exempt = _is_exempt_segment(lhs, lineno, allow_historical=True, in_target_col=in_target_col) or (
                         is_table_row and _other_cell_has_historical(cells, cell_idx)
                     )
                     if not lhs_exempt:
@@ -1895,10 +2114,17 @@ def validate_roadmap_rubric(
                     for idx_a, a in enumerate(arrows):
                         nxt_start = arrows[idx_a + 1].start() if idx_a + 1 < len(arrows) else len(clause)
                         rhs = clause[a.end():nxt_start]
-                        if not _is_exempt_rhs(rhs, lineno):
+                        if not _is_exempt_rhs(rhs, lineno, in_target_col=in_target_col):
                             _check_host_paths_segment(rhs, lineno)
                 else:
-                    if not _is_exempt_segment(clause, lineno, allow_historical=True):
+                    if not _is_clause_exempt(
+                        clauses,
+                        clause_idx,
+                        clause,
+                        lineno,
+                        in_target_col=in_target_col,
+                        is_table_row=is_table_row,
+                    ):
                         _check_host_paths_segment(clause, lineno)
 
     return ValidationResult(

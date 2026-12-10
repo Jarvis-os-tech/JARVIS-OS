@@ -110,7 +110,7 @@ def _content_result(result: dict, path: Path, expected: bytes | None,
         pass
     evidence = {'source': 'filesystem_readback', 'path': str(path), 'offset': offset,
                 'observed_at': datetime.now().astimezone().isoformat(timespec='milliseconds')}
-    if verified:
+    if verified and expected is not None:
         evidence.update(bytes=len(expected), sha256=hashlib.sha256(expected).hexdigest())
     return {**result, 'verified': verified, 'evidence': evidence,
             **({} if verified else {'operation': result['status'], 'status': 'unverified',
@@ -120,8 +120,13 @@ def _content_result(result: dict, path: Path, expected: bytes | None,
 def path_for(value: str) -> Path:
     if not isinstance(value, str) or not value.strip() or '\x00' in value or len(value) > 4096:
         raise FileOperationError('invalid file path')
-    import re
-    clean = re.sub(r'^/home/[^/]+', str(Path.home()), value.strip())
+    stripped = value.strip()
+    home_str = str(Path.home())
+    home_prefix = home_str.rstrip('/') + '/'
+    if stripped == home_str or stripped.startswith(home_prefix):
+        clean = stripped
+    else:
+        clean = re.sub(r'^/home/[^/]+', home_str, stripped)
     return Path(clean).expanduser().absolute()
 
 
@@ -622,7 +627,7 @@ def _inspect_video(path: Path) -> tuple[str, int]:
             )
             if sub_proc.returncode == 0 and sub_proc.stdout.strip():
                 raw_subs = sub_proc.stdout.splitlines()
-                clean_lines = []
+                clean_lines: list[str] = []
                 for line in raw_subs:
                     line = line.strip()
                     if not line or line.startswith('WEBVTT') or '-->' in line or line.isdigit():
@@ -1058,7 +1063,7 @@ def search_files(value: str, query: str, limit: int = 50, include_hidden: bool =
         raise FileOperationError('invalid directory or search query')
     if not 1 <= limit <= 100:
         raise FileOperationError('limit must be from 1 to 100')
-    matches = []
+    matches: list[str] = []
     inspected = 0
     for current, directories, files in os.walk(path, followlinks=False):
         if not include_hidden:

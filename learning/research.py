@@ -17,9 +17,9 @@ class ResearchCorpus:
 
     @property
     def declarations(self):
-        return [dict(name=name, description=description,
-                     parameters_json_schema={'type': 'object', 'properties': {argument: {'type': 'string'}},
-                                             'required': [argument], 'additionalProperties': False})
+        return [{'name': name, 'description': description,
+                 'parameters_json_schema': {'type': 'object', 'properties': {argument: {'type': 'string'}},
+                                            'required': [argument], 'additionalProperties': False}}
                 for name, description, argument in (
                     ('corpus_search', 'Search the fixed public corpus; does not access the web.', 'query'),
                     ('corpus_read', 'Read one exact source identifier from the fixed corpus.', 'source'))]

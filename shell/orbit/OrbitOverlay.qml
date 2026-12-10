@@ -51,19 +51,41 @@ Item {
         }
     }
 
-    // 2. Real-time Telemetry Polling (every 1.5s)
-    Process {
-        id: telemetryProc
-        command: ["/home/g0pi/.local/bin/jarvis-sysinfo"]
-        running: false
-        stdout: SplitParser {
-            onRead: function(line) {
-                try {
-                    var data = JSON.parse(line || "{}");
-                    if (data.cpu !== undefined) root.cpuPercent = Number(data.cpu) || 0.0;
-                    if (data.ram !== undefined) root.ramPercent = Number(data.ram) || 0.0;
-                    if (data.ram_used !== undefined) root.ramUsed = Number(data.ram_used) || 0.0;
-                } catch (err) {}
+    // 2. Real-time Telemetry Polling via /proc FileView (every 1.5s)
+    property var previousCpu: null
+
+    FileView {
+        id: cpuFile
+        path: "/proc/stat"
+        printErrors: false
+        onLoaded: {
+            var parts = String(text() || "").split("\n")[0].trim().split(/\s+/);
+            if (parts.shift() === "cpu" && parts.length >= 4) {
+                var ticks = parts.slice(0, 8).map(Number);
+                if (!ticks.some(function(v) { return !isFinite(v) || v < 0; })) {
+                    var cur = { total: ticks.reduce(function(a, b) { return a + b; }, 0), idle: ticks[3] + (ticks[4] || 0) };
+                    if (root.previousCpu && cur.total > root.previousCpu.total && cur.idle >= root.previousCpu.idle) {
+                        root.cpuPercent = Math.max(0, Math.min(100, 100 * (1 - (cur.idle - root.previousCpu.idle) / (cur.total - root.previousCpu.total))));
+                    }
+                    root.previousCpu = cur;
+                }
+            }
+        }
+    }
+
+    FileView {
+        id: memoryFile
+        path: "/proc/meminfo"
+        printErrors: false
+        onLoaded: {
+            var txt = text() || "";
+            var total = /^MemTotal:\s+(\d+)/m.exec(txt);
+            var available = /^MemAvailable:\s+(\d+)/m.exec(txt);
+            if (total && available && Number(total[1]) > 0) {
+                var totalKb = Number(total[1]);
+                var availKb = Number(available[1]);
+                root.ramPercent = Math.max(0, Math.min(100, 100 * (1 - availKb / totalKb)));
+                root.ramUsed = Math.max(0, (totalKb - availKb) / (1024 * 1024));
             }
         }
     }
@@ -74,15 +96,15 @@ Item {
         running: true
         triggeredOnStart: true
         onTriggered: {
-            if (!telemetryProc.running)
-                telemetryProc.running = true;
+            cpuFile.reload();
+            memoryFile.reload();
         }
     }
 
     // 3. Mute Toggle Process
     Process {
         id: muteProc
-        command: ["/home/g0pi/.local/bin/jarvis-voice-toggle"]
+        command: [Quickshell.env("HOME") + "/.local/bin/jarvis-voice-toggle"]
     }
 
     function toggleMute() {
@@ -225,7 +247,6 @@ Item {
                     anchors.rightMargin: 12
                     anchors.top: parent.top
                     anchors.topMargin: 16
-                    horizontalAlignment: Text.AlignRight
                     spacing: 3
                     width: 48
 

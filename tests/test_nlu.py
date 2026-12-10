@@ -92,6 +92,24 @@ def test_standby_farewells():
         assert allowed is True
 
 
+@pytest.mark.parametrize('phrase', ['standby mood', 'stand by mode', 'Jarvis, please enter standby mode.',
+                                    'mute', 'Can you go to standby?'])
+def test_standby_request_has_one_local_and_model_route(phrase):
+    from voice.local_speech import command_for
+    assert command_for(phrase, {}) == ('enter_standby', {})
+    assert NLUEngine.analyze(phrase).suggested_action == 'enter_standby'
+    assert NLUEngine.validate_tool_intent('enter_standby', {}, phrase)[0]
+    assert not NLUEngine.validate_tool_intent('system_control', {'action': 'mute_set'}, phrase)[0]
+
+
+@pytest.mark.parametrize('phrase', ['', "Don't enter standby mode", 'What is standby mode?',
+                                    'Type "standby mood"', 'mute the speakers'])
+def test_standby_mentions_cannot_change_listening_state(phrase):
+    from voice.local_speech import command_for
+    assert command_for(phrase, {}) != ('enter_standby', {})
+    assert not NLUEngine.validate_tool_intent('enter_standby', {}, phrase)[0]
+
+
 @pytest.mark.parametrize('phrase', [
     "Don't speak until I call you", 'Do not talk until I wake you',
     'Don’t respond again until I say Hey Jarvis',
@@ -181,7 +199,67 @@ def test_validate_tool_intent_redirects_website_for_platform_connect():
     assert "linkedin" in guidance
 
 
-def test_validate_tool_intent_redirects_for_authorization_page():
+    user_text = "Open specific platform authorization page"
+    allowed, guidance = NLUEngine.validate_tool_intent("open_website", {"url": "https://example.com"}, user_text)
+    assert "open_platform_authorization" in guidance or "connect_platform" in guidance
+
+
+def test_device_targets_ignores_paths_and_quoted_literals():
+    assert 'phone' not in NLUEngine.device_targets('Type "/tmp/phone/notes.txt"')
+    assert 'phone' not in NLUEngine.device_targets('Visit https://phone.example.com')
+    assert 'phone' not in NLUEngine.device_targets("Type 'hello phone'")
+    # Explicit phone target
+    assert 'phone' in NLUEngine.device_targets('On my phone, open the browser')
+    # Negated phone is removed
+    assert 'phone' not in NLUEngine.device_targets("Don't use my phone; open on PC")
+
+
+def test_type_text_literal_requires_explicit_request():
+    # Matching literal text passes
+    assert NLUEngine.validate_tool_intent('type_text', {'text': 'hello world'}, 'Please type "hello world"')[0]
+    assert NLUEngine.validate_tool_intent('type_text', {'text': 'hello'}, 'Type hello world now')[0]
+    # Model substitution fails
+    assert not NLUEngine.validate_tool_intent('type_text', {'text': 'hello world'}, 'Type "hello there"')[0]
+    assert not NLUEngine.validate_tool_intent('type_text', {'text': '45'}, 'Type "forty five"')[0]
+    # Unrelated request fails
+    assert not NLUEngine.validate_tool_intent('type_text', {'text': 'hello'}, 'Open the browser')[0]
+    # Exact case-insensitive match works
+    assert NLUEngine.validate_tool_intent('type_text', {'text': 'HELLO WORLD'}, 'Type "hello world"')[0]
+
+
+def test_type_text_empty_transcript_rejected():
+    # Empty transcript fails for literal typing
+    assert not NLUEngine.validate_tool_intent('type_text', {'text': 'hello'}, '')[0]
+    assert not NLUEngine.validate_tool_intent('type_text', {'text': 'hello'}, '   ')[0]
+
+
+def test_type_text_wrapper_execute_domain_tool():
+    wrapped = {'tool_name': 'type_text', 'arguments_json': '{"text": "hello world"}'}
+    assert NLUEngine.validate_tool_intent('execute_domain_tool', wrapped, 'Type "hello world"')[0]
+    assert not NLUEngine.validate_tool_intent('execute_domain_tool', wrapped, 'Type "hello there"')[0]
+
+
+def test_standby_request_affirmative_only():
+    # Affirmative requests pass
+    for phrase in ['standby mood', 'stand by mode', 'Jarvis, please enter standby mode.',
+                    'mute', 'Can you go to standby?', 'go to sleep now']:
+        assert NLUEngine.validate_tool_intent('enter_standby', {}, phrase)[0]
+    # Mentions and questions fail
+    for phrase in ['', "Don't enter standby mode", 'What is standby mode?',
+                    'Type "standby mood"', 'mute the speakers', 'standby mode is cool']:
+        assert not NLUEngine.validate_tool_intent('enter_standby', {}, phrase)[0]
+    # Explicit phone target allows phone_control
+    assert NLUEngine.validate_tool_intent('phone_control', {'action': 'status'}, 'On my phone, check battery')[0]
+    # Path containing phone does not select phone
+    assert 'phone' not in NLUEngine.device_targets('Type "/tmp/phone/notes.txt"')
+    # Quoted phone does not select phone
+    assert 'phone' not in NLUEngine.device_targets('Type "hello phone"')
+    assert 'phone' not in NLUEngine.device_targets('Visit https://phone.example.com')
+    assert 'phone' not in NLUEngine.device_targets("Type 'hello phone'")
+    # Explicit phone target
+    assert 'phone' in NLUEngine.device_targets('On my phone, open the browser')
+    # Negated phone is removed
+    assert 'phone' not in NLUEngine.device_targets("Don't use my phone; open on PC")
     user_text = "Open specific platform authorization page"
     allowed, guidance = NLUEngine.validate_tool_intent("open_website", {"url": "https://example.com"}, user_text)
     assert allowed is False

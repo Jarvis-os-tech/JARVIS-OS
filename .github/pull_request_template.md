@@ -27,4 +27,4 @@ Brief description of changes and motivation.
 - [ ] No new external dependencies added
 - [ ] Config changes documented in `config/config.toml.example`
 - [ ] Breaking changes noted in PR description
-- [ ] Dead code not reintroduced (see `deadcodes/`)
+- [ ] Dead code not reintroduced

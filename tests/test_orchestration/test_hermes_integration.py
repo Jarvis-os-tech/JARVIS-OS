@@ -15,6 +15,11 @@ from skills.skills import DesktopSkills
 from voice.daemon import build_instruction
 
 
+@pytest.fixture(autouse=True)
+def _isolate_xdg_state(tmp_path, monkeypatch):
+    monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'xdg_state'))
+
+
 def worker():
     import sys
     return AgentOrchestrator(executables={'codex': sys.executable, 'hermes': sys.executable},

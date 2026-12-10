@@ -28,7 +28,7 @@ Item {
 
   property var shell: null
   property var manifest: null
-  readonly property string pluginId: manifest && manifest.id ? manifest.id : "omarchy-jarvis-island"
+  readonly property string pluginId: manifest && manifest.id ? manifest.id : "omarchy-dynamic-island"
 
   // ------------------------------------------------------------------
   // Settings: this plugin's entry in ~/.config/omarchy/shell.json plugins[]

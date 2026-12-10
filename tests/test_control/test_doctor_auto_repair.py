@@ -177,7 +177,19 @@ def test_systemd_services_sync_and_enable(tmp_path):
 
 def test_doctor_cli_flags(tmp_path, monkeypatch, capsys):
     """Doctor CLI must respect --fix, --check-only, and --json flags."""
+    fake_home = tmp_path / "home"
+    fake_repo = tmp_path / "repo"
+    fake_run = tmp_path / "run_user"
+    fake_home.mkdir()
+    fake_repo.mkdir()
+    fake_run.mkdir()
+    monkeypatch.setenv("HOME", str(fake_home))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(fake_home / ".local/state"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(fake_home / ".local/share"))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(fake_run))
+    monkeypatch.setenv("JARVIS_TEST_ROOT", str(fake_repo))
+
     voice_dir = tmp_path / "jarvis-voice"
     voice_dir.mkdir()
     (voice_dir / "config.toml").write_text('api_key_env = "DUMMY_KEY"\ntasks_enabled = false\nvision_enabled = false\n')
@@ -185,6 +197,17 @@ def test_doctor_cli_flags(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(diagnostics.shutil, "which", lambda c: "/bin/" + c)
     monkeypatch.setattr(diagnostics.importlib.util, "find_spec", lambda n: object())
+
+    uid_prefix = f"/run/user/{os.getuid()}"
+    real_path = Path
+
+    def _isolated_path(*args):
+        return real_path(*[str(a).replace(uid_prefix, str(fake_run)) for a in args])
+
+    _isolated_path.home = real_path.home
+    monkeypatch.setattr(diagnostics, "Path", _isolated_path)
+    fake_proc = MagicMock(returncode=0, stdout="", stderr="")
+    monkeypatch.setattr(diagnostics.subprocess, "run", lambda *a, **kw: fake_proc)
 
     # 1. Test --check-only / --no-fix
     ret = cli.main(["doctor", "--check-only"])
@@ -204,3 +227,50 @@ def test_doctor_cli_flags(tmp_path, monkeypatch, capsys):
     assert "temporary_issues" in data
     assert "long_term_issues" in data
     assert "repairs_applied" in data
+    assert not (fake_repo / ".jarvis-learning").exists()
+    assert not (fake_repo / ".jarvis-orchestration").exists()
+
+
+def test_check_and_fix_state_directories_skips_legacy_root_creation_and_locations_stay_outside_repo(tmp_path, monkeypatch):
+    from harness import integration_paths
+
+    fake_home = tmp_path / "home"
+    fake_run = tmp_path / "run_user"
+    fake_repo = tmp_path / "repo"
+    fake_home.mkdir()
+    fake_run.mkdir()
+    fake_repo.mkdir()
+
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", "")
+    monkeypatch.setenv("XDG_STATE_HOME", "")
+
+    uid_prefix = f"/run/user/{os.getuid()}"
+    real_path = Path
+
+    def _isolated_path(*args):
+        return real_path(*[str(a).replace(uid_prefix, str(fake_run)) for a in args])
+
+    _isolated_path.home = real_path.home
+    monkeypatch.setattr(diagnostics, "Path", _isolated_path)
+
+    issues, repairs = diagnostics.check_and_fix_state_directories(fake_repo, fix=True)
+    assert not (fake_repo / ".jarvis-learning").exists()
+    assert not (fake_repo / ".jarvis-orchestration").exists()
+    assert not any(".jarvis-learning" in i["detail"] or ".jarvis-orchestration" in i["detail"] for i in issues)
+
+    # If a legacy directory already exists on disk with open perms, permissions are still hardened.
+    legacy = fake_repo / ".jarvis-learning"
+    legacy.mkdir(mode=0o755)
+    legacy.chmod(0o755)
+    issues, repairs = diagnostics.check_and_fix_state_directories(fake_repo, fix=True)
+    assert legacy.stat().st_mode & 0o777 == 0o700
+    assert any(".jarvis-learning" in r for r in repairs)
+
+    locs = integration_paths.locations()
+    repo_root = real_path(integration_paths.__file__).resolve().parents[1]
+    assert locs["project_root"] == repo_root
+    assert not locs["goals_root"].is_relative_to(repo_root)
+    assert not locs["workers_root"].is_relative_to(repo_root)
+    assert locs["goals_root"] == fake_home / ".local/state/jarvis/hermes-learning/task-agents"
+    assert locs["workers_root"] == fake_home / ".local/state/jarvis/hermes-orchestration"

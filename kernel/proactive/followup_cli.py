@@ -12,12 +12,17 @@ import shutil
 import sqlite3
 import subprocess
 import time
+from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfoNotFoundError
 
 from memory.config import load_config
 from memory.paths import get_config_dir
 
 from .followups import Followups, QuietHours
+
+if TYPE_CHECKING:
+    from .control import AutonomyState
+    from .followups import Followup
 
 
 def _default_root() -> Path:
@@ -85,6 +90,7 @@ def main(argv=None) -> int:
     try:
         store = Followups(args.root or _default_root())
         command = args.command
+        value: Followup | list[Followup] | AutonomyState | list[str]
         if command == "add":
             value = store.add(args.goal, args.due, checkpoint=args.checkpoint,
                               grace_minutes=args.grace_minutes)

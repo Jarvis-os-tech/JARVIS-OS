@@ -142,6 +142,37 @@
       ]
     },
     {
+      "id": "INPUT-1",
+      "expectation": "The default input bar retains attachments and closes its server and window.",
+      "tests": [
+        "tests/behavior/test_input_surface_contract.py::test_input_bar_preserves_attachments_when_canvas_is_available",
+        "tests/behavior/test_input_surface_contract.py::test_closing_input_also_closes_attachment_server_and_legacy_window"
+      ]
+    },
+    {
+      "id": "TASK-EVENTS-1",
+      "expectation": "Task status, cards and notices share schema-validated evidence; replay, stale updates and delivery failures cannot invent completion or lose pending outcomes.",
+      "tests": [
+        "tests/behavior/test_task_events.py::test_journal_rejects_stale_revisions_and_terminal_regression",
+        "tests/behavior/test_task_events.py::test_progress_cannot_regress_or_exceed_measured_total",
+        "tests/behavior/test_task_events.py::test_unchanged_snapshot_still_advances_producer_fence",
+        "tests/behavior/test_task_events.py::test_capacity_never_discards_unacknowledged_terminal_outcomes",
+        "tests/behavior/test_task_events.py::test_restart_replay_and_stale_acknowledgement",
+        "tests/behavior/test_task_events.py::test_bounded_history_resyncs_from_snapshot",
+        "tests/behavior/test_task_events.py::test_sources_with_same_local_id_have_distinct_cards",
+        "tests/behavior/test_task_events.py::test_projection_never_confuses_returned_text_or_cancellation_with_verified_effects",
+        "tests/behavior/test_task_events.py::test_delivery_failure_preserves_notice_and_retries",
+        "tests/behavior/test_task_events.py::test_lost_in_memory_job_becomes_needs_review_after_restart",
+        "tests/behavior/test_task_events.py::test_only_one_presenter_can_reconcile_a_profile",
+        "tests/behavior/test_task_events.py::test_real_file_task_status_card_and_notice_share_the_same_event",
+        "tests/behavior/test_task_events.py::test_cancellation_card_waits_for_operation_and_retains_partial_effects",
+        "tests/behavior/test_task_events.py::test_presentation_failure_cannot_turn_admission_into_a_retryable_failure",
+        "tests/behavior/test_task_events.py::test_generated_consumer_schema_is_current",
+        "tests/behavior/test_task_events.py::test_generic_widgets_cannot_forge_task_cards",
+        "tests/behavior/test_task_events.py::test_javascript_consumer_rejects_stale_events_and_unverified_success"
+      ]
+    },
+    {
       "id": "HIE-Delivery-1",
       "expectation": "The live voice instruction guides natural pacing and contextual care without diagnosing emotion from vocal features.",
       "tests": [

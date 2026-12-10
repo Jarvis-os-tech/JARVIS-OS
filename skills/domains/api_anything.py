@@ -5,7 +5,7 @@ and the dual-model Omarchy API Agent Daemon.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional
 from connectors import api_anything
 from skills.errors import SkillError
 
@@ -29,12 +29,26 @@ ADAPTER_COMMANDS = {
 }
 
 
+if TYPE_CHECKING:
+    from typing import Protocol
+
+    class _HermesReceiptProvider(Protocol):
+        """The native adapter supplied by the orchestration mixin."""
+
+        async def _adapter_hermes_api(
+            self,
+            operation: str = 'operations.list',
+            arguments: dict[str, object] | None = None,
+            request_key: str | None = None,
+        ) -> dict[str, object]: ...
+
+
 class ApiAnythingDomain:
     async def _adapter_integration_service_status(self):
         from connectors.integration_status import get_status
         return await get_status()
 
-    async def _adapter_api_anything_search(self, query: str) -> Dict[str, Any]:
+    async def _adapter_api_anything_search(self: _HermesReceiptProvider, query: str) -> Dict[str, Any]:
         """Search available API operations across local ledger and shared catalog."""
         if not query or not query.strip():
             raise SkillError("Query must be a non-empty string.")
@@ -45,7 +59,7 @@ class ApiAnythingDomain:
             raise SkillError(res.get("error", "Search failed"))
         return res
 
-    async def _adapter_api_anything_list_operations(self, site: str) -> Dict[str, Any]:
+    async def _adapter_api_anything_list_operations(self: _HermesReceiptProvider, site: str) -> Dict[str, Any]:
         """List operations, parameters, and caveats for an installed or shared site."""
         if not site or not site.strip():
             raise SkillError("Site name must be specified.")
@@ -57,7 +71,7 @@ class ApiAnythingDomain:
         return res
 
     async def _adapter_api_anything_call(
-        self, site: str, op: str, args: Optional[Dict[str, Any]] = None,
+        self: _HermesReceiptProvider, site: str, op: str, args: Optional[Dict[str, Any]] = None,
         allow_writes: bool = False, request_key: Optional[str] = None
     ) -> Dict[str, Any]:
         """Call a verified web API operation directly with arguments."""

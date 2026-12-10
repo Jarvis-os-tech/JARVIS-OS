@@ -105,6 +105,38 @@ async def test_adopt_in_flight_task(manager):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("adopted", [False, True])
+@pytest.mark.parametrize(("receipt", "expected"), [
+    ('{"ok":true,"output":"ERROR: Permission denied"}', "failed"),
+    ({"ok": True, "job": {"status": "running", "id": "child-job"}}, "pending"),
+    ({"status": "dispatched", "verified": False}, "unverified"),
+    (None, "unverified"),
+])
+async def test_tool_receipt_controls_status_and_notice(manager, adopted, receipt, expected):
+    async def execute(name, arguments):
+        return receipt
+
+    if adopted:
+        runner = asyncio.create_task(execute("tool", {}))
+        task = manager.register_in_flight("tool", {}, runner)
+    else:
+        task = manager.submit_tool("tool", {}, execute)
+    await task._asyncio_task
+
+    status = manager.status(task.id)
+    assert status["status"] == expected
+    assert status["completed"] is False
+    assert status["result"] == receipt
+    notice, = manager.events()
+    assert expected in notice["text"]
+    assert "completed" not in notice["text"]
+    if expected == "failed":
+        assert "Permission denied" in notice["text"]
+    assert not manager.active_tasks()
+    assert not manager.cancel(task.id)
+
+
+@pytest.mark.asyncio
 async def test_active_summary_and_progress(manager):
     async def tracked_work(task_id):
         manager.update_progress(task_id, "Step 1: Downloading", 25.0)

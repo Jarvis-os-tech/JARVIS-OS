@@ -1,7 +1,10 @@
 """Tests for JARVIS OS Agent Reach Connector."""
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock
+
 from connectors.agent_reach import AgentReachClient, AgentReachError
+
 
 @pytest.fixture
 def client():

@@ -214,6 +214,7 @@ SENSITIVE_ADMIN_ACTIONS: dict[str, int] = {
     # Filesystem
     "files.delete": 2,
     "files.delete_directory": 2,
+    "files.trash_empty": 2,
     "files.mount": 2,
     "files.unmount": 2,
     "file_operation:delete": 2,
@@ -297,6 +298,10 @@ def get_admin_tier(action: str, args: dict | None = None) -> int:
             "process_kill", "wifi_forget", "bt_remove",
         ):
             return TIER_DANGEROUS
+    if action.startswith("framework:"):
+        inner = action.split(":", 1)[1].strip()
+        if inner and not inner.startswith("framework:"):
+            return get_admin_tier(inner, args)
     return TIER_SAFE
 
 

@@ -6,7 +6,6 @@ import pytest
 
 from skills import action_verification, ground_truth, system_control
 
-
 WINDOW = {'address': '0x123', 'pid': 42, 'class': 'editor'}
 
 
@@ -104,7 +103,7 @@ async def test_failed_return_after_typing_is_partial_failure(text):
     async def command(*args, **_kwargs):
         return (1, '', 'failed') if args[-1] == 'Return' else (0, '', '')
 
-    with patch.object(system_control.shutil, 'which', side_effect=lambda name: '/bin/' + name), \
+    with patch.object(system_control.shutil, 'which', side_effect=lambda name, *, path=None: '/bin/' + name), \
             patch.object(system_control, '_query_active_window', return_value=WINDOW), \
             patch.object(ground_truth, 'ensure_dispatch_focus', return_value=(True, 'focused')), \
             patch.object(system_control, '_run_command', new=AsyncMock(side_effect=command)) as run, \
@@ -119,7 +118,7 @@ async def test_failed_return_after_typing_is_partial_failure(text):
 @pytest.mark.asyncio
 async def test_failed_clipboard_copy_never_pastes_old_clipboard():
     process = SimpleNamespace(returncode=1, communicate=AsyncMock(return_value=(None, None)))
-    with patch.object(system_control.shutil, 'which', side_effect=lambda name: '/bin/' + name), \
+    with patch.object(system_control.shutil, 'which', side_effect=lambda name, *, path=None: '/bin/' + name), \
             patch.object(ground_truth, 'ensure_dispatch_focus', return_value=(True, 'focused')), \
             patch.object(system_control, '_query_active_window', return_value=WINDOW), \
             patch.object(system_control, '_run_command', new=AsyncMock(return_value=(0, '', ''))) as run, \

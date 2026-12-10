@@ -1,11 +1,11 @@
 """Immutable, content-addressed instruction bundles with explicit restoration."""
-from dataclasses import dataclass
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import uuid
+from dataclasses import dataclass
+from pathlib import Path
 
 
 def _encode(value):
@@ -53,8 +53,8 @@ class HarnessBundle:
         return cls(**data)
 
     def document(self):
-        return dict(version=self.version, role=self.role,
-                    instructions=self.instructions, source=self.source)
+        return {'version': self.version, 'role': self.role,
+                'instructions': self.instructions, 'source': self.source}
 
     @property
     def digest(self):

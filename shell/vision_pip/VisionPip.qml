@@ -28,9 +28,10 @@ Item {
     property string sourceB: ""
 
     // Frame paths
-    readonly property string screenFramePath: "/run/user/1000/jarvis_screen/live_stream.jpg"
-    readonly property string cameraFramePath: "/run/user/1000/jarvis_webcam/live_stream.jpg"
-    readonly property string socketPath: "/run/user/1000/jarvis/control.sock"
+    readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR")
+    readonly property string screenFramePath: runtimeDir ? (runtimeDir + "/jarvis_screen/live_stream.jpg") : ""
+    readonly property string cameraFramePath: runtimeDir ? (runtimeDir + "/jarvis_webcam/live_stream.jpg") : ""
+    readonly property string socketPath: runtimeDir ? (runtimeDir + "/jarvis/control.sock") : ""
 
     readonly property string targetFramePath: {
         if (activeMode === "screen") return screenFramePath
@@ -52,7 +53,7 @@ Item {
     // Startup directory initialization
     Process {
         id: initDirsProc
-        command: ["mkdir", "-p", "/run/user/1000/jarvis_webcam", "/run/user/1000/jarvis_screen"]
+        command: ["/usr/bin/bash", "-c", "rt=\"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\"; mkdir -p \"$rt/jarvis_webcam\" \"$rt/jarvis_screen\""]
         running: true
     }
 
@@ -98,7 +99,8 @@ Item {
         sendModeProc.command = [
             "/usr/bin/python3", "-c",
             "import socket, os, json; " +
-            "cands = ['/run/user/1000/jarvis/control.sock', '/run/user/1000/jarvis.sock']; " +
+            "rt = os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'; " +
+            "cands = [f'{rt}/jarvis/control.sock', f'{rt}/jarvis.sock']; " +
             "target = next((p for p in cands if os.path.exists(p)), cands[0]); " +
             "s = socket.socket(socket.AF_UNIX); " +
             "s.settimeout(1.0); " +
@@ -115,7 +117,8 @@ Item {
         command: [
             "/usr/bin/python3", "-c",
             "import socket, os, json; " +
-            "cands = ['/run/user/1000/jarvis/control.sock', '/run/user/1000/jarvis.sock']; " +
+            "rt = os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'; " +
+            "cands = [f'{rt}/jarvis/control.sock', f'{rt}/jarvis.sock']; " +
             "target = next((p for p in cands if os.path.exists(p)), cands[0]); " +
             "s = socket.socket(socket.AF_UNIX); " +
             "s.settimeout(0.6); " +

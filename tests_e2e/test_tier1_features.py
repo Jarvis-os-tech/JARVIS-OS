@@ -3,19 +3,18 @@ from __future__ import annotations
 
 import configparser
 import ctypes
-from datetime import datetime, timezone
 import importlib
 import json
-from pathlib import Path
 import re
 import subprocess
 import sys
 import tomllib
+from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
 from tests_e2e.validators import (
-    KERNEL_UAPI_HEADER,
     PLACEHOLDER_RE,
     _find_placeholder_errors,
     _split_issue_blocks,
@@ -87,7 +86,11 @@ def test_t1_f1_policy_confirm_patterns_require_confirmation() -> None:
 
 
 def test_t1_f1_security_admin_tiers_mapping() -> None:
-    from control.security import get_admin_tier, is_dangerous_admin_action, is_elevated_admin_action
+    from control.security import (
+        get_admin_tier,
+        is_dangerous_admin_action,
+        is_elevated_admin_action,
+    )
 
     assert get_admin_tier("power.lock") == 0
     assert get_admin_tier("packages.install") == 1
@@ -146,6 +149,7 @@ def test_t1_f2_jarvis_dev_policy_ioctls_match_uapi(repo_root: Path, kernel_uapi_
 def test_t1_f2_jarvis_dev_mocked_ioctl_success_and_error(monkeypatch: pytest.MonkeyPatch) -> None:
     import fcntl
     import os
+
     import kernel.jarvis_dev as jd
 
     monkeypatch.setattr(os, "open", lambda *a, **kw: 42)
@@ -242,7 +246,7 @@ def test_t1_f4_parse_control_command_and_values() -> None:
 
     assert parse_control_command("set volume to 45%") == ("system_control", {"action": "volume_set", "value": 45})
     assert parse_control_command("switch to workspace 3") == ("system_control", {"action": "workspace_switch", "workspace": "3"})
-    anchor = datetime(2026, 6, 1, 9, 0, tzinfo=timezone.utc)
+    anchor = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
     parsed = parse_values("remind me in 20 minutes", include_temporal=True, anchor=anchor)
     assert parsed["status"] == "ok" and len(parsed["values"]) >= 1
 
@@ -282,6 +286,7 @@ def test_t1_f5_askpass_headless_exits_cleanly(repo_root: Path) -> None:
         [sys.executable, str(askpass)],
         env={"PATH": "/usr/bin:/bin"},
         capture_output=True,
+        check=False,
         text=True,
         timeout=10,
     )

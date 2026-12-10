@@ -32,6 +32,7 @@ def test_unknown_setting_rejected(tmp_path, monkeypatch):
     (tmp_path / 'jarvis-voice' / 'config.toml').write_text('unknown_key = true\n')
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
     import pytest
+
     from voice.config import load
     with pytest.raises(ValueError, match='Unsupported'):
         load()
@@ -81,6 +82,7 @@ def test_distributed_example_loads_with_memory(tmp_path, monkeypatch):
 
 def test_invalid_voice_boolean_is_rejected(tmp_path, monkeypatch):
     import pytest
+
     from voice.config import load
     directory = tmp_path / 'jarvis-voice'
     directory.mkdir()
@@ -132,6 +134,7 @@ model = "synthetic-vision"
 
 def test_invalid_control_settings_fail_before_startup():
     import pytest
+
     from voice.config import Config
     with pytest.raises(ValueError, match='Unsupported control setting'):
         Config(control={'tasks': {'typo': 2}}).validate()
@@ -159,6 +162,7 @@ def test_barge_in_calibration_config(tmp_path, monkeypatch):
 
 def test_invalid_barge_in_calibration_rejected(tmp_path, monkeypatch):
     import pytest
+
     from voice.config import load
     directory = tmp_path / 'jarvis-voice'
     directory.mkdir()

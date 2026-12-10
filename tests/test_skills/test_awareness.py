@@ -5,7 +5,6 @@ from unittest.mock import AsyncMock, patch
 
 from skills import DesktopSkills, SkillError
 
-
 SAMPLE_CLIENTS = [
     {
         "address": "0x589612947f90",

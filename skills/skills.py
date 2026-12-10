@@ -51,10 +51,7 @@ except ImportError:
 from kernel.proactive.followups import Followups
 from kernel.proactive.runtime import ProactiveRuntime
 from memory.paths import get_config_dir
-try:
-    from skills import system_control
-except ImportError:
-    import system_control
+from skills import system_control
 from skills.gui_control import GuiControl, GuiControlError
 from skills.browser_decision import BrowserDecisionLoop
 
@@ -96,13 +93,6 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         **MEMORY_ADAPTERS,
         **YT_BRAIN_ADAPTERS,
         **YOUTUBE_PRODUCTION_ADAPTERS,
-        'harness.status': '_adapter_harness_status',
-        'harness.start_check': '_adapter_start_harness_check',
-        'harness.check_status': '_adapter_harness_check_status',
-        'harness.cancel_check': '_adapter_cancel_harness_check',
-        'learning.status': '_adapter_learning_status',
-        'learning.lessons': '_adapter_learning_lessons',
-        'learning.feedback': '_adapter_learning_feedback',
         'domains.discover': '_adapter_discover_domain_tools',
         'domains.execute': '_adapter_execute_domain_tool',
         'parsing.values': '_adapter_parse_command_values',
@@ -1581,7 +1571,6 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         return {**job, 'task_event': event}
 
     async def _adapter_start_task(self, description, plan_json):
-        from filesystem.task_runner import TaskPlanError
         from control.nlu import task_allows_awareness
         if not task_allows_awareness('start_task', {'plan_json': plan_json}):
             raise SkillError('Workspace content reads are not permitted in task plans; request them directly.')
@@ -1589,58 +1578,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             job = self._task_runner.start(description, plan_json)
             return await self._task_event_response('file_task', job)
         except TaskPlanError as error:
-            # If rejected by _task_runner (e.g. tools not declared in desktop manifests),
-            # fall back to executing multi-step workflow via BackgroundTaskManager
-            try:
-                parsed = json.loads(plan_json)
-            except Exception as e:
-                raise SkillError(str(error)) from None
-            if not isinstance(parsed, list):
-                raise SkillError(str(error)) from None
-            if not all(isinstance(step, dict) and isinstance(step.get('tool'), str)
-                       and task_allows_awareness(step['tool'], step.get('args', {})) for step in parsed):
-                raise SkillError('Invalid or unsafe task plan') from None
-
-            from kernel.background_tasks import get_background_task_manager
-            bg_mgr = get_background_task_manager()
-
-            bg_task = None
-
-            async def _run_plan_steps(steps):
-                if bg_task is None:
-                    await asyncio.sleep(0)
-                task_id = bg_task.id if bg_task is not None else ''
-                results = []
-                for idx, s in enumerate(steps, 1):
-                    t_name = s.get('tool')
-                    t_args = s.get('args', {})
-                    if not task_allows_awareness(t_name, t_args):
-                        raise SkillError('Workspace content reads are not permitted in task plans')
-                    if task_id:
-                        bg_mgr.update_progress(task_id, f"Step {idx}/{len(steps)}: {t_name}", ((idx - 1) / len(steps)) * 100.0)
-                    step_res = await self.execute(t_name, t_args)
-                    results.append({'step': idx, 'tool': t_name, 'result': step_res})
-                if task_id:
-                    bg_mgr.update_progress(task_id, f"Completed {len(steps)} steps", 100.0)
-                return {'ok': True, 'steps': results, 'total_steps': len(steps), 'completed_steps': len(steps)}
-
-            bg_task = bg_mgr.submit(
-                name='multi_step_task',
-                description=description,
-                target=_run_plan_steps,
-                steps=parsed,
-                tool='start_task',
-                arguments={'description': description, 'plan_json': plan_json},
-            )
-            return {
-                'ok': True,
-                'status': 'started',
-                'completed': False,
-                'task_id': bg_task.id,
-                'description': bg_task.description,
-                'total_steps': len(parsed),
-                'message': f"Started background task '{description}' with {len(parsed)} steps.",
-            }
+            raise SkillError(str(error)) from None
 
     async def _adapter_task_status(self, task_id):
         try:
@@ -2906,57 +2844,6 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         except Exception as error:
             raise SkillError(f"Failed to sync JARVIS branch: {error}") from None
 
-    async def _learning_call(self, method, *args, **kwargs):
-        if self.learning_service is None:
-            if method == 'status':
-                return {'enabled': False, 'automatic_refinement': False,
-                        'message': 'Learning capture is disabled. Start JARVIS with --learning-dir to enable it.'}
-            raise SkillError('Research learning is disabled; start with --learning-dir')
-        try:
-            return await self._file_worker.run(getattr(self.learning_service, method), *args, **kwargs)
-        except (OSError, ValueError, KeyError, sqlite3.Error, WorkerBusyError) as error:
-            raise SkillError('Research learning operation unavailable: ' + type(error).__name__) from None
-
-    async def _adapter_learning_status(self):
-        return await self._learning_call('status')
-
-    async def _adapter_harness_status(self):
-        if self.learning_service is None:
-            from learning.jobs import local_status
-            return {**(await self._file_worker.run(local_status)), 'learning_enabled': False,
-                    'next_actions': ['Start one JARVIS instance using scripts/start-learning.sh.']}
-        return await self._learning_call('harness_status')
-
-    def _harness_jobs(self):
-        if self.learning_service is None:
-            raise SkillError('Local Harness checks require scripts/start-learning.sh or --learning-dir')
-        return self.learning_service.jobs
-
-    async def _adapter_start_harness_check(self):
-        try:
-            return self._harness_jobs().start()
-        except (ValueError, OSError) as error:
-            raise SkillError(str(error)) from None
-
-    async def _adapter_harness_check_status(self, job_id=None):
-        try:
-            return self._harness_jobs().status(job_id)
-        except ValueError as error:
-            raise SkillError(str(error)) from None
-
-    async def _adapter_cancel_harness_check(self, job_id=None):
-        try:
-            return await self._harness_jobs().cancel(job_id)
-        except ValueError as error:
-            raise SkillError(str(error)) from None
-
-    async def _adapter_learning_lessons(self):
-        return await self._learning_call('lessons')
-
-    async def _adapter_learning_feedback(self, text, category='other'):
-        episode = self.learning_service.capture.previous if self.learning_service is not None else None
-        return await self._learning_call('feedback', text, category, episode)
-
     async def _adapter_system_update(self, action="check"):
         """Check, apply, or roll back standalone JARVIS OS releases."""
         try:
@@ -3075,6 +2962,8 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         """Return telephony without accidentally waking its background monitor."""
         requested = getattr(self, 'phone_service_requested', None)
         if activate and requested is not None:
+            requested.set()
+        if self._phone is None:
             from mobile.phone import PhoneConnector
             self._phone = PhoneConnector()
         return self._phone

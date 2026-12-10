@@ -51,8 +51,8 @@ CANONICAL_VOICE_TOOLS = frozenset({
     # Filesystem
     'list_files', 'read_file', 'search_files', 'recent_files', 'move_path', 'trash_path',
     # Web, memory, orchestration & widgets
-    'internet_search', 'open_website', 'read_url', 'remember_memory', 'recall_memory',
-    'start_task', 'jarvis_follow_up', 'show_widget', 'manage_widget',
+    'internet_search', 'open_website', 'remember_memory', 'recall_memory',
+    'start_task', 'list_tasks', 'jarvis_follow_up', 'show_widget', 'manage_widget',
     # Knowledge domains
     'yt_brain_search', 'yt_brain_get', 'yt_brain_topics', 'yt_brain_status',
 })

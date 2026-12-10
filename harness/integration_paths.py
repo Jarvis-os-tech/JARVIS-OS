@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 def locations():
-    config_home = Path(os.environ.get('XDG_CONFIG_HOME', Path.home()/'.config'))
+    config_home = Path(os.environ.get('XDG_CONFIG_HOME') or (Path.home() / '.config'))
     config = config_home/'jarvis-voice/hermes-integration.json'
     if config.exists():
         info=config.stat()
@@ -18,6 +18,10 @@ def locations():
             raise ValueError('Integration locations must be absolute')
         return {k:Path(v).resolve() for k,v in values.items()}
     # Development fallback only. Installed releases receive explicit locations.
-    project=Path(__file__).resolve().parents[1]
-    return {'project_root':project,'goals_root':project/'.jarvis-learning/task-agents',
-            'workers_root':project/'.jarvis-orchestration'}
+    project = Path(__file__).resolve().parents[1]
+    state_home = Path(os.environ.get('XDG_STATE_HOME') or (Path.home() / '.local/state'))
+    return {
+        'project_root': project,
+        'goals_root': state_home / 'jarvis/hermes-learning/task-agents',
+        'workers_root': state_home / 'jarvis/hermes-orchestration',
+    }

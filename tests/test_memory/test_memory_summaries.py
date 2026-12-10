@@ -1,11 +1,11 @@
-from datetime import datetime, timezone
-from contextlib import closing
-from pathlib import Path
 import re
 import sqlite3
 import tempfile
-from types import SimpleNamespace
 import unittest
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
 
 from memory.obsidian import FOLDER, plain, publish
 from memory.summaries import render_daily_summary
@@ -50,8 +50,8 @@ class MemorySummaryTests(unittest.TestCase):
             vault.mkdir()
             state = root / 'state'
             state.mkdir()
-            before = datetime(2026, 10, 12, 18, 29, tzinfo=timezone.utc).timestamp()
-            after = datetime(2026, 10, 12, 18, 31, tzinfo=timezone.utc).timestamp()
+            before = datetime(2026, 10, 12, 18, 29, tzinfo=UTC).timestamp()
+            after = datetime(2026, 10, 12, 18, 31, tzinfo=UTC).timestamp()
             malicious = 'Please quote <script>alert(1)</script> [[Injected]] <!-- marker -->'
             with closing(sqlite3.connect(state / 'sessions.db')) as connection, connection:
                 connection.execute('CREATE TABLE sessions (session_id TEXT, user_id TEXT)')

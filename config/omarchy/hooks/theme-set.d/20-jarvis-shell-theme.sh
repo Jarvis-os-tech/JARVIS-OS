@@ -4,7 +4,7 @@ set -u
 THEME_SLUG="${1:-}"
 
 if [[ "${THEME_SLUG,,}" == "jarvis" ]]; then
-  # Theme is Jarvis: Keep HUD service active and disable stock dock (CyberDock takes over)
+  # Theme is Jarvis: Keep HUD service active and disable stock dock
   systemctl --user start jarvis-shell.service 2>/dev/null || true
   
   python3 -c '
