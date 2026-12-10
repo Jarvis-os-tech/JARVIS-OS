@@ -168,6 +168,7 @@ async def test_learning_tools_honestly_report_disabled():
 async def test_startup_wires_service_and_declares_voice_tools(tmp_path):
     import contextlib
     from unittest.mock import MagicMock, patch
+
     from kernel import agent
     from kernel.config import Config
     from learning.research import seed_bundle
@@ -228,6 +229,7 @@ def test_symlink_experience_database_is_rejected(tmp_path):
 def test_published_lesson_is_available_to_real_upstream_context_only_in_scope(tmp_path):
     pytest.importorskip('harness2')
     from pathlib import Path
+
     from learning.refinement import run_refinement
     from learning.research_runtime import ScriptedBackend
     _, _, library, proposal, ids, candidate = reviewed_trial(tmp_path)
