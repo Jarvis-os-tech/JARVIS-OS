@@ -291,13 +291,13 @@ class UnifiedSkills:
             })
 
         # Ensure full-range OS control tools are present in declarations
+        from . import to_gemini_tools
         from .tools import (
+            EXECUTE_SYSTEM_COMMAND_SCHEMA,
             MANAGE_PACKAGES_SCHEMA,
             MANAGE_SYSTEM_SERVICE_SCHEMA,
             MODIFY_SYSTEM_CONFIG_SCHEMA,
-            EXECUTE_SYSTEM_COMMAND_SCHEMA,
         )
-        from . import to_gemini_tools
         extra_schemas = [MANAGE_PACKAGES_SCHEMA, MANAGE_SYSTEM_SERVICE_SCHEMA, MODIFY_SYSTEM_CONFIG_SCHEMA, EXECUTE_SYSTEM_COMMAND_SCHEMA]
         extra_gems = to_gemini_tools(extra_schemas)[0]["function_declarations"]
         existing_names = {d["name"] for d in self.declarations}

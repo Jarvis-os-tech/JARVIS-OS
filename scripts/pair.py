@@ -13,8 +13,7 @@ import secrets
 import socket
 import subprocess
 import sys
-import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 if __package__ in (None, ""):
@@ -41,7 +40,7 @@ def get_or_create_credentials() -> dict:
                 if "auth_token" in data and "device_id" in data:
                     PAIRING_FILE.chmod(0o600)
                     return data
-        except Exception as e:
+        except (OSError, ValueError, TypeError):
             pass
 
     # Generate new pairing credential
@@ -57,7 +56,7 @@ def get_or_create_credentials() -> dict:
         "auth_token": auth_token,
         "sync_secret": sync_secret,
         "endpoint": f"https://firestore.googleapis.com/v1/projects/{PROJECT_ID}/databases/(default)/documents/sync_mailboxes/{device_id}",
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
     }
 
     with open(PAIRING_FILE, "w", encoding="utf-8") as f:
@@ -92,7 +91,7 @@ def get_gemini_api_key() -> str:
                     key = cfg.get("gemini", {}).get("api_key") or cfg.get("api_key")
                     if key:
                         return key
-            except Exception as e:
+            except (ImportError, OSError, ValueError, TypeError):
                 pass
     return ""
 
@@ -177,7 +176,7 @@ def main():
                     config_png.touch(mode=0o600, exist_ok=True)
                     config_png.chmod(0o600)
                     img.save(str(config_png))
-                except Exception as e:
+                except (OSError, ValueError):
                     pass
         except (OSError, ValueError, RuntimeError) as e:
             print(f"[WARNING] Could not save PNG image: {e}")
@@ -217,7 +216,7 @@ def main():
         )
         backend.shell_call("present", widget)
         print("Surfaced floating pairing card on desktop HUD.")
-    except Exception as e:
+    except (ImportError, OSError, RuntimeError):
         pass
 
     if args.view and png_path.exists():
@@ -227,7 +226,7 @@ def main():
                 subprocess.Popen([viewer, str(png_path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 print(f"Opened QR code using {viewer}")
                 break
-            except Exception as e:
+            except (OSError, subprocess.SubprocessError):
                 continue
 
 if __name__ == "__main__":

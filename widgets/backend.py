@@ -319,7 +319,7 @@ def shell_call(method, payload=None):
             payload = dict(payload, kind="view", data=legacy_view(payload["data"]))
     if payload is not None:
         command.append(compact(payload) if isinstance(payload, dict) else str(payload))
-    process = subprocess.run(command, capture_output=True, text=True, timeout=4, env=omarchy_environment())
+    process = subprocess.run(command, check=False, capture_output=True, text=True, timeout=4, env=omarchy_environment())
     if process.returncode:
         raise RuntimeError(process.stderr.strip() or "The selected JARVIS widget shell is unavailable")
     try:

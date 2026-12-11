@@ -141,7 +141,7 @@ async def test_standby_ipc_command(socket_path):
 
 @pytest.mark.asyncio
 async def test_local_confirm_and_cancel_await_control_callbacks():
-    from unittest.mock import AsyncMock, Mock
+    from unittest.mock import AsyncMock
 
     from voice.ipc import ControlServer
     confirm, cancel, interrupt = AsyncMock(return_value='confirmed'), AsyncMock(return_value='cancelled'), Mock()

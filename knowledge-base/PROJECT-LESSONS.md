@@ -869,3 +869,13 @@ Outcome:
 Lesson: Type-only cleanups still need runtime tests: missing imports can leave MyPy green while breaking object construction, and case normalization should be applied symmetrically to both compared values.
 
 Sources: `control/bridge/network_control.py`, `control/bridge/bluetooth_control.py`, `skills/skills.py`, `skills/browser_decision.py`, `control/`, `skills/`, `memory/`, `kernel/`, `voice/`, and the corresponding tests, `scripts/behavior_gate.py`, and `scripts/evaluate_memory.py`.
+
+## 2026-12-11 — Verify the exact tree before pushing
+
+Outcome:
+- GitHub Actions run 48814679551 found lint/import fixes missing from the first pushed commit because local checks used a worktree with uncommitted edits.
+- A clean snapshot of the pushed commit exposed the difference; CI-equivalent checks then passed on Python 3.12 and 3.13.
+
+Lesson: Run lint, type checks, and the full CI test matrix against the exact commit tree. Mirror the CI interpreter on `PATH` and keep `TMPDIR` short enough for Unix socket pathname limits.
+
+Sources: `.github/workflows/ci.yml`, `https://github.com/Jarvis-os-tech/JARVIS-OS/actions/runs/48814679551`, and the repaired source snapshot.

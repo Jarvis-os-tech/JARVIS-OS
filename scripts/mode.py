@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
 import fcntl
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import time
-from typing import Any
 import uuid
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
 
 
 def _base_home() -> Path:

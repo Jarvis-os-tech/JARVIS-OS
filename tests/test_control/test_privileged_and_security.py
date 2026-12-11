@@ -2,6 +2,8 @@
 and full-range system tools.
 """
 import subprocess
+from unittest.mock import MagicMock, patch
+
 import pytest
 
 from control.config import Config
