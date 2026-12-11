@@ -8,8 +8,10 @@ import "style"
 
 PanelWindow {
     id: root
+    property bool liveMode: false
     property bool themeMode: false
     property bool showShortcuts: false
+    property bool showReactor: true
     property bool trackWindows: false
     property var hudRects: []
     readonly property HyprlandMonitor monitor: screen && trackWindows ? Hyprland.monitorFor(screen) : null
@@ -30,9 +32,11 @@ PanelWindow {
         return bounds
     }
     property string dock: ""
-    readonly property var placement: Hud.reactorPlacement(width, height, occupied, dock)
+    readonly property var placement: liveMode
+        ? Hud.reactorPlacement(width, height, [], "")
+        : Hud.reactorPlacement(width, height, occupied, dock)
     onPlacementChanged: {
-        if ((placement.size > 0 || !occupied.length) && dock !== placement.corner) {
+        if (!liveMode && (placement.size > 0 || !occupied.length) && dock !== placement.corner) {
             Qt.callLater(() => {
                 if (dock !== placement.corner) dock = placement.corner
             })
@@ -44,14 +48,15 @@ PanelWindow {
     anchors { left: true; right: true; top: true; bottom: true }
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.namespace: "jarvis-core"
-    WlrLayershell.layer: themeMode ? WlrLayer.Bottom : WlrLayer.Background
+    WlrLayershell.layer: (liveMode || themeMode) ? WlrLayer.Bottom : WlrLayer.Background
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     mask: Region { item: reactor.visible ? reactor : null }
-    color: "#05080F"
+    color: liveMode ? "#000000" : "#05080F"
 
     Canvas {
         id: bgCanvas
         anchors.fill: parent
+        visible: !root.liveMode
         readonly property real glowX: root.placement.size > 0 ? (root.placement.x + root.placement.size * 0.5) : width * 0.5
         readonly property real glowY: root.placement.size > 0 ? (root.placement.y + root.placement.size * 0.5) : height * 0.5
         onPaint: {
@@ -74,16 +79,15 @@ PanelWindow {
             function onPlacementChanged() { bgCanvas.requestPaint() }
         }
     }
-
     Process {
         id: listenToggle
         command: [Quickshell.env("HOME") + "/.local/bin/jarvis", "listen", "toggle"]
     }
     ArcReactorCore {
         id: reactor
-        visible: root.placement.size > 0
-        x: root.placement.x
-        y: root.placement.y
+        visible: root.showReactor && root.placement.size > 0
+        x: root.liveMode ? (root.width - width) / 2 : root.placement.x
+        y: root.liveMode ? (root.height - height) / 2 : root.placement.y
         width: root.placement.size
         height: width
         Behavior on x { NumberAnimation { duration: Style.duration(240); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut } }
@@ -92,9 +96,6 @@ PanelWindow {
         voiceState: root.voiceState
         muted: root.voiceMuted
         energy: root.voiceEnergy
-        scale: orbitHover.hovered ? 1.025 : 1
-        Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
-        HoverHandler { id: orbitHover }
         MouseArea {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor

@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(dirname -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")")"
+entry="$root/shell.qml"
+[[ "${JARVIS_LIVE_SHELL:-}" == 1 ]] || { echo 'JARVIS live session marker is required' >&2; exit 1; }
+[[ "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] || { echo 'A running Hyprland session is required' >&2; exit 1; }
+export JARVIS_DE_HUD_ENTRY="$entry"
+runtime_dir="${XDG_RUNTIME_DIR:-}"
+display="${WAYLAND_DISPLAY:-}"
+[[ "$runtime_dir" == /* && -d "$runtime_dir" && ! -L "$runtime_dir" ]] || { echo 'XDG_RUNTIME_DIR must be a private directory' >&2; exit 1; }
+[[ "$(stat -c %u -- "$runtime_dir")" == "$(id -u)" && "$(stat -c %a -- "$runtime_dir")" == 700 ]] || {
+    echo 'XDG_RUNTIME_DIR must be owned by this user with mode 700' >&2
+    exit 1
+}
+[[ -n "$display" ]] || { echo 'The live shell requires WAYLAND_DISPLAY' >&2; exit 1; }
+if [[ "$display" == /* ]]; then socket="$display"; else socket="$runtime_dir/$display"; fi
+[[ -S "$socket" && ! -L "$socket" ]] || { echo 'WAYLAND_DISPLAY does not identify a Wayland socket' >&2; exit 1; }
+if [[ -z "${OMARCHY_PATH:-}" || ! -f "$OMARCHY_PATH/shell/shell.qml" ]]; then
+    omarchy_candidates=()
+    if omarchy_command="$(command -v omarchy-shell)"; then
+        omarchy_root="$(dirname -- "$(dirname -- "$(readlink -f -- "$omarchy_command")")")"
+        omarchy_candidates+=("$omarchy_root")
+    fi
+    omarchy_candidates+=(/usr/share/omarchy "$HOME/.local/share/omarchy")
+    OMARCHY_PATH=""
+    for candidate in "${omarchy_candidates[@]}"; do
+        if [[ -f "$candidate/shell/shell.qml" ]]; then OMARCHY_PATH="$candidate"; break; fi
+    done
+fi
+[[ -n "${OMARCHY_PATH:-}" && -f "$OMARCHY_PATH/shell/shell.qml" ]] || {
+    echo 'Could not resolve the Omarchy shell for session-scoped background suspension' >&2
+    exit 1
+}
+export OMARCHY_PATH
+hyprctl keyword misc:background_color 'rgb(000000)' >/dev/null
+OMARCHY_SHELL_IPC_TIMEOUT=30s omarchy-shell background setSuspended true >/dev/null
+unset JARVIS_PRIMARY_OUTPUT
+if primary="$(hyprctl monitors -j 2>/dev/null | jq -r '([.[] | select(.focused)][0].name // .[0].name // empty)' 2>/dev/null)" && [[ -n "$primary" ]]; then
+    export JARVIS_PRIMARY_OUTPUT="$primary"
+fi
+umask 077
+state_dir="$runtime_dir/jarvis"
+if [[ ! -e "$state_dir" && ! -L "$state_dir" ]]; then mkdir -m 700 -- "$state_dir"; fi
+[[ -d "$state_dir" && ! -L "$state_dir" && "$(stat -c %u -- "$state_dir")" == "$(id -u)" && "$(stat -c %a -- "$state_dir")" == 700 ]] || {
+    echo 'Live shell runtime directory is not private and user-owned' >&2
+    exit 1
+}
+lock_file="$state_dir/live-shell.lock"
+[[ ! -L "$lock_file" && ( ! -e "$lock_file" || -f "$lock_file" ) ]] || { echo 'Live shell lock is unsafe' >&2; exit 1; }
+if [[ ! -e "$lock_file" ]]; then : >"$lock_file"; fi
+[[ "$(stat -c %u -- "$lock_file")" == "$(id -u)" && "$(stat -c %a -- "$lock_file")" == 600 ]] || {
+    echo 'Live shell lock must be owned by this user with mode 600' >&2
+    exit 1
+}
+exec {lock_fd}>>"$lock_file"
+flock -n "$lock_fd" || { echo 'A live shell supervisor is already active' >&2; exit 1; }
+intent="$state_dir/live-intent"
+[[ -f "$intent" && ! -L "$intent" && "$(stat -c %u -- "$intent")" == "$(id -u)" &&
+   "$(stat -c %a -- "$intent")" == 600 ]] || {
+    echo 'Live session intent marker is unavailable or unsafe' >&2
+    exit 1
+}
+launcher_pid="$(<"$intent")"
+[[ "$launcher_pid" =~ ^[0-9]+$ ]] && kill -0 "$launcher_pid" 2>/dev/null || {
+    echo 'Live session intent marker is stale' >&2
+    exit 1
+}
+marker="$state_dir/live-shell.json"
+[[ ! -L "$marker" && ( ! -e "$marker" || -f "$marker" ) ]] || { echo 'Live shell marker is unsafe' >&2; exit 1; }
+if [[ -e "$marker" ]]; then
+    [[ "$(stat -c %u -- "$marker")" == "$(id -u)" && "$(stat -c %a -- "$marker")" == 600 ]] || {
+        echo 'Live shell marker must be owned by this user with mode 600' >&2
+        exit 1
+    }
+fi
+owner_pid="$BASHPID"
+token="$HYPRLAND_INSTANCE_SIGNATURE:$owner_pid"
+temporary="$(mktemp "$state_dir/.live-shell.XXXXXX")"
+jq -cn --arg entry "$entry" --arg wayland_display "$display" \
+    --arg signature "$HYPRLAND_INSTANCE_SIGNATURE" --arg token "$token" \
+    --argjson owner_pid "$owner_pid" --argjson launcher_pid "$launcher_pid" \
+    '{entry:$entry,wayland_display:$wayland_display,signature:$signature,owner_pid:$owner_pid,launcher_pid:$launcher_pid,token:$token}' >"$temporary"
+mv -fT -- "$temporary" "$marker"
+cleanup() {
+    if [[ -f "$marker" && ! -L "$marker" ]] &&
+       jq -e --arg token "$token" '.token == $token' "$marker" >/dev/null 2>&1; then
+        rm -f -- "$marker"
+    fi
+}
+trap cleanup EXIT
+trap 'exit 0' HUP INT TERM
+"$root/shell/launch.sh" "$@"

@@ -40,9 +40,9 @@ if [[ $(tty) == /dev/tty1 ]]; then
                 hyprctl layers >"$HOME/layers.txt"
                 if grep -q 'jarvis-core' "$HOME/layers.txt"; then
                     sleep 8
-                    qs log --path /usr/lib/jarvis-de/shell/Theme.qml >"$HOME/shell.log" 2>&1 || true
+                    qs log --path /usr/lib/jarvis-de/shell.qml >"$HOME/shell.log" 2>&1 || true
                     grim "$HOME/desktop.png" || exit 1
-                    palette=(qs ipc --path /usr/lib/jarvis-de/shell/Theme.qml call jarvis-hud-preview togglePalette)
+                    palette=(qs ipc --path /usr/lib/jarvis-de/shell.qml call jarvis-hud-preview togglePalette)
                     "${palette[@]}" || exit 1
                     sleep 1
                     grim "$HOME/launcher.png"
@@ -53,7 +53,7 @@ if [[ $(tty) == /dev/tty1 ]]; then
             done
             sleep 1
         done
-        qs log --path /usr/lib/jarvis-de/shell/Theme.qml >"$HOME/shell.log" 2>&1
+        qs log --path /usr/lib/jarvis-de/shell.qml >"$HOME/shell.log" 2>&1
     ) >"$HOME/preview-check.log" 2>&1 &
     exec jarvis-de >>"$HOME/desktop.log" 2>&1
 fi

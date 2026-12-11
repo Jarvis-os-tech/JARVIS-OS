@@ -870,12 +870,34 @@ Lesson: Type-only cleanups still need runtime tests: missing imports can leave M
 
 Sources: `control/bridge/network_control.py`, `control/bridge/bluetooth_control.py`, `skills/skills.py`, `skills/browser_decision.py`, `control/`, `skills/`, `memory/`, `kernel/`, `voice/`, and the corresponding tests, `scripts/behavior_gate.py`, and `scripts/evaluate_memory.py`.
 
-## 2026-12-11 — Verify the exact tree before pushing
+## 2026-12-11 — Quickshell runtime assets need session-user read access
 
 Outcome:
-- GitHub Actions run 48814679551 found lint/import fixes missing from the first pushed commit because local checks used a worktree with uncommitted edits.
-- A clean snapshot of the pushed commit exposed the difference; CI-equivalent checks then passed on Python 3.12 and 3.13.
+- The packaged live desktop initially failed to load `SystemTelemetry.qml` because `shell/island/ReactiveModel.js` was staged as mode `0600`; the `jarvis` session could not read it.
+- `packaging/build-jarvis-de` now makes packaged `.qml`, `.js`, and `.py` shell assets readable without changing source permissions or private data files.
+- The rebuilt package rendered the centered reactor over black in an isolated Omarchy VM while keeping the default bar.
 
-Lesson: Run lint, type checks, and the full CI test matrix against the exact commit tree. Mirror the CI interpreter on `PATH` and keep `TMPDIR` short enough for Unix socket pathname limits.
+Lesson: `cp -a` preserves restrictive source modes. For desktop runtime code, validate the installed package as the actual unprivileged session user; a successful package build does not prove QML modules can be opened.
 
-Sources: `.github/workflows/ci.yml`, `https://github.com/Jarvis-os-tech/JARVIS-OS/actions/runs/48814679551`, and the repaired source snapshot.
+Sources: `packaging/build-jarvis-de`, `packaging/vm/build`, `shell/island/ReactiveModel.js`, and the isolated VM startup log and screenshot.
+
+## 2026-12-11 — Verify IPC subscriptions beyond their initial response
+
+Outcome: voice configuration accepts and validates the compatibility `[vad]` table without changing live audio settings; unified administrator tools require attached control skills and use the policy/dry-run execution path. Voice IPC now streams the initial `state_change` snapshot and subsequent updates on one connection. Slow subscribers are aborted rather than left flushing indefinitely, and shutdown rejects late subscription admission.
+
+Lesson: an acknowledgment followed by EOF is not a subscription. Verify the CLI receives multiple events, retain state-file publication, and test slow-reader cleanup and shutdown admission races over real Unix sockets. Keep isolated test paths short enough for the Unix socket pathname limit.
+
+Verification: 281 focused tests passed; the behavior gate passed 224 tests; strict synthetic memory evaluation passed all quality checks. The focused tests emitted an ONNX warning that CUDAExecutionProvider was unavailable. No live daemon restart or microphone/cloud session was exercised.
+
+Sources: `voice/config.py`, `control/skills.py`, `voice/ipc.py`, `kernel/ipc.py`, `scripts/ctl.py`, `tests/test_config.py`, `tests/test_control/test_privileged_and_security.py`, `tests/test_ipc.py`, `scripts/behavior_gate.py`, and `scripts/evaluate_memory.py`.
+
+Final follow-up: subscriber half-close also aborts pending output before unregistering; otherwise buffered graceful close can retain a socket that shutdown no longer tracks. The real-socket regression now covers both overflow and half-close. After this fix, 282 focused tests and all 224 behavior-gate tests passed; strict synthetic memory quality checks passed again. Sources: `voice/ipc.py:_handle_client` and `tests/test_ipc.py:test_slow_socket_subscriber_releases_buffer_without_reading`.
+## 2026-12-11 — Reconcile hosted CI with the pushed commit
+
+Outcome:
+- Hosted CI for `aa213ae` reported Ruff failures and a Python 3.13 test-collection failure from a missing `patch` import. The focused corrections were committed as `b46b1f1`.
+- Workflow-equivalent checks passed locally on Python 3.12 and 3.13: Ruff, MyPy, behavior gate, core suites, voice tests, and memory quality evaluation.
+
+Lesson: A green worktree does not establish that its fixes are in the pushed commit. Tie hosted failures to the exact commit SHA, commit only the required source and regression changes, then verify CI on the new SHA. When duplicate script names are symlinks, change the tracked target rather than a duplicate copy.
+
+Sources: `.github/workflows/ci.yml`, `control/skills.py`, `scripts/mode.py`, `scripts/pair.py` (`scripts/jarvis_pair.py` symlink), `tests/test_control/test_privileged_and_security.py`, `tests/test_ipc.py`, and `widgets/backend.py`.

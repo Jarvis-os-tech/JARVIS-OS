@@ -12,6 +12,7 @@ PanelWindow {
     required property var entries
     required property var drafts
     property bool liveActions: false
+    property bool reserveCenter: false
     property bool reducedMotion: Style.reduceMotion
     property string apiState: "Unavailable"
     property string sendingWidget: ""
@@ -28,6 +29,23 @@ PanelWindow {
     readonly property var left: entries.filter(card => card.mounted && card.side === "left")
     readonly property var right: entries.filter(card => card.mounted && card.side === "right")
     property var slots: []
+    readonly property real centerSize: reserveCenter ? Hud.reactorPlacement(width, height, [], "").size : 0
+    function safePosition(x, y, w, h, onLeft) {
+        if (!reserveCenter) return {x: x, y: y}
+        const left = (width - centerSize) / 2 - 12
+        const right = (width + centerSize) / 2 + 12
+        const top = (height - centerSize) / 2 - 12
+        const bottom = (height + centerSize) / 2 + 12
+        function fits(p) {
+            return p.x >= 0 && p.y >= 40 && p.x + w <= width && p.y + h <= height &&
+                (p.x + w <= left || p.x >= right || p.y + h <= top || p.y >= bottom)
+        }
+        const sides = onLeft ? [20, width - w - 20] : [width - w - 20, 20]
+        const choices = [{x: x, y: y}, ...sides.map(side => ({x: side, y: y})),
+            {x: x, y: 40}, {x: x, y: height - h - 20}]
+        // When no rail fits, collapse it rather than covering the centered character.
+        return choices.find(fits) || {x: width, y: height}
+    }
     readonly property var occupiedBounds: {
         if (!visible) return []
         const items = slots.filter(slot => slot?.active && slot.width > 0 && slot.height > 0)
@@ -109,20 +127,30 @@ PanelWindow {
                 const h = resize ? Math.max(120, Math.min(root.height - y, height + dy)) : height
                 const nx = resize ? x : Math.max(0, Math.min(root.width - w, x + dx))
                 const ny = resize ? y : Math.max(40, Math.min(root.height - h, y + dy))
-                root.geometryRequested(card.id, {x: nx/root.width, y: ny/root.height, w: w/root.width, h: h/root.height})
+                const position = root.safePosition(nx, ny, w, h, onLeft)
+                root.geometryRequested(card.id, {x: position.x/root.width, y: position.y/root.height, w: w/root.width, h: h/root.height})
             }
-            width: !active ? 0 : geometry ? Math.min(root.width, Math.max(240, geometry.w * root.width)) : Math.min(420, Math.floor((root.width - 64) / 2), Math.max(240, Math.floor(root.width * 0.30)))
-            x: geometry ? Math.max(0, Math.min(root.width - width, geometry.x * root.width)) : onLeft ? 20 : root.width - width - 20
+            width: {
+                const desired = !active ? 0 : geometry ? Math.min(root.width, Math.max(240, geometry.w * root.width))
+                    : Math.min(420, Math.floor((root.width - 64) / 2), Math.max(240, Math.floor(root.width * 0.30)))
+                return root.reserveCenter ? Hud.liveWidgetWidth(root.width, root.centerSize, desired) : desired
+            }
             readonly property real rowHeight: Math.floor((root.height - 80) / Math.max(1, (onLeft ? root.left : root.right).length))
             height: active && contentItem ? geometry ? Math.min(root.height - 40, Math.max(120, geometry.h * root.height)) : Math.max(0, Math.min(contentItem.implicitHeight, rowHeight - 12)) : 0
-            y: {
-                if (geometry) return Math.max(40, Math.min(root.height - height, geometry.y * root.height));
-                let top = 62;
-                const first = onLeft ? 0 : 3;
+            readonly property real desiredY: {
+                if (geometry) return Math.max(40, Math.min(root.height - height, geometry.y * root.height))
+                let top = 62
+                const first = onLeft ? 0 : 3
                 for (let i = first; i < index; i++)
-                    top += (root.slots[i] ? root.slots[i].height : 0) + 16;
-                return top;
+                    top += (root.slots[i] ? root.slots[i].height : 0) + 16
+                return top
             }
+            readonly property var position: root.safePosition(
+                geometry ? Math.max(0, Math.min(root.width - width, geometry.x * root.width))
+                    : onLeft ? 20 : root.width - width - 20,
+                desiredY, width, height, onLeft)
+            x: position.x
+            y: position.y
 
             onCardIdChanged: {
                 instantiating = false

@@ -157,18 +157,17 @@ class TaskPresentation:
             payload = {'schema_version': 1, 'stream_id': self.store.stream_id, 'cursor': cursor,
                        'events': selected, 'omitted': max(0, len(events) - len(selected)),
                        'projection_errors': errors[:5]}
-            if events:
-                try:
-                    if self._send is None:
-                        from widgets.backend import shell_call
-                        send = shell_call
-                    else:
-                        send = self._send
-                    await asyncio.to_thread(send, 'taskEvents', payload)
-                    self.last_delivery_error = ''
-                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-                    self.last_delivery_error = type(error).__name__
-                    # Journal and pending notices remain intact for retry.
+            try:
+                if self._send is None:
+                    from widgets.backend import shell_call
+                    send = shell_call
+                else:
+                    send = self._send
+                await asyncio.to_thread(send, 'taskEvents', payload)
+                self.last_delivery_error = ''
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                self.last_delivery_error = type(error).__name__
+                # Journal and pending notices remain intact for retry.
             return payload
 
     def notices(self):

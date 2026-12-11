@@ -127,6 +127,26 @@ class FillerConfig:
         return self
 
 
+
+@dataclass
+class VADConfig:
+    enabled: bool = True
+    silence_duration_ms: int = 800
+    vad_silence_duration_ms: int = 1200
+    activity_handling: str = "START_OF_ACTIVITY_INTERRUPTS"
+
+    def validate(self):
+        if not isinstance(self.enabled, bool):
+            raise TypeError('vad.enabled must be a boolean')
+        for name in ('silence_duration_ms', 'vad_silence_duration_ms'):
+            val = getattr(self, name)
+            if not isinstance(val, int) or isinstance(val, bool) or val < 0:
+                raise ValueError(f'vad.{name} must be a non-negative integer')
+        if self.activity_handling not in ("START_OF_ACTIVITY_INTERRUPTS", "NO_INTERRUPTION"):
+            raise ValueError('vad.activity_handling must be START_OF_ACTIVITY_INTERRUPTS or NO_INTERRUPTION')
+        return self
+
+
 @dataclass
 class DecisionConfig:
     enabled: bool = True
@@ -173,6 +193,7 @@ class Config:
     fillers: FillerConfig = field(default_factory=FillerConfig)
     local_speech: LocalSpeechConfig = field(default_factory=LocalSpeechConfig)
     decision: DecisionConfig = field(default_factory=DecisionConfig)
+    vad: VADConfig = field(default_factory=VADConfig)
 
     def validate(self):
         for name in ('barge_in', 'autostart_listening', 'greet_on_start', 'enable_tools',
@@ -198,6 +219,7 @@ class Config:
         self.fillers.validate()
         self.local_speech.validate()
         self.decision.validate()
+        self.vad.validate()
         return self
 
 
@@ -224,6 +246,7 @@ def load() -> Config:
         unknown = set(data) - set(Config.__dataclass_fields__)
         if unknown:
             raise ValueError('Unsupported jarvis-voice setting: ' + ', '.join(sorted(unknown)))
+        vad = VADConfig(**data.pop('vad', {}))
         standby_data = data.pop('standby', {})
         speech_data = data.pop('local_speech', {})
         decision = DecisionConfig(**data.pop('decision', {}))
@@ -233,7 +256,7 @@ def load() -> Config:
         standby_cfg = StandbyConfig(**standby_data) if isinstance(standby_data, dict) else StandbyConfig()
         data.pop('memory', None)
         return Config(**data, standby=standby_cfg, fillers=fillers_cfg, local_speech=local_speech,
-                      decision=decision, memory=load_memory_config(path).memory).validate()
+                      decision=decision, vad=vad, memory=load_memory_config(path).memory).validate()
     return Config(memory=load_memory_config().memory).validate()
 
 

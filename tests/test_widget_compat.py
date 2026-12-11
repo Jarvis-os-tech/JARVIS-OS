@@ -69,8 +69,8 @@ def test_theme_entry_resolves_new_and_legacy_launchers(tmp_path, monkeypatch):
         launcher.unlink()
 
 
-def test_standalone_discovery_recognizes_moved_desktop():
-    desktop = Path(backend.__file__).resolve().parents[1] / "shell/Desktop.qml"
+def test_standalone_discovery_uses_root_shell_entry():
+    desktop = Path(backend.__file__).resolve().parents[1] / "shell.qml"
     assert desktop.is_file()
     settings = json.dumps([{"config_path": str(desktop)}])
     with patch.object(backend.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, settings, "")):

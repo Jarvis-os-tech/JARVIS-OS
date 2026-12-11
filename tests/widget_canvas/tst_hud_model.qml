@@ -55,6 +55,22 @@ TestCase {
         compare(Hud.reactorPlacement(1200, 800, [], active.corner), idle);
     }
 
+    function test_live_reactor_stays_centered_when_occupied() {
+        const occupied = [{x: 0, y: 0, width: 1200, height: 800}];
+        compare(Hud.liveReactorPlacement(1200, 800),
+                {corner: "", size: 440, x: 380, y: 180});
+        compare(Hud.reactorPlacement(1200, 800, occupied, ""),
+                {corner: "", size: 0, x: 600, y: 400});
+        compare(Hud.reactorPlacement(1200, 800, [], ""),
+                Hud.liveReactorPlacement(1200, 800));
+    }
+    function test_live_cards_yield_center_space() {
+        const width = Hud.liveWidgetWidth(800, 360, 240);
+        compare(width, 188);
+        verify(20 + width <= (800 - 360) / 2 - 12);
+        compare(Hud.liveWidgetWidth(160, 100, 240), 0);
+    }
+
     function widget(id, side, pinned, expiresAt) {
         return {id: id, side: side, pinned: pinned, expiresAt: expiresAt, kind: "text", data: {text: id}};
     }

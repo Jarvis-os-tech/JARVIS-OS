@@ -1,2 +1,28 @@
 #!/usr/bin/env bash
-exec "$HOME/.local/bin/jarvis-de"
+[[ "${JARVIS_LIVE_SHELL:-}" == 1 ]] || exit 0
+[[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" && -n "${WAYLAND_DISPLAY:-}" && -n "${XDG_RUNTIME_DIR:-}" ]] || {
+    echo 'Cannot start the live shell without its Hyprland and Wayland session environment.' >&2
+    exit 1
+}
+hook_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)"
+root="$(cd -- "$hook_dir/../../../.." && pwd)"
+signature="${HYPRLAND_INSTANCE_SIGNATURE//[^A-Za-z0-9_.-]/_}"
+unit="jarvis-live-${signature}.service"
+if systemctl --user is-active --quiet "$unit"; then exit 0; fi
+session_env=(
+    --setenv=JARVIS_LIVE_SHELL=1
+    --setenv="JARVIS_DE_HUD_ENTRY=$root/shell.qml"
+    --setenv="HYPRLAND_INSTANCE_SIGNATURE=$HYPRLAND_INSTANCE_SIGNATURE"
+    --setenv="WAYLAND_DISPLAY=$WAYLAND_DISPLAY"
+    --setenv="XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"
+    --setenv="XDG_SESSION_DESKTOP=JARVIS-DE"
+    --setenv="XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}"
+    --setenv="XDG_CONFIG_HOME=${XDG_CONFIG_HOME:-$HOME/.config}"
+    --setenv="HOME=$HOME"
+    --setenv="PATH=${PATH:-/usr/bin:/bin}"
+)
+if [[ -n "${OMARCHY_PATH:-}" ]]; then session_env+=(--setenv="OMARCHY_PATH=$OMARCHY_PATH"); fi
+exec systemd-run --user --unit="$unit" --collect --no-block \
+    --property=Restart=on-failure --property=RestartSec=2s \
+    --property=StartLimitIntervalSec=30s --property=StartLimitBurst=3 \
+    "${session_env[@]}" "$root/bin/live-setup"

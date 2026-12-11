@@ -128,6 +128,21 @@ def test_projection_never_confuses_returned_text_or_cancellation_with_verified_e
 
 
 @pytest.mark.asyncio
+async def test_empty_task_snapshot_is_delivered_as_authoritative_empty(tmp_path):
+    calls = []
+    presenter = TaskPresentation(NS(), tmp_path / 'events.sqlite',
+                                 lambda method, payload: calls.append((method, payload)))
+    try:
+        await presenter.refresh()
+        assert len(calls) == 1
+        assert calls[0][0] == 'taskEvents'
+        assert calls[0][1]['events'] == []
+        assert calls[0][1]['stream_id'] == presenter.store.stream_id
+    finally:
+        presenter.close()
+
+
+@pytest.mark.asyncio
 async def test_delivery_failure_preserves_notice_and_retries(tmp_path):
     desktop = NS(_model_jobs=NS(jobs={'one':{'id':'one','status':'completed','result':'Example result'}}))
     deliveries = []

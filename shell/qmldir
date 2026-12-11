@@ -1,0 +1,19 @@
+module JarvisShell
+ApplicationStage 1.0 ApplicationStage.qml
+ArcReactorCore 1.0 ArcReactorCore.qml
+AudioControls 1.0 AudioControls.qml
+CommandPalette 1.0 CommandPalette.qml
+CoreCanvas 1.0 CoreCanvas.qml
+Desktop 1.0 Desktop.qml
+DeviceControls 1.0 DeviceControls.qml
+ExecutionAirlock 1.0 ExecutionAirlock.qml
+HologramCard 1.0 HologramCard.qml
+HudPreview 1.0 HudPreview.qml
+MediaControls 1.0 MediaControls.qml
+NotificationCenter 1.0 NotificationCenter.qml
+PreviewWindow 1.0 PreviewWindow.qml
+SessionAuthentication 1.0 SessionAuthentication.qml
+SessionBar 1.0 SessionBar.qml
+SystemTelemetry 1.0 SystemTelemetry.qml
+Theme 1.0 Theme.qml
+WidgetCanvas 1.0 WidgetCanvas.qml

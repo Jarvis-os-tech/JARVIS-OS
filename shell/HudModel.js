@@ -122,6 +122,15 @@ function restoreDraft(defaults, changes) {
     return state;
 }
 
+function liveWidgetWidth(width, centerSize, desired) {
+    return Math.min(desired, Math.max(0, (width - centerSize) / 2 - 32));
+}
+
+function liveReactorPlacement(width, height) {
+    const size = Math.floor(Math.min(width * 0.63, height * 0.60, 440));
+    return {corner: "", size, x: (width - size) / 2, y: (height - size) / 2};
+}
+
 function reactorPlacement(width, height, occupied, previous) {
     const large = Math.floor(Math.min(width * 0.63, height * 0.60, 440));
     if (!occupied.length) {

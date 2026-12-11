@@ -1,13 +1,13 @@
 # Maintainer: g0pi <jarvis-os@archlinux.local>
 pkgname=jarvis-desktop-environment
 pkgver=1.0.0
-pkgrel=10
+pkgrel=12
 pkgdesc="JARVIS voice-first desktop session for Hyprland"
 arch=('x86_64')
 license=('MIT' 'Apache-2.0' 'CC-BY-4.0')
 depends=('omarchy' 'hyprland' 'hyprlock' 'quickshell' 'python' 'pipewire' 'pipewire-pulse' 'wireplumber'
          'brightnessctl' 'networkmanager' 'xdg-terminal-exec' 'foot'
-         'xdg-desktop-portal-hyprland' 'xorg-xwayland' 'polkit')
+         'xdg-desktop-portal-hyprland' 'xorg-xwayland' 'polkit' 'socat')
 source=('jarvis-de-session.tar.gz' 'jarvis-de' 'jarvis-de.desktop')
 sha256sums=('SKIP' 'SKIP' 'SKIP')
 

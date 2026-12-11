@@ -9,8 +9,9 @@ trap 'rm -rf -- "$build_dir"' EXIT
 
 mkdir -p "$build_dir/session"
 cd "$repo_dir"
-cp --parents -aL bin/jarvis-de bin/jarvis-theme-setup bin/theme-setup config/omarchy \
-    systemd/jarvis-shell.service shell widgets LICENSE "$build_dir/session/"
+cp --parents -aL bin/jarvis-de bin/jarvis-theme-setup bin/theme-setup bin/live-setup bin/jarvis-lock config/omarchy \
+    systemd/jarvis-shell.service shell.qml shell widgets display_server/hypr/lock.conf LICENSE "$build_dir/session/"
+find "$build_dir/session/shell" -type f \( -name '*.qml' -o -name '*.js' -o -name '*.py' \) -exec chmod a+r {} +
 printf "%s\n" "JARVIS-OS by JARVIS-OS Contributors, adapted from Founder OS by Adam M. Adamek (Impact Brussels ASBL)." >"$build_dir/session/ATTRIBUTION.md"
 tar --exclude='__pycache__' --exclude='*.pyc'     -C "$build_dir" -czf "$build_dir/jarvis-de-session.tar.gz" session
 cp packaging/{PKGBUILD,jarvis-de,jarvis-de.desktop} "$build_dir/"

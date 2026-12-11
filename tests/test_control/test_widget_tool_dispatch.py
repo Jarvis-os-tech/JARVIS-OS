@@ -78,6 +78,14 @@ def test_executor_manage_widget_clear_all():
         mock_shell_call.assert_called_once_with("clearAll")
 
 
+def test_executor_show_tasks_uses_native_panel():
+    executor = Executor(Config())
+    with patch("widgets.backend.shell_call", return_value={"ok": True, "id": "jarvis_tasks", "mounted": True}) as call:
+        result = executor.call("manage_widget", {"action": "show_tasks"})
+    assert result.ok
+    call.assert_called_once_with("showTasks")
+
+
 def test_executor_capture_vision_widget_screen():
     import tempfile
     config = Config()

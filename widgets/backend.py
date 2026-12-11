@@ -225,8 +225,8 @@ def make_widget(kind, title, data, *, widget_id="", presentation="floating", exp
     if not isinstance(expires_seconds, int) or not 0 <= expires_seconds <= 86400:
         raise ValueError("Expiry must be 0–86400 seconds; zero retains the card")
     widget_id = widget_id or "widget-" + uuid.uuid4().hex[:16]
-    if widget_id.startswith('jtask_'):
-        raise ValueError('Task card IDs are reserved for task events')
+    if widget_id == "jarvis_tasks" or widget_id.startswith("jtask_"):
+        raise ValueError("Task card IDs are reserved for task events")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", widget_id):
         raise ValueError("Invalid widget ID")
     clean = validate(kind, data)
@@ -262,11 +262,86 @@ def session_dir():
     return root
 
 
+def live_session_authority():
+    runtime_value = os.environ.get("XDG_RUNTIME_DIR")
+    if not runtime_value:
+        if os.environ.get("JARVIS_LIVE_SHELL") == "1":
+            raise RuntimeError("The live shell runtime authority is unavailable")
+        return None
+    runtime = Path(runtime_value)
+    state_dir = runtime / "jarvis"
+    marker = state_dir / "live-shell.json"
+    intent = state_dir / "live-intent"
+    if not marker.exists() and not marker.is_symlink() and not intent.exists() and not intent.is_symlink():
+        if os.environ.get("JARVIS_LIVE_SHELL") == "1":
+            raise RuntimeError("The live shell runtime authority is unavailable")
+        return None
+    try:
+        runtime_info = runtime.lstat()
+        state_info = state_dir.lstat()
+        if (not runtime.is_absolute() or stat.S_ISLNK(runtime_info.st_mode) or
+                not stat.S_ISDIR(runtime_info.st_mode) or runtime_info.st_uid != os.getuid() or
+                stat.S_IMODE(runtime_info.st_mode) != 0o700 or stat.S_ISLNK(state_info.st_mode) or
+                not stat.S_ISDIR(state_info.st_mode) or state_info.st_uid != os.getuid() or
+                stat.S_IMODE(state_info.st_mode) != 0o700):
+            raise RuntimeError("Live shell runtime authority is not private and user-owned")
+
+        intent_info = intent.lstat()
+        if (stat.S_ISLNK(intent_info.st_mode) or not stat.S_ISREG(intent_info.st_mode) or
+                intent_info.st_uid != os.getuid() or stat.S_IMODE(intent_info.st_mode) != 0o600 or
+                intent_info.st_size > 32):
+            raise RuntimeError("Live session intent marker is unsafe")
+        launcher_pid = int(intent.read_text().strip())
+        if launcher_pid <= 0:
+            raise RuntimeError("Live session intent marker is malformed")
+        os.kill(launcher_pid, 0)
+
+        marker_info = marker.lstat()
+        if (stat.S_ISLNK(marker_info.st_mode) or not stat.S_ISREG(marker_info.st_mode) or
+                marker_info.st_uid != os.getuid() or stat.S_IMODE(marker_info.st_mode) != 0o600 or
+                marker_info.st_size > 4096):
+            raise RuntimeError("Live shell marker is unsafe")
+        data = json.loads(marker.read_text())
+        required = {"entry", "wayland_display", "signature", "owner_pid", "launcher_pid", "token"}
+        if not isinstance(data, dict) or set(data) != required:
+            raise RuntimeError("Live shell marker is malformed")
+        if (type(data["owner_pid"]) is not int or data["owner_pid"] <= 0 or
+                type(data["launcher_pid"]) is not int or data["launcher_pid"] != launcher_pid or
+                not isinstance(data["signature"], str) or not data["signature"] or
+                data["token"] != f'{data["signature"]}:{data["owner_pid"]}'):
+            raise RuntimeError("Live shell marker is stale or mismatched")
+        os.kill(data["owner_pid"], 0)
+        roots = {Path(__file__).resolve().parents[1], Path("/usr/lib/jarvis-de")}
+        entry = Path(data["entry"]) if isinstance(data["entry"], str) else None
+        if (entry is None or not entry.is_absolute() or
+                not any(entry == root / "shell.qml" for root in roots) or not entry.is_file()):
+            raise RuntimeError("Live shell marker has an invalid entry")
+        display = data["wayland_display"]
+        if not isinstance(display, str) or not display:
+            raise RuntimeError("Live shell marker has no display")
+        display_socket = Path(display)
+        if not display_socket.is_absolute():
+            display_socket = runtime / display_socket
+        display_info = display_socket.lstat()
+        if not stat.S_ISSOCK(display_info.st_mode) or display_info.st_uid != os.getuid():
+            raise RuntimeError("Live shell marker display socket is unavailable")
+        caller_display = os.environ.get("WAYLAND_DISPLAY")
+        if caller_display:
+            caller_socket = Path(caller_display)
+            if not caller_socket.is_absolute():
+                caller_socket = runtime / caller_socket
+            if caller_socket.resolve(strict=True) != display_socket.resolve(strict=True):
+                raise RuntimeError("The live shell display does not match this session")
+        return {
+            "entry": entry,
+            "display": display,
+            "runtime": runtime,
+        }
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
+        raise RuntimeError("Live shell runtime authority is invalid or stale") from error
+
+
 def theme_hud_entry():
-    standalone = os.environ.get("JARVIS_DE_HUD_ENTRY")
-    if standalone:
-        entry = Path(standalone)
-        return entry if entry.is_file() else None
     state = Path.home() / ".local/state/omarchy/current/theme.name"
     try:
         if state.read_text().strip().lower() != "jarvis":
@@ -284,12 +359,12 @@ def theme_hud_entry():
 def running_standalone_entry():
     root = Path(__file__).resolve().parents[1]
     entries = {
-        root / "shell/Desktop.qml",
-        Path("/usr/lib/jarvis-de/shell/Desktop.qml"),
+        root / "shell.qml",
+        Path("/usr/lib/jarvis-de/shell.qml"),
     }
     try:
         result = subprocess.run(
-            [shutil.which("qs") or "qs", "list", "--all", "--any-display", "--json"],
+            [shutil.which("qs") or "qs", "list", "--all", "--json"],
             capture_output=True, text=True, check=True, timeout=2,
         )
         running = json.loads(result.stdout)
@@ -303,23 +378,38 @@ def running_standalone_entry():
 
 
 def shell_call(method, payload=None):
-    entry = theme_hud_entry()
-    discovered = entry is None
-    if discovered:
-        entry = running_standalone_entry()
-    if entry is not None:
+    live_mode = os.environ.get("JARVIS_LIVE_SHELL") == "1"
+    live = live_session_authority()
+    if live_mode and live is None:
+        raise RuntimeError("The marked live shell entry is unavailable")
+    environment = omarchy_environment()
+    if live is not None:
+        entry = live["entry"]
+        if running_standalone_entry() != entry:
+            raise RuntimeError("The live shell is absent or ambiguous on its display")
+        entry_path = str(entry)
+        environment.update(
+            JARVIS_LIVE_SHELL="1",
+            JARVIS_DE_HUD_ENTRY=entry_path,
+            XDG_RUNTIME_DIR=str(live["runtime"]),
+            WAYLAND_DISPLAY=live["display"],
+        )
         session_dir()
-        command = [shutil.which("qs") or "qs", "--path", str(entry)]
-        if discovered:
-            command.append("--any-display")
-        command.extend(["ipc", "call", "jarvis-hud-preview", method])
+        command = [shutil.which("qs") or "qs", "--path", entry_path, "ipc", "call", "jarvis-hud-preview", method]
     else:
-        command = [shutil.which("omarchy-shell") or "omarchy-shell", "jarvis-canvas", method]
-        if method == "present" and isinstance(payload, dict) and payload.get("kind") == "workspace":
-            payload = dict(payload, kind="view", data=legacy_view(payload["data"]))
+        entry = theme_hud_entry()
+        if entry is None:
+            if running_standalone_entry() is not None:
+                raise RuntimeError("A live shell is running without valid session authority")
+            command = [shutil.which("omarchy-shell") or "omarchy-shell", "jarvis-canvas", method]
+            if method == "present" and isinstance(payload, dict) and payload.get("kind") == "workspace":
+                payload = dict(payload, kind="view", data=legacy_view(payload["data"]))
+        else:
+            session_dir()
+            command = [shutil.which("qs") or "qs", "--path", str(entry), "ipc", "call", "jarvis-hud-preview", method]
     if payload is not None:
         command.append(compact(payload) if isinstance(payload, dict) else str(payload))
-    process = subprocess.run(command, check=False, capture_output=True, text=True, timeout=4, env=omarchy_environment())
+    process = subprocess.run(command, capture_output=True, text=True, timeout=4, env=environment, check=False)
     if process.returncode:
         raise RuntimeError(process.stderr.strip() or "The selected JARVIS widget shell is unavailable")
     try:

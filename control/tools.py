@@ -1541,15 +1541,15 @@ TOOL_SCHEMAS.append(SHOW_WIDGET_SCHEMA)
 MANAGE_WIDGET_SCHEMA = {
     'name': 'manage_widget',
     'description': (
-        'Manage, dismiss, clear, or inspect on-screen desktop widgets. '
-        'Use when the user says "dismiss widget", "close that", "clear widgets", etc.'
+        'Manage, dismiss, clear, inspect, or show native Tasks on-screen. '
+        'Use show_tasks when asked to show tasks (for example "Na tasks chupinchu").'
     ),
     'input_schema': {
         'type': 'object',
         'properties': {
             'action': {
                 'type': 'string',
-                'enum': ['dismiss', 'clear', 'clear_all', 'status', 'pin', 'unpin', 'focus'],
+                'enum': ['dismiss', 'clear', 'clear_all', 'status', 'pin', 'unpin', 'focus', 'show_tasks'],
                 'description': 'Management action to perform.'
             },
             'widget_id': {
@@ -4851,6 +4851,8 @@ class Executor:
                 res = backend.shell_call("clearAll" if action == "clear_all" else "clear")
             elif action == "status":
                 res = backend.shell_call("status")
+            elif action == "show_tasks":
+                res = backend.shell_call("showTasks")
             else:
                 res = backend.shell_call("manage", {"id": widget_id, "action": action})
             return Result(True, json.dumps(res, ensure_ascii=False))

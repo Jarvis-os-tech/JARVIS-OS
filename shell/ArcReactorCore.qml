@@ -7,49 +7,24 @@ Item {
     property string voiceState: "idle"
     property bool muted: false
 
-    readonly property bool active: !muted && ["idle", "listening", "thinking", "speaking", "working", "complete", "alert"].includes(voiceState)
-    readonly property bool animating: !muted && !Style.reduceMotion && ["listening", "thinking", "speaking", "working", "complete", "alert"].includes(voiceState)
+    readonly property bool active: !muted && ["idle", "standby", "listening", "thinking", "speaking", "working", "complete", "alert"].includes(voiceState)
+    readonly property bool animating: !muted && ["listening", "thinking", "speaking", "working", "complete", "alert"].includes(voiceState)
     readonly property color accent: voiceState === "alert" ? "#FF5577"
         : voiceState === "complete" ? "#34D399" : muted ? "#FFB300"
         : ["offline", "connecting", "standby", "microphone_silent"].includes(voiceState) ? "#B6C9DB"
         : ["thinking", "speaking", "working"].includes(voiceState) ? "#FFCE69" : "#00E5FF"
-    readonly property string statusText: core.voiceState === "complete" ? "COMPLETE"
-        : core.voiceState === "alert" ? "ALERT"
-        : core.voiceState === "microphone_muted" ? "MIC MUTED"
-        : core.muted ? "MUTED"
-        : core.voiceState === "offline" ? "OFFLINE"
-        : core.voiceState === "connecting" ? "CONNECTING"
-        : core.voiceState === "microphone_silent" ? "MIC LEVEL ZERO"
-        : core.voiceState === "speaking" ? "SPEAKING"
-        : core.voiceState === "thinking" ? "THINKING"
-        : core.voiceState === "listening" ? "LISTENING"
-        : core.voiceState === "working" ? "EXECUTING"
-        : core.voiceState === "standby" ? "STANDBY"
-        : "ONLINE"
 
     implicitWidth: 320
     implicitHeight: 320
 
-    property real reactionX: 0
-    property real reactionY: 0
-    transform: Translate { x: core.reactionX; y: core.reactionY }
-    onVoiceStateChanged: {
-        if (Style.reduceMotion) return;
-        if (voiceState === "listening") nod.restart();
-        else if (voiceState === "complete") roll.restart();
-        else if (voiceState === "alert") recoil.restart();
-    }
-    SequentialAnimation {
-        id: nod
-        NumberAnimation { target: core; property: "reactionY"; to: 6; duration: Style.duration(110); easing.type: Easing.OutCubic }
-        NumberAnimation { target: core; property: "reactionY"; to: 0; duration: Style.duration(180); easing.type: Easing.OutCubic }
-    }
-    NumberAnimation { id: roll; target: contours; property: "rotation"; from: 0; to: 360; duration: Style.duration(280); easing.type: Easing.OutCubic }
-    SequentialAnimation {
-        id: recoil
-        NumberAnimation { target: core; property: "reactionX"; to: -6; duration: Style.duration(70); easing.type: Easing.OutCubic }
-        NumberAnimation { target: core; property: "reactionX"; to: 5; duration: Style.duration(90); easing.type: Easing.OutCubic }
-        NumberAnimation { target: core; property: "reactionX"; to: 0; duration: Style.duration(110); easing.type: Easing.OutCubic }
+    RotationAnimation {
+        target: contours
+        property: "rotation"
+        from: 0
+        to: 360
+        duration: 60000
+        loops: Animation.Infinite
+        running: core.visible
     }
 
     Canvas {
@@ -153,37 +128,5 @@ Item {
         }
     }
 
-    Text {
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height * 0.86 - height / 2
-        text: "JARVIS"
-        textFormat: Text.PlainText
-        color: "#F5F9FF"
-        font.family: "Inter"
-        font.pixelSize: Math.max(11, Math.min(28, core.width * 0.054))
-        font.weight: Font.Medium
-        font.letterSpacing: core.width < 180 ? 2 : 4
-    }
 
-    Rectangle {
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height * 0.96 - height / 2
-        width: label.implicitWidth + 24
-        height: core.width < 180 ? 17 : 23
-        radius: height / 2
-        color: "#0B1628"
-        border.color: "#304E6C"
-
-        Text {
-            id: label
-            anchors.centerIn: parent
-            text: core.statusText
-            textFormat: Text.PlainText
-            color: core.accent
-            font.family: "Inter"
-            font.pixelSize: 11
-            font.weight: Font.Medium
-            font.letterSpacing: 1.2
-        }
-    }
 }

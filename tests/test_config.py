@@ -3,6 +3,8 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 def test_default_config():
@@ -212,3 +214,80 @@ def test_standby_config_loaded_and_validated(tmp_path, monkeypatch):
         Config(standby=StandbyConfig(threshold=1.5)).validate()
 
 
+def test_vad_config_preserves_nested_and_root_settings(tmp_path, monkeypatch):
+    from voice.config import load
+
+    directory = tmp_path / 'jarvis-voice'
+    directory.mkdir()
+    (directory / 'config.toml').write_text('''model = "synthetic-live"
+barge_in = true
+turn_silence_frames = 75
+[vad]
+enabled = false
+silence_duration_ms = 450
+vad_silence_duration_ms = 950
+activity_handling = "NO_INTERRUPTION"
+[standby]
+enabled = false
+threshold = 0.08
+vad_threshold = 0.1
+arming_delay = 0.3
+[decision]
+enabled = false
+model = "synthetic-decision"
+timeout_seconds = 4.5
+''')
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+
+    config = load()
+    assert config.model == 'synthetic-live'
+    assert config.barge_in is True
+    assert config.turn_silence_frames == 75
+    assert config.vad.enabled is False
+    assert config.vad.silence_duration_ms == 450
+    assert config.vad.vad_silence_duration_ms == 950
+    assert config.vad.activity_handling == 'NO_INTERRUPTION'
+    assert config.standby.enabled is False
+    assert config.standby.threshold == 0.08
+    assert config.standby.vad_threshold == 0.1
+    assert config.standby.arming_delay == 0.3
+    assert config.decision.enabled is False
+    assert config.decision.model == 'synthetic-decision'
+    assert config.decision.timeout_seconds == 4.5
+
+
+@pytest.mark.parametrize('setting,value,error', [
+    ('enabled', '"false"', TypeError),
+    ('enabled', '1', TypeError),
+    ('silence_duration_ms', '-1', ValueError),
+    ('silence_duration_ms', 'true', ValueError),
+    ('silence_duration_ms', '1.5', ValueError),
+    ('silence_duration_ms', '"800"', ValueError),
+    ('vad_silence_duration_ms', '-1', ValueError),
+    ('vad_silence_duration_ms', 'true', ValueError),
+    ('vad_silence_duration_ms', '1.5', ValueError),
+    ('vad_silence_duration_ms', '"1200"', ValueError),
+    ('activity_handling', '"invalid"', ValueError),
+    ('activity_handling', 'true', ValueError),
+])
+def test_invalid_vad_settings_rejected(tmp_path, monkeypatch, setting, value, error):
+    from voice.config import load
+
+    directory = tmp_path / 'jarvis-voice'
+    directory.mkdir()
+    (directory / 'config.toml').write_text(f'[vad]\n{setting} = {value}\n')
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    with pytest.raises(error, match=rf'vad\.{setting} must be'):
+        load()
+
+
+@pytest.mark.parametrize('section', ['vad', 'standby', 'decision'])
+def test_unknown_nested_voice_setting_rejected(tmp_path, monkeypatch, section):
+    from voice.config import load
+
+    directory = tmp_path / 'jarvis-voice'
+    directory.mkdir()
+    (directory / 'config.toml').write_text(f'[{section}]\nunknown_key = true\n')
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    with pytest.raises(TypeError, match="unexpected keyword argument 'unknown_key'"):
+        load()

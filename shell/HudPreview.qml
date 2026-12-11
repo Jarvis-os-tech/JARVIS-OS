@@ -13,12 +13,11 @@ import "../widgets/SessionModel.js" as Session
 
 ShellRoot {
     id: root
-
     property bool followOmarchyTheme: false
     property bool standaloneMode: false
-    readonly property bool liveMode: followOmarchyTheme || standaloneMode
     property string activeTheme: ""
     readonly property bool desktopVisible: !followOmarchyTheme || activeTheme === "jarvis"
+    readonly property bool liveMode: Quickshell.env("JARVIS_LIVE_SHELL") === "1" || followOmarchyTheme || standaloneMode
     property var voiceSnapshot: ({})
     property var orbitReaction: OrbitState.initial()
     onVoiceSnapshotChanged: {
@@ -32,7 +31,11 @@ ShellRoot {
     onReducedMotionChanged: Style.reduceMotion = reducedMotion
     Component.onCompleted: {
         Style.reduceMotion = reducedMotion
-        if (liveMode) hyprAnimProc.running = true
+        if (liveMode) {
+            hyprAnimProc.running = true
+            syncVoiceTimers(Date.now())
+            scheduleExpiry()
+        }
     }
     property double voiceClock: Date.now()
     property string previewVoiceState: "standby"
@@ -76,7 +79,7 @@ ShellRoot {
                 const restored = Session.decode(text(), Date.now())
                 root.workspaceState = restored.workspaces
                 root.taskState = restored.tasks
-                root.commit(restored.widgets)
+                root.commit(root.standaloneMode ? restored.widgets.filter(widget => !widget.task) : restored.widgets)
                 root.drafts = restored.drafts
                 root.sessionReady = true
                 root.savedSessionText = text()
@@ -118,18 +121,15 @@ ShellRoot {
     readonly property string mediaWidgetId: "jarvis_media_controls"
     readonly property string audioWidgetId: "jarvis_audio_controls"
     readonly property string systemWidgetId: "jarvis_system_telemetry"
+    readonly property string tasksWidgetId: "jarvis_tasks"
     readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR")
-
-    onDesktopVisibleChanged: {
-        if (!desktopVisible) {
-            paletteOpen = false
-            voiceStaleTimer.stop()
-            reactionSettleTimer.stop()
-        } else {
-            syncVoiceTimers(Date.now())
-        }
-        scheduleExpiry()
+    readonly property var primaryScreen: {
+        const name = Quickshell.env("JARVIS_PRIMARY_OUTPUT")
+        for (const output of Quickshell.screens)
+            if (output.name === name) return output
+        return Quickshell.screens[0] || null
     }
+
 
     function applyVoiceSnapshotText(raw) {
         try {
@@ -138,12 +138,6 @@ ShellRoot {
             applyVoiceSnapshotObject({})
         }
     }
-
-    function applyVoiceSnapshotObject(payload) {
-        voiceClock = Date.now()
-        voiceSnapshot = payload
-    }
-
     function syncVoiceTimers(now) {
         if (!desktopVisible || !liveMode) {
             voiceStaleTimer.stop()
@@ -174,6 +168,11 @@ ShellRoot {
         }
     }
 
+
+    function applyVoiceSnapshotObject(payload) {
+        voiceClock = Date.now()
+        voiceSnapshot = payload
+    }
     FileView {
         path: root.followOmarchyTheme ? Quickshell.env("HOME") + "/.local/state/omarchy/current/theme.name" : ""
         preload: true
@@ -329,7 +328,7 @@ ShellRoot {
             switch (request.action) {
             case "spawn_widget":
             case "update_widget": {
-                if ([systemWidgetId, audioWidgetId, mediaWidgetId, deviceWidgetId].includes(id)) throw Error("This ID is reserved for native controls")
+                if ([systemWidgetId, audioWidgetId, mediaWidgetId, deviceWidgetId, tasksWidgetId].includes(id)) throw Error("This ID is reserved for native controls")
                 if (request.action === "update_widget" && !existing)
                     throw Error("Widget not found")
                 if (request.action === "spawn_widget" && existing)
@@ -442,7 +441,7 @@ ShellRoot {
         submissionErrors = Object.assign({}, submissionErrors, {[id]: ""})
         submissionFeedback = Object.assign({}, submissionFeedback, {[id]: "Sending request…"})
         sendingWidget = id
-        submitProcess.command = ["python3", "-u", Quickshell.shellPath("../widgets/backend.py"), "send", message]
+        submitProcess.command = ["python3", "-u", Quickshell.shellPath(standaloneMode ? "widgets/backend.py" : "../widgets/backend.py"), "send", message]
         submitProcess.running = true
     }
 
@@ -493,6 +492,44 @@ ShellRoot {
         } catch (error) { return {ok: false, error: String(error)} }
     }
 
+    function taskPanelUpdate(items, state, reopen) {
+        const input = Object.assign(Tasks.panel(state), {expires_seconds: 0, reopen: reopen})
+        const existing = items.find(item => item.id === tasksWidgetId)
+        const key = Workspaces.key(tasksWidgetId)
+        const previous = workspaceState.versions[key]
+        const dismissed = workspaceState.dismissed[key]
+        const changed = !existing || JSON.stringify(existing.data) !== JSON.stringify(input.data)
+        input.revision = Math.max(input.revision, previous?.revision || 0)
+        if (changed && previous?.revision) input.revision = Math.max(input.revision, previous.revision + 1)
+        if (reopen && dismissed)
+            input.revision = Math.max(input.revision, Workspaces.dismissalRevision(dismissed, previous?.revision) + 1)
+        const checked = Workspaces.checkUpdate(workspaceState, input)
+        if (checked.dismissed || checked.stale) return {items: items, state: workspaceState, dismissed: !!checked.dismissed}
+        if (existing && !changed) return {items: items, state: checked.state}
+        const widget = Widgets.validate(input)
+        widget.side = existing?.side || "left"
+        widget.geometry = existing?.geometry
+        widget.pinned = !!existing?.pinned
+        widget.expiresAt = 0
+        return {items: Widgets.upsert(items, widget), state: checked.state}
+    }
+
+    function showTasks() {
+        if (!widgetSessionAvailable) return sessionUnavailable()
+        if (!standaloneMode) return {ok: false, error: "Tasks are available in JARVIS Desktop"}
+        if (!desktopVisible) return {ok: false, error: "The JARVIS HUD is hidden"}
+        try {
+            const result = taskPanelUpdate(sourceWidgets, taskState, true)
+            workspaceState = result.state
+            if (result.items !== sourceWidgets) commit(result.items)
+            else entries = Hud.manage(entries, tasksWidgetId, "restore", Date.now())
+            canvasOpen = true
+            lastWidgetId = tasksWidgetId
+            const item = entries.find(widget => widget.id === tasksWidgetId)
+            return {ok: true, id: tasksWidgetId, mounted: !!item?.mounted}
+        } catch (error) { return {ok: false, error: String(error)} }
+    }
+
     Process {
         id: sessionAction
         onExited: code => {
@@ -521,13 +558,13 @@ ShellRoot {
             }
             sendingPalette = true
             paletteFeedback = ""
-            submitProcess.command = ["python3", "-u", Quickshell.shellPath("../widgets/backend.py"),
+            submitProcess.command = ["python3", "-u", Quickshell.shellPath(standaloneMode ? "widgets/backend.py" : "../widgets/backend.py"),
                                      "send", text.trim().slice(4)]
             submitProcess.running = true
         } else if (command === "lock session" && liveMode) {
             if (sessionAction.running) return
             sessionAction.command = standaloneMode
-                ? [Quickshell.shellPath("../bin/jarvis-lock")]
+                ? [Quickshell.shellPath("bin/jarvis-lock")]
                 : ["omarchy", "system", "lock"]
             sessionAction.running = true
         } else if (command === "log out" && standaloneMode) {
@@ -545,6 +582,8 @@ ShellRoot {
         } else if (command === "notifications" && standaloneMode) {
             notifications.toggleHistory()
             paletteOpen = false
+        } else if (["tasks", "show tasks", "na tasks chupinchu"].includes(command)) {
+            paletteResult(showTasks())
         } else if (command === "show system") {
             paletteResult(showNativeWidget(systemWidgetId, "System load", "system_telemetry"))
         } else if (command === "audio controls") {
@@ -565,13 +604,13 @@ ShellRoot {
                 paletteFeedback = "Choose a matching application."
                 return
             }
-            paletteFeedback = "Try Open Firefox, Windows, Device controls, Audio controls, Media controls, Show system, Lock session, or Ask followed by a request."
+            paletteFeedback = "Try Open Firefox, Windows, Show tasks, Device controls, Audio controls, Media controls, Show system, Lock session, or Ask followed by a request."
         }
     }
 
     SocketServer {
         active: root.desktopVisible && root.runtimeDir !== ""
-        path: root.runtimeDir + "/jarvis-hud-preview.sock"
+        path: root.runtimeDir + (root.standaloneMode ? "/jarvis-live-shell.sock" : "/jarvis-hud-preview.sock")
         handler: Component {
             Socket {
                 id: connection
@@ -612,6 +651,9 @@ ShellRoot {
         function showAudio(): string {
             return JSON.stringify(root.showNativeWidget(root.audioWidgetId, "Audio controls", "audio_controls"))
         }
+        function showTasks(): string {
+            return JSON.stringify(root.showTasks())
+        }
         function toggleNotifications(): void { notifications.toggleHistory() }
         function showDevices(): string {
             return JSON.stringify(root.showNativeWidget(root.deviceWidgetId, "Device controls", "device_controls"))
@@ -637,6 +679,7 @@ ShellRoot {
                 if (!root.widgetSessionAvailable) return JSON.stringify(root.sessionUnavailable())
                 if (!root.desktopVisible) throw Error("The JARVIS theme is inactive")
                 const payload = JSON.parse(json)
+                if (payload.id === root.tasksWidgetId) throw Error("Task panel ID is reserved")
                 if (payload.kind === "workspace") {
                     const result = Workspaces.apply(root.sourceWidgets, root.workspaceState, payload)
                     root.workspaceState = result.state
@@ -735,9 +778,22 @@ ShellRoot {
                 if (!root.widgetSessionAvailable) return JSON.stringify(root.sessionUnavailable())
                 if (!root.desktopVisible) throw Error("The JARVIS theme is inactive")
                 const result = Tasks.apply(root.sourceWidgets, root.taskState, JSON.parse(json), Date.now())
-                root.commit(result.items)
+                let items = result.items
+                let state = root.workspaceState
+                if (root.standaloneMode) {
+                    items = items.filter(item => !item.task)
+                    if (items.some(item => item.id === root.tasksWidgetId)) {
+                        const update = root.taskPanelUpdate(items, result.state, false)
+                        items = update.items
+                        state = update.state
+                    }
+                }
                 root.taskState = result.state
-                return JSON.stringify({ok: true, accepted: result.accepted, cursor: result.state.cursor})
+                root.workspaceState = state
+                if (items !== root.sourceWidgets) root.commit(items)
+                const panel = root.entries.find(item => item.id === root.tasksWidgetId)
+                return JSON.stringify({ok: true, accepted: result.accepted, cursor: result.state.cursor,
+                    mounted: !!panel?.mounted})
             } catch (error) { return JSON.stringify({ok: false, error: String(error)}) }
         }
         function open(): string {
@@ -789,24 +845,42 @@ ShellRoot {
         }
     }
 
-    LazyLoader {
-        active: root.standaloneMode
-        SessionBar {
-            onAppsRequested: if (!root.approvalId) root.paletteOpen = !root.paletteOpen
-            onNotificationsRequested: notifications.toggleHistory()
-        }
-    }
-
+    // Live shell CoreCanvas - always visible when JARVIS_LIVE_SHELL=1
     CoreCanvas {
-        trackWindows: root.liveMode
-        hudRects: widgetCanvas.screen === screen ? widgetCanvas.occupiedBounds : []
-        visible: root.desktopVisible
-        themeMode: root.followOmarchyTheme
-        showShortcuts: root.standaloneMode
+        visible: root.liveMode
+        trackWindows: false
+        liveMode: true
         voiceState: root.voiceState
         voiceMuted: root.voiceMuted
         voiceEnergy: root.voiceEnergy
     }
+
+    // Legacy CoreCanvas for theme mode
+    CoreCanvas {
+        visible: root.desktopVisible && !root.liveMode && !root.standaloneMode
+        trackWindows: root.followOmarchyTheme
+        hudRects: widgetCanvas.screen === screen ? widgetCanvas.occupiedBounds : []
+        themeMode: root.followOmarchyTheme
+        voiceState: root.voiceState
+        voiceMuted: root.voiceMuted
+        voiceEnergy: root.voiceEnergy
+    }
+
+    // Standalone mode CoreCanvas (existing behavior)
+    Variants {
+        model: root.standaloneMode ? Quickshell.screens : []
+        CoreCanvas {
+            required property var modelData
+            screen: modelData
+            visible: root.desktopVisible
+            liveMode: true
+            showReactor: modelData === Quickshell.screens[0]
+            voiceState: root.voiceState
+            voiceMuted: root.voiceMuted
+            voiceEnergy: root.voiceEnergy
+        }
+    }
+
 
     LazyLoader {
         activeAsync: root.paletteOpen && !root.approvalId && !(authentication.item as SessionAuthentication)?.prompting
@@ -843,7 +917,7 @@ ShellRoot {
             feedback: root.approvalFeedback
             onDecided: (requestId, approve) => {
                 if (approvalProcess.running || root.pendingApproval?.id !== requestId) return
-                approvalProcess.command = ["python3", "-u", Quickshell.shellPath("../widgets/backend.py"),
+                approvalProcess.command = ["python3", "-u", Quickshell.shellPath(standaloneMode ? "widgets/backend.py" : "../widgets/backend.py"),
                     "approval", requestId, approve ? "approve" : "cancel"]
                 approvalProcess.running = true
             }
@@ -852,6 +926,8 @@ ShellRoot {
 
     WidgetCanvas {
         id: widgetCanvas
+        screen: root.standaloneMode ? root.primaryScreen : null
+        reserveCenter: root.standaloneMode
         visible: root.desktopVisible && root.canvasOpen
         liveActions: root.liveMode
         reducedMotion: root.reducedMotion

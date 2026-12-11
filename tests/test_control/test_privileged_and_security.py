@@ -2,7 +2,7 @@
 and full-range system tools.
 """
 import subprocess
-from unittest.mock import MagicMock, patch
+from unittest.mock import DEFAULT, MagicMock, patch
 
 import pytest
 
@@ -264,6 +264,90 @@ async def test_unified_skills_package_denylist_execution():
     
     result = await unified.execute("manage_packages", {"action": "remove", "packages": ["hyprland"]})
     assert "critical OS package" in result
+
+
+ADMIN_REQUESTS = [
+    ("manage_packages", {"action": "remove", "packages": ["vlc"]}),
+    ("manage_system_service", {"unit": "synthetic.service", "action": "stop"}),
+    ("modify_system_config", {"path": "/etc/synthetic.conf", "patch_or_content": "enabled=true"}),
+    ("execute_system_command", {"command": "printf synthetic"}),
+]
+
+
+@pytest.fixture
+def blocked_admin_handlers():
+    with patch.multiple(
+        "control.privileged",
+        execute_manage_packages=DEFAULT,
+        execute_manage_system_service=DEFAULT,
+        execute_modify_system_config=DEFAULT,
+        execute_general_command=DEFAULT,
+    ) as handlers:
+        for handler in handlers.values():
+            handler.side_effect = AssertionError("Administrative handler must not run")
+        yield
+        for handler in handlers.values():
+            handler.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name,args", ADMIN_REQUESTS)
+async def test_unified_skills_without_control_rejects_admin_tools(name, args, blocked_admin_handlers):
+    unified = UnifiedSkills()
+    admin_names = {name for name, _ in ADMIN_REQUESTS}
+    assert admin_names.isdisjoint(tool["name"] for tool in unified.declarations)
+    assert admin_names.isdisjoint(tool["name"] for tool in unified.live_declarations)
+    with pytest.raises(ValueError, match=f"Control skills not available for {name}"):
+        await unified.execute(name, args)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("args,reason", [
+    ({"command": "rm -rf /synthetic-target"}, "blocked by deny rule"),
+    ({"command": "printf synthetic", "requires_sudo": True}, "Forbidden administrator action"),
+])
+async def test_unified_skills_admin_denial_precedes_confirmation(args, reason, blocked_admin_handlers):
+    ctrl = ControlSkills(Config())
+    try:
+        unified = UnifiedSkills(control_skills=ctrl)
+        result = await unified.execute("execute_system_command", args)
+        assert result.startswith("ERROR: refused:")
+        assert reason in result
+        assert ctrl.executor.pending_approval() is None
+    finally:
+        await ctrl.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name,args", ADMIN_REQUESTS)
+async def test_unified_skills_admin_confirmation_preserves_dry_run(name, args, blocked_admin_handlers):
+    ctrl = ControlSkills(Config(dry_run=True))
+    try:
+        unified = UnifiedSkills(control_skills=ctrl)
+        result = await unified.execute(name, args)
+        assert "needs spoken confirmation" in result
+        assert ctrl.executor.pending == (name, args)
+        result = await ctrl.confirm_local()
+        assert result.startswith("[dry-run] would run:")
+        assert ctrl.executor.pending_approval() is None
+    finally:
+        await ctrl.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name,args", [
+    ("manage_packages", {"action": "install", "packages": ["vlc"]}),
+    ("manage_system_service", {"unit": "synthetic.service", "action": "start"}),
+])
+async def test_unified_skills_admin_dry_run_skips_handlers(name, args, blocked_admin_handlers):
+    ctrl = ControlSkills(Config(dry_run=True))
+    try:
+        unified = UnifiedSkills(control_skills=ctrl)
+        result = await unified.execute(name, args)
+        assert result.startswith("[dry-run] would run:")
+        assert ctrl.executor.pending_approval() is None
+    finally:
+        await ctrl.close()
 
 
 # --- 5. Multi-Angle Hardening Tests ---

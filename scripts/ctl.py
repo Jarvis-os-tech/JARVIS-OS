@@ -158,8 +158,8 @@ async def run_async(argv: list[str]) -> int:
     p_mode.add_argument("--no-sync", action="store_true", help="Do not sync git branch")
 
     # subscribe
-    p_sub = subparsers.add_parser("subscribe", help="Stream real-time daemon state events")
-    p_sub.add_argument("--max-events", type=int, default=None, help="Stop after N events")
+    p_sub = subparsers.add_parser("subscribe", help="Stream the initial state and live updates until disconnect")
+    p_sub.add_argument("--max-events", type=int, default=None, help="Stop after N events, including the initial state")
 
     # heal
     p_heal = subparsers.add_parser("heal", help="Scan and automatically heal JARVIS OS services, audio, and runtime anomalies")

@@ -25,6 +25,180 @@ def test_status_file_contains_a_freshness_timestamp(tmp_path, monkeypatch):
     assert json.loads(state_file.read_text()) == {'state': 'speaking', 'status_written_at': 1000}
     assert status == {'state': 'speaking'}
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('command_key', ['command', 'action'])
+async def test_subscribe_streams_state_until_server_shutdown(socket_path, tmp_path, monkeypatch, command_key):
+    from voice import config, ipc
+
+    monkeypatch.setattr(ipc, 'SPEAK_SOCKET_PATH', tmp_path / 'speak.sock')
+    monkeypatch.setattr(config, 'STATE_FILE', tmp_path / 'state.json')
+    server = ipc.ControlServer(socket_path, status_provider=lambda: {'state': 'idle'})
+    await server.start()
+    reader, writer = await asyncio.open_unix_connection(str(socket_path))
+    try:
+        writer.write((json.dumps({command_key: 'subscribe'}) + '\n').encode())
+        await writer.drain()
+        assert json.loads(await asyncio.wait_for(reader.readline(), 1)) == {
+            'event': 'state_change', 'state': 'idle',
+        }
+        for state in ('listening', 'speaking'):
+            server.broadcast_state({'state': state})
+            assert json.loads(await asyncio.wait_for(reader.readline(), 1)) == {
+                'event': 'state_change', 'state': state,
+            }
+        await server.close()
+        assert await asyncio.wait_for(reader.read(), 1) == b''
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await server.close()
+
+
+@pytest.mark.asyncio
+async def test_subscriber_disconnect_does_not_break_other_clients(socket_path, tmp_path, monkeypatch):
+    from voice import config, ipc
+
+    monkeypatch.setattr(ipc, 'SPEAK_SOCKET_PATH', tmp_path / 'speak.sock')
+    monkeypatch.setattr(config, 'STATE_FILE', tmp_path / 'state.json')
+    server = ipc.ControlServer(socket_path, status_provider=lambda: {'state': 'idle'})
+    await server.start()
+    reader, writer = await asyncio.open_unix_connection(str(socket_path))
+    try:
+        writer.write(b'{"command":"subscribe"}\n')
+        await writer.drain()
+        await asyncio.wait_for(reader.readline(), 1)
+        writer.close()
+        await writer.wait_closed()
+        server.broadcast_state({'state': 'speaking'})
+        reader, writer = await asyncio.open_unix_connection(str(socket_path))
+        writer.write(b'status --json\n')
+        await writer.drain()
+        assert json.loads(await asyncio.wait_for(reader.read(), 1)) == {'state': 'idle'}
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await server.close()
+
+
+@pytest.mark.asyncio
+async def test_subscribe_cli_receives_initial_and_update(socket_path, tmp_path, monkeypatch):
+    from voice import config, ipc
+
+    monkeypatch.setattr(ipc, 'SPEAK_SOCKET_PATH', tmp_path / 'speak.sock')
+    monkeypatch.setattr(config, 'STATE_FILE', tmp_path / 'state.json')
+    server = ipc.ControlServer(socket_path, status_provider=lambda: {'state': 'idle'})
+    await server.start()
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, str(Path(__file__).resolve().parents[1] / 'scripts' / 'ctl.py'),
+        '--socket', str(socket_path), 'subscribe', '--max-events', '2',
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        assert json.loads(await asyncio.wait_for(process.stdout.readline(), 2)) == {
+            'event': 'state_change', 'state': 'idle',
+        }
+        server.broadcast_state({'vision_mode': 'camera'})
+        stdout, stderr = await asyncio.wait_for(process.communicate(), 2)
+        assert process.returncode == 0, stderr.decode()
+        assert json.loads(stdout) == {'event': 'state_change', 'vision_mode': 'camera'}
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+        await server.close()
+
+
+def test_slow_subscriber_does_not_block_healthy_subscriber(tmp_path, monkeypatch):
+    from voice import config, ipc
+
+    monkeypatch.setattr(config, 'STATE_FILE', tmp_path / 'state.json')
+    server = ipc.ControlServer()
+    slow, healthy = Mock(), Mock()
+    for writer in (slow, healthy):
+        writer.is_closing.return_value = False
+    slow.transport.get_write_buffer_size.return_value = 262145
+    healthy.transport.get_write_buffer_size.return_value = 0
+    server._subscribers.update((slow, healthy))
+    server.broadcast_state({'state': 'speaking'})
+    slow.transport.abort.assert_called_once()
+    slow.write.assert_not_called()
+    assert json.loads(healthy.write.call_args.args[0]) == {
+        'event': 'state_change', 'state': 'speaking',
+    }
+    assert server._subscribers == {healthy}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('termination', ['overflow', 'half_close'])
+async def test_slow_socket_subscriber_releases_buffer_without_reading(socket_path, tmp_path, monkeypatch, termination):
+    from voice import config, ipc
+
+    monkeypatch.setattr(ipc, 'SPEAK_SOCKET_PATH', tmp_path / 'speak.sock')
+    monkeypatch.setattr(config, 'STATE_FILE', tmp_path / 'state.json')
+    server = ipc.ControlServer(socket_path)
+    await server.start()
+    reader, writer = await asyncio.open_unix_connection(str(socket_path))
+    try:
+        writer.write(b'{"command":"subscribe"}\n')
+        await writer.drain()
+        await asyncio.wait_for(reader.readline(), 1)
+        writer.transport.pause_reading()
+        subscriber, = server._subscribers
+        if termination == 'half_close':
+            import socket
+            subscriber.get_extra_info('socket').setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+            server.broadcast_state({'text': 'x' * 65536})
+            assert subscriber.transport.get_write_buffer_size() > 0
+            writer.write_eof()
+            await asyncio.wait_for(subscriber.wait_closed(), 1)
+        else:
+            for _ in range(32):
+                server.broadcast_state({'text': 'x' * 65536})
+                if not server._subscribers:
+                    break
+        assert not server._subscribers
+        assert subscriber.transport.get_write_buffer_size() == 0
+        await asyncio.wait_for(server.close(), 1)
+    finally:
+        writer.transport.resume_reading()
+        writer.close()
+        await writer.wait_closed()
+        await server.close()
+
+
+@pytest.mark.asyncio
+async def test_subscription_after_shutdown_begins_is_rejected(socket_path, tmp_path, monkeypatch):
+    from voice import ipc
+
+    monkeypatch.setattr(ipc, 'SPEAK_SOCKET_PATH', tmp_path / 'speak.sock')
+    server = ipc.ControlServer(socket_path)
+    accepted = asyncio.Event()
+    handle_client = server._handle_client
+
+    async def handle(reader, writer):
+        accepted.set()
+        await handle_client(reader, writer)
+
+    monkeypatch.setattr(server, '_handle_client', handle)
+    await server.start()
+    reader, writer = await asyncio.open_unix_connection(str(socket_path))
+    closing = None
+    try:
+        await asyncio.wait_for(accepted.wait(), 1)
+        closing = asyncio.create_task(server.close())
+        await asyncio.sleep(0)
+        writer.write(b'{"command":"subscribe"}\n')
+        await writer.drain()
+        assert await asyncio.wait_for(reader.readline(), 1) == b''
+        await asyncio.wait_for(closing, 1)
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        if closing is not None:
+            await closing
+        await server.close()
+
 @pytest.mark.asyncio
 async def test_status_json(socket_path):
     from voice.ipc import ControlServer

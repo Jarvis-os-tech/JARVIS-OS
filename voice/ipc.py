@@ -71,6 +71,8 @@ class ControlServer:
         self._owns_socket = False
         self._legacy_symlink: Path | None = None
         self._legacy_identity = None
+        self._subscribers: set[asyncio.StreamWriter] = set()
+        self._closing = False
 
     async def start(self):
         self.socket_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -79,6 +81,7 @@ class ControlServer:
             raise PermissionError('Voice runtime directory must be private and owned by this user')
         self._server = await start_control_server(
             self._handle_client, self.socket_path, limit=262144)
+        self._closing = False
         node = self.socket_path.lstat()
         self._owns_socket = (node.st_dev, node.st_ino)
         self.socket_path.chmod(0o600)
@@ -109,6 +112,10 @@ class ControlServer:
                 log.debug("Could not create legacy jarvis.sock symlink: %s", err)
 
     async def close(self):
+        self._closing = True
+        for writer in tuple(self._subscribers):
+            writer.transport.abort()
+        self._subscribers.clear()
         if self._server is not None:
             self._server.close()
             await self._server.wait_closed()
@@ -133,13 +140,27 @@ class ControlServer:
                 log.debug('Could not remove legacy socket symlink: %s', error)
 
     def broadcast_state(self, status: dict):
-        """Write atomic state file for external readers."""
+        """Persist state and notify connected subscribers."""
         from .config import STATE_FILE
         STATE_FILE.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         temp = STATE_FILE.with_suffix('.tmp')
         temp.write_text(json.dumps({**status, 'status_written_at': time.time()}))
         temp.chmod(0o600)
         temp.replace(STATE_FILE)
+        if not self._subscribers:
+            return
+        message = (json.dumps({'event': 'state_change', **status}) + '\n').encode()
+        for writer in tuple(self._subscribers):
+            try:
+                # Disconnect slow readers rather than buffering without a bound.
+                if writer.is_closing() or writer.transport.get_write_buffer_size() > 262144:
+                    writer.transport.abort()
+                    self._subscribers.discard(writer)
+                    continue
+                writer.write(message)
+            except (OSError, RuntimeError):
+                self._subscribers.discard(writer)
+                writer.transport.abort()
 
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
         try:
@@ -147,6 +168,26 @@ class ControlServer:
             if not line:
                 return
             command = line.decode().strip()
+            req = None
+            if command.startswith('{'):
+                try:
+                    req = json.loads(command)
+                except json.JSONDecodeError:
+                    pass  # Let the normal dispatcher return its JSON error.
+            if isinstance(req, dict) and (req.get('command') or req.get('action')) == 'subscribe':
+                if self._closing:
+                    return
+                if self.status_provider is None:
+                    writer.write(b'{"error": "Status unavailable"}\n')
+                    await writer.drain()
+                    return
+                self._subscribers.add(writer)
+                initial = {'event': 'state_change', **self.status_provider()}
+                writer.write((json.dumps(initial) + '\n').encode())
+                await writer.drain()
+                while await reader.read(1024):
+                    pass
+                return
             response = self._dispatch(command)
             if asyncio.iscoroutine(response):
                 response = await response
@@ -155,6 +196,9 @@ class ControlServer:
         except (OSError, TimeoutError, UnicodeError, ValueError, TypeError, AttributeError, RuntimeError) as e:
             log.warning('IPC client error: %s', e)
         finally:
+            if writer in self._subscribers:
+                writer.transport.abort()
+            self._subscribers.discard(writer)
             writer.close()
 
     async def _control_result(self, callback) -> str:
