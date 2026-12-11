@@ -377,7 +377,7 @@ def from_mapping(raw: dict, **overrides) -> Config:
     for key, builtin in LIST_UNION_KEYS.items():
         if key in data and not data.get(f"{key}_replace", False):
             merged = list(dict.fromkeys([*builtin, *data[key]]))
-            cfg = replace(cfg, **{key: merged})
+            setattr(cfg, key, merged)
 
     return replace(cfg, **{k: v for k, v in overrides.items() if v is not None})
 

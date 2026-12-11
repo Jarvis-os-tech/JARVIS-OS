@@ -65,7 +65,7 @@ class MemorySummaryTests(unittest.TestCase):
             # Isolate escaping from scanner policy: all fixture text reaches plain().
             memory = SimpleNamespace(root=state,
                 config=SimpleNamespace(record_sessions=True, obsidian_timezone='Asia/Kolkata'),
-                store=SimpleNamespace(list=lambda: []),
+                store=SimpleNamespace(list=list),
                 scanner=SimpleNamespace(scan=lambda text: SimpleNamespace(is_clean=True)))
             self.assertEqual(publish(memory, vault)['status'], 'synced')
             base = vault / FOLDER

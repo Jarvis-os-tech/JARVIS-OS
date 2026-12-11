@@ -3,7 +3,8 @@ Interviews the user asynchronously to mine raw engineering stories and append th
 """
 
 from typing import Any
-from .base_agent import BaseLinkedInAgent, AgentResult
+
+from .base_agent import AgentResult, BaseLinkedInAgent
 
 
 class InterviewerAgent(BaseLinkedInAgent):
@@ -53,7 +54,7 @@ Generate:
                     artifacts=[],
                     metadata={"mode": "ask_questions", "seed_topic": seed_topic},
                 )
-            except Exception as e:
+            except (OSError, RuntimeError, ValueError) as e:
                 return AgentResult(
                     success=False,
                     agent_id=self.agent_id,
@@ -97,7 +98,7 @@ Synthesize these raw answers into a structured Story Bank Entry:
                     artifacts=["story-bank.md"],
                     metadata={"mode": "synthesize_story", "seed_topic": seed_topic},
                 )
-            except Exception as e:
+            except (OSError, RuntimeError, ValueError) as e:
                 return AgentResult(
                     success=False,
                     agent_id=self.agent_id,

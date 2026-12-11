@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Required deterministic behavior contracts. Also serves as a pytest plugin.
 
 Run: python scripts/behavior_gate.py --report /tmp/jarvis-behavior.json
@@ -10,11 +11,11 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = ROOT / "tests/behavior/contracts.json"

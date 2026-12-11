@@ -12,12 +12,12 @@ from __future__ import annotations
 import json
 import os
 import shutil
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 class Harness2Adapter:
@@ -27,8 +27,8 @@ class Harness2Adapter:
                    "subagents", "skills", "scripts", "plugins")
 
     def __init__(self, root: Path | None = None, *, executable: str | None = None):
-        self.root = Path(root or os.environ.get(
-            "JARVIS_HARNESS2_DIR", Path.home() / ".local/state/jarvis/harness2"
+        self.root = Path(root if root is not None else os.environ.get(
+            "JARVIS_HARNESS2_DIR", str(Path.home() / ".local/state/jarvis/harness2")
         )).expanduser()
         self.executable = executable or shutil.which("harness2")
 

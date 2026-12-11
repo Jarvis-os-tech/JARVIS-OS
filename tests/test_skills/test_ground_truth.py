@@ -2,14 +2,14 @@
 import asyncio
 import json
 import os
-from pathlib import Path
 import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from filesystem.task_runner import TaskRunner, TaskPlanError
-from skills import ground_truth, system_control
+from filesystem.task_runner import TaskRunner
+from skills import ground_truth
 from skills.skills import DesktopSkills
 
 
@@ -102,12 +102,11 @@ class GroundTruthUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(res2["verified"])
 
         # 3. Process name check via mocked pgrep
-        with patch("shutil.which", return_value="/usr/bin/pgrep"):
-            with patch("skills.ground_truth._run_command", new_callable=AsyncMock) as mock_run:
-                mock_run.return_value = (0, "1234\n5678", "")
-                res3 = await ground_truth.verify_process_state("python", expected_running=True, timeout=0.2)
-                self.assertTrue(res3["verified"])
-                self.assertIn(1234, res3["details"]["pids"])
+        with patch("shutil.which", return_value="/usr/bin/pgrep"), patch("skills.ground_truth._run_command", new_callable=AsyncMock) as mock_run:
+            mock_run.return_value = (0, "1234\n5678", "")
+            res3 = await ground_truth.verify_process_state("python", expected_running=True, timeout=0.2)
+            self.assertTrue(res3["verified"])
+            self.assertIn(1234, res3["details"]["pids"])
 
     @patch("skills.ground_truth._run_command", new_callable=AsyncMock)
     @patch("skills.system_control._query_active_window")

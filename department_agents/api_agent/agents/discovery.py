@@ -1,10 +1,13 @@
 """Discovery Agent — discovers websites, APIs, and available operations."""
 from __future__ import annotations
 
+import logging
 from typing import Any
 
-from .base import BaseAgent, AgentContext
-from ..tasks.contracts import Task, TaskResult, TaskStatus, PermissionScope
+from ..tasks.contracts import PermissionScope, Task, TaskResult, TaskStatus
+from .base import BaseAgent
+
+logger = logging.getLogger(__name__)
 
 
 class DiscoveryAgent(BaseAgent):
@@ -110,8 +113,8 @@ class DiscoveryAgent(BaseAgent):
                     status=TaskStatus.COMPLETED,
                     data={"sites": sites},
                 )
-        except Exception:
-            pass
+        except (OSError, RuntimeError, ValueError, TypeError) as error:
+            logger.debug("Could not list sites directly; falling back to search: %s", error)
         
         # Fallback: search for all
         result = await self.dispatch("api_anything_search", {"query": ""})

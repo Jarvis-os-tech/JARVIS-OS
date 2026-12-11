@@ -129,7 +129,7 @@ def main():
         message = json.loads(sys.stdin.buffer.read(16_000_001))
         result = analyse(message["settings"], message["image"], message["question"], message.get("previous", ""))
         print(json.dumps({"ok": True, **result}))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - sanitize provider and parsing failures
         # Only our intentional errors are returned verbatim; low-level failures
         # must not echo a URL, request body, or environment value.
         error = str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__ + ": vision request failed"

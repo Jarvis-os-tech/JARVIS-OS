@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import base64
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
 import json
 import os
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from google import genai
 from google.genai import errors, types
@@ -144,7 +144,7 @@ def run_scan(inventory,scan):
         if not rows:message+=' No separate parts were identified. Try a clearer photograph with separated objects.'
         inventory.update_scan_job(scan['id'],status='review',rows=rows,message=message.strip(),usage=usage,
                                   duplicate_scan_id=duplicate)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - Vision provider and image failures become scan status, preserving inventory state.
         if isinstance(error,WorkspaceError):message=str(error)
         elif isinstance(error,errors.APIError):
             message={401:'The inventory API key was not accepted.',403:'Check Hydrogen access and billing for this API key.',
@@ -199,6 +199,6 @@ def run_refinement(inventory,scan,row,capture_new):
             current['photos'].append(photo);current.update(status='review',message='Close-up analysed. Review the updated identity; the counted quantity is unchanged.')
             current.setdefault('refinement_usage',[]).append(usage)
             inventory._save_scan(db,scan['id'],current)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - Vision provider and image failures become scan status, preserving inventory state.
         message=str(error) if isinstance(error,WorkspaceError) else 'The close-up could not be analysed. Your original review and quantities are preserved.'
         inventory.update_scan_job(scan['id'],status='review',message=message)

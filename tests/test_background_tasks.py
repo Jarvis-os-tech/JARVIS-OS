@@ -1,13 +1,10 @@
 """Unit tests for Unified Background Task Manager in JARVIS OS."""
 import asyncio
+
 import pytest
-import time
 
 from kernel.background_tasks import (
     BackgroundTaskManager,
-    BackgroundTask,
-    get_background_task_manager,
-    reset_background_task_manager,
 )
 
 
@@ -144,7 +141,6 @@ async def test_active_summary_and_progress(manager):
         manager.update_progress(task_id, "Step 2: Processing", 75.0)
         await asyncio.sleep(0.05)
 
-    task_id = "task-preassigned"
     # Create task with known id
     task = manager.submit("downloader", "Dataset Download", tracked_work, "temp")
     summary = manager.get_active_summary()

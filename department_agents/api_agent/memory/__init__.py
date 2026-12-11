@@ -1,4 +1,4 @@
 """Shared memory system for the API Anything Department."""
-from .shared_memory import SharedMemory, MemoryManager
+from .shared_memory import MemoryManager, SharedMemory
 
-__all__ = ["SharedMemory", "MemoryManager"]
+__all__ = ["MemoryManager", "SharedMemory"]

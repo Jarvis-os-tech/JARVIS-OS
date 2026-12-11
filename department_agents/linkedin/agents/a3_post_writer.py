@@ -3,7 +3,8 @@ Drafts high-converting long-form LinkedIn posts using 20 proven hook formulas.
 """
 
 from typing import Any
-from .base_agent import BaseLinkedInAgent, AgentResult
+
+from .base_agent import AgentResult, BaseLinkedInAgent
 
 
 class PostWriterAgent(BaseLinkedInAgent):
@@ -87,7 +88,7 @@ or personal experience that the user did not supply, omit those details.
                     "full_report": output,
                 },
             )
-        except Exception as e:
+        except (OSError, RuntimeError, ValueError) as e:
             return AgentResult(
                 success=False,
                 agent_id=self.agent_id,

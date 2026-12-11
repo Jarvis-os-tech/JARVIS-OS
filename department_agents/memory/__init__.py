@@ -3,18 +3,19 @@ A 5-agent sovereign cognitive memory system with 4 layers (Working, Semantic, Ep
 zero-RAM graph edges, FTS5 full-text search, and event-driven day rollover compaction.
 """
 
+from .agents import (
+    BaseMemoryAgent,
+    ConsolidationAgent,
+    DayRolloverCompactorAgent,
+    ExtractorGatekeeperAgent,
+    MemoryCandidate,
+    ReflectionAgent,
+    RetrievalRouterAgent,
+)
 from .config import MemoryConfig, config
 from .db import MemoryDatabase
 from .department import MemoryDepartment
-from .agents import (
-    BaseMemoryAgent,
-    MemoryCandidate,
-    ExtractorGatekeeperAgent,
-    ConsolidationAgent,
-    ReflectionAgent,
-    RetrievalRouterAgent,
-    DayRolloverCompactorAgent,
-)
+
 
 def __getattr__(name):
     if name == "memory_dept":
@@ -24,16 +25,16 @@ def __getattr__(name):
 
 
 __all__ = [
+    "BaseMemoryAgent",
+    "ConsolidationAgent",
+    "DayRolloverCompactorAgent",
+    "ExtractorGatekeeperAgent",
+    "MemoryCandidate",
     "MemoryConfig",
-    "config",
     "MemoryDatabase",
     "MemoryDepartment",
-    "memory_dept",
-    "BaseMemoryAgent",
-    "MemoryCandidate",
-    "ExtractorGatekeeperAgent",
-    "ConsolidationAgent",
     "ReflectionAgent",
     "RetrievalRouterAgent",
-    "DayRolloverCompactorAgent",
+    "config",
+    "memory_dept",
 ]

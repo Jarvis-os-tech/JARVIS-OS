@@ -10,9 +10,8 @@ import sqlite3
 import time
 from pathlib import Path
 
-from .outcomes import classify_result
 from .execution_policy import tool_timeout
-
+from .outcomes import classify_result
 
 DEVICE_RESPONSE_DEADLINE = 170
 
@@ -70,7 +69,7 @@ class SharedToolExecutor:
                 result['error'] = outcome.detail or outcome.status
         except asyncio.CancelledError:
             raise
-        except Exception as e:
+        except Exception:  # noqa: BLE001 - persist unknown outcome without replay
             result = {'status': 'unknown', 'device': 'pc', 'ok': False, 'completed': False,
                       'error': 'Execution did not return a result; inspect effects. Action will not be replayed.'}
         if not self.closed:

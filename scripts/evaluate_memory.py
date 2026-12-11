@@ -1,14 +1,16 @@
+#!/usr/bin/env python3
 """Run a synthetic memory benchmark in fresh temporary stores."""
 import argparse
 import json
 import os
-from pathlib import Path
 import sys
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from memory.evaluation import compare_baseline, evaluate, load_suite
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -34,7 +36,7 @@ def main():
             report = evaluate(load_suite(args.suite), provider)
             if args.baseline:
                 report['regressions'] = compare_baseline(report, json.loads(args.baseline.read_text()))
-        except Exception as error:
+        except (OSError, ValueError, TypeError, RuntimeError, ImportError, KeyError, AssertionError) as error:
             report = {'schema_version': 1, 'evaluation_completed': False, 'quality_passed': False,
                       'error_type': type(error).__name__}
         args.report.parent.mkdir(parents=True, exist_ok=True)

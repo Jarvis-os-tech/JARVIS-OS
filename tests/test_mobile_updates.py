@@ -54,8 +54,9 @@ async def test_mobile_release_download_requires_pairing_and_serves_exact_file(tm
 
 
 def test_mobile_wireless_saves_private_link_via_mobile_phone_control(tmp_path, monkeypatch):
-    import sys
     import subprocess
+    import sys
+
     from scripts import mobile_wireless
 
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'xdg_cfg'))

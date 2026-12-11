@@ -4,11 +4,11 @@ Fixes from 30 Oct 2026 audit:
 - Fix 4: Quiet frames still pass through the detector for state continuity.
 - Fix 5: Quiet frames update the interruption microphone buffer.
 """
-from collections import deque
-from dataclasses import dataclass
 import math
 import struct
 import time
+from collections import deque
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -201,8 +201,8 @@ class SpokenInterruption:
         self.vad_threshold = vad_threshold
         self.min_voiced = min_voiced
         self.min_positives = min_positives
-        self._frames = deque(maxlen=10)
-        self._microphone = deque(maxlen=240)
+        self._frames: deque[bytes] = deque(maxlen=10)
+        self._microphone: deque[float] = deque(maxlen=240)
         self._positives = self._voiced_frames = 0
         self.rejected_echo_frames = 0
         self.last_correlation = 0.0

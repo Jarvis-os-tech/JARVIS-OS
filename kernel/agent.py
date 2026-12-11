@@ -3,7 +3,7 @@
 Capture, server events and playback run concurrently. No Omarchy package imports,
 local language models, action tools, wake words or conversation files are needed.
 """
-from __future__ import annotations
+from __future__ import annotations  # noqa: I001  # Preserve audio/provider bootstrap order.
 
 import argparse
 import asyncio
@@ -28,7 +28,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from kernel.greeting import GreetingMemory, greeting_prompt
 
-from kernel.config import Config, load_config
+from kernel.config import load_config
 from kernel.connection import connect_live, ResumeRecovery, LiveSessionState, ToolCallConflict
 from kernel.audio_scheduler import AudioSendScheduler, SendStalled, VideoFrameDropped
 from kernel.response_metrics import ResponseMetrics
@@ -45,12 +45,11 @@ from audio.plugins.standby import StandbyController
 from audio.plugins.native_backend import NativeCompanionEngine
 from audio.plugins.pipewire_backend import PipeWireProcessEngine
 from harness.groq_tool_router import (
-    GroqToolRouter, ROUTER_DECLARATION, configured_groq_api_keys,
-    partition_declarations_for_router, is_local_tool)
+    GroqToolRouter, configured_groq_api_keys, partition_declarations_for_router)
 try:
     from kernel.ipc import JarvisIPCServer
 except ImportError:
-    from ipc import JarvisIPCServer
+    from ipc import JarvisIPCServer  # type: ignore[no-redef]
 
 log = logging.getLogger('gemini_voice')
 INPUT_BYTES = 640  # 20 ms, 16 kHz, mono signed little-endian PCM16
@@ -100,11 +99,11 @@ def _read_visual_frame(path):
         candidate = Path(path).resolve()
         allowed = (candidate.is_relative_to(screen_dir) or candidate.is_relative_to(webcam_dir)
                    or candidate.is_relative_to(Path('/tmp')))
-        if allowed and candidate.suffix.lower() in ('.jpg', '.jpeg', '.png'):
-            if 0 < candidate.stat().st_size <= MAX_SCREEN_FRAME_BYTES:
-                with candidate.open('rb') as stream:
-                    frame = stream.read(MAX_SCREEN_FRAME_BYTES + 1)
-                return frame if len(frame) <= MAX_SCREEN_FRAME_BYTES else None
+        if (allowed and candidate.suffix.lower() in ('.jpg', '.jpeg', '.png')
+                and 0 < candidate.stat().st_size <= MAX_SCREEN_FRAME_BYTES):
+            with candidate.open('rb') as stream:
+                frame = stream.read(MAX_SCREEN_FRAME_BYTES + 1)
+            return frame if len(frame) <= MAX_SCREEN_FRAME_BYTES else None
     except OSError:
         pass
     return None
@@ -382,8 +381,8 @@ class LiveVoice:
                      '-c', 'exposure_dynamic_framerate=1'],
                     capture_output=True, timeout=1.0, check=False,
                 )
-            except Exception as e:
-                pass
+            except (OSError, subprocess.SubprocessError, ValueError) as error:
+                log.debug("Could not set camera controls: %s", error)
 
         ffmpeg = shutil.which('ffmpeg')
         if ffmpeg:
@@ -402,7 +401,7 @@ class LiveVoice:
                 )
                 log.info('Continuous hardware camera stream started on %s (pid: %d)',
                          self._camera_device, self._camera_stream_proc.pid)
-            except Exception as e:
+            except (OSError, ValueError) as e:
                 log.warning('Could not launch continuous camera streamer: %s', e)
 
     def _stop_camera_stream_blocking(self):
@@ -418,7 +417,7 @@ class LiveVoice:
                     proc.kill()
                     proc.wait()
                 log.info('Hardware camera stream stopped and device released')
-            except Exception as e:
+            except (OSError, subprocess.SubprocessError) as e:
                 log.debug('Error stopping camera streamer: %s', e)
 
     async def _apply_camera_stream_state(self):
@@ -508,7 +507,7 @@ class LiveVoice:
                 if current.get('id') != event['id'] or current.get('status') == 'cancelled':
                     continue
                 try:
-                    return (datetime.fromisoformat(current['start'].replace('Z', '+00:00')) ==
+                    return (datetime.fromisoformat(current['start']) ==
                             datetime.fromisoformat(event['start']))
                 except (ValueError, TypeError, KeyError):
                     return False
@@ -548,7 +547,7 @@ class LiveVoice:
         if callable(self.on_vision_mode_broadcast):
             try:
                 self.on_vision_mode_broadcast(self.vision_mode)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001  # Optional broadcast failure must not undo vision-mode state.
                 log.debug('Could not broadcast vision mode: %s', e)
         return self.vision_mode
 
@@ -582,22 +581,22 @@ class LiveVoice:
                         log.debug('Captured screen frame exceeded max bytes (%d)', len(stdout))
                 else:
                     log.debug('Grim capture returned code %s or invalid jpeg', proc.returncode)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 log.warning('Grim screen capture timed out; killing process')
                 if proc is not None and proc.returncode is None:
                     try:
                         proc.kill()
                         await proc.wait()
-                    except Exception as e:
-                        pass
-            except Exception as err:
+                    except OSError as error:
+                        log.debug("Screen capture process cleanup failed: %s", error)
+            except (OSError, subprocess.SubprocessError, ValueError) as err:
                 log.debug('Realtime screen capture failed: %s', err)
                 if proc is not None and proc.returncode is None:
                     try:
                         proc.kill()
                         await proc.wait()
-                    except Exception as e:
-                        pass
+                    except OSError as error:
+                        log.debug("Screen capture process cleanup failed: %s", error)
         return None
 
     async def _capture_camera_frame(self) -> bytes | None:
@@ -653,7 +652,7 @@ class LiveVoice:
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.DEVNULL,
                 )
-                stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=2.0)
+                _, _ = await asyncio.wait_for(proc.communicate(), timeout=2.0)
                 if proc.returncode == 0 and candidate.exists():
                     size = candidate.stat().st_size
                     if 0 < size <= MAX_SCREEN_FRAME_BYTES:
@@ -661,22 +660,22 @@ class LiveVoice:
                             data = s.read(MAX_SCREEN_FRAME_BYTES + 1)
                             if data.startswith(b'\xff\xd8'):
                                 return data
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 log.warning('Camera capture timed out; killing process')
                 if proc is not None and proc.returncode is None:
                     try:
                         proc.kill()
                         await proc.wait()
-                    except Exception as e:
-                        pass
-            except Exception as err:
+                    except OSError as error:
+                        log.debug("Camera capture process cleanup failed: %s", error)
+            except (OSError, subprocess.SubprocessError, ValueError) as err:
                 log.debug('Realtime camera capture failed: %s', err)
                 if proc is not None and proc.returncode is None:
                     try:
                         proc.kill()
                         await proc.wait()
-                    except Exception as e:
-                        pass
+                    except OSError as error:
+                        log.debug("Camera capture process cleanup failed: %s", error)
         return None
 
     async def stream_vision(self, session):
@@ -832,7 +831,7 @@ class LiveVoice:
             if self._greeting_memory is not None:
                 self._greeting_id = await memory_work(
                     self._greeting_memory.sent, prepared['key'], current)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # Provider failures must reset greeting state and remain nonfatal.
             self._response_active = False
             self._response_idle.set()
             log.warning('Could not send initial greeting prompt: %s', type(error).__name__)
@@ -947,7 +946,7 @@ class LiveVoice:
             context = await asyncio.wait_for(self.skills.memory_call('context'), 1)
             if isinstance(context, str):
                 self._memory_context = context
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # Optional memory context failure must not block voice startup.
             log.warning('Startup memory context unavailable: %s', type(error).__name__)
 
     async def send_input_bar(self, session):
@@ -1085,7 +1084,7 @@ class LiveVoice:
             try:
                 runtime = await self.skills.get_proactive(activate=False)
                 await self._observe_proactive_once(runtime)
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # Isolate optional proactive-service failures from live voice.
                 log.warning('Proactive observer unavailable: %s', type(error).__name__)
             if not automatic and requested is not None and not getattr(
                     self.skills, 'proactive_continuous_requested', True):
@@ -1133,7 +1132,7 @@ class LiveVoice:
                     pass
                 except SendStalled:
                     raise
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001  # Visual-frame failure must not suppress a tool response.
                     log.warning('Visual frame could not be sent: %s', type(error).__name__)
             if action_name == 'gui_observe_desktop' and hasattr(self.skills, 'gui_visual_delivery'):
                 self.skills.gui_visual_delivery(output.get('visual_input') == 'frame_submitted')
@@ -1238,7 +1237,7 @@ class LiveVoice:
         while True:
             try:
                 await self.skills.memory_call('sync_obsidian', force=False)
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # Background memory sync must not stop live voice.
                 log.warning('Obsidian memory sync failed: %s', type(error).__name__)
             await asyncio.sleep(10)
 
@@ -1325,7 +1324,7 @@ class LiveVoice:
                     try:
                         await asyncio.wait_for(requested.wait(), timeout=probe_interval)
                         explicitly_requested = True
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         pass
                 first_probe = False
 
@@ -1347,7 +1346,7 @@ class LiveVoice:
                 if callable(get_gateways):
                     try:
                         gateways = await asyncio.wait_for(get_gateways(), timeout=4)
-                    except (Exception, asyncio.TimeoutError) as error:
+                    except Exception as error:  # noqa: BLE001  # Optional gateway probes must not interrupt phone monitoring.
                         log.debug('Phone availability probe unavailable: %s',
                                   type(error).__name__)
                         gateways = []
@@ -1373,7 +1372,7 @@ class LiveVoice:
                     log.warning('Phone call listener ended; reconnecting telephony')
                 except asyncio.CancelledError:
                     raise
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001  # Connector failures are supervised without stopping voice.
                     log.warning('Phone call listener unavailable: %s', type(error).__name__)
                 finally:
                     listener_stop.set()
@@ -1403,7 +1402,7 @@ class LiveVoice:
                     self._memory_context = await asyncio.wait_for(
                         self.skills.memory_call('context'), timeout=3)
                     log.info('Optional service active: memory')
-                except (Exception, asyncio.TimeoutError) as error:
+                except Exception as error:  # noqa: BLE001  # Optional memory startup failure must not block voice workers.
                     log.warning('Memory service unavailable: %s', type(error).__name__)
 
             await add(lambda: self.send_notifications(session), 'notifications')
@@ -1432,7 +1431,7 @@ class LiveVoice:
                 log.warning('Background service %s ended; restarting', name)
             except asyncio.CancelledError:
                 raise
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # Restart failed background services without stopping the session.
                 log.warning('Background service %s failed: %s; restarting',
                             name, type(error).__name__)
             if time.monotonic() - started >= 30:
@@ -1502,7 +1501,7 @@ class LiveVoice:
                 self.learning.action_end(episode, call.id, {'state': 'cancelled',
                     'effect': 'unknown'}, (time.perf_counter() - t0) * 1000)
             raise
-        except Exception as e:
+        except Exception:
             elapsed_ms = (time.perf_counter() - t0) * 1000
             log.exception('Desktop skill %s failed unexpectedly after %.1fms', call.name, elapsed_ms)
             body = {'error': 'desktop skill failed unexpectedly'}
@@ -1996,8 +1995,8 @@ async def run(args, key, *, config=None, semantic_api_keys=None):
                     payload = json.dumps({'mode': mode})
                     cmd = ['/usr/share/omarchy/bin/omarchy-shell', '-q', 'vision-pip', 'setState', payload]
                     subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                except Exception as e:
-                    pass
+                except (OSError, subprocess.SubprocessError) as error:
+                    log.debug("Could not update vision widget: %s", error)
 
             voice.on_vision_mode_broadcast = _broadcast_vision_mode
             voice.on_state_broadcast = lambda payload: ipc_server.broadcast_state({
@@ -2167,30 +2166,30 @@ async def run(args, key, *, config=None, semantic_api_keys=None):
         if voice is not None:
             try:
                 await voice.stop_observers()
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # Continue remaining cleanup stages if observers fail to stop.
                 log.warning('Observer cleanup failed: %s', type(error).__name__)
         if learning is not None:
             try:
                 await learning.close()
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # Continue remaining cleanup stages if learning close fails.
                 log.warning('Learning capture cleanup failed: %s', type(error).__name__)
         if ipc_server is not None:
             try:
                 voice.publish_lifecycle_state('offline', standby=False)
                 await ipc_server.close()
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # Continue remaining cleanup stages if IPC close fails.
                 log.warning('IPC cleanup failed: %s', type(error).__name__)
         for signum, previous in installed_signals:
             try:
                 loop.remove_signal_handler(signum)
                 signal.signal(signum, previous)
-            except Exception as error:
+            except (OSError, RuntimeError, ValueError) as error:
                 log.warning('Signal cleanup failed: %s', type(error).__name__)
         try:
             if skills is not None:
                 try:
                     await skills.close_agent_jobs()
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001  # Continue final cleanup if skill jobs fail to close.
                     log.warning('Skill cleanup failed: %s', type(error).__name__)
         finally:
             try:
@@ -2199,12 +2198,12 @@ async def run(args, key, *, config=None, semantic_api_keys=None):
                         audio_engine.terminate()
                         if isinstance(audio_engine.base_engine, (NativeCompanionEngine, PipeWireProcessEngine)):
                             await audio_engine.aclose()
-                    except Exception as error:
+                    except Exception as error:  # noqa: BLE001  # Continue audio shutdown after backend cleanup failure.
                         log.warning('Audio cleanup failed: %s', type(error).__name__)
             finally:
                 try:
                     await echo.close()
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001  # Continue shutdown after echo cleanup failure.
                     log.warning('Echo route cleanup failed: %s', type(error).__name__)
         log.info('STOPPED — voice runtime cleanup finished')
 
@@ -2339,7 +2338,7 @@ def main():
         asyncio.run(start())
     except (KeyboardInterrupt, asyncio.CancelledError):
         return 0
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001  # Convert runtime startup failures to a clean CLI error status.
         log.error('%s', str(error).replace(key, '[redacted]'))
         return 1
     return 0

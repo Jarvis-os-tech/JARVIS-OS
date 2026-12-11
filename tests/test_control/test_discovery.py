@@ -1,7 +1,9 @@
 """Tests for system discovery and architecture map information retrieval."""
 import json
 import shutil
+
 import pytest
+
 from control.discovery import TOPICS, lookup
 
 
@@ -66,14 +68,14 @@ def test_bundled_omarchy_skill_guide_search():
 
 
 def test_omarchy_skill_topic_is_exposed_to_provider():
-    from control import tools_for, Config
+    from control import Config, tools_for
     schema = next(tool for tool in tools_for(Config()) if tool['name'] == 'omarchy_help')
     assert 'skills' in schema['input_schema']['properties']['topic']['enum']
     assert 'required' not in schema['input_schema'] or 'query' not in schema['input_schema']['required']
 
 
 def test_omarchy_help_tool_execution_without_query():
-    from control.tools import Executor, Config
+    from control.tools import Config, Executor
     executor = Executor(Config())
     res = executor.call("omarchy_help", {"topic": "commands", "limit": 5})
     assert res.ok is True

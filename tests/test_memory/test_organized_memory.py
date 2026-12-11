@@ -1,12 +1,14 @@
 """Typed memory, scope separation, and organized vault lifecycle contracts."""
-from pathlib import Path
 import re
+from pathlib import Path
 
 import pytest
 
 from memory.bridge import MemoryBridge
-from memory.config import MemoryConfig, Config
+from memory.config import Config, MemoryConfig
+from memory.mcp_server import MCPMemoryError
 from memory.skills import MemorySkills
+
 
 @pytest.fixture
 def memory(tmp_path):
@@ -112,7 +114,7 @@ def test_shared_manager_enforces_agent_policy_and_proposal_commit(memory):
     result = writer.call_tool('memory_propose', {'record': {'text':'Team review is pending.', 'scope':'shared:team'}}, request_id='proposal-check')
     assert result
     assert not memory.recall('Team review')['memories']
-    with pytest.raises(Exception):
+    with pytest.raises(MCPMemoryError):
         writer.call_tool('memory_commit', {'proposal_id': 'uncommitted'}, request_id='denied-check')
 
 def test_scoped_forget_preserves_identical_user_memory(memory):

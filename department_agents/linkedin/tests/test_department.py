@@ -1,15 +1,15 @@
 """Tests for the LinkedIn Department in JARVIS OS."""
 
 import json
-from pathlib import Path
 import sys
-from types import SimpleNamespace
 import unittest
+from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from department_agents.linkedin.config import LinkedInConfig
 from department_agents.linkedin.agents import AGENT_REGISTRY
+from department_agents.linkedin.config import LinkedInConfig
 from department_agents.linkedin.department import LinkedInDepartment
 from department_agents.linkedin.tools import ToolExecutionResult
 

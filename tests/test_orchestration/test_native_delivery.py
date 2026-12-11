@@ -1,28 +1,30 @@
-from datetime import datetime, timezone
-from pathlib import Path
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
-import asyncio
-import json
 
 import pytest
 
-from harness.hermes_notices import NativeNotices
-from harness.hermes_bridge import HermesBridge
-from harness.durable_hermes import DurableHermes
 from control.skills import UnifiedSkills
+from harness.durable_hermes import DurableHermes
+from harness.hermes_bridge import HermesBridge
+from harness.hermes_notices import NativeNotices
+
 try:
-    from tests.test_orchestration.test_durable_hermes import Bridge, Supervisor, GoalWorker
+    from tests.test_orchestration.test_durable_hermes import (
+        Bridge,
+        GoalWorker,
+        Supervisor,
+    )
 except ImportError:
-    from test_durable_hermes import Bridge, Supervisor, GoalWorker
+    from test_durable_hermes import Bridge, GoalWorker, Supervisor
 
 
 @pytest.mark.asyncio
 async def test_scheduled_result_outbox_survives_restart_and_acknowledges_once(tmp_path):
-    future=datetime.now(timezone.utc).isoformat()
+    future=datetime.now(UTC).isoformat()
     bridge=SimpleNamespace(scheduled_results=AsyncMock(return_value={'events':[]}))
     notices=NativeNotices(tmp_path,bridge)
-    future=datetime.now(timezone.utc).isoformat()
+    future=datetime.now(UTC).isoformat()
     bridge.scheduled_results.return_value={'events':[{'id':'execution','name':'Daily project brief','state':'completed','finished_at':future}]}
     events=await notices.events()
     assert len(events)==1 and 'Daily project brief' in events[0]['text']

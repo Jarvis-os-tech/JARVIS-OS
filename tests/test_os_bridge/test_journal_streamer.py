@@ -1,15 +1,12 @@
 """Unit tests for JournalStreamer pattern matching and deduplication."""
-import pytest
-import time
+from control.bridge.constants import EVENT_JOURNAL_OOM_KILL
 from control.bridge.journal_streamer import (
-    JournalStreamer,
-    PATTERN_OOM,
-    PATTERN_SEGFAULT,
     PATTERN_COREDUMP,
     PATTERN_DISK_ERROR,
-    PATTERN_SERVICE_FAIL,
+    PATTERN_OOM,
+    PATTERN_SEGFAULT,
+    JournalStreamer,
 )
-from control.bridge.constants import EVENT_JOURNAL_OOM_KILL
 
 
 def test_journal_streamer_patterns():

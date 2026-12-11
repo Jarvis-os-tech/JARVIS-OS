@@ -8,20 +8,19 @@ runtime dependency on an MCP SDK.
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import sys
 import threading
 import time
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
 from typing import Any, TextIO
 
 from .knowledge import KnowledgeStore
 from .service_facade import MemoryServiceError, UniversalMemoryService
 from .store import _cross_process_lock
-
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
 READ_TOOLS = frozenset({"memory_search", "memory_read", "memory_history", "memory_status"})
@@ -200,7 +199,7 @@ class UniversalMemoryMCP:
                     result = self.service.forget(record_id)
                 if isinstance(result, dict) and result.get("sensitivity") == "secret-forbidden":
                     raise MCPMemoryError("record is not available to shared clients")
-            except Exception as e:
+            except Exception:
                 self.audit.append(client_id=self.policy.client_id, operation=operation,
                                   request_id=request_id, scope=scope, record_id=record_id,
                                   outcome="rejected")
@@ -277,7 +276,7 @@ class UniversalMemoryMCP:
             return self._error(request_id, -32601, "method not found")
         except (MCPMemoryError, MemoryServiceError, ValueError, TypeError, KeyError) as error:
             return self._error(request_id, -32602, str(error)[:500])
-        except Exception as e:
+        except Exception:  # noqa: BLE001 - keep internal memory-service details out of RPC errors.
             return self._error(request_id, -32603, "internal memory service error")
 
     def serve(self, input_stream: TextIO, output_stream: TextIO):

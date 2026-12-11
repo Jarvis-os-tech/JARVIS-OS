@@ -2,8 +2,7 @@
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from skills import DesktopSkills, SkillError
-from skills import system_control
+from skills import DesktopSkills, SkillError, system_control
 
 
 class AdjustmentRoutingTests(unittest.IsolatedAsyncioTestCase):
@@ -32,6 +31,5 @@ class AdjustmentRoutingTests(unittest.IsolatedAsyncioTestCase):
         for name, call in [('set_volume', lambda: skills._adapter_adjust_volume('raise')),
                            ('set_brightness', lambda: skills._adapter_adjust_brightness('lower'))]:
             with self.subTest(name=name), patch.object(system_control, name, new_callable=AsyncMock,
-                    return_value={'status': 'error', 'message': 'synthetic failure'}):
-                with self.assertRaisesRegex(SkillError, 'synthetic failure'):
-                    await call()
+                    return_value={'status': 'error', 'message': 'synthetic failure'}), self.assertRaisesRegex(SkillError, 'synthetic failure'):
+                await call()

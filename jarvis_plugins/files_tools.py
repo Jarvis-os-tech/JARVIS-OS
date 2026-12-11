@@ -2,9 +2,8 @@
 File management tools - fd, ripgrep, plocate, trash, xdg-dirs.
 """
 
-from pathlib import Path
-from jarvis_framework.base import tool
 from jarvis_framework.apis import files
+from jarvis_framework.base import tool
 
 
 @tool(

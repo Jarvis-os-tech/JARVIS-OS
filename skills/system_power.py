@@ -5,14 +5,14 @@ spoken and programmatic confirmation gates to prevent accidental invocations.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
 
 log = logging.getLogger("system_power")
 
@@ -79,7 +79,7 @@ class SystemPowerManager:
                 expires_seconds=int(CONFIRMATION_TIMEOUT_SECONDS),
             )
             backend.shell_call("present", widget)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 -- voice confirmation remains authoritative
             log.debug("Power confirmation widget display suppressed: %s", exc)
 
     def _dismiss_confirmation_widget(self) -> None:
@@ -87,8 +87,8 @@ class SystemPowerManager:
         try:
             from widgets import backend
             backend.shell_call("manage", {"id": "jarvis-power-confirm", "action": "dismiss"})
-        except Exception as e:
-            pass
+        except Exception as exc:  # noqa: BLE001 -- dismissal is best-effort cleanup
+            log.debug("Confirmation widget dismissal failed: %s", type(exc).__name__)
 
     def _get_action_command(self, action: str) -> list[str]:
         norm = action.lower().strip().replace("-", "_")

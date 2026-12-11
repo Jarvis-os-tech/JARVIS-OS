@@ -5,11 +5,11 @@ import types
 
 import pytest
 
-from youtube_brain.client import MAX_NOTE_CHARS, YtBrainClient
 from control.config import Config
 from control.skills import ControlSkills, UnifiedSkills
 from skills.skills import DesktopSkills
 from voice.daemon import build_instruction
+from youtube_brain.client import MAX_NOTE_CHARS, YtBrainClient
 
 
 @pytest.fixture
@@ -164,8 +164,9 @@ async def test_bus_connection_setup_is_bounded(monkeypatch, tmp_path):
 
 @pytest.mark.asyncio
 async def test_search_caps_limit_before_bus_request(monkeypatch, yt_client):
-    from youtube_brain.client import MAX_SEARCH_RESULTS
     from unittest.mock import AsyncMock
+
+    from youtube_brain.client import MAX_SEARCH_RESULTS
     request = AsyncMock(return_value={'results': []})
     monkeypatch.setattr(yt_client, '_bus_request', request)
     await yt_client.search('AI', limit=10000)

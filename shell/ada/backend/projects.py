@@ -4,13 +4,12 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import mimetypes
 import os
-from pathlib import Path, PurePosixPath
 import re
 import shutil
 import threading
 from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
 from .config import ROOT
@@ -189,7 +188,7 @@ class ProjectStore:
                 result['notice'] = 'Text from up to 50 pages; scanned pages need a text-based PDF.'
             except WorkspaceError:
                 raise
-            except Exception as e:
+            except Exception:  # noqa: BLE001 - Untrusted PDF/image decoders raise format-specific exceptions; uploads must return one safe validation error.
                 raise WorkspaceError('Could not extract text from this PDF. You can still download it.') from None
         elif target.suffix.lower() in IMAGE_EXTENSIONS:
             return {**result, 'image': True, 'notice': 'Image preview is on the board. Use inspect_image to see its contents.'}
@@ -247,7 +246,7 @@ class ProjectStore:
                         if im.width * im.height > 25_000_000 or im.format not in {'PNG', 'JPEG', 'WEBP'}:
                             raise ValueError()
                         im.verify()
-                except Exception:
+                except Exception:  # noqa: BLE001 - Untrusted PDF/image decoders raise format-specific exceptions; uploads must return one safe validation error.
                     raise WorkspaceError('Choose a valid PNG, JPEG or WebP image under 25 megapixels.') from None
             result = self.put(project_id, path, data)
             if suffix in IMAGE_EXTENSIONS:

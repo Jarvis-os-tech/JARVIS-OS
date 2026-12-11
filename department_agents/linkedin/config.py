@@ -2,10 +2,12 @@
 Manages NVIDIA NIM API credentials, model routing, and storage paths.
 """
 
-from dataclasses import dataclass, field
+import logging
 import os
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 
 def _load_env_file(env_path: Path) -> dict[str, str]:
@@ -20,8 +22,8 @@ def _load_env_file(env_path: Path) -> dict[str, str]:
                     if "=" in line:
                         k, v = line.split("=", 1)
                         env_vars[k.strip()] = v.strip().strip("\"'")
-        except Exception as e:
-            pass
+        except (OSError, UnicodeError) as error:
+            logger.debug("Could not read LinkedIn environment file %s: %s", env_path, error)
     return env_vars
 
 
@@ -34,7 +36,7 @@ class LinkedInConfig:
     review_queue_dir: Path = field(init=False)
 
     # API Configuration
-    api_key: Optional[str] = None
+    api_key: str | None = None
     base_url: str = "https://integrate.api.nvidia.com/v1"
     timeout_seconds: int = 45
     max_retries: int = 3
@@ -55,8 +57,8 @@ class LinkedInConfig:
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.review_queue_dir.mkdir(parents=True, exist_ok=True)
 
-        def _clean_key(k: Optional[str]) -> Optional[str]:
-            if not k or k.startswith("PASTE_YOUR_") or k.startswith("<") or k.startswith("YOUR_"):
+        def _clean_key(k: str | None) -> str | None:
+            if not k or k.startswith(("PASTE_YOUR_", "<", "YOUR_")):
                 return None
             return k.strip()
 

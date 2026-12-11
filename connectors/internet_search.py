@@ -4,14 +4,17 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
-from html import unescape
 import ipaddress
 import json
 import os
-import time
 import re
+import time
+from html import unescape
+from typing import TypeGuard
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
+
 import httpx
+
 from connectors import credentials
 
 # All support Google Search grounding. Gemini 2.5 uses a separate grounding
@@ -66,16 +69,21 @@ async def gemini_search(query: str, keys: list[str], cooldowns: dict, deadline: 
                 raise SearchProviderError('internet search timed out')
             try:
                 async with genai.Client(api_key=key).aio as client:
-                    result = await asyncio.wait_for(client.models.generate_content(
-                        model=model, contents=query,
-                        config={'tools': [{'google_search': {}}], 'temperature': 0,
-                                'automatic_function_calling': {'disable': True}}),
-                        timeout=min(8, remaining))
+                    result, = await asyncio.wait_for(asyncio.gather(
+                        client.models.generate_content(
+                            model=model, contents=query,
+                            config={'tools': [{'google_search': {}}], 'temperature': 0,
+                                    'automatic_function_calling': {'disable': True}}),
+                        return_exceptions=True,
+                    ), timeout=min(8, remaining))
             except TimeoutError:
                 cooldowns[key] = time.monotonic() + 60
                 failure = 'internet search timed out'
                 break
-            except Exception as error:
+            if isinstance(result, BaseException):
+                if not isinstance(result, Exception):
+                    raise result
+                error = result
                 code = str(getattr(error, 'code', getattr(error, 'status_code', '')))
                 if code == '429':
                     cooldowns[(key, family)] = time.monotonic() + 300
@@ -122,20 +130,21 @@ def brave_available() -> bool:
 
 async def _get_json(url: str, *, headers: dict[str, str]) -> dict:
     try:
-        async with httpx.AsyncClient(timeout=9, follow_redirects=False) as client:
-            async with client.stream('GET', url, headers=headers) as response:
-                status = response.status_code
-                if status == 429:
-                    raise SearchProviderError('search provider quota is exhausted')
-                if status in (401, 403):
-                    raise SearchProviderError('search provider credentials were rejected', retryable=False)
-                if status >= 400:
-                    raise SearchProviderError('search provider is unavailable')
-                payload = bytearray()
-                async for chunk in response.aiter_bytes():
-                    payload.extend(chunk)
-                    if len(payload) > 1_000_000:
-                        raise SearchProviderError('search provider returned too much data')
+        async with httpx.AsyncClient(timeout=9, follow_redirects=False) as client, client.stream(
+            'GET', url, headers=headers
+        ) as response:
+            status = response.status_code
+            if status == 429:
+                raise SearchProviderError('search provider quota is exhausted')
+            if status in (401, 403):
+                raise SearchProviderError('search provider credentials were rejected', retryable=False)
+            if status >= 400:
+                raise SearchProviderError('search provider is unavailable')
+            payload = bytearray()
+            async for chunk in response.aiter_bytes():
+                payload.extend(chunk)
+                if len(payload) > 1_000_000:
+                    raise SearchProviderError('search provider returned too much data')
     except httpx.TimeoutException:
         raise SearchProviderError('search provider timed out or is unreachable') from None
     except httpx.RequestError:
@@ -153,7 +162,7 @@ def _clean(value: str, limit: int) -> str:
     return re.sub(r'\s+', ' ', unescape(re.sub(r'<[^>]+>', ' ', value))).strip()[:limit]
 
 
-def _public_url(value: object) -> bool:
+def _public_url(value: object) -> TypeGuard[str]:
     if not isinstance(value, str) or len(value) > 2048:
         return False
     try:
@@ -238,7 +247,7 @@ async def bing_search(query: str) -> dict:
         t = _clean(link[2], 200)
         snippet = re.search(r'<p\b[^>]*>(.*?)</p>', block, re.DOTALL)
         s = _clean(snippet[1], 500) if snippet else ''
-        if u.startswith('/ck/a?') or u.startswith('https://www.bing.com/ck/a?'):
+        if u.startswith(('/ck/a?', 'https://www.bing.com/ck/a?')):
             target = parse_qs(urlsplit(u).query).get('u', [''])[0]
             if target.startswith('a1'):
                 try:

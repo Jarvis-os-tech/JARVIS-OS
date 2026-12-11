@@ -3,7 +3,6 @@ import asyncio
 import base64
 import json
 from types import SimpleNamespace as NS
-from unittest.mock import AsyncMock
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 

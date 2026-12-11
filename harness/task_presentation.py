@@ -3,15 +3,16 @@ from __future__ import annotations
 
 import asyncio
 import copy
-import os
-from pathlib import Path
-import re
-import subprocess
 import fcntl
+import os
+import re
+import sqlite3
+import subprocess
+from pathlib import Path
+
+from jsonschema import ValidationError
 
 from harness.task_events import CONTRACT, TERMINAL, TaskEventStore
-from jsonschema import ValidationError
-import sqlite3
 
 
 def _text(value, fallback='', limit=800):

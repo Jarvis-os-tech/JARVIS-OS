@@ -1,7 +1,7 @@
 import asyncio
 import base64
-import unittest
 import threading
+import unittest
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
@@ -288,9 +288,8 @@ class GithubConnectorTests(unittest.IsolatedAsyncioTestCase):
             def kill(self): self.killed = True
 
         process = FakeProcess()
-        with patch.object(github.subprocess, 'Popen', return_value=process), patch.object(github, 'TIMEOUT', 0.01):
-            with self.assertRaisesRegex(RuntimeError, 'timed out'):
-                await github._gh_request('/user')
+        with patch.object(github.subprocess, 'Popen', return_value=process), patch.object(github, 'TIMEOUT', 0.01), self.assertRaisesRegex(RuntimeError, 'timed out'):
+            await github._gh_request('/user')
         self.assertTrue(process.terminated)
         self.assertEqual(process.calls, 1)
 

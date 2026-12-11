@@ -2,13 +2,13 @@
 import argparse
 import asyncio
 import collections
+import ipaddress
 import json
+import os
+import re
 import secrets
 import ssl
 import time
-import os
-import re
-import ipaddress
 from pathlib import Path
 
 from voice.config import SOCKET_PATH
@@ -60,7 +60,7 @@ class DeviceBridge:
             if len(header) > 16384:
                 raise ValueError('Header too large')
             lines = header.decode('ascii').split('\r\n')
-            method, path, version = lines[0].split(' ')
+            method, path, _ = lines[0].split(' ')
             headers = {}
             for line in lines[1:]:
                 if not line:
@@ -128,13 +128,13 @@ class DeviceBridge:
                     status, result = 200, await self.forward({**payload, 'command': command})
                 else:
                     status, result = 404, {'error': 'Unknown device endpoint'}
-        except (ConnectionError, FileNotFoundError, asyncio.TimeoutError) as e:
+        except (TimeoutError, ConnectionError, FileNotFoundError) as e:
             print(f"DeviceBridge connection error: {type(e).__name__}: {e}", flush=True)
             status, result = 503, {'error': 'PC executor unavailable or execution result unknown. Do not replay with a new request ID.'}
         except (ValueError, UnicodeError, asyncio.IncompleteReadError, asyncio.LimitOverrunError) as e:
             print(f"DeviceBridge handle error: {type(e).__name__}: {e}", flush=True)
             status, result = 400, {'error': f'Invalid request: {e}'}
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - preserve unknown-result/no-replay contract
             print(f"DeviceBridge unexpected error: {type(e).__name__}: {e}", flush=True)
             status, result = 500, {'error': 'Device bridge could not return a result'}
         try:

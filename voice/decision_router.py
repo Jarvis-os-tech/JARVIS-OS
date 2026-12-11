@@ -8,17 +8,18 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from dataclasses import dataclass, field
 import io
 import logging
 import os
-import re
 import time
-from typing import Any, Dict, Optional, Union
 import wave
+from dataclasses import dataclass, field
+from typing import Any
 
 from control.execution_policy import (
     CONFIRMATION_DECISION_CRITERIA,
+)
+from control.execution_policy import (
     requires_confirmation as policy_requires_confirmation,
 )
 from harness.model_routes import SUBSYSTEM_ROUTES
@@ -51,8 +52,8 @@ class DecisionResult:
     ack_clip: str = 'ack_short_sure'
     route: str = 'gemini_live'
     requires_confirmation: bool = False
-    confidence: Dict[str, float] = field(default_factory=dict)
-    raw_answers: Dict[str, Any] = field(default_factory=dict)
+    confidence: dict[str, float] = field(default_factory=dict)
+    raw_answers: dict[str, Any] = field(default_factory=dict)
     elapsed_ms: int = 0
 
 
@@ -62,7 +63,7 @@ class DecisionRouter:
     def __init__(
         self,
         config: Any = None,
-        api_key: Optional[str] = None,
+        api_key: str | None = None,
         client: Any = None,
         model: str = 'gemini-decision-1',
         timeout_seconds: float = 2.5,
@@ -73,7 +74,7 @@ class DecisionRouter:
         self._provided_client = client is not None
         self.model = getattr(config, 'model', model)
         self.timeout_seconds = getattr(config, 'timeout_seconds', timeout_seconds)
-        self.last_decision_ms: Optional[int] = None
+        self.last_decision_ms: int | None = None
         self.decisions_count: int = 0
 
     async def close(self) -> None:
@@ -81,8 +82,8 @@ class DecisionRouter:
         if self._client is not None and not self._provided_client and hasattr(self._client, 'aio'):
             try:
                 await self._client.aio.aclose()
-            except Exception as e:
-                pass
+            except Exception as error:  # noqa: BLE001  # A provider-client close failure must not mask session cleanup.
+                log.debug('Gemini client close failed: %s', type(error).__name__)
             self._client = None
 
     def _get_client(self) -> Any:
@@ -99,7 +100,7 @@ class DecisionRouter:
         self._client = genai.Client(api_key=key, http_options={'api_version': 'v1beta'})
         return self._client
 
-    def _build_questions(self) -> Dict[str, Dict[str, Any]]:
+    def _build_questions(self) -> dict[str, dict[str, Any]]:
         return {
             'is_for_jarvis': {
                 'type': 'noul',
@@ -139,13 +140,14 @@ class DecisionRouter:
 
     async def evaluate(
         self,
-        input_data: Union[str, bytes],
-        text: Optional[str] = None,
+        input_data: str | bytes,
+        text: str | None = None,
     ) -> DecisionResult:
         """Evaluate input audio buffer or transcript in a single pass."""
         started = time.monotonic()
         transcript = text or (input_data if isinstance(input_data, str) else '')
 
+        input_param: str | dict[str, str]
         # Construct decision input payload
         if isinstance(input_data, (bytes, bytearray)) and len(input_data) > 0:
             if not transcript or not transcript.strip():
@@ -254,7 +256,7 @@ class DecisionRouter:
             )
             return result
 
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # Provider call failures deliberately use the local heuristic fallback.
             elapsed_ms = round((time.monotonic() - started) * 1000)
             log.warning('Gemini Decision 1 call failed (%s); using local heuristic fallback: %s', type(error).__name__, error)
             return self._fallback_decision(transcript, elapsed_ms)

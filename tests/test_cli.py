@@ -1,14 +1,15 @@
-import os
 import json
-from pathlib import Path
 import subprocess
 import sys
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
+
 import pytest
+
 
 def test_cli_help():
     result = subprocess.run(
         [sys.executable, '-m', 'voice', '--help'],
+        check=False,
         capture_output=True, text=True, timeout=10)
     assert result.returncode == 0
     assert 'jarvis' in result.stdout.lower() or 'voice' in result.stdout.lower()
@@ -17,6 +18,7 @@ def test_cli_check_no_network():
     """--check validates dependencies without opening audio or network."""
     result = subprocess.run(
         [sys.executable, '-m', 'voice', '--check'],
+        check=False,
         capture_output=True, text=True, timeout=10)
     # audio commands pw-record etc. are present on linux or might fail
     assert result.returncode in (0, 1)
@@ -53,7 +55,7 @@ def test_cli_status_json_socket(tmp_path, monkeypatch, capsys):
             elif data == b'listen toggle\n':
                 conn.sendall(b'{"muted": true}\n')
             conn.close()
-        except socket.timeout:
+        except TimeoutError:
             pass
         finally:
             server.close()
@@ -118,7 +120,7 @@ def test_cli_standby_command(tmp_path, monkeypatch):
             if data == b'standby\n':
                 conn.sendall(b'{"standby": true, "status": "standby_requested"}\n')
             conn.close()
-        except socket.timeout:
+        except TimeoutError:
             pass
         finally:
             server.close()
@@ -152,7 +154,7 @@ def test_cli_send_command(tmp_path, monkeypatch):
             received.append(data)
             conn.sendall(b'{"status": "sent", "text": "hello jarvis"}\n')
             conn.close()
-        except socket.timeout:
+        except TimeoutError:
             pass
         finally:
             server.close()
@@ -187,7 +189,7 @@ def test_cli_wake_command(tmp_path, monkeypatch):
             received.append(data)
             conn.sendall(b'{"standby": false, "status": "awake"}\n')
             conn.close()
-        except socket.timeout:
+        except TimeoutError:
             pass
         finally:
             server.close()

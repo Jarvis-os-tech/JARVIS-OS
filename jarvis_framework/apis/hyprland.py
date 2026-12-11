@@ -3,14 +3,14 @@ Hyprland IPC bindings - direct socket communication for window management.
 """
 
 from __future__ import annotations
+
 import asyncio
 import json
 import os
 import shlex
-import socket
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 HYPR_SOCKET_ENV = "HYPRLAND_INSTANCE_SIGNATURE"
 SOCKET_DIR = Path("/run/user") / str(os.getuid()) / "hypr" if os.getuid() else Path("/tmp/hypr")
@@ -32,7 +32,7 @@ class HyprMonitor:
     transform: int = 0
 
     @classmethod
-    def from_hyprctl(cls, data: dict) -> "HyprMonitor":
+    def from_hyprctl(cls, data: dict) -> HyprMonitor:
         """Create HyprMonitor from hyprctl JSON (camelCase or snake_case keys)."""
         mapping = {
             "id": "id",
@@ -76,7 +76,7 @@ class HyprWorkspace:
     tiledlayout: str = ""
 
     @classmethod
-    def from_hyprctl(cls, data: dict) -> "HyprWorkspace":
+    def from_hyprctl(cls, data: dict) -> HyprWorkspace:
         """Create HyprWorkspace from hyprctl JSON (camelCase keys)."""
         mapping = {
             "address": "address",
@@ -135,7 +135,7 @@ class HyprWindow:
     stable_id: str = ""
 
     @classmethod
-    def from_hyprctl(cls, data: dict) -> "HyprWindow":
+    def from_hyprctl(cls, data: dict) -> HyprWindow:
         """Create HyprWindow from hyprctl JSON (camelCase keys)."""
         mapping = {
             "address": "address",
@@ -222,7 +222,7 @@ class HyprlandClient:
         # Use hyprctl as subprocess for reliable JSON output
         # Hyprland socket protocol is unreliable; hyprctl -j is stable
         # Remove 'j/' prefix if present, use -j flag for query commands
-        raw_cmd = command[2:] if command.startswith("j/") else command
+        raw_cmd = command.removeprefix("j/")
         parts = shlex.split(raw_cmd)
         args = ["hyprctl"]
         if not parts or parts[0] not in ("dispatch", "keyword", "reload"):
@@ -341,23 +341,26 @@ class HyprlandClient:
         return await self.dispatch("killactive")
 
     # --- Event listening ---
-    async def listen_events(self, callback: callable) -> None:
+    async def listen_events(self, callback: Callable[[str, str], Awaitable[None]]) -> None:
         """Listen for Hyprland events. Callback receives (event_type, data)."""
-        if not self._event_reader:
+        reader = self._event_reader
+        if reader is None:
             await self.connect_events()
+            reader = self._event_reader
+            if reader is None:
+                raise RuntimeError("Hyprland event connection did not provide a reader")
 
         while True:
-            line = await self._event_reader.readline()
+            line = await reader.readline()
             if not line:
                 break
-            line = line.decode().strip()
-            if not line:
+            decoded = line.decode().strip()
+            if not decoded:
                 continue
-            parts = line.split(">>", 1)
+            parts = decoded.split(">>", 1)
             if len(parts) == 2:
                 event_type, data = parts
                 await callback(event_type, data)
-
     # --- Config/keywords ---
     async def reload_config(self) -> str:
         return await self._send_command("reload")

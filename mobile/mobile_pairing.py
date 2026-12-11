@@ -1,10 +1,10 @@
 """Open a private phone-pairing QR using the PC's existing credential loader."""
-from pathlib import Path
 import json
 import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 SCHEMA = {
     'name': 'phone_pair',
@@ -22,7 +22,7 @@ def open_pairing_qr():
     destination = path_for(session).with_suffix('.png')
     result = subprocess.run([sys.executable, str(root / 'scripts/jarvis_pair.py'),
         '--output', str(destination), '--no-ascii', '--transient', '--pairing-session', session], cwd=root,
-        capture_output=True, text=True, timeout=30)
+        capture_output=True, text=True, timeout=30, check=False)
     if result.returncode or not destination.exists():
         path_for(session).unlink(missing_ok=True)
         raise RuntimeError('Unable to create the phone pairing QR. Check desktop Gemini configuration and QR image support.')
@@ -38,7 +38,7 @@ def open_pairing_qr():
                 'ep': creds['endpoint'], 'exec': 'http://127.0.0.1:8766', 'key': ''
             }
             content = json.dumps(payload, separators=(',', ':'))
-        except Exception as e:
+        except Exception:  # noqa: BLE001 - Pairing credentials and shell status are optional; failures must retain session fallback and cleanup.
             content = session
     else:
         content = session
@@ -56,11 +56,11 @@ def open_pairing_qr():
             try:
                 if status(session) != 'pending':
                     break
-            except Exception as e:
+            except Exception:  # noqa: BLE001 - Pairing credentials and shell status are optional; failures must retain session fallback and cleanup.
                 break
         try:
             backend.shell_call("manage", {"id": "jarvis-pairing-qr", "action": "dismiss"})
-        except Exception as e:
+        except Exception:  # noqa: BLE001, S110 - hiding a transient widget is best-effort; pairing already succeeded.
             pass
 
     thread = threading.Thread(target=_auto_dismiss, daemon=True)

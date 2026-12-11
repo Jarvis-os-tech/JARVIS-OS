@@ -1,18 +1,24 @@
 """Visible, isolated terminal sessions for delegated agents."""
 import asyncio
+import json
 import os
 import re
 import shlex
 import shutil
 import stat
-import json
-from pathlib import Path
 import tempfile
+from pathlib import Path
 
-from kernel.secret_env import sanitized_subprocess_env
 from harness.executables import installed_path
-from .agent_orchestrator import AgentOrchestrator, OrchestrationError, now, validate_model, command_for
+from kernel.secret_env import sanitized_subprocess_env
 
+from .agent_orchestrator import (
+    AgentOrchestrator,
+    OrchestrationError,
+    command_for,
+    now,
+    validate_model,
+)
 
 CLAUDE_MODELS = {
     'coding': 'auto/best-coding',
@@ -393,7 +399,7 @@ class DesktopAgentOrchestrator(AgentOrchestrator):
                 team['state'] = 'cancelled'
             team.update(current_assignment=None, updated_at=now())
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - preserve reservation cleanup on unexpected session errors.
             if session_setup_started:
                 team['state'] = 'cleaning_up'
                 if await self._cleanup_tmux('session', session):
@@ -519,7 +525,7 @@ class DesktopAgentOrchestrator(AgentOrchestrator):
                 job['state'] = 'cancelled'
                 await self._tmux('kill-session', '-t', session)
                 job['terminal_state'] = 'closed'
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - terminate failed visible sessions conservatively.
             job['state'] = 'failed'
             self._append(job, f'\nVisible launch failed: {error}\n')
             try:
@@ -596,7 +602,7 @@ class DesktopAgentOrchestrator(AgentOrchestrator):
                 await self._cleanup_tmux('pane', pane)
             job['state'] = 'cancelled'
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - retain pane reservation until cleanup is confirmed.
             self._append(job, f'\nPane execution failed: {error}\n')
             if pane_alive:
                 cleaned = await self._cleanup_tmux('pane', pane)

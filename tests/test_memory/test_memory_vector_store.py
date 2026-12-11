@@ -114,7 +114,7 @@ class VectorStoreTests(unittest.TestCase):
             try:
                 barrier.wait()
                 store.sync(f"ns-{index}", [{"id": str(index), "text": "east", "metadata": {"n": index}}], FakeProvider())
-            except Exception as exc:  # pragma: no cover - asserted below
+            except Exception as exc:  # noqa: BLE001 - collect worker failures for the assertion below
                 errors.append(exc)
 
         threads = [threading.Thread(target=sync, args=(index,)) for index in range(5)]

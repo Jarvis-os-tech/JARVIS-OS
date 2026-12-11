@@ -9,7 +9,6 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import selectors
 import shutil
 import signal
@@ -20,18 +19,17 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from pathlib import Path
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 if __package__ in (None, ""):
-    from control import config as cfg
-    from control.tasks import ACTIVE, TaskStore, confined, read_text
+    from control.tasks import ACTIVE, TaskStore, read_text
     from control.trace import Trace
     from control.workspace_files import open_file, write_text
 else:
-    from . import config as cfg
-    from .tasks import ACTIVE, TaskStore, confined, read_text
+    from .tasks import ACTIVE, TaskStore, read_text
     from .trace import Trace
     from .workspace_files import open_file, write_text
 
@@ -353,7 +351,7 @@ class Worker:
         call_id = call["call_id"]
         args = json.loads(call["arguments"])
         if not isinstance(args, dict):
-            raise ValueError("tool arguments must be an object")
+            raise TypeError("tool arguments must be an object")
         fingerprint = hashlib.sha256(json.dumps([call["name"], args], sort_keys=True).encode()).hexdigest()
         with self.store.transaction() as db:
             old = db.execute("SELECT data FROM calls WHERE task_id=? AND call_id=?", (self.task_id, call_id)).fetchone()
@@ -487,14 +485,14 @@ class Worker:
                 self.codex()
         except Cancelled:
             self.store.finish(self.task_id, "cancelled", "Task cancelled; owned commands stopped")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - record unexpected worker failures as blocked
             self.store.finish(self.task_id, "blocked", str(exc))
 
 
 def main():
     os.umask(0o077)
     store, identity = TaskStore(sys.argv[1]), sys.argv[2]
-    task = store.get(identity)
+    store.get(identity)
     with (store.root / identity / "worker.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

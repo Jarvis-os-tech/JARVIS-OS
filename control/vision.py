@@ -10,15 +10,15 @@ import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import re
 import socket
 import stat
 import subprocess
 import sys
 import time
-from urllib.parse import urlsplit
 import uuid
+from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import config as cfg
 

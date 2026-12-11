@@ -10,28 +10,29 @@ __version__ = "0.1.0"
 from typing import Any
 
 from .config import Config
-from .tools import (
-    Executor,
-    Policy,
-    Denied,
-    NeedsConfirmation,
-    Result,
-    TOOL_SCHEMAS,
-    tools_for,
-)
+from .discovery import TOPICS, lookup
 from .framework_bridge import (
-    FrameworkBridge,
     FRAMEWORK_TOOLS_SCHEMA,
+    FrameworkBridge,
     _framework_execute,
     _framework_list,
     _framework_schema,
 )
 from .keys import normalise_key, normalise_mods
-from .discovery import TOPICS, lookup
+from .tools import (
+    TOOL_SCHEMAS,
+    Denied,
+    Executor,
+    NeedsConfirmation,
+    Policy,
+    Result,
+    tools_for,
+)
+
 omarchy_help = lookup
-from .page_text import SelectionError, read_selection, paste_text
-from .security import child_env, redact_text
 from .grounding import background_google_grounding, format_grounding_result
+from .page_text import SelectionError, paste_text, read_selection
+from .security import child_env, redact_text
 
 GATE_TOOLS = [
     {
@@ -99,31 +100,31 @@ def to_gemini_tools(schemas: list[dict] | None = None) -> list[dict]:
 
 
 __all__ = [
-    "Config",
-    "Executor",
-    "Policy",
-    "Denied",
-    "NeedsConfirmation",
-    "Result",
-    "TOOL_SCHEMAS",
-    "tools_for",
-    "to_gemini_tools",
-    "clean_schema",
-    "GATE_TOOLS",
-    "normalise_key",
-    "normalise_mods",
-    "TOPICS",
-    "omarchy_help",
-    "SelectionError",
-    "read_selection",
-    "paste_text",
-    "child_env",
-    "redact_text",
-    "background_google_grounding",
-    "format_grounding_result",
-    "FrameworkBridge",
     "FRAMEWORK_TOOLS_SCHEMA",
+    "GATE_TOOLS",
+    "TOOL_SCHEMAS",
+    "TOPICS",
+    "Config",
+    "Denied",
+    "Executor",
+    "FrameworkBridge",
+    "NeedsConfirmation",
+    "Policy",
+    "Result",
+    "SelectionError",
     "_framework_execute",
     "_framework_list",
     "_framework_schema",
+    "background_google_grounding",
+    "child_env",
+    "clean_schema",
+    "format_grounding_result",
+    "normalise_key",
+    "normalise_mods",
+    "omarchy_help",
+    "paste_text",
+    "read_selection",
+    "redact_text",
+    "to_gemini_tools",
+    "tools_for",
 ]

@@ -3,7 +3,8 @@ Creates tailored, natural variations of flagship company posts for team members 
 """
 
 from typing import Any
-from .base_agent import BaseLinkedInAgent, AgentResult
+
+from .base_agent import AgentResult, BaseLinkedInAgent
 
 
 class EmployeeAdvocacyAgent(BaseLinkedInAgent):
@@ -53,7 +54,7 @@ For each role:
                 artifacts=[],
                 metadata={"roles": roles},
             )
-        except Exception as e:
+        except (OSError, RuntimeError, ValueError) as e:
             return AgentResult(
                 success=False,
                 agent_id=self.agent_id,

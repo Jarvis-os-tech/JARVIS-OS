@@ -409,7 +409,7 @@ async def test_capture_holds_microphone_when_model_active_half_duplex():
 
 
 def test_spoken_interruption_clears_frames_and_resets_on_echo():
-    from voice.speech import SpokenInterruption, PlaybackReference
+    from voice.speech import PlaybackReference, SpokenInterruption
     ref = PlaybackReference()
     ref.correlation = lambda mic, now: 0.25
     detector = lambda _: 0.95
@@ -429,7 +429,7 @@ def test_spoken_interruption_clears_frames_and_resets_on_echo():
 
 def test_spoken_interruption_admits_speech_when_reference_is_short():
     """Absence of full reference audio does not falsely block natural user interruption."""
-    from voice.speech import SpokenInterruption, PlaybackReference
+    from voice.speech import PlaybackReference, SpokenInterruption
     ref = PlaybackReference()
     ref.add(struct.pack('<960h', *([100] * 960)), now=time.monotonic())  # Short reference (40ms)
     detector = lambda _: 0.95

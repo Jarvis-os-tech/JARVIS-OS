@@ -6,8 +6,8 @@ out of order, and speaker buffering happens after the first PCM is received.
 """
 from __future__ import annotations
 
-from collections import deque
 import time
+from collections import deque
 
 
 class ResponseMetrics:

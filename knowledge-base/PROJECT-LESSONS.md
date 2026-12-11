@@ -858,3 +858,14 @@ Outcome (Milestone M5 / `F14` Phase 1 Tier 4):
 Lesson: Unit tests that monkeypatch `HOME` or `XDG_DATA_HOME` must also clear higher-precedence `JARVIS_INSTALL_HOME` so isolated test harnesses (`isolated_env`) do not override test expectations, and `re.sub(r'^/home/[^/]+', str(Path.home()), ...)` must skip paths already rooted at `Path.home()` to avoid doubling nested `/home/<user>/...` prefixes.
 
 Sources: `tests/test_cli_release_commands.py`, `tests/test_mode_switching.py`, `tests_e2e/conftest.py`, `tests_e2e/test_tier4_acceptance.py`, `tests_e2e/validators.py`, `tests_e2e/test_self_validation.py`, `filesystem/filesystem.py`, `tests/test_filesystem_audit_regressions.py`, and `docs/ISSUE_INVENTORY.md`.
+
+## 2026-12-11 — Scoped MyPy cleanup with behavior checks
+
+Outcome:
+- Resolved the remaining 148 MyPy errors in `control/`, `skills/`, `memory/`, `kernel/`, and `voice/`; `mypy control/ skills/ memory/ kernel/ voice/ --ignore-missing-imports --exclude=.venv` passes across 179 source files.
+- Kept DBus proxy ignores limited to dbus-fast's dynamic `call_*` methods, restored runtime imports exposed by tests, and normalized expected browser headings before comparison.
+- Focused suites passed (1064 passed, 1 skipped); behavior gate passed (224); memory quality checks passed.
+
+Lesson: Type-only cleanups still need runtime tests: missing imports can leave MyPy green while breaking object construction, and case normalization should be applied symmetrically to both compared values.
+
+Sources: `control/bridge/network_control.py`, `control/bridge/bluetooth_control.py`, `skills/skills.py`, `skills/browser_decision.py`, `control/`, `skills/`, `memory/`, `kernel/`, `voice/`, and the corresponding tests, `scripts/behavior_gate.py`, and `scripts/evaluate_memory.py`.

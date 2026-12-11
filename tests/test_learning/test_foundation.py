@@ -189,6 +189,7 @@ def test_cli_initialization_does_not_overwrite_active_candidate(tmp_path):
     candidate = registry.register({**seed_bundle(), 'instructions': 'A local test candidate.'})
     registry.activate(candidate.digest)
     result = subprocess.run([sys.executable, '-m', 'learning', '--state-dir', str(tmp_path), 'init'],
+                            check=False,
                             capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)['active'] == candidate.digest
@@ -214,6 +215,7 @@ async def test_enabled_startup_installs_pinned_bundle_without_real_devices(tmp_p
     import contextlib
     from types import SimpleNamespace
     from unittest.mock import MagicMock, patch
+
     from kernel import agent
     from kernel.config import Config
 
@@ -249,9 +251,8 @@ async def test_enabled_startup_installs_pinned_bundle_without_real_devices(tmp_p
     with patch.object(agent, 'EchoCancellation', return_value=echo), \
          patch.object(agent, 'NativeAudioEngine', return_value=engine), \
          patch('google.genai.Client', return_value=SimpleNamespace(aio=client_context())), \
-         patch.object(agent, 'supervise', side_effect=stop_workers):
-        with pytest.raises(asyncio.CancelledError):
-            await agent.run(args, 'fake', config=config)
+         patch.object(agent, 'supervise', side_effect=stop_workers), pytest.raises(asyncio.CancelledError):
+        await agent.run(args, 'fake', config=config)
     assert len(connected) == 1
     assert bundle.digest in connected[0]['config']['system_instruction']
     assert registry.active() == bundle

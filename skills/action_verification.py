@@ -3,7 +3,6 @@ from functools import wraps
 
 from skills import ground_truth
 
-
 VERIFIED_ADAPTERS = frozenset({
     'input.type', 'input.key', 'gui.click_desktop', 'gui.scroll_desktop',
     'gui.click_element', 'gui.type_at', 'gui.key_at', 'window.manage',

@@ -22,7 +22,6 @@ import time
 import zlib
 from contextlib import closing
 from pathlib import Path, PurePosixPath
-from typing import Dict, List
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKUP_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "jarvis/phase1-backups"
@@ -36,10 +35,10 @@ SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache
              "node_modules", ".venv", "venv", "build", "dist", "cache"}
 
 
-def run(cmd: List[str], **kwargs) -> subprocess.CompletedProcess:
+def run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
     options = {"check": True, "capture_output": True, "text": True}
     options.update(kwargs)
-    return subprocess.run(cmd, **options)
+    return subprocess.run(cmd, check=options.pop("check", True), **options)
 
 
 def file_hash(path: Path) -> str:
@@ -50,7 +49,7 @@ def file_hash(path: Path) -> str:
     return h.hexdigest()
 
 
-def _inventory(cmd: List[str], **kwargs) -> Dict:
+def _inventory(cmd: list[str], **kwargs) -> dict:
     try:
         result = run(cmd, check=False, **kwargs)
     except OSError as error:
@@ -59,7 +58,7 @@ def _inventory(cmd: List[str], **kwargs) -> Dict:
             "stdout": result.stdout.strip(), "stderr": result.stderr.strip()}
 
 
-def collect_config_state() -> Dict:
+def collect_config_state() -> dict:
     """Record availability as well as failures; never inventory credential values."""
     return {
         "timestamp": time.time(),
@@ -123,9 +122,10 @@ def _snapshot(source: Path, target: Path) -> None:
     with source.open("rb") as stream:
         sqlite = stream.read(16) == b"SQLite format 3\x00"
     if sqlite or source.suffix.lower() in {".db", ".sqlite", ".sqlite3"}:
-        with closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-            with closing(sqlite3.connect(target)) as backup:
-                db.backup(backup)
+        with closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)) as db, closing(
+            sqlite3.connect(target)
+        ) as backup:
+            db.backup(backup)
     else:
         shutil.copyfile(source, target)
     target.chmod(0o600)
@@ -328,7 +328,7 @@ def verify_restoration(backup_path: Path, test_dir: Path) -> bool:
         return False
 
 
-def list_backups() -> List[Path]:
+def list_backups() -> list[Path]:
     """List available backups sorted by time."""
     if not BACKUP_DIR.exists():
         return []

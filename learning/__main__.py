@@ -104,11 +104,16 @@ def main():
                                         feedback_ids=args.feedback_ids)
             except (OSError, ValueError):
                 raise
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 - Provider failures vary; the CLI reports only the error type to avoid leaking provider details.
                 parser.exit(2, 'Refinement failed: ' + type(error).__name__ +
                             '. Inspect the local refinement audit; provider details are omitted.\n')
         elif args.command in {'candidate-check', 'trial-activate', 'trial-rollback', 'trial-voice-tests'}:
-            from .trials import candidate_check, activate_trial, rollback_trial, trial_voice_tests
+            from .trials import (
+                activate_trial,
+                candidate_check,
+                rollback_trial,
+                trial_voice_tests,
+            )
             if args.command == 'candidate-check':
                 result = candidate_check(args.state_dir, args.run_id)
             elif args.command == 'trial-activate':

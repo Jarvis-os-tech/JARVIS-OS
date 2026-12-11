@@ -1,8 +1,9 @@
 # tests/test_ipc.py
 import asyncio
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
+
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -68,7 +69,7 @@ async def test_listen_toggle(socket_path):
 @pytest.mark.asyncio
 async def test_unknown_command(socket_path):
     from voice.ipc import ControlServer
-    server = ControlServer(socket_path=socket_path, status_provider=lambda: {})
+    server = ControlServer(socket_path=socket_path, status_provider=dict)
     await server.start()
     try:
         reader, writer = await asyncio.open_unix_connection(str(socket_path))
@@ -140,6 +141,7 @@ async def test_standby_ipc_command(socket_path):
 @pytest.mark.asyncio
 async def test_local_confirm_and_cancel_await_control_callbacks():
     from unittest.mock import AsyncMock, Mock
+
     from voice.ipc import ControlServer
     confirm, cancel, interrupt = AsyncMock(return_value='confirmed'), AsyncMock(return_value='cancelled'), Mock()
     server = ControlServer(confirm_cb=confirm, cancel_cb=cancel, interrupt_cb=interrupt)
@@ -153,6 +155,7 @@ async def test_local_confirm_and_cancel_await_control_callbacks():
 @pytest.mark.asyncio
 async def test_socket_confirmation_returns_after_async_callback(tmp_path):
     from unittest.mock import AsyncMock
+
     from voice.ipc import ControlServer
     callback = AsyncMock(return_value='synthetic confirmed')
     server = ControlServer(socket_path=tmp_path / 'confirmation.sock', confirm_cb=callback)
@@ -469,7 +472,9 @@ def test_cli_listen_dictation_and_toggle_script(tmp_path, monkeypatch):
     import os
     import socket as pysocket
     import subprocess
-    from voice import __main__ as cli, config as voice_config
+
+    from voice import __main__ as cli
+    from voice import config as voice_config
 
     sent_cmds = []
     sock_file = tmp_path / 'control.sock'

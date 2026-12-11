@@ -1,9 +1,9 @@
 """The speaker service works with each supported runtime interpreter layout."""
 import configparser
 import os
-from pathlib import Path
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 

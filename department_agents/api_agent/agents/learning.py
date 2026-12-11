@@ -1,10 +1,8 @@
 """Learning Agent — learns permitted website operations via API Anything."""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
-
-from .base import BaseAgent, AgentContext
-from ..tasks.contracts import Task, TaskResult, TaskStatus, PermissionScope
+from ..tasks.contracts import Task, TaskResult, TaskStatus
+from .base import BaseAgent
 
 
 class LearningAgent(BaseAgent):

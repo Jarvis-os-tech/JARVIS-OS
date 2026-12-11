@@ -2,15 +2,13 @@
 from __future__ import annotations
 
 import json
-import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 from tests_e2e.validators import (
-    KERNEL_UAPI_HEADER,
     run_build_jarvis_de_dry_run,
     validate_agents_claude_sync,
     validate_askpass_and_privileged,

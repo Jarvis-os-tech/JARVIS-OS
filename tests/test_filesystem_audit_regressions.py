@@ -1,7 +1,7 @@
 import os
-from pathlib import Path
 import socket
 import zipfile
+from pathlib import Path
 
 import pytest
 

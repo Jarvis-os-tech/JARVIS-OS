@@ -10,7 +10,7 @@ from google.genai import types
 from kernel.agent import LiveVoice
 from learning.bundles import BundleRegistry
 from learning.evidence import EpisodeCapture, EpisodeStore, sanitize
-from learning.experience import ExperienceLibrary, PROJECT
+from learning.experience import PROJECT, ExperienceLibrary
 from learning.service import LearningService
 from learning.trials import activate_trial, rollback_trial
 from learning.voice_tests import CASES, record_result
@@ -54,7 +54,7 @@ def test_published_procedure_reuses_ledger_and_is_strictly_scoped(tmp_path):
 
 
 def test_feedback_is_unverified_redacted_and_never_exported(tmp_path, monkeypatch):
-    registry, _, library, _, _, candidate = reviewed_trial(tmp_path)
+    _registry, _, library, _, _, candidate = reviewed_trial(tmp_path)
     monkeypatch.setenv('SAMPLE_API_KEY', 'private-credential-value')
     result = library.feedback('Wrong source private-credential-value', 'missing_source',
         project=PROJECT, model='unit-test-live', bundle=candidate.digest, episode='voice-research')
@@ -207,9 +207,8 @@ async def test_startup_wires_service_and_declares_voice_tools(tmp_path):
          patch.object(agent, 'NativeAudioEngine', return_value=engine), \
          patch.object(agent, 'DesktopSkills', return_value=skills), \
          patch('google.genai.Client', return_value=SimpleNamespace(aio=client_context())), \
-         patch.object(agent, 'supervise', side_effect=stop):
-        with pytest.raises(asyncio.CancelledError):
-            await agent.run(args, 'fake', config=config)
+         patch.object(agent, 'supervise', side_effect=stop), pytest.raises(asyncio.CancelledError):
+        await agent.run(args, 'fake', config=config)
     assert skills.learning_service.capture.model == 'unit-test-live'
     assert skills.learning_service.capture.bundle == bundle
     names = {item['name'] for item in connected[0]['config']['tools'][0]['function_declarations']}

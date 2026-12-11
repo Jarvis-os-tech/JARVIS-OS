@@ -2,6 +2,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+
 def test_jarvis_cli_help_includes_release_commands():
     bin_jarvis = Path(__file__).resolve().parents[1] / "bin" / "jarvis"
     res = subprocess.run([str(bin_jarvis), "--help"], capture_output=True, text=True, check=True)
@@ -20,6 +21,7 @@ def test_jarvis_release_script_help():
 
 def test_prepare_widget_release_handles_symlinked_cli_and_current_repo(tmp_path, monkeypatch):
     import shutil
+
     from scripts import prepare_widget_release
 
     repo = Path(__file__).resolve().parents[1]

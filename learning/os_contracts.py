@@ -93,7 +93,7 @@ def _read_file(path, limit):
 def _timestamp(value, now):
     _matches(value, r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z')
     try:
-        observed = datetime.fromisoformat(value[:-1] + '+00:00')
+        observed = datetime.fromisoformat(value)
     except ValueError:
         raise ValueError('Invalid observation time') from None
     if not now - timedelta(hours=24) <= observed <= now + timedelta(minutes=5):

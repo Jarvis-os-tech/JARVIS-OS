@@ -4,9 +4,7 @@ Does not mutate system state; uses fixed argv with short timeout.
 """
 from __future__ import annotations
 
-import json
 import subprocess
-from typing import Dict, Tuple
 
 ALLOWED_ACTIONS = frozenset({
     "start", "stop", "restart", "reload", "enable", "disable",
@@ -17,7 +15,7 @@ ALLOWED_SCOPES = frozenset({"system", "user"})
 
 class VerificationError(Exception):
     """Raised when verification cannot determine state."""
-    pass
+
 
 
 def _systemctl_args(scope: str, action: str, unit: str) -> list[str]:
@@ -73,7 +71,7 @@ def verify_service_state(unit: str, action: str, scope: str) -> dict:
     except FileNotFoundError:
         return {"verified": False, "detail": "systemctl not found",
                 "observed": {"returncode": -1, "stdout": "", "stderr": "systemctl missing"}}
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - fail-closed verifier contract
         return {"verified": False, "detail": f"Verification error: {exc}",
                 "observed": {"returncode": -1, "stdout": "", "stderr": str(exc)}}
 
@@ -86,6 +84,7 @@ def _run_systemctl(scope: str, action: str, unit: str) -> subprocess.CompletedPr
         capture_output=True,
         text=True,
         timeout=5,
+        check=False,
     )
 
 

@@ -3,12 +3,12 @@ import hashlib
 import json
 import logging
 import os
-import shutil
 import time
 from pathlib import Path
+
 from ..config import ROOT
-from .models import PrinterSettings, PrintRequest
 from . import plate
+from .models import PrinterSettings, PrintRequest
 from .printer import Printer, PrinterError
 from .slicer import Slicer, profile_revision, profile_text
 from .store import Store
@@ -89,7 +89,7 @@ class PrintService:
                             if state in mapping:
                                 await self.db('update', job['id'], status=mapping[state], error=status.get('message') if state=='error' else None)
             except asyncio.CancelledError: raise
-            except Exception as e:
+            except Exception:
                 logger.exception('Printer monitoring interrupted')
                 self.cached = {'connected':False,'ready':False,'state':'offline','message':'Printer monitoring interrupted; reconnecting.'}
             await asyncio.sleep(3)
@@ -141,7 +141,7 @@ class PrintService:
                 await self.db('update', job['id'], status='ready', summary=summary, fingerprint=fingerprint)
         except asyncio.CancelledError:
             await self.db('update', job['id'], status='failed', error='Slicing interrupted. Prepare again.'); raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - Printer and slicer failures are recorded without retrying uncertain physical operations.
             await self.db('update', job['id'], status='failed', error=str(exc) if isinstance(exc,ValueError) else 'Slicing failed. Check the worker runtime.')
 
     def require_idle(self, status):
@@ -192,7 +192,7 @@ class PrintService:
                 if settings.source == 'cfs':
                     fresh = await printer.cfs_status()
                     if fresh != slot: raise ValueError('CFS status changed during upload. Review the print again.')
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - Printer and slicer failures are recorded without retrying uncertain physical operations.
                 await self.db('update', job_id, status='ready', error=str(exc) if isinstance(exc,ValueError) else 'Upload verification failed; print was not started.')
                 raise ValueError('Upload or readiness check failed; print was not started.') from None
             # Persist before sending. A disconnect must never cause an automatic repeat.
@@ -200,7 +200,7 @@ class PrintService:
             try:
                 if slot: await printer.start_cfs(filename, slot)
                 else: await printer.start(filename)
-            except Exception as e:
+            except Exception:  # noqa: BLE001 - Printer and slicer failures are recorded without retrying uncertain physical operations.
                 return await self.db('update', job_id, status='start_unknown', error='Start outcome is unknown. Check the printer; Jarvis will not resend it.')
             return await self.db('get', job_id)
 
@@ -231,7 +231,7 @@ class PrintService:
             await self.db('update', job_id, status='uploading', filename=filename)
             try:
                 await printer.upload(filename, data)
-            except Exception as e:
+            except Exception:
                 await self.db('update', job_id, status='ready', error='Upload failed. Nothing was started.')
                 raise
             return await self.db('update', job_id, status='uploaded', error=None)

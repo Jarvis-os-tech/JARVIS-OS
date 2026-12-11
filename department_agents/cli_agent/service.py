@@ -28,8 +28,8 @@ async def request(operation, arguments):
         await asyncio.wait_for(writer.drain(), 2)
         result = json.loads(await asyncio.wait_for(reader.readline(), 40))
         if not isinstance(result, dict):
-            raise ValueError('Invalid CLI Agent response')
-    except (OSError, ValueError, TimeoutError) as error:
+            raise TypeError('Invalid CLI Agent response')
+    except (OSError, TypeError, ValueError, TimeoutError) as error:
         raise ValueError('CLI Agent service did not return a complete response') from error
     finally:
         writer.close()
@@ -46,7 +46,7 @@ class CLIAgentService:
         try:
             packet = json.loads(await asyncio.wait_for(reader.readline(), 3))
             if not isinstance(packet, dict):
-                raise ValueError('Expected a CLI Agent request object')
+                raise TypeError('Expected a CLI Agent request object')
             operation, arguments = packet.get('operation'), packet.get('arguments')
             if operation == 'health' and arguments == {}:
                 result = {'ok': True, 'service': 'jarvis-cli-agent', 'scope': 'transport_only'}
@@ -63,9 +63,9 @@ class CLIAgentService:
                     self.planning = False
             else:
                 raise ValueError('Unknown CLI Agent operation or invalid arguments')
-        except (ValueError, TimeoutError) as error:
+        except (TypeError, ValueError, TimeoutError) as error:
             result = {'ok': False, 'error': str(error) or 'CLI Agent request timed out'}
-        except Exception as e:
+        except (ImportError, OSError, RuntimeError):
             result = {'ok': False, 'error': 'CLI Agent planning failed'}
         try:
             writer.write((json.dumps(result) + '\n').encode())

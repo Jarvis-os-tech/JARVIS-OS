@@ -5,7 +5,6 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import stat
@@ -15,6 +14,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 from datetime import datetime
+from pathlib import Path
 from urllib.parse import quote
 
 CRITICAL_PATHS = {
@@ -73,7 +73,7 @@ def _open_regular_nonblocking(path: Path, *, follow_symlinks: bool = False) -> i
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise FileOperationError(f'path is not a regular file: {path}')
-    except Exception as e:
+    except Exception:
         os.close(fd)
         raise
     return fd
@@ -205,7 +205,7 @@ def inspect_path(value: str) -> dict:
             fd = _open_regular_nonblocking(path, follow_symlinks=False)
             with os.fdopen(fd, 'r', encoding='utf-8', errors='ignore') as stream:
                 item['line_count'] = sum(1 for _ in stream)
-        except Exception as e:
+        except (OSError, ValueError):
             pass
     return item
 
@@ -236,24 +236,18 @@ def _python_extract_pdf_stream_text(data: bytes) -> str:
         chunk = match.group(1)
         try:
             decompressed = zlib.decompress(chunk)
-        except Exception as e:
+        except zlib.error:
             decompressed = chunk
         for bt in re.finditer(rb'BT(.*?)ET', decompressed, re.DOTALL):
             for tj in re.finditer(rb'\((.*?)\)\s*Tj', bt.group(1)):
-                try:
-                    t = tj.group(1).decode('utf-8', errors='ignore')
-                    if t.strip():
-                        texts.append(t)
-                except Exception as e:
-                    pass
+                t = tj.group(1).decode('utf-8', errors='ignore')
+                if t.strip():
+                    texts.append(t)
             for tj in re.finditer(rb'\[(.*?)\]\s*TJ', bt.group(1)):
                 for sub in re.finditer(rb'\((.*?)\)', tj.group(1)):
-                    try:
-                        t = sub.group(1).decode('utf-8', errors='ignore')
-                        if t.strip():
-                            texts.append(t)
-                    except Exception as e:
-                        pass
+                    t = sub.group(1).decode('utf-8', errors='ignore')
+                    if t.strip():
+                        texts.append(t)
     if not texts and (b'stream' in data or b'BT' in data):
         raw_strings = re.findall(rb'[a-zA-Z0-9.,;:!? \'\"]{4,}', data)
         pdf_syntax = {b'Catalog', b'Pages', b'Font', b'Type', b'Helvetica', b'Length', b'Resources', b'MediaBox', b'endobj', b'startxref', b'Obj', b'obj'}
@@ -274,22 +268,22 @@ def _extract_pdf_text(path: Path) -> tuple[str, int]:
         try:
             proc = subprocess.run(
                 [pdftotext_bin, '-enc', 'UTF-8', '-layout', str(path), '-'],
-                capture_output=True, text=True, timeout=15
+                capture_output=True, text=True, timeout=15, check=False
             )
             if proc.returncode == 0 and proc.stdout.strip():
                 pdf_text = proc.stdout.strip()
-        except Exception as e:
+        except (OSError, subprocess.SubprocessError):
             pass
 
         if not pdf_text:
             try:
                 proc = subprocess.run(
                     [pdftotext_bin, '-enc', 'UTF-8', str(path), '-'],
-                    capture_output=True, text=True, timeout=15
+                    capture_output=True, text=True, timeout=15, check=False
                 )
                 if proc.returncode == 0 and proc.stdout.strip():
                     pdf_text = proc.stdout.strip()
-            except Exception as e:
+            except (OSError, subprocess.SubprocessError):
                 pass
 
     if not pdf_text:
@@ -302,27 +296,27 @@ def _extract_pdf_text(path: Path) -> tuple[str, int]:
                     prefix = str(Path(td) / 'p')
                     ppm = subprocess.run(
                         [pdftoppm_bin, '-png', '-r', '150', '-f', '1', '-l', '5', str(path), prefix],
-                        capture_output=True, timeout=20
+                        capture_output=True, timeout=20, check=False
                     )
                     if ppm.returncode == 0:
                         ocr_pages = []
                         for idx, pfile in enumerate(sorted(Path(td).glob('p*.png')), start=1):
                             t_proc = subprocess.run(
                                 [tesseract_bin, str(pfile), 'stdout'],
-                                capture_output=True, text=True, timeout=10
+                                capture_output=True, text=True, timeout=10, check=False
                             )
                             if t_proc.returncode == 0 and t_proc.stdout.strip():
                                 ocr_pages.append(f"--- Page {idx} (OCR) ---\n" + t_proc.stdout.strip())
                         if ocr_pages:
                             pdf_text = '\n\n'.join(ocr_pages)
-            except Exception as e:
+            except (OSError, subprocess.SubprocessError):
                 pass
 
     if not pdf_text:
         try:
             raw_bytes = path.read_bytes()
             pdf_text = _python_extract_pdf_stream_text(raw_bytes)
-        except Exception as e:
+        except OSError:
             pass
 
     if pdf_text:
@@ -409,7 +403,7 @@ def _extract_office_document(path: Path) -> tuple[str, int]:
                         paras.append(''.join(texts))
                 content = '\n\n'.join(paras)
                 return f"[Word Document: {name} ({len(paras)} paragraphs)]\n\n{content}", file_size
-        except Exception as err:
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile, ET.ParseError) as err:
             return f"[Word Document: {name} (Error parsing DOCX: {err})]", file_size
 
     elif ext == '.pptx':
@@ -425,7 +419,7 @@ def _extract_office_document(path: Path) -> tuple[str, int]:
                         slides.append(f"--- Slide {idx} ---\n" + '\n'.join(texts))
                 content = '\n\n'.join(slides) if slides else "(No text on slides)"
                 return f"[PowerPoint Presentation: {name} ({len(slide_files)} slides)]\n\n{content}", file_size
-        except Exception as err:
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile, ET.ParseError) as err:
             return f"[PowerPoint Presentation: {name} (Error parsing PPTX: {err})]", file_size
 
     elif ext == '.xlsx':
@@ -448,7 +442,7 @@ def _extract_office_document(path: Path) -> tuple[str, int]:
                 else:
                     content = f"[Excel Spreadsheet: {name} ({sheet_count} sheet(s), 0 cells)]"
                 return content, file_size
-        except Exception as err:
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile, ET.ParseError) as err:
             return f"[Excel Spreadsheet: {name} (Error parsing XLSX: {err})]", file_size
 
     elif ext in ('.odt', '.ods', '.odp'):
@@ -457,7 +451,7 @@ def _extract_office_document(path: Path) -> tuple[str, int]:
                 tree = ET.fromstring(_read_zip_member(zf, 'content.xml'))
                 texts = [node.text for node in tree.iter() if node.text and node.text.strip()]
                 return f"[OpenDocument: {name}]\n\n" + '\n'.join(texts[:500]), file_size
-        except Exception as err:
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile, ET.ParseError) as err:
             return f"[OpenDocument: {name} (Error parsing: {err})]", file_size
 
     return f"[Document: {name}]", file_size
@@ -477,7 +471,8 @@ def _inspect_image(path: Path) -> tuple[str, int]:
 
     # 1. Inspect dimensions & metadata via PIL (Pillow) if available
     try:
-        from PIL import Image as PILImage, ExifTags
+        from PIL import ExifTags
+        from PIL import Image as PILImage
         with PILImage.open(path) as img:
             dims = f"{img.width}x{img.height}"
             img_type = img.format or img_type
@@ -500,11 +495,11 @@ def _inspect_image(path: Path) -> tuple[str, int]:
                 }
                 tag_map = {ExifTags.TAGS.get(k, k): v for k, v in raw_exif.items()}
                 for k, label in interesting_tags.items():
-                    if k in tag_map and tag_map[k]:
+                    if tag_map.get(k):
                         val = str(tag_map[k]).strip()
                         if val:
                             exif_details.append(f"{label}: {val}")
-    except Exception as e:
+    except (ImportError, OSError, ValueError, AttributeError):
         pass
 
     # 2. Fallback to ImageMagick identify
@@ -513,14 +508,14 @@ def _inspect_image(path: Path) -> tuple[str, int]:
         if identify_bin:
             try:
                 res = subprocess.run([identify_bin, '-format', '%m %wx%h', str(path)],
-                                     capture_output=True, text=True, timeout=5)
+                                     capture_output=True, text=True, timeout=5, check=False)
                 if res.returncode == 0 and res.stdout.strip():
                     parts = res.stdout.strip().split()
                     if len(parts) >= 2:
                         img_type, dims = parts[0], parts[1]
                     elif len(parts) == 1:
                         dims = parts[0]
-            except Exception as e:
+            except (OSError, subprocess.SubprocessError):
                 pass
 
     # 3. OCR text extraction via tesseract
@@ -529,10 +524,10 @@ def _inspect_image(path: Path) -> tuple[str, int]:
     if tesseract_bin and file_size < 30 * 1024 * 1024:
         try:
             res = subprocess.run([tesseract_bin, str(path), 'stdout', '--oem', '1'],
-                                 capture_output=True, text=True, timeout=10)
+                                 capture_output=True, text=True, timeout=10, check=False)
             if res.returncode == 0:
                 ocr_text = res.stdout.strip()
-        except Exception as e:
+        except (OSError, subprocess.SubprocessError):
             pass
 
     details_parts = [x for x in [dims, f"format: {img_type}", color_mode] if x]
@@ -552,7 +547,6 @@ def _inspect_video(path: Path) -> tuple[str, int]:
     stat = path.stat()
     file_size = stat.st_size
     name = path.name
-    ext = path.suffix.lower()
 
     duration_str = "unknown"
     duration_secs = 0.0
@@ -574,7 +568,7 @@ def _inspect_video(path: Path) -> tuple[str, int]:
                 ffprobe, '-v', 'quiet', '-print_format', 'json',
                 '-show_format', '-show_streams', str(path)
             ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=10, check=False)
             if proc.returncode == 0 and proc.stdout:
                 data = json.loads(proc.stdout)
                 fmt = data.get('format', {})
@@ -601,7 +595,7 @@ def _inspect_video(path: Path) -> tuple[str, int]:
                                 num, den = map(int, r_frame.split('/'))
                                 if den > 0:
                                     fps_str = f"{round(num / den, 2)} fps"
-                            except Exception as e:
+                            except ValueError:
                                 pass
                         streams_summary.append(f"Video: {c_name.upper()} ({res_str}{', ' + fps_str if fps_str else ''})")
                     elif c_type == 'audio' and not acodec:
@@ -615,7 +609,7 @@ def _inspect_video(path: Path) -> tuple[str, int]:
                     elif c_type == 'subtitle':
                         lang = s.get('tags', {}).get('language', 'und')
                         streams_summary.append(f"Subtitles: {c_name} ({lang})")
-        except Exception as e:
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError):
             pass
 
     # Extract embedded subtitles/dialogue transcript if available
@@ -623,7 +617,7 @@ def _inspect_video(path: Path) -> tuple[str, int]:
         try:
             sub_proc = subprocess.run(
                 [ffmpeg, '-y', '-i', str(path), '-map', '0:s:0', '-f', 'webvtt', 'pipe:1'],
-                capture_output=True, text=True, timeout=8
+                capture_output=True, text=True, timeout=8, check=False
             )
             if sub_proc.returncode == 0 and sub_proc.stdout.strip():
                 raw_subs = sub_proc.stdout.splitlines()
@@ -637,7 +631,7 @@ def _inspect_video(path: Path) -> tuple[str, int]:
                     clean_lines.append(line)
                 if clean_lines:
                     subtitles_text = '\n'.join(clean_lines[:200])
-        except Exception as e:
+        except (OSError, subprocess.SubprocessError):
             pass
 
     # Sample keyframes and run visual OCR extraction
@@ -655,24 +649,26 @@ def _inspect_video(path: Path) -> tuple[str, int]:
                 ts_label = f"{ts_m:02d}:{ts_s:02d}"
                 kf_cmd = [ffmpeg, '-ss', str(ts), '-i', str(path), '-vframes', '1',
                           '-f', 'image2', '-c:v', 'mjpeg', 'pipe:1']
-                kf_proc = subprocess.run(kf_cmd, capture_output=True, timeout=5)
+                kf_proc = subprocess.run(kf_cmd, capture_output=True, timeout=5, check=False)
                 if kf_proc.returncode == 0 and kf_proc.stdout:
                     kf_bytes = kf_proc.stdout
                     scene_ocr = ""
                     if tesseract:
                         try:
-                            ocr_p = subprocess.run([tesseract, 'stdin', 'stdout', '--oem', '1'],
-                                                   input=kf_bytes, capture_output=True, text=True, timeout=6)
+                            ocr_p = subprocess.run(
+                                [tesseract, 'stdin', 'stdout', '--oem', '1'],
+                                input=kf_bytes, capture_output=True, timeout=6, check=False,
+                            )
                             if ocr_p.returncode == 0 and ocr_p.stdout.strip():
-                                scene_ocr = ocr_p.stdout.strip()
-                        except Exception as e:
+                                scene_ocr = ocr_p.stdout.decode('utf-8', errors='replace').strip()
+                        except (OSError, subprocess.SubprocessError):
                             pass
                     pct = int((ts / duration_secs) * 100) if duration_secs > 0 else 0
                     scene_desc = f"Scene {idx} at {ts_label} ({pct}%): sampled keyframe ({res_str})"
                     if scene_ocr:
                         scene_desc += f"\n  [Visual Text (OCR)]: {scene_ocr}"
                     ocr_scenes.append(scene_desc)
-        except Exception as e:
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError):
             pass
 
     lines = [f"[Video File: {name} ({res_str}, duration: {duration_str}, size: {file_size:,} bytes)]"]
@@ -709,7 +705,7 @@ def _inspect_audio(path: Path) -> tuple[str, int]:
                 ffprobe, '-v', 'quiet', '-print_format', 'json',
                 '-show_format', '-show_streams', str(path)
             ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=8, check=False)
             if proc.returncode == 0 and proc.stdout:
                 data = json.loads(proc.stdout)
                 fmt = data.get('format', {})
@@ -742,7 +738,7 @@ def _inspect_audio(path: Path) -> tuple[str, int]:
                         ch_layout = s.get('channel_layout', '')
                         channels_str = f"{ch_layout or (str(ch) + ' ch')}"
                         break
-        except Exception as e:
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
             pass
 
     details = [x for x in [duration_str, sample_rate_str, channels_str, codec, bitrate_str] if x and x != "unknown"]
@@ -770,7 +766,7 @@ def _inspect_binary_or_archive(path: Path) -> tuple[str, int]:
                 if len(infolist) > 100:
                     lines.append(f"  ... and {len(infolist) - 100} more files")
                 return '\n'.join(lines), file_size
-        except Exception as e:
+        except (OSError, zipfile.BadZipFile, zipfile.LargeZipFile):
             pass
 
     if ext in ('.tar', '.tgz', '.tar.gz', '.tar.bz2'):
@@ -784,17 +780,17 @@ def _inspect_binary_or_archive(path: Path) -> tuple[str, int]:
                 if len(members) > 100:
                     lines.append(f"  ... and {len(members) - 100} more files")
                 return '\n'.join(lines), file_size
-        except Exception as e:
+        except (OSError, tarfile.TarError):
             pass
 
     file_bin = shutil.which('file')
     detected_type = "binary data"
     if file_bin:
         try:
-            res = subprocess.run([file_bin, '-b', str(path)], capture_output=True, text=True, timeout=5)
+            res = subprocess.run([file_bin, '-b', str(path)], capture_output=True, text=True, timeout=5, check=False)
             if res.returncode == 0 and res.stdout.strip():
                 detected_type = res.stdout.strip()
-        except Exception as e:
+        except (OSError, subprocess.SubprocessError):
             pass
 
     return f"[Binary File: {name} ({file_size:,} bytes, type: {detected_type})]", file_size
@@ -1348,9 +1344,8 @@ def move_path(source: str, destination: str, overwrite: bool = False) -> dict:
         raise FileOperationError('cannot move a directory inside itself')
     expected = _content_snapshot(src)
     replacement_backup = None
-    if dst.exists() or dst.is_symlink():
-        if not overwrite:
-            raise FileOperationError('destination already exists; set overwrite to true to replace it')
+    if (dst.exists() or dst.is_symlink()) and not overwrite:
+        raise FileOperationError('destination already exists; set overwrite to true to replace it')
     try:
         dst.parent.mkdir(parents=True, exist_ok=True)
         if dst.exists() or dst.is_symlink():
@@ -1381,9 +1376,8 @@ def copy_path(source: str, destination: str, overwrite: bool = False) -> dict:
         raise FileOperationError('cannot copy a directory inside itself')
     expected = _content_snapshot(src)
     replacement_backup = None
-    if dst.exists() or dst.is_symlink():
-        if not overwrite:
-            raise FileOperationError('destination already exists; set overwrite to true to replace it')
+    if (dst.exists() or dst.is_symlink()) and not overwrite:
+        raise FileOperationError('destination already exists; set overwrite to true to replace it')
     target = dst
     try:
         dst.parent.mkdir(parents=True, exist_ok=True)

@@ -1,6 +1,6 @@
-from pathlib import Path
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -9,6 +9,7 @@ import pytest
 def test_widget_routes_gate_startup_and_share_revision_history():
     result = subprocess.run(
         ["node", "-"],
+        check=False,
         input=r"""
 const assert = require("node:assert/strict");
 const fs = require("node:fs");

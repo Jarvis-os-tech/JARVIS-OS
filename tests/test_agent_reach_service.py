@@ -1,10 +1,12 @@
 """Tests for Agent-Reach Daemon REST Service."""
 import pytest
+
 pytest.importorskip('fastapi', reason='Agent-Reach service tests use its separate FastAPI environment')
-from fastapi.testclient import TestClient
-import sys
 import importlib.util
+import sys
 from pathlib import Path
+
+from fastapi.testclient import TestClient
 
 # Add the agent-reach source path
 agent_reach_src = Path.home() / ".local/share/agent-reach/src"

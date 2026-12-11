@@ -1,7 +1,7 @@
 """NVIDIA NIM advisory planning for missing application connections."""
 
-from copy import copy
 import os
+from copy import copy
 
 from kernel.secret_env import is_secret_name
 

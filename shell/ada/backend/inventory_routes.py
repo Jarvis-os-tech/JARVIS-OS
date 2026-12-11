@@ -4,22 +4,22 @@ import io
 import json
 import sqlite3
 import tempfile
-from pathlib import Path
 import zipfile
 from contextlib import closing
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import Field, ValidationError
 from starlette.background import BackgroundTask
 
-from .inventory import Input, get_inventory, uid
 from . import inventory_camera as camera
 from . import inventory_camera_live as camera_live
-from .inventory_parts import report, project_change
-from .inventory_vision import start_scan, refine_scan
+from .inventory import Input, get_inventory, uid
+from .inventory_parts import project_change, report
+from .inventory_vision import refine_scan, start_scan
 from .project_routes import origin
-from .projects import WorkspaceError, store, now
+from .projects import WorkspaceError, now, store
 
 router=APIRouter()
 OPERATIONS={'add_stock','adjust_stock','edit_part','edit_lot','undo','match_requirement','reserve',

@@ -5,8 +5,8 @@ import asyncio
 import json
 import logging
 import os
-from pathlib import Path
 import signal
+from pathlib import Path
 
 log = logging.getLogger(__name__)
 
@@ -24,7 +24,7 @@ async def request(operation, arguments):
     try:
         reader, writer = await asyncio.wait_for(
             asyncio.open_unix_connection(str(socket_path()), limit=LIMIT), 2)
-    except (OSError, asyncio.TimeoutError):
+    except (TimeoutError, OSError):
         return None
     try:
         packet = json.dumps({'operation': operation, 'arguments': arguments}) + '\n'
@@ -35,9 +35,9 @@ async def request(operation, arguments):
         raw = await asyncio.wait_for(reader.readline(), DEADLINES.get(operation, 3) + 5)
         value = json.loads(raw)
         if not isinstance(value, dict):
-            raise ValueError('Invalid service response')
+            raise TypeError('Invalid service response')
         return value
-    except (OSError, ValueError, asyncio.TimeoutError):
+    except (TimeoutError, OSError, ValueError, TypeError):
         return {'ok': False, 'status': 'unknown', 'completed': False,
                 'error': 'API service response was interrupted; effect is unknown. Do not replay a write.'}
     finally:
@@ -99,7 +99,7 @@ class ApiService:
             raw = await asyncio.wait_for(reader.readline(), 3)
             data = json.loads(raw)
             if not isinstance(data, dict):
-                raise ValueError('Expected object')
+                raise TypeError('Expected object')
             operation, arguments = data.get('operation'), data.get('arguments', {})
             if not isinstance(operation, str) or operation not in DEADLINES:
                 raise ValueError('Unknown operation')
@@ -110,12 +110,12 @@ class ApiService:
                 self.active += 1
                 try:
                     result = await asyncio.wait_for(dispatch_local(operation, arguments), DEADLINES[operation])
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     result = {'ok': False, 'status': 'unknown', 'completed': False,
                               'error': 'API deadline exceeded; final effect is unknown'}
-        except (ValueError, TypeError, asyncio.TimeoutError):
+        except (TimeoutError, ValueError, TypeError):
             result = {'ok': False, 'status': 'rejected', 'error': 'Invalid API service request'}
-        except Exception as exc:
+        except (OSError, RuntimeError, ImportError) as exc:
             log.error("Unexpected API service error: %s", type(exc).__name__)
             result = {"ok": False, "status": "unknown", "completed": False, "error": "API execution failed; inspect service status"}
         finally:

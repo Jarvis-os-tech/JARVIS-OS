@@ -7,18 +7,17 @@ insecure permissions, missing state directories, SQLite WAL corruption, and miss
 """
 from __future__ import annotations
 
-import glob
 import importlib.util
 import json
+import logging
 import os
-from pathlib import Path
 import shutil
 import socket
 import sqlite3
-import stat
 import subprocess
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
 # Terminal formatting
@@ -64,16 +63,16 @@ def check_and_fix_dead_sockets(fix: bool = True) -> tuple[list[dict[str, Any]], 
 
     try:
         candidates.update(Path(f"/run/user/{uid}/jarvis").glob("*.sock"))
-    except Exception as e:
-        pass
+    except OSError as exc:
+        logging.getLogger(__name__).debug("Could not scan runtime socket directory: %s", exc)
     try:
         candidates.update(Path(f"/run/user/{uid}").glob("*jarvis*.sock"))
-    except Exception as e:
-        pass
+    except OSError as exc:
+        logging.getLogger(__name__).debug("Could not scan runtime directory: %s", exc)
     try:
         candidates.update(Path("/tmp").glob("*jarvis*.sock"))
-    except Exception as e:
-        pass
+    except OSError as exc:
+        logging.getLogger(__name__).debug("Could not scan /tmp for sockets: %s", exc)
 
     for sock in candidates:
         try:
@@ -103,8 +102,8 @@ def check_and_fix_dead_sockets(fix: bool = True) -> tuple[list[dict[str, Any]], 
             finally:
                 try:
                     s.close()
-                except Exception as e:
-                    pass
+                except OSError as exc:
+                    logging.getLogger(__name__).debug("Could not close socket %s: %s", sock, exc)
 
             if is_dead:
                 issues.append({"type": "dead_socket", "path": str(sock), "detail": f"Dead UNIX socket: {sock}"})
@@ -114,8 +113,8 @@ def check_and_fix_dead_sockets(fix: bool = True) -> tuple[list[dict[str, Any]], 
                         repairs.append(f"Removed dead UNIX socket: {sock}")
                     except OSError as exc:
                         repairs.append(f"Failed to remove socket {sock}: {exc}")
-        except Exception as e:
-            continue
+        except (OSError, RuntimeError) as exc:
+            logging.getLogger(__name__).debug("Could not inspect socket %s: %s", sock, exc)
 
     return issues, repairs
 
@@ -134,17 +133,17 @@ def check_and_fix_stale_locks(project_root: Path, fix: bool = True) -> tuple[lis
         candidates.update(Path("/tmp").glob("*jarvis*.lock"))
         candidates.update(Path("/tmp").glob("*voice*.lock"))
         candidates.update(Path("/tmp").glob("*jarvis*.pid"))
-    except Exception as e:
-        pass
+    except OSError as exc:
+        logging.getLogger(__name__).debug("Could not scan temporary locks: %s", exc)
     try:
         candidates.update(Path(f"/run/user/{uid}/jarvis").glob("*.lock"))
-    except Exception as e:
-        pass
+    except OSError as exc:
+        logging.getLogger(__name__).debug("Could not scan runtime locks: %s", exc)
     try:
         candidates.update((project_root / ".jarvis-learning").glob("**/*.lock"))
         candidates.update((project_root / ".jarvis-orchestration").glob("**/*.lock"))
-    except Exception as e:
-        pass
+    except OSError as exc:
+        logging.getLogger(__name__).debug("Could not scan project locks: %s", exc)
 
     now = time.time()
     for path in candidates:
@@ -157,8 +156,8 @@ def check_and_fix_stale_locks(project_root: Path, fix: bool = True) -> tuple[lis
             content = ""
             try:
                 content = path.read_text(encoding="utf-8").strip()
-            except Exception as e:
-                pass
+            except (OSError, UnicodeError) as exc:
+                logging.getLogger(__name__).debug("Could not read lock %s: %s", path, exc)
 
             pid = None
             if content.isdigit():
@@ -175,8 +174,8 @@ def check_and_fix_stale_locks(project_root: Path, fix: bool = True) -> tuple[lis
                     # If lock file modified more than 15 minutes ago and not locked
                     if now - st.st_mtime > 900:
                         stale = True
-                except Exception as e:
-                    pass
+                except OSError as exc:
+                    logging.getLogger(__name__).debug("Could not stat lock %s: %s", path, exc)
 
             if stale:
                 issues.append({"type": "stale_lock", "path": str(path), "detail": f"Stale lock/PID file: {path}"})
@@ -186,8 +185,8 @@ def check_and_fix_stale_locks(project_root: Path, fix: bool = True) -> tuple[lis
                         repairs.append(f"Removed stale lock file: {path}")
                     except OSError as exc:
                         repairs.append(f"Failed to remove lock {path}: {exc}")
-        except Exception as e:
-            continue
+        except (OSError, RuntimeError) as exc:
+            logging.getLogger(__name__).debug("Could not inspect lock %s: %s", path, exc)
 
     return issues, repairs
 
@@ -203,43 +202,43 @@ def check_and_fix_audio(fix: bool = True) -> tuple[list[dict[str, Any]], list[st
             try:
                 res = subprocess.run(
                     ["systemctl", "--user", "is-active", service],
-                    capture_output=True, text=True, timeout=3
+                    capture_output=True, text=True, timeout=3, check=False
                 )
                 if res.stdout.strip() != "active":
                     issues.append({"type": "audio_service_down", "detail": f"{service} is {res.stdout.strip() or 'inactive'}"})
                     if fix:
-                        subprocess.run(["systemctl", "--user", "restart", service], capture_output=True, timeout=5)
+                        subprocess.run(["systemctl", "--user", "restart", service], capture_output=True, timeout=5, check=False)
                         repairs.append(f"Restarted audio service: {service}")
-            except Exception as e:
-                pass
+            except (OSError, subprocess.SubprocessError) as exc:
+                logging.getLogger(__name__).debug("Could not inspect audio service %s: %s", service, exc)
 
     # 2. pactl mute and source checks
     if shutil.which("pactl"):
         # Check source mute
         try:
-            res = subprocess.run(["pactl", "get-source-mute", "@DEFAULT_SOURCE@"], capture_output=True, text=True, timeout=3)
+            res = subprocess.run(["pactl", "get-source-mute", "@DEFAULT_SOURCE@"], capture_output=True, text=True, timeout=3, check=False)
             if "yes" in res.stdout.lower():
                 issues.append({"type": "mic_muted", "detail": "Default microphone is muted"})
                 if fix:
-                    subprocess.run(["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "0"], capture_output=True, timeout=3)
+                    subprocess.run(["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "0"], capture_output=True, timeout=3, check=False)
                     repairs.append("Unmuted default microphone input (@DEFAULT_SOURCE@)")
-        except Exception as e:
-            pass
+        except (OSError, subprocess.SubprocessError) as exc:
+            logging.getLogger(__name__).debug("Could not inspect microphone state: %s", exc)
 
         # Check sink mute
         try:
-            res = subprocess.run(["pactl", "get-sink-mute", "@DEFAULT_SINK@"], capture_output=True, text=True, timeout=3)
+            res = subprocess.run(["pactl", "get-sink-mute", "@DEFAULT_SINK@"], capture_output=True, text=True, timeout=3, check=False)
             if "yes" in res.stdout.lower():
                 issues.append({"type": "speaker_muted", "detail": "Default speaker is muted"})
                 if fix:
-                    subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "0"], capture_output=True, timeout=3)
+                    subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "0"], capture_output=True, timeout=3, check=False)
                     repairs.append("Unmuted default speaker output (@DEFAULT_SINK@)")
-        except Exception as e:
-            pass
+        except (OSError, subprocess.SubprocessError) as exc:
+            logging.getLogger(__name__).debug("Could not inspect speaker state: %s", exc)
 
         # Check default source loopback
         try:
-            res = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True, timeout=3)
+            res = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True, timeout=3, check=False)
             current_source = res.stdout.strip()
             if current_source.endswith(".monitor"):
                 issues.append({
@@ -248,17 +247,17 @@ def check_and_fix_audio(fix: bool = True) -> tuple[list[dict[str, Any]], list[st
                 })
                 if fix:
                     # Look for hardware input
-                    sources_res = subprocess.run(["pactl", "list", "short", "sources"], capture_output=True, text=True, timeout=3)
+                    sources_res = subprocess.run(["pactl", "list", "short", "sources"], capture_output=True, text=True, timeout=3, check=False)
                     for line in sources_res.stdout.splitlines():
                         parts = line.split()
                         if len(parts) >= 2:
                             s_name = parts[1]
                             if not s_name.endswith(".monitor") and "input" in s_name.lower():
-                                subprocess.run(["pactl", "set-default-source", s_name], capture_output=True, timeout=3)
+                                subprocess.run(["pactl", "set-default-source", s_name], capture_output=True, timeout=3, check=False)
                                 repairs.append(f"Switched default audio source from loopback to hardware input: {s_name}")
                                 break
-        except Exception as e:
-            pass
+        except (OSError, subprocess.SubprocessError) as exc:
+            logging.getLogger(__name__).debug("Could not inspect default audio source: %s", exc)
 
     return issues, repairs
 
@@ -275,7 +274,7 @@ def check_and_fix_failed_units(fix: bool = True) -> tuple[list[dict[str, Any]], 
     try:
         res = subprocess.run(
             ["systemctl", "--user", "--failed", "--no-legend"],
-            capture_output=True, text=True, timeout=5
+            capture_output=True, text=True, timeout=5, check=False
         )
         failed_lines = [line.strip() for line in res.stdout.splitlines() if line.strip()]
         if failed_lines:
@@ -283,10 +282,10 @@ def check_and_fix_failed_units(fix: bool = True) -> tuple[list[dict[str, Any]], 
                 unit_name = line.split()[0] if line.split() else line
                 issues.append({"type": "systemd_failed_unit", "detail": f"Failed user unit: {unit_name}"})
             if fix:
-                subprocess.run(["systemctl", "--user", "reset-failed"], capture_output=True, timeout=5)
+                subprocess.run(["systemctl", "--user", "reset-failed"], capture_output=True, timeout=5, check=False)
                 repairs.append(f"Reset transient failed systemd units ({len(failed_lines)} unit(s))")
-    except Exception as e:
-        pass
+    except (OSError, subprocess.SubprocessError) as exc:
+        logging.getLogger(__name__).debug("Could not inspect failed service units: %s", exc)
 
     # Core JARVIS services health
     core_services = [
@@ -301,22 +300,22 @@ def check_and_fix_failed_units(fix: bool = True) -> tuple[list[dict[str, Any]], 
         try:
             res = subprocess.run(
                 ["systemctl", "--user", "is-active", service],
-                capture_output=True, text=True, timeout=3
+                capture_output=True, text=True, timeout=3, check=False
             )
             state = res.stdout.strip()
             if state not in ("active", "activating"):
                 # Check if unit file exists
                 u_check = subprocess.run(
                     ["systemctl", "--user", "list-unit-files", service],
-                    capture_output=True, text=True, timeout=3
+                    capture_output=True, text=True, timeout=3, check=False
                 )
                 if service in u_check.stdout:
                     issues.append({"type": "service_inactive", "detail": f"Core service {service} is {state or 'inactive'}"})
                     if fix:
-                        subprocess.run(["systemctl", "--user", "restart", service], capture_output=True, timeout=5)
+                        subprocess.run(["systemctl", "--user", "restart", service], capture_output=True, timeout=5, check=False)
                         repairs.append(f"Restarted core service: {service}")
-        except Exception as e:
-            pass
+        except (OSError, subprocess.SubprocessError) as exc:
+            logging.getLogger(__name__).debug("Could not inspect core service %s: %s", service, exc)
 
     return issues, repairs
 
@@ -348,8 +347,8 @@ def check_and_fix_systemd_services(project_root: Path, fix: bool = True) -> tupl
                     if fix:
                         shutil.copy2(src_file, dest_file)
                         units_synced += 1
-            except Exception as e:
-                pass
+            except OSError as exc:
+                logging.getLogger(__name__).debug("Could not synchronize systemd unit %s: %s", src_file, exc)
 
         for src_file in systemd_src.glob("*.timer"):
             dest_file = user_systemd / src_file.name
@@ -359,15 +358,15 @@ def check_and_fix_systemd_services(project_root: Path, fix: bool = True) -> tupl
                     if fix:
                         shutil.copy2(src_file, dest_file)
                         units_synced += 1
-            except Exception as e:
-                pass
+            except OSError as exc:
+                logging.getLogger(__name__).debug("Could not synchronize systemd timer %s: %s", src_file, exc)
 
     if fix and units_synced > 0:
         try:
-            subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True, timeout=5)
+            subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True, timeout=5, check=False)
             repairs.append(f"Synchronized and reloaded {units_synced} systemd unit file(s)")
-        except Exception as e:
-            pass
+        except (OSError, subprocess.SubprocessError) as exc:
+            logging.getLogger(__name__).debug("Could not reload systemd user manager: %s", exc)
 
     # 2. Enable core services and timers so they start on system boot
     services_to_enable = [
@@ -384,16 +383,16 @@ def check_and_fix_systemd_services(project_root: Path, fix: bool = True) -> tupl
         try:
             res = subprocess.run(
                 ["systemctl", "--user", "is-enabled", s],
-                capture_output=True, text=True, timeout=3
+                capture_output=True, text=True, timeout=3, check=False
             )
             enabled_status = res.stdout.strip()
             if enabled_status not in ("enabled", "static"):
                 issues.append({"type": "service_disabled", "detail": f"{s} is {enabled_status or 'disabled'} (will not boot)"})
                 if fix:
-                    subprocess.run(["systemctl", "--user", "enable", s], capture_output=True, timeout=5)
+                    subprocess.run(["systemctl", "--user", "enable", s], capture_output=True, timeout=5, check=False)
                     repairs.append(f"Enabled systemd service for boot auto-start: {s}")
-        except Exception as e:
-            pass
+        except (OSError, subprocess.SubprocessError) as exc:
+            logging.getLogger(__name__).debug("Could not inspect systemd unit %s: %s", s, exc)
 
     return issues, repairs
 
@@ -415,8 +414,8 @@ def check_and_fix_permissions_and_bins(project_root: Path, fix: bool = True) -> 
                         if fix:
                             item.chmod(st.st_mode | 0o755)
                             repairs.append(f"Made executable: bin/{item.name}")
-            except Exception as e:
-                pass
+            except OSError as exc:
+                logging.getLogger(__name__).debug("Could not update executable bit for %s: %s", item, exc)
 
     # 2. Executable bit on scripts/*.sh and scripts/*.py
     scripts_dir = project_root / "scripts"
@@ -431,8 +430,8 @@ def check_and_fix_permissions_and_bins(project_root: Path, fix: bool = True) -> 
                             if fix:
                                 item.chmod(st.st_mode | 0o755)
                                 repairs.append(f"Made executable: scripts/{item.name}")
-                except Exception as e:
-                    pass
+                except OSError as exc:
+                    logging.getLogger(__name__).debug("Could not update script permissions for %s: %s", item, exc)
 
     # 3. Symlinks in ~/.local/bin/
     local_bin = Path.home() / ".local/bin"
@@ -450,8 +449,8 @@ def check_and_fix_permissions_and_bins(project_root: Path, fix: bool = True) -> 
                             link.unlink(missing_ok=True)
                             link.symlink_to(target)
                             repairs.append(f"Restored symlink: ~/.local/bin/{cli_name} -> {target}")
-                except Exception as e:
-                    pass
+                except (OSError, RuntimeError) as exc:
+                    logging.getLogger(__name__).debug("Could not restore CLI symlink %s: %s", cli_name, exc)
 
     return issues, repairs
 
@@ -474,8 +473,8 @@ def check_and_fix_secrets_and_env(project_root: Path, fix: bool = True) -> tuple
                 if fix:
                     os.chmod(repo_env, 0o600)
                     repairs.append(f"Secured .env permissions to 0600: {repo_env}")
-        except Exception as e:
-            pass
+        except OSError as exc:
+            logging.getLogger(__name__).debug("Could not inspect repository .env permissions: %s", exc)
 
     # 2. Synchronize to ~/.config/jarvis-voice/.env if missing
     if repo_env.exists() and not cfg_env.exists():
@@ -487,7 +486,7 @@ def check_and_fix_secrets_and_env(project_root: Path, fix: bool = True) -> tuple
                 shutil.copy2(repo_env, cfg_env)
                 os.chmod(cfg_env, 0o600)
                 repairs.append(f"Synchronized .env to {cfg_env} (mode 0600)")
-            except Exception as exc:
+            except OSError as exc:
                 repairs.append(f"Failed to copy .env to config: {exc}")
 
     if cfg_env.exists():
@@ -498,8 +497,8 @@ def check_and_fix_secrets_and_env(project_root: Path, fix: bool = True) -> tuple
                 if fix:
                     os.chmod(cfg_env, 0o600)
                     repairs.append(f"Secured .env permissions to 0600: {cfg_env}")
-        except Exception as e:
-            pass
+        except OSError as exc:
+            logging.getLogger(__name__).debug("Could not inspect configured .env permissions: %s", exc)
 
     # 3. Load missing environment variables into os.environ
     target_env = repo_env if repo_env.exists() else cfg_env
@@ -513,8 +512,8 @@ def check_and_fix_secrets_and_env(project_root: Path, fix: bool = True) -> tuple
                     v = v.strip().strip("'\"")
                     if k and k not in os.environ and v:
                         os.environ[k] = v
-        except Exception as e:
-            pass
+        except (OSError, UnicodeError) as exc:
+            logging.getLogger(__name__).debug("Could not read environment file %s: %s", target_env, exc)
 
     return issues, repairs
 
@@ -559,8 +558,9 @@ def check_and_fix_databases(project_root: Path, fix: bool = True) -> tuple[list[
                         is_corrupt = True
                 finally:
                     conn.close()
-            except Exception as e:
+            except (OSError, sqlite3.Error) as exc:
                 is_corrupt = True
+                logging.getLogger(__name__).debug("Could not check database %s: %s", db_path, exc)
 
             if is_corrupt:
                 issues.append({"type": "db_corrupt", "detail": f"Database corruption detected: {db_path.name}"})
@@ -573,10 +573,10 @@ def check_and_fix_databases(project_root: Path, fix: bool = True) -> tuple[list[
                     finally:
                         conn.close()
                     repairs.append(f"Flushed WAL journal & vacuumed database: {db_path.name}")
-                except Exception as e:
-                    pass
-        except Exception as e:
-            continue
+                except (OSError, sqlite3.Error) as exc:
+                    logging.getLogger(__name__).debug("Could not vacuum database %s: %s", db_path, exc)
+        except (OSError, RuntimeError) as exc:
+            logging.getLogger(__name__).debug("Could not inspect database %s: %s", db_path, exc)
 
     return issues, repairs
 
@@ -618,8 +618,8 @@ def check_and_fix_state_directories(project_root: Path, fix: bool = True) -> tup
                     if fix:
                         os.chmod(d, 0o700)
                         repairs.append(f"Secured directory permissions (0700): {d}")
-        except Exception as e:
-            continue
+        except OSError as exc:
+            logging.getLogger(__name__).debug("Could not inspect state directory %s: %s", d, exc)
 
     for d in legacy_dirs:
         try:
@@ -631,8 +631,8 @@ def check_and_fix_state_directories(project_root: Path, fix: bool = True) -> tup
                 if fix:
                     os.chmod(d, 0o700)
                     repairs.append(f"Secured directory permissions (0700): {d}")
-        except Exception as e:
-            continue
+        except OSError as exc:
+            logging.getLogger(__name__).debug("Could not inspect legacy state directory %s: %s", d, exc)
 
     return issues, repairs
 
@@ -663,16 +663,16 @@ def check_and_fix_python_packages(fix: bool = True) -> tuple[list[dict[str, Any]
                     try:
                         res = subprocess.run(
                             [sys.executable, "-m", "pip", "install", pip_pkg],
-                            capture_output=True, text=True, timeout=90
+                            capture_output=True, text=True, timeout=90, check=False
                         )
                         if res.returncode == 0:
                             repairs.append(f"Installed Python package: {pip_pkg}")
                         else:
                             repairs.append(f"Failed to install {pip_pkg}: {res.stderr.strip()}")
-                    except Exception as exc:
+                    except (OSError, subprocess.SubprocessError) as exc:
                         repairs.append(f"Error installing {pip_pkg}: {exc}")
-        except Exception as e:
-            pass
+        except (ImportError, ValueError) as exc:
+            logging.getLogger(__name__).debug("Could not inspect Python package %s: %s", module_name, exc)
 
     return issues, repairs
 
@@ -765,7 +765,7 @@ def report(voice, control, fix: bool = False, temp_only: bool = False, long_only
     if standby_enabled:
         try:
             wakeword_ok = importlib.util.find_spec("openwakeword") is not None
-        except Exception as e:
+        except (ImportError, ModuleNotFoundError, ValueError):
             wakeword_ok = False
         check("openwakeword", wakeword_ok, "Offline Hey Jarvis wake-word runtime")
 
@@ -797,7 +797,7 @@ def report(voice, control, fix: bool = False, temp_only: bool = False, long_only
             check("camera device", Path(camera["device"]).exists(), camera["device"])
             if camera.get("api_key_env"):
                 check("vision credential", os.environ.get(camera["api_key_env"]), camera["api_key_env"])
-        except Exception as exc:
+        except (ImportError, AttributeError, KeyError, OSError, TypeError, ValueError) as exc:
             check("vision settings", False, str(exc))
 
     overall_ok = all(item["ok"] for item in checks.values())

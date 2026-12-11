@@ -4,21 +4,22 @@ import fcntl
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import signal
 import sys
 import time
 import uuid
 import weakref
+from pathlib import Path
 
 from kernel.secret_env import sanitized_subprocess_env
+
 from .bundles import BundleRegistry, private_directory
-from .refinement import require_upstream, UPSTREAM_REVISION
+from .refinement import UPSTREAM_REVISION, require_upstream
 
 log = logging.getLogger(__name__)
 JOB_ID = re.compile(r'harness-[0-9a-f]{12}')
-_SESSIONS = weakref.WeakValueDictionary()
+_SESSIONS: weakref.WeakValueDictionary[str, "LocalHarnessJobs"] = weakref.WeakValueDictionary()
 
 
 def _process_identity(pid):
@@ -268,7 +269,7 @@ class LocalHarnessJobs:
             return
         try:
             await asyncio.wait_for(process.wait(), 3)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
             except ProcessLookupError:
@@ -350,7 +351,7 @@ class LocalHarnessJobs:
             job.update(status='cancelled', summary='Local Harness check cancelled; partial artifacts may remain.',
                        next_actions=['Inspect partial runs before starting another check.'])
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - All stage failures must stop the child process and leave a terminal failed job record.
             await self._stop_process()
             job.update(status='failed', error_type=type(error).__name__,
                 summary='Local Harness check failed. No candidate was activated.',

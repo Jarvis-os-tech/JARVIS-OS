@@ -1,11 +1,10 @@
 """Tests for PipeWire monitor echo-cancellation module."""
-import asyncio
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from voice.echo import MonitorEchoCancellation, monitor_properties, pactl
+from voice.echo import MonitorEchoCancellation, monitor_properties
 
 
 def test_monitor_properties_structure():

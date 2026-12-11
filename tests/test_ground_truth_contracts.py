@@ -1,17 +1,17 @@
+import asyncio
 import json
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from connectors import composio
+from control.config import Config
 from control.outcomes import classify_result
 from control.tools import Executor
-from control.config import Config
 from skills import ground_truth
-from connectors import composio
-from skills.skills import DesktopSkills
 from skills.gui_control import GuiControl
-import asyncio
+from skills.skills import DesktopSkills
 
 
 @pytest.mark.asyncio

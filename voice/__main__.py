@@ -40,6 +40,7 @@ def _systemd_command(action: str) -> int:
 def _ipc_command(args):
     """Send a command to the running daemon via its control socket."""
     import socket
+
     from .config import SOCKET_PATH
 
     if not SOCKET_PATH.exists():
@@ -100,7 +101,7 @@ def _ipc_command(args):
                     break
         print(b''.join(chunks).decode().split('\n', 1)[0])
         return 0
-    except Exception as e:
+    except (OSError, TimeoutError, ValueError, UnicodeError) as e:
         print(f'IPC error: {e}', file=sys.stderr)
         return 1
 
@@ -126,9 +127,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == 'listen' and args.action not in (None, 'toggle', 'start', 'stop', 'cancel', 'confirm', 'standby', 'dictate', 'dictation'):
         parser.error('listen action must be toggle, start, stop, cancel, confirm, standby, dictate or dictation')
-    if args.command == 'listen' and args.action in ('dictate', 'dictation'):
-        if len(args.text_args) > 1 or (args.text_args and args.text_args[0] not in ('start', 'stop', 'toggle', 'cancel', 'status', 'on', 'off')):
-            parser.error('listen dictation action must be start, stop, toggle, cancel or status')
+    if (args.command == 'listen' and args.action in ('dictate', 'dictation')
+            and (len(args.text_args) > 1 or (
+                args.text_args and args.text_args[0] not in ('start', 'stop', 'toggle', 'cancel', 'status', 'on', 'off')))):
+        parser.error('listen dictation action must be start, stop, toggle, cancel or status')
     if args.command in ('dictate', 'dictation') and args.action not in (None, 'start', 'stop', 'toggle', 'cancel', 'status', 'on', 'off'):
         parser.error('dictate action must be start, stop, toggle, cancel or status')
     if args.retries < 0:
@@ -150,7 +152,7 @@ def main(argv=None):
             config = load()
             print(f'PASS: audio commands present, config valid (model={config.model})')
             return 0
-        except Exception as e:
+        except (OSError, ValueError, TypeError, ImportError, RuntimeError) as e:
             print(f'Config error: {e}', file=sys.stderr)
             return 1
 

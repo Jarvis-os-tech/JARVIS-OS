@@ -162,7 +162,7 @@ def generate_demo_image(store, job):
             project['initial_demo_image'] = {'status': 'complete', 'path': path}
             store.save(project)
         return {**saved, 'card_id': card['id'], 'model': job['model'], 'generated': True}
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - Image provider and storage failures are translated into safe user-facing job errors.
         if isinstance(error, WorkspaceError):
             message = str(error)
         elif isinstance(error, (httpx.TimeoutException, TimeoutError)):

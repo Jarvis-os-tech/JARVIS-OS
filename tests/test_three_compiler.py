@@ -1,12 +1,13 @@
-import os
 from pathlib import Path
+
 import pytest
+
 from widgets.three_compiler import (
+    compile_3d,
     find_three_live_cli,
     get_3d_runtime_dir,
-    validate_script,
-    compile_3d,
     is_three_live_available,
+    validate_script,
 )
 
 requires_three_live = pytest.mark.skipif(

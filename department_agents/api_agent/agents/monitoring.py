@@ -3,8 +3,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from .base import BaseAgent, AgentContext
-from ..tasks.contracts import Task, TaskResult, TaskStatus, PermissionScope, MonitoringEvent
+from ..tasks.contracts import (
+    MonitoringEvent,
+    Task,
+    TaskResult,
+    TaskStatus,
+)
+from .base import BaseAgent
 
 
 class MonitoringAgent(BaseAgent):

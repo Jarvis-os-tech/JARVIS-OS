@@ -7,7 +7,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from jarvis_framework.apis.hyprland import HyprMonitor, HyprWorkspace, HyprWindow, HyprlandClient
+from jarvis_framework.apis.hyprland import (
+    HyprlandClient,
+    HyprMonitor,
+    HyprWindow,
+    HyprWorkspace,
+)
 
 
 def test_hyprland_client_has_no_duplicate_method_definitions():

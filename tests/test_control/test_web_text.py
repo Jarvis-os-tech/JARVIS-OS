@@ -1,12 +1,12 @@
 from email.message import Message
 from io import BytesIO
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+
 from control import web_text
-from control.tools import Executor, Result
 from control.config import Config
+from control.tools import Executor, Result
 
 
 def response(body, content_type='text/html'):

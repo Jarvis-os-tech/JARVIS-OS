@@ -2,17 +2,16 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
-from typing import Any, Dict, Optional
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any
 
 from ..engine.api_anything_adapter import APIAnythingAdapter
 from ..memory.shared_memory import SharedMemory
 from ..security.permissions import PermissionManager
 from ..tasks.contracts import Task, TaskResult, TaskStatus
 
-
-Dispatch = Callable[[str, Dict[str, Any]], Awaitable[Dict[str, Any]]]
+Dispatch = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
 
 
 @dataclass(frozen=True)
@@ -56,14 +55,14 @@ class BaseAgent(ABC):
     def permissions(self) -> PermissionManager:
         return self._permissions
     
-    async def dispatch(self, tool: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+    async def dispatch(self, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Dispatch a tool call through the department's dispatch mechanism."""
         return await self._dispatch(tool, arguments)
     
     async def execute_task(self, task: Task) -> TaskResult:
         """Execute a task assigned to this agent."""
         # Check permissions
-        if not await self._permissions.can_execute(self.name, task):
+        if self._permissions.can_execute(self.name, task):
             return TaskResult(
                 task_id=task.id,
                 status=TaskStatus.FAILED,
@@ -80,7 +79,7 @@ class BaseAgent(ABC):
             await self._memory.write(f"{self._namespace}/results/{task.id}", result.to_dict())
             return result
             
-        except Exception as e:
+        except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError) as e:
             error_result = TaskResult(
                 task_id=task.id,
                 status=TaskStatus.FAILED,
@@ -92,7 +91,6 @@ class BaseAgent(ABC):
     @abstractmethod
     async def _execute(self, task: Task) -> TaskResult:
         """Execute the task. Implemented by each specialist."""
-        pass
     
     def can_handle(self, tool: str) -> bool:
         """Check if this agent can handle a tool."""

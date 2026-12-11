@@ -5,9 +5,10 @@ Fixes from 30 Oct 2026 audit:
 - Fix 2: Setup timeouts retain resume handle; fresh after 2 consecutive failures.
 - Fix 3: 400 on resumed session = resume rejection (fresh, delay=0); 400 without resume = fatal.
 """
-from dataclasses import dataclass
 import os
 import re
+from dataclasses import dataclass
+from typing import ClassVar
 
 from kernel.env import is_placeholder
 
@@ -34,8 +35,8 @@ class RecoveryDecision:
 class ConnectionRecovery:
     """Choose whether to retry, resume, or start a fresh session."""
 
-    _TRANSIENT_CODES = {1006, 1008, 429, 500, 502, 503, 504}
-    _FATAL_CODES = {400, 401, 403, 404}
+    _TRANSIENT_CODES: ClassVar[set[int]] = {1006, 1008, 429, 500, 502, 503, 504}
+    _FATAL_CODES: ClassVar[set[int]] = {400, 401, 403, 404}
 
     def __init__(self, retry_budget: int = 5):
         self.retry_budget = max(0, int(retry_budget))
@@ -47,8 +48,8 @@ class ConnectionRecovery:
         for attr in ('code', 'status_code'):
             try:
                 value = getattr(error, attr, None)
-            except Exception as e:
-                continue
+            except (AttributeError, RuntimeError, ValueError, TypeError):
+                value = None
             if isinstance(value, int) and not isinstance(value, bool):
                 return value
             if isinstance(value, str) and value.isdigit():

@@ -1,26 +1,24 @@
 """Comprehensive tests for the proactive subsystem: EventBus, ActivityLedger,
 PolicyEngine (L0-L5), SystemWatch, ProactiveMonitor, and DesktopSkills proactive adapters.
 """
-import asyncio
-from datetime import datetime
-from pathlib import Path
 import sqlite3
 import tempfile
+from datetime import datetime
+from pathlib import Path
+
 import pytest
 
 from kernel.proactive.events import EventBus, EventStatus
 from kernel.proactive.ledger import ActivityLedger, ActivityStatus
+from kernel.proactive.monitor import ProactiveMonitor
 from kernel.proactive.policy import (
     Action,
     ActionEffect,
     AutonomyLevel,
     DecisionStatus,
     PolicyEngine,
-    PolicyLimits,
-    ProactivePolicy,
 )
-from kernel.proactive.system_watch import SystemWatch, sample_system
-from kernel.proactive.monitor import ProactiveMonitor
+from kernel.proactive.system_watch import SystemWatch
 from skills.skills import DesktopSkills
 
 

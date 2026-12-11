@@ -1,11 +1,11 @@
 """Native CSI + Hailo process. stdout is JSON only; never writes camera images."""
 import argparse
-from contextlib import ExitStack, redirect_stdout
 import json
-from pathlib import Path
 import signal
 import sys
 import time
+from contextlib import ExitStack, redirect_stdout
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -19,9 +19,10 @@ def run(args):
     # Native libraries must come from system Python, separate from Ada's venv.
     with redirect_stdout(sys.stderr):
         import cv2
+        from libcamera import controls
         from picamera2 import Picamera2
         from picamera2.devices import Hailo
-        from libcamera import controls
+
         from backend.camera_csi import csi_lease, select_csi_camera
         from backend.gesture_vision import HandTracker
     cv2.setNumThreads(1)
@@ -78,7 +79,7 @@ if __name__ == '__main__':
         run(parser.parse_args())
     except BrokenPipeError:
         pass
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - The worker boundary reports unexpected tracking failures and exits nonzero.
         import traceback
         traceback.print_exc(file=sys.stderr)
         emit({'type': 'error', 'message': f'Gesture tracking stopped: {error}. Check data/logs/gestures.log.'})

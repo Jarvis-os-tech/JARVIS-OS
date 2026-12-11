@@ -7,20 +7,17 @@ synthetic positive/negative repositories in ``test_self_validation.py``.
 from __future__ import annotations
 
 import ast
-from collections import deque
 import configparser
-from dataclasses import dataclass, field
 import json
 import os
-from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
-import tempfile
 import tomllib
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
-
 
 KERNEL_UAPI_HEADER = Path("/usr/lib/modules/7.3.7-3-jarvisos1.0/build/include/uapi/linux/jarvis.h")
 
@@ -690,7 +687,7 @@ def validate_parsing_and_gate_config(repo_root: Path) -> ValidationResult:
             data = json.loads(contracts_file.read_text(encoding="utf-8"))
             if not data.get("cases"):
                 errors.append("tests/behavior/contracts.json has no cases")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - The validator reports malformed/unreadable repository inputs as findings instead of aborting.
             errors.append(f"Invalid tests/behavior/contracts.json: {exc}")
 
     return ValidationResult(not errors, errors)
@@ -770,9 +767,8 @@ def validate_runtime_modules(repo_root: Path) -> ValidationResult:
             errors.append(f"{rel} still references legacy module 'voice_layer'")
 
     mem_skills = repo_root / "memory/skills.py"
-    if mem_skills.is_file():
-        if "asyncio.iscoroutinefunction" in mem_skills.read_text(encoding="utf-8", errors="replace"):
-            errors.append("memory/skills.py still uses deprecated asyncio.iscoroutinefunction")
+    if mem_skills.is_file() and "asyncio.iscoroutinefunction" in mem_skills.read_text(encoding="utf-8", errors="replace"):
+        errors.append("memory/skills.py still uses deprecated asyncio.iscoroutinefunction")
 
     pytest_ini = repo_root / "pytest.ini"
     if not pytest_ini.is_file():
@@ -940,13 +936,13 @@ def validate_configs_and_toml(repo_root: Path) -> ValidationResult:
         if p.is_file():
             try:
                 tomllib.loads(p.read_text(encoding="utf-8"))
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - The validator reports malformed/unreadable repository inputs as findings instead of aborting.
                 errors.append(f"{rel}: invalid TOML ({exc})")
     for p in _iter_repo_files(repo_root, ("config", "skill_manifests", "contracts", "widgets", "shell")):
         if p.suffix == ".json":
             try:
                 json.loads(p.read_text(encoding="utf-8"))
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - The validator reports malformed/unreadable repository inputs as findings instead of aborting.
                 errors.append(f"{p.relative_to(repo_root)}: invalid JSON ({exc})")
     return ValidationResult(not errors, errors)
 
@@ -1033,7 +1029,7 @@ def validate_shell_plugin_consistency(repo_root: Path) -> ValidationResult:
         return ValidationResult(False, ["Missing config/omarchy/shell.json"])
     try:
         cfg = json.loads(shell_json.read_text(encoding="utf-8"))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - The validator reports malformed/unreadable repository inputs as findings instead of aborting.
         return ValidationResult(False, [f"Invalid config/omarchy/shell.json: {exc}"])
 
     # Discover all repo-provided plugin manifests
@@ -1055,7 +1051,7 @@ def validate_shell_plugin_consistency(repo_root: Path) -> ValidationResult:
                 pid = m.get("id")
                 if isinstance(pid, str) and pid:
                     manifests.setdefault(pid, []).append(candidate)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - The validator reports malformed/unreadable repository inputs as findings instead of aborting.
                 errors.append(f"Invalid manifest {candidate.relative_to(repo_root)}: {exc}")
 
     # Check every enabled plugin ID in shell.json (not in disabledPlugins) resolves to a repo manifest
@@ -1070,11 +1066,9 @@ def validate_shell_plugin_consistency(repo_root: Path) -> ValidationResult:
     for pid in enabled_ids:
         if (
             pid in ("jarvis.widgets", "omarchy-jarvis-island", "omarchy-dynamic-island")
-            or pid.startswith("jarvis.")
-            or pid.startswith("omarchy-ai.")
-        ):
-            if pid not in manifests:
-                errors.append(f"config/omarchy/shell.json references enabled plugin '{pid}' with no matching manifest.json in repo")
+            or pid.startswith(("jarvis.", "omarchy-ai."))
+        ) and pid not in manifests:
+            errors.append(f"config/omarchy/shell.json references enabled plugin '{pid}' with no matching manifest.json in repo")
 
     # Fail if both shell/island/manifest.json and config/omarchy/plugins/omarchy-dynamic-island/manifest.json exist with conflicting IDs
     island_manifest = repo_root / "shell/island/manifest.json"
@@ -1088,7 +1082,7 @@ def validate_shell_plugin_consistency(repo_root: Path) -> ValidationResult:
                     f"Conflicting island manifest IDs: shell/island/manifest.json has {id_a!r} "
                     f"while config/omarchy/plugins/omarchy-dynamic-island/manifest.json has {id_b!r}"
                 )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - The validator reports malformed/unreadable repository inputs as findings instead of aborting.
             errors.append(f"Failed comparing island manifest IDs: {exc}")
 
     if "jarvis.widgets" not in manifests:
@@ -1126,7 +1120,7 @@ def validate_bash_syntax(repo_root: Path, rel_paths: list[str] | None = None) ->
     else:
         for p in _iter_repo_files(repo_root):
             rel = str(p.relative_to(repo_root))
-            if rel.startswith("tests/") or rel.startswith("tests_e2e/"):
+            if rel.startswith(("tests/", "tests_e2e/")):
                 continue
             if p.suffix == ".sh" or rel in (
                 "packaging/build-jarvis-de",
@@ -1477,10 +1471,9 @@ def validate_issue_inventory_traceability(repo_root: Path) -> ValidationResult:
         # Adjust span offsets relative to segment if table row was split
         if segment is not line:
             seg_offset = line.find(segment)
-            rel_start = span_start - seg_offset
             rel_end = span_end - seg_offset
         else:
-            rel_start, rel_end = span_start, span_end
+            rel_end = span_end
 
         arrows = _find_prose_arrows(segment)
         if arrows:
@@ -1757,7 +1750,7 @@ def validate_roadmap_rubric(
     for layer_name, markers in omarchy_layers:
         if not any(m in low for m in markers):
             errors.append(f"Roadmap omits {layer_name} (expected one of {markers})")
-        elif layer_name.startswith("Layer 2") or layer_name.startswith("Layer 8") or layer_name.startswith("Layer 10"):
+        elif layer_name.startswith(("Layer 2", "Layer 8", "Layer 10")):
             # Ensure multi-component layers cover core keywords (not just 1 word)
             if layer_name.startswith("Layer 2") and not ("limine" in low and "mkinitcpio" in low and "plymouth" in low):
                 errors.append("Roadmap Layer 2 must cover all three: limine, mkinitcpio, and plymouth")
@@ -1803,9 +1796,7 @@ def validate_roadmap_rubric(
         prose = re.sub(r"`[^`\n]+`", "``", segment)
         if target_sections.get(lineno, False) or in_target_col or _EXPLICIT_TARGET_MARKER_RE.search(prose):
             return True
-        if allow_historical and _HISTORICAL_LINE_RE.search(prose):
-            return True
-        return False
+        return bool(allow_historical and _HISTORICAL_LINE_RE.search(prose))
 
     def _is_exempt_rhs(rhs: str, lineno: int, *, in_target_col: bool = False) -> bool:
         rhs_prose = re.sub(r"`[^`\n]+`", " ", rhs)
@@ -2018,9 +2009,8 @@ def validate_roadmap_rubric(
                 in_target_col=in_target_col,
                 is_table_row=is_table_row,
             )
-        if not exempt:
-            if not (repo_root / rel).exists():
-                errors.append(f"docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md:{lineno}: fabricated/nonexistent current repo path `{rel}`")
+        if not exempt and not (repo_root / rel).exists():
+            errors.append(f"docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md:{lineno}: fabricated/nonexistent current repo path `{rel}`")
 
     # Check explicitly known hallucinated current-state paths (including ANY ui/<path>)
     def _check_hallucinated_segment(seg: str, lineno: int) -> None:

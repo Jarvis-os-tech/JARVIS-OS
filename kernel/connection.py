@@ -1,8 +1,8 @@
 """Bound connection setup without imposing a deadline on the conversation."""
-from contextlib import AsyncExitStack, asynccontextmanager
 import asyncio
 import hashlib
 import json
+from contextlib import AsyncExitStack, asynccontextmanager
 
 
 class ToolCallConflict(ValueError):

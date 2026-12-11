@@ -6,16 +6,17 @@ changes (filesystem, processes, Hyprland windows, clipboard) before declaring st
 from __future__ import annotations
 
 import asyncio
-from contextvars import ContextVar
 import hashlib
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import shutil
 import time
+from contextvars import ContextVar
+from pathlib import Path
 from typing import Any
+
 from kernel.secret_env import sanitized_subprocess_env
 
 log = logging.getLogger(__name__)
@@ -70,7 +71,7 @@ def resolve_window_target(windows: list, query: str) -> dict | None:
 
 async def prepare_action_target(arguments: dict, gui=None) -> dict[str, Any]:
     """Bind one foreground target and heal focus once before any mutation."""
-    from skills import system_control, modal_healing
+    from skills import modal_healing, system_control
     active = await system_control._query_active_window()
     dialog = modal_healing.classify_dialog(active) if active else None
     if dialog and dialog.requires_user_auth:
@@ -101,10 +102,11 @@ async def prepare_action_target(arguments: dict, gui=None) -> dict[str, Any]:
         return {'verified': False, 'reason': 'authentication prompt requires the user'}
     if target is None:
         target = active
-    if window_identity(target) is None:
+    identity = window_identity(target)
+    if identity is None:
         return {'verified': False, 'reason': 'foreground window identity unavailable'}
     if not same_window(target, active):
-        await modal_healing.heal_window_focus(window_identity(target)[0])
+        await modal_healing.heal_window_focus(identity[0])
         healed = True
         active = await system_control._query_active_window()
     if not same_window(target, active):
@@ -114,7 +116,7 @@ async def prepare_action_target(arguments: dict, gui=None) -> dict[str, Any]:
 
 async def ensure_dispatch_focus() -> tuple[bool, str]:
     """Recheck the bound identity immediately before the input subprocess starts."""
-    from skills import system_control, modal_healing
+    from skills import modal_healing, system_control
     context = ACTION_TARGET.get()
     if context is None:
         return True, 'no registry verification context'
@@ -176,7 +178,7 @@ def _desktop_env() -> dict[str, str]:
 
 
 async def _run_command(*args: str, timeout: float = 3.0, strip_output: bool = True) -> tuple[int, str, str]:
-    proc = None
+    proc: asyncio.subprocess.Process | None = None
     try:
         proc = await asyncio.create_subprocess_exec(
             *args,
@@ -186,7 +188,7 @@ async def _run_command(*args: str, timeout: float = 3.0, strip_output: bool = Tr
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
         out = stdout.decode("utf-8", errors="replace")
-        return proc.returncode, out.strip() if strip_output else out, stderr.decode("utf-8", errors="replace").strip()
+        return proc.returncode if proc.returncode is not None else 1, out.strip() if strip_output else out, stderr.decode("utf-8", errors="replace").strip()
     except BaseException as exc:
         if proc is not None:
             if proc.returncode is None:
@@ -421,21 +423,21 @@ async def verify_clipboard_state(
         code, stdout, _ = await _run_command(wl_paste, "--no-newline", timeout=1.5, strip_output=False)
         if code == 0:
             last_content = stdout
-            if len(stdout) >= (0 if expected_content == '' else min_length):
-                if ((expected_content is None or stdout == expected_content)
-                        and (expected_snippet is None or expected_snippet in stdout)):
-                    return {
-                        "verified": True,
-                        "target_type": "clipboard",
-                        "details": {
-                            "length": len(stdout),
-                            "preview": stdout[:100],
-                            "snippet_matched": expected_snippet is not None,
-                            "exact_match": expected_content is not None,
-                            "sha256": hashlib.sha256(stdout.encode('utf-8')).hexdigest(),
-                        },
-                        "reason": None,
-                    }
+            if (len(stdout) >= (0 if expected_content == '' else min_length)
+                    and (expected_content is None or stdout == expected_content)
+                    and (expected_snippet is None or expected_snippet in stdout)):
+                return {
+                    "verified": True,
+                    "target_type": "clipboard",
+                    "details": {
+                        "length": len(stdout),
+                        "preview": stdout[:100],
+                        "snippet_matched": expected_snippet is not None,
+                        "exact_match": expected_content is not None,
+                        "sha256": hashlib.sha256(stdout.encode('utf-8')).hexdigest(),
+                    },
+                    "reason": None,
+                }
         await asyncio.sleep(0.06)
 
     reason = "clipboard is empty or shorter than minimum length"

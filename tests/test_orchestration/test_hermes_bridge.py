@@ -1,15 +1,13 @@
 import asyncio
+import sys
 from contextlib import asynccontextmanager
-import json
-from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock
-import sys
 
 import pytest
 
-from harness.hermes_bridge import HermesBridge, HermesBridgeError
 from harness._hermes_gateway_worker import operate
+from harness.hermes_bridge import HermesBridge, HermesBridgeError
 
 
 @pytest.mark.asyncio

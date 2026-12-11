@@ -11,7 +11,7 @@ import asyncio
 import io
 import wave
 from types import SimpleNamespace as NS
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 

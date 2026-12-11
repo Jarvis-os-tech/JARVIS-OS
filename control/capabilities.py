@@ -19,7 +19,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -54,7 +53,7 @@ SUMMARY_MAX_SEGMENTS = 2
 
 def _run(cmd: list[str], timeout: float = 10.0) -> str:
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
         return out.stdout.strip() if out.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -188,7 +187,7 @@ def command_index(refresh: bool = False) -> list[tuple[str, str]]:
     return rows
 
 
-_STOP_WORDS = set("a an the how do does i we my to for of is are can please turn me show find omarchy".split())
+_STOP_WORDS = {"a", "an", "the", "how", "do", "does", "i", "we", "my", "to", "for", "of", "is", "are", "can", "please", "turn", "me", "show", "find", "omarchy"}
 _SYNONYMS = {"wifi": "network", "wireless": "network", "sound": "audio",
              "browser": "webbrowser",
              "speaker": "audio output", "microphone": "audio input",

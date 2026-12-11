@@ -1,10 +1,8 @@
 """Bounded local workspace observations; command IPC never carries command arguments."""
 import argparse
 import asyncio
-from concurrent.futures import ThreadPoolExecutor
 import json
 import os
-from pathlib import Path
 import re
 import selectors
 import signal
@@ -14,6 +12,8 @@ import struct
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from kernel.awareness import awareness_root, write_snapshot
 from kernel.desktop_session import recover_desktop_environment
@@ -151,10 +151,10 @@ def snapshot(paused=False, commands=None):
     clients = bounded(['tmux', 'list-clients', '-F', '#{client_pid}\t#{pane_id}'])
     for line in (clients or b'').decode('utf-8', 'replace').splitlines():
         parts = line.split('\t')
-        if len(parts) == 2 and parts[0].isdigit() and re.fullmatch(r'%[0-9]+', parts[1]):
-            if descendant(window['pid'], int(parts[0])):
-                pane = parts[1]
-                break
+        if (len(parts) == 2 and parts[0].isdigit() and re.fullmatch(r'%[0-9]+', parts[1])
+                and descendant(window['pid'], int(parts[0]))):
+            pane = parts[1]
+            break
     terminal = data['terminal']
     if pane:
         terminal['pane_id'] = pane
@@ -201,8 +201,8 @@ def accept_event(request, peer_pid, commands):
     lifecycle = request.get('lifecycle')
     if lifecycle == 'ready':
         if pid not in commands or commands[pid]['identity'] != shell[1]:
-            commands[pid] = dict(command=None, exit_status=None, lifecycle='ready',
-                                 identity=shell[1], pane_id=pane, recent_commands=[])
+            commands[pid] = {"command": None, "exit_status": None, "lifecycle": "ready",
+                             "identity": shell[1], "pane_id": pane, "recent_commands": []}
         while len(commands) > 32:
             commands.pop(next(iter(commands)))
         return True
@@ -212,9 +212,9 @@ def accept_event(request, peer_pid, commands):
             return False
         previous = commands.pop(pid, None)
         recent = list(previous.get('recent_commands', [])) if previous and previous['identity'] == shell[1] else []
-        recent.append(dict(command=command, lifecycle='start', exit_status=None, observed_at=time.time()))
-        commands[pid] = dict(command=command, exit_status=None, lifecycle='start',
-                             identity=shell[1], pane_id=pane, recent_commands=recent[-10:])
+        recent.append({"command": command, "lifecycle": "start", "exit_status": None, "observed_at": time.time()})
+        commands[pid] = {"command": command, "exit_status": None, "lifecycle": "start",
+                         "identity": shell[1], "pane_id": pane, "recent_commands": recent[-10:]}
         while len(commands) > 32:
             commands.pop(next(iter(commands)))
         return True
@@ -321,7 +321,7 @@ def serve():
                     future = worker.submit(snapshot, False, {pid: dict(event) for pid, event in commands.items()})
                 try:
                     client, _ = server.accept()
-                except socket.timeout:
+                except TimeoutError:
                     continue
                 with client:
                     client.settimeout(.025)

@@ -1,5 +1,4 @@
 """Tests for background Google Search Grounding in jarvis_control."""
-import asyncio
 import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -8,22 +7,20 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from control.config import Config
 from control.grounding import (
-    background_google_grounding,
-    fallback_background_search,
-    format_grounding_result,
-    _public_url,
+    SearchProviderError,
     _clean_text,
     _get_json,
-    SearchProviderError,
-    get_key_cooldown,
+    _public_url,
+    background_google_grounding,
     clear_cooldowns,
     encyclopedia_eligible,
-    GROUNDING_MODELS,
+    fallback_background_search,
+    format_grounding_result,
+    get_key_cooldown,
 )
-from control.tools import Executor, Result
-from control.config import Config
-
+from control.tools import Executor
 
 
 @pytest.fixture(autouse=True)

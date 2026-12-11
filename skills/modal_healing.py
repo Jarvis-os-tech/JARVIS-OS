@@ -6,12 +6,12 @@ file conflicts, confirmation alerts, focus theft) and recover or safely yield to
 from __future__ import annotations
 
 import asyncio
-from enum import Enum
 import json
 import logging
 import os
 import re
 import shutil
+from enum import Enum
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -138,8 +138,10 @@ async def _run_command(*args: str, timeout: float = 3.0) -> tuple[int, str, str]
             env=_desktop_env(),
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-        return proc.returncode, stdout.decode("utf-8", errors="replace").strip(), stderr.decode("utf-8", errors="replace").strip()
-    except (OSError, asyncio.TimeoutError) as exc:
+        return (proc.returncode if proc.returncode is not None else 1,
+                stdout.decode("utf-8", errors="replace").strip(),
+                stderr.decode("utf-8", errors="replace").strip())
+    except (TimeoutError, OSError) as exc:
         return 1, "", str(exc)
 
 

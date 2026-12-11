@@ -14,19 +14,19 @@ import hashlib
 import inspect
 import json
 import os
-from pathlib import Path
 import re
-import signal
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import uuid
+from pathlib import Path
 
 from kernel.secret_env import sanitized_subprocess_env
 from widgets import backend as widget_backend
-from .agent_orchestrator import AGENTS, OrchestrationError, now
 
+from .agent_orchestrator import AGENTS, OrchestrationError, now
 
 TERMINAL = frozenset({'ready_for_review', 'failed', 'timed_out', 'cancelled', 'interrupted'})
 LOG_LIMIT = 16000
@@ -34,7 +34,7 @@ DIFF_LIMIT = 64000
 AGENT_TIMEOUT = 900
 TEST_TIMEOUT = 300
 COMMAND_TIMEOUT = 60
-LOCKED_VOICE_PATHS = frozenset()
+LOCKED_VOICE_PATHS: frozenset[str] = frozenset()
 
 
 class EvolutionError(OrchestrationError):
@@ -136,7 +136,7 @@ class EvolutionManager:
         try:
             fcntl.flock(self._lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self._load()
-        except Exception as e:
+        except Exception:
             os.close(self._lock_fd)
             self._lock_fd = None
             raise
@@ -502,7 +502,7 @@ class EvolutionManager:
             self._update(job, state=stopped.state)
         except asyncio.CancelledError:
             self._update(job, state='cancelled')
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - isolate all execution failures in the proposal state.
             job.update(state='failed', error=f'{type(error).__name__}: {error}'[:2000], updated_at=now())
             try:
                 self._save(job)

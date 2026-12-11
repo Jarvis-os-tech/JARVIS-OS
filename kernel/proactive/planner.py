@@ -6,12 +6,12 @@ processes, calls models, or performs I/O.
 """
 from __future__ import annotations
 
-from collections import OrderedDict
-from dataclasses import dataclass
 import hashlib
 import re
-from typing import Any, Mapping
-
+from collections import OrderedDict
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
 
 AGENTS = ("codex", "claude", "opencode", "gemini", "hermes", "omp")
 MAX_PLAN_STEPS = 8
@@ -243,5 +243,13 @@ def plan_event(event: Any) -> TaskPlan:
     return AutonomousPlanner().plan(event)
 
 
-__all__ = ["AGENTS", "AutonomousPlanner", "MAX_DEPTH", "MAX_PLAN_STEPS", "MAX_TASK_CHARS",
-           "PlannedTask", "TaskPlan", "plan_event"]
+__all__ = [
+    "AGENTS",
+    "MAX_DEPTH",
+    "MAX_PLAN_STEPS",
+    "MAX_TASK_CHARS",
+    "AutonomousPlanner",
+    "PlannedTask",
+    "TaskPlan",
+    "plan_event",
+]

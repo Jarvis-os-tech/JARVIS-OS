@@ -1,15 +1,14 @@
 """Registry-to-readback acceptance fixtures, without live desktop input/audio."""
 import copy
-from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
 
+import filesystem.filesystem as files
 from kernel.config import Config
 from skills import DesktopSkills, ground_truth, system_control
 from skills.gui_control import GuiControl, GuiControlError
-import filesystem.filesystem as files
 
 
 @pytest_asyncio.fixture
@@ -275,6 +274,7 @@ def test_large_file_copy_is_not_falsely_certified(tmp_path, monkeypatch):
 async def test_task_stops_after_unverified_file_effect(tmp_path):
     import asyncio
     import json
+
     from filesystem.task_runner import TaskRunner
     execute = AsyncMock(return_value={'status': 'unverified', 'verified': False})
     runner = TaskRunner(execute, lambda *_args: True)

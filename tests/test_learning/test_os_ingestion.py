@@ -1,18 +1,17 @@
-from datetime import UTC, datetime, timedelta, timezone
 import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import sqlite3
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
 from learning.os_contracts import canonical, parse_incident, parse_proposal
 from learning.os_ingestion import ingest_healer_incident, read_healer_incident
-
 
 NOW = datetime(2026, 11, 5, 1, tzinfo=UTC)
 BASELINE = 'a' * 64
@@ -42,8 +41,8 @@ def source(tmp_path):
 
 
 def ingest(source, tmp_path, **changes):
-    arguments = dict(state_dir=tmp_path / 'private-state', row_id=1, source_instance=INSTANCE,
-                     baseline_sha256=BASELINE, now=NOW)
+    arguments = {'state_dir': tmp_path / 'private-state', 'row_id': 1, 'source_instance': INSTANCE,
+                     'baseline_sha256': BASELINE, 'now': NOW}
     arguments.update(changes)
     return ingest_healer_incident(source, **arguments)
 
@@ -252,17 +251,17 @@ def test_real_metadata_profile_cannot_supply_observations_or_be_evaluated(source
 
 def test_cli_is_read_only_and_rejections_do_not_echo_private_content(tmp_path):
     source = tmp_path / 'source.sqlite3'
-    create_source(source, observed=datetime.now(timezone.utc)).close()
+    create_source(source, observed=datetime.now(UTC)).close()
     before = hashlib.sha256(source.read_bytes()).hexdigest()
     command = [sys.executable, '-m', 'learning.os_ingestion', '--db', str(source),
                '--state-dir', str(tmp_path / 'state'), '--source-instance', INSTANCE,
                '--baseline', BASELINE, '--row-id']
-    first = subprocess.run(command + ['1'], capture_output=True, text=True, timeout=5)
+    first = subprocess.run(command + ['1'], check=False, capture_output=True, text=True, timeout=5)
     assert first.returncode == 0, first.stderr
     assert json.loads(first.stdout)['status'] == 'ingested'
-    second = subprocess.run(command + ['1'], capture_output=True, text=True, timeout=5)
+    second = subprocess.run(command + ['1'], check=False, capture_output=True, text=True, timeout=5)
     assert json.loads(second.stdout)['status'] == 'duplicate'
-    failed = subprocess.run(command + ['999'], capture_output=True, text=True, timeout=5)
+    failed = subprocess.run(command + ['999'], check=False, capture_output=True, text=True, timeout=5)
     assert failed.returncode == 1
     assert SECRET not in first.stdout + second.stdout + failed.stdout + failed.stderr
     assert hashlib.sha256(source.read_bytes()).hexdigest() == before

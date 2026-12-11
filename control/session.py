@@ -13,9 +13,9 @@ import os
 import re
 import socket
 import threading
-from typing import Callable
+from collections.abc import Callable
 
-from .config import SOCKET_PATH, RUNTIME_DIR, dir_is_private
+from .config import RUNTIME_DIR, SOCKET_PATH, dir_is_private
 
 _FILLERS = frozenset({
     "please", "thanks", "thank", "you", "yeah", "yep", "ok", "okay",
@@ -107,7 +107,7 @@ class ControlServer:
         while not self._stop.is_set():
             try:
                 conn, _ = server.accept()
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except OSError:
                 break
@@ -119,7 +119,7 @@ class ControlServer:
                     continue
                 try:
                     reply = self.handler(command)
-                except Exception as exc:  # a bad control message must not kill the daemon
+                except Exception as exc:  # noqa: BLE001 - a bad control message must not kill the daemon
                     reply = f"error: {type(exc).__name__}: {exc}"
                 with contextlib.suppress(OSError):
                     conn.sendall(reply.encode())

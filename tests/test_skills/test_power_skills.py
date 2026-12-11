@@ -1,6 +1,5 @@
-import asyncio
 import unittest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 from skills import DesktopSkills, SkillError
 from skills.system_power import POWER_MANAGER

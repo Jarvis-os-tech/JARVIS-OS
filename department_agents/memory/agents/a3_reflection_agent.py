@@ -3,11 +3,11 @@ The Self-Learning Loop: audits failure traces, synthesizes procedural rules,
 packages replay test harnesses for evolution.py, and updates the user profile.
 """
 
+import json
 from collections import defaultdict
 from datetime import datetime
-import json
 from hashlib import sha256
-from typing import Any, Dict, List
+from typing import Any
 
 from .base_memory_agent import BaseMemoryAgent, write_private_text
 
@@ -18,7 +18,7 @@ class ReflectionAgent(BaseMemoryAgent):
     agent_id: str = "A3"
     agent_name: str = "ReflectionAgent"
 
-    def run_daily_reflection(self) -> Dict[str, Any]:
+    def run_daily_reflection(self) -> dict[str, Any]:
         """Perform overnight or idle reflection on failures and user patterns."""
         self.logger.info("Starting daily reflection loop...")
 
@@ -39,7 +39,7 @@ class ReflectionAgent(BaseMemoryAgent):
             "user_profile_updated": bool(profile),
         }
 
-    def _synthesize_procedural_rules(self, traces: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def _synthesize_procedural_rules(self, traces: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Cluster tool failures and generate new procedural rules."""
         if not traces:
             return []
@@ -82,7 +82,7 @@ class ReflectionAgent(BaseMemoryAgent):
         self.logger.info("Synthesized %d new procedural rules", len(rules_created))
         return rules_created
 
-    def _package_evolution_replays(self, traces: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def _package_evolution_replays(self, traces: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Export replay packets for harness/evolution.py bubblewrap tests."""
         replays_dir = self.cfg.state_dir / "evolution_replays"
         replays_dir.mkdir(parents=True, exist_ok=True)
@@ -112,7 +112,7 @@ class ReflectionAgent(BaseMemoryAgent):
 
         return packets
 
-    def _update_user_profile(self) -> Dict[str, Any]:
+    def _update_user_profile(self) -> dict[str, Any]:
         """Aggregate high-confidence semantic preferences into a living profile."""
         profile_file = self.cfg.state_dir / "user_profile.json"
 

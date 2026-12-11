@@ -3,15 +3,16 @@ Base tool classes and registration mechanism.
 """
 
 from __future__ import annotations
+
 import inspect
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, TypeVar, get_type_hints
-from functools import wraps
+from typing import Any, TypeVar, get_type_hints
 
 T = TypeVar("T", bound="Tool")
 
-_registry: dict[str, "ToolSpec"] = {}
+_registry: dict[str, ToolSpec] = {}
 _capabilities: set[str] = set()
 
 
@@ -107,10 +108,9 @@ def tool(
 
 def requires_capability(cap: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Decorator to declare a required capability for a tool."""
-
     def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
-        existing = getattr(fn, "_required_capabilities", frozenset())
-        fn._required_capabilities = existing | {cap}
+        existing: frozenset[str] = getattr(fn, "_required_capabilities", frozenset())
+        setattr(fn, "_required_capabilities", existing | {cap})  # noqa: B010 -- dynamic metadata is not declared by Callable
         return fn
 
     return decorator

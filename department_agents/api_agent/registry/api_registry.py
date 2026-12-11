@@ -2,14 +2,13 @@
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 import time
+import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-import uuid
 
 from ..engine.api_anything_adapter import APIAnythingAdapter
 from ..tasks.contracts import PermissionScope
@@ -51,8 +50,8 @@ class IntegrationRecord:
     # Version & history
     version: int = 1
     previous_version_id: str | None = None
-    created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
-    updated_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None).isoformat())
+    updated_at: str = field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None).isoformat())
     
     # Failure & repair history
     last_failure: str | None = None
@@ -68,7 +67,7 @@ class IntegrationRecord:
         return asdict(self)
     
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "IntegrationRecord":
+    def from_dict(cls, data: dict[str, Any]) -> IntegrationRecord:
         data = data.copy()
         if "permission_scope" in data and isinstance(data["permission_scope"], str):
             data["permission_scope"] = PermissionScope(data["permission_scope"])
@@ -203,7 +202,7 @@ class APIRegistry:
             permission_scope=self._infer_permission_scope(op_spec),
             verification_status="verified",
             verification_source=verification_source,
-            last_verified=datetime.utcnow().isoformat(),
+            last_verified=datetime.now(UTC).replace(tzinfo=None).isoformat(),
         )
         
         self._save_record(record)
@@ -253,14 +252,14 @@ class APIRegistry:
             verification_status="verified",
             verification_source=verification_source,
             health_score=existing.health_score,
-            last_verified=datetime.utcnow().isoformat(),
+            last_verified=datetime.now(UTC).replace(tzinfo=None).isoformat(),
             last_used=existing.last_used,
             use_count=existing.use_count,
             success_count=existing.success_count,
             failure_count=existing.failure_count,
             version=existing.version + 1,
             previous_version_id=existing.id,
-            created_at=datetime.utcnow().isoformat(),
+            created_at=datetime.now(UTC).replace(tzinfo=None).isoformat(),
             tags=existing.tags,
             metadata=existing.metadata,
         )
@@ -403,7 +402,7 @@ class APIRegistry:
                 try:
                     last_used = datetime.fromisoformat(record.last_used).timestamp()
                     recency_days = (now - last_used) / 86400
-                except Exception:
+                except ValueError:
                     pass
             
             recency_bonus = max(0, 1 - recency_days / 30)  # Decay over 30 days
@@ -422,20 +421,20 @@ class APIRegistry:
             return
         
         record.use_count += 1
-        record.last_used = datetime.utcnow().isoformat()
+        record.last_used = datetime.now(UTC).replace(tzinfo=None).isoformat()
         
         if success:
             record.success_count += 1
         else:
             record.failure_count += 1
-            record.last_failure = datetime.utcnow().isoformat()
+            record.last_failure = datetime.now(UTC).replace(tzinfo=None).isoformat()
             record.last_failure_reason = error
         
         # Update health score (exponential moving average)
         alpha = 0.1
         record.health_score = (1 - alpha) * record.health_score + alpha * record.success_rate
         
-        record.updated_at = datetime.utcnow().isoformat()
+        record.updated_at = datetime.now(UTC).replace(tzinfo=None).isoformat()
         self._save_record(record)
     
     async def record_heal(self, integration_id: str, heal_type: str, details: str, success: bool):
@@ -446,15 +445,15 @@ class APIRegistry:
         
         if success:
             record.repair_count += 1
-            record.last_repaired = datetime.utcnow().isoformat()
+            record.last_repaired = datetime.now(UTC).replace(tzinfo=None).isoformat()
             record.verification_status = "verified"
-            record.last_verified = datetime.utcnow().isoformat()
+            record.last_verified = datetime.now(UTC).replace(tzinfo=None).isoformat()
             record.health_score = min(1.0, record.health_score + 0.1)
         else:
             record.verification_status = "failed"
             record.health_score = max(0.0, record.health_score - 0.2)
         
-        record.updated_at = datetime.utcnow().isoformat()
+        record.updated_at = datetime.now(UTC).replace(tzinfo=None).isoformat()
         self._save_record(record)
         
         # Log heal attempt
@@ -462,7 +461,7 @@ class APIRegistry:
             conn.execute("""
                 INSERT INTO heal_log (id, integration_id, timestamp, heal_type, details, success)
                 VALUES (?, ?, ?, ?, ?, ?)
-            """, (str(uuid.uuid4()), integration_id, datetime.utcnow().isoformat(), heal_type, details, success))
+            """, (str(uuid.uuid4()), integration_id, datetime.now(UTC).replace(tzinfo=None).isoformat(), heal_type, details, success))
             conn.commit()
     
     def get_heal_history(self, integration_id: str) -> list[dict[str, Any]]:

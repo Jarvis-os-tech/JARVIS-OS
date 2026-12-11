@@ -1,10 +1,23 @@
 """Sovereign memory engine for JARVIS OS."""
 from __future__ import annotations
 
+from .bridge import MemoryBridge, MemoryError
+from .chunking import ChunkConfig, chunk_text
 from .config import Config, MemoryConfig, load_config
+from .embeddings import (
+    DeterministicFakeEmbeddingProvider,
+    EmbeddingError,
+    EmbeddingProvider,
+    GeminiEmbeddingProvider,
+    OllamaEmbeddingProvider,
+    StaticEmbeddingProvider,
+)
+from .importers import SiblingSessionImporter
+from .knowledge import KnowledgeStore
 from .paths import DEFAULT_CONFIG_DIR, get_config_dir
 from .scanner import InjectionScanner
-from .store import Fact, LocalFactStore
+from .service_facade import UniversalMemoryService
+from .skills import DesktopSkills, MemorySkills, SkillError
 from .staleness_detector import (
     ClarificationRequest,
     KeyCollisionDetector,
@@ -17,56 +30,43 @@ from .staleness_detector import (
     resolve_clarification,
     scan_memory_staleness,
 )
-from .chunking import chunk_text, ChunkConfig
-from .knowledge import KnowledgeStore
+from .store import Fact, LocalFactStore
 from .vector_store import VectorStore
-from .embeddings import (
-    EmbeddingError,
-    EmbeddingProvider,
-    GeminiEmbeddingProvider,
-    OllamaEmbeddingProvider,
-    StaticEmbeddingProvider,
-    DeterministicFakeEmbeddingProvider,
-)
-from .bridge import MemoryBridge, MemoryError
-from .skills import MemorySkills, DesktopSkills, SkillError
-from .service_facade import UniversalMemoryService
-from .importers import SiblingSessionImporter
 
 __all__ = [
-    "Config",
-    "MemoryConfig",
-    "load_config",
     "DEFAULT_CONFIG_DIR",
-    "get_config_dir",
-    "InjectionScanner",
-    "LocalFactStore",
-    "Fact",
-    "StalenessIssue",
-    "ClarificationRequest",
-    "TtlDetector",
-    "KeyCollisionDetector",
-    "OsRealityDetector",
-    "TemporalDecayDetector",
-    "scan_memory_staleness",
-    "get_pending_clarifications",
-    "add_pending_clarification",
-    "resolve_clarification",
-    "chunk_text",
     "ChunkConfig",
-    "KnowledgeStore",
-    "VectorStore",
+    "ClarificationRequest",
+    "Config",
+    "DesktopSkills",
+    "DeterministicFakeEmbeddingProvider",
     "EmbeddingError",
     "EmbeddingProvider",
+    "Fact",
     "GeminiEmbeddingProvider",
-    "OllamaEmbeddingProvider",
-    "StaticEmbeddingProvider",
-    "DeterministicFakeEmbeddingProvider",
+    "InjectionScanner",
+    "KeyCollisionDetector",
+    "KnowledgeStore",
+    "LocalFactStore",
     "MemoryBridge",
+    "MemoryConfig",
     "MemoryError",
     "MemorySkills",
-    "DesktopSkills",
-    "SkillError",
-    "UniversalMemoryService",
+    "OllamaEmbeddingProvider",
+    "OsRealityDetector",
     "SiblingSessionImporter",
+    "SkillError",
+    "StalenessIssue",
+    "StaticEmbeddingProvider",
+    "TemporalDecayDetector",
+    "TtlDetector",
+    "UniversalMemoryService",
+    "VectorStore",
+    "add_pending_clarification",
+    "chunk_text",
+    "get_config_dir",
+    "get_pending_clarifications",
+    "load_config",
+    "resolve_clarification",
+    "scan_memory_staleness",
 ]

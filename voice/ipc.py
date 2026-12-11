@@ -6,11 +6,13 @@ import os
 import re
 import stat
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any
+
 from kernel.ipc import start_control_server, unlink_owned_socket
 
-from .config import RUNTIME_DIR, SOCKET_PATH
+from .config import SOCKET_PATH
 
 log = logging.getLogger('jarvis.ipc')
 
@@ -20,30 +22,30 @@ SPEAK_SOCKET_PATH = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getui
 class ControlServer:
     def __init__(
         self,
-        socket_path: Optional[Path] = None,
-        status_provider: Optional[Callable] = None,
-        toggle_mute_cb: Optional[Callable] = None,
-        set_mute_cb: Optional[Callable] = None,
-        interrupt_cb: Optional[Callable] = None,
-        standby_cb: Optional[Callable] = None,
-        standby_toggle_cb: Optional[Callable] = None,
-        confirm_cb: Optional[Callable] = None,
-        cancel_cb: Optional[Callable] = None,
-        send_text_cb: Optional[Callable] = None,
-        wake_cb: Optional[Callable] = None,
-        get_vision_mode_cb: Optional[Callable] = None,
-        set_vision_mode_cb: Optional[Callable] = None,
-        tools_provider: Optional[Callable] = None,
-        tool_call_cb: Optional[Callable] = None,
-        record_memory_cb: Optional[Callable] = None,
-        sync_companion_cb: Optional[Callable] = None,
-        speak_cb: Optional[Callable] = None,
-        approval_cb: Optional[Callable] = None,
-        send_input_cb: Optional[Callable] = None,
-        dictation_cb: Optional[Callable] = None,
+        socket_path: Path | None = None,
+        status_provider: Callable[[], dict[str, Any]] = dict,
+        toggle_mute_cb: Callable | None = None,
+        set_mute_cb: Callable | None = None,
+        interrupt_cb: Callable | None = None,
+        standby_cb: Callable | None = None,
+        standby_toggle_cb: Callable | None = None,
+        confirm_cb: Callable | None = None,
+        cancel_cb: Callable | None = None,
+        send_text_cb: Callable | None = None,
+        wake_cb: Callable | None = None,
+        get_vision_mode_cb: Callable | None = None,
+        set_vision_mode_cb: Callable | None = None,
+        tools_provider: Callable | None = None,
+        tool_call_cb: Callable | None = None,
+        record_memory_cb: Callable | None = None,
+        sync_companion_cb: Callable | None = None,
+        speak_cb: Callable | None = None,
+        approval_cb: Callable | None = None,
+        send_input_cb: Callable | None = None,
+        dictation_cb: Callable | None = None,
     ):
         self.socket_path = Path(socket_path) if socket_path else SOCKET_PATH
-        self.status_provider = status_provider or (lambda: {})
+        self.status_provider = status_provider
         self.toggle_mute_cb = toggle_mute_cb
         self.set_mute_cb = set_mute_cb
         self.interrupt_cb = interrupt_cb
@@ -67,7 +69,7 @@ class ControlServer:
         self._speak_server = None
         self._owns_speak_socket = False
         self._owns_socket = False
-        self._legacy_symlink: Optional[Path] = None
+        self._legacy_symlink: Path | None = None
         self._legacy_identity = None
 
     async def start(self):
@@ -91,7 +93,7 @@ class ControlServer:
             self._owns_speak_socket = (node.st_dev, node.st_ino)
             SPEAK_SOCKET_PATH.chmod(0o600)
             log.info('Speak socket listening on %s', SPEAK_SOCKET_PATH)
-        except Exception as err:
+        except (OSError, RuntimeError, ValueError) as err:
             log.warning('Could not start speak server on %s: %s', SPEAK_SOCKET_PATH, err)
 
         legacy_sock = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "jarvis.sock"
@@ -103,7 +105,7 @@ class ControlServer:
                     node = legacy_sock.lstat()
                     self._legacy_identity = (node.st_dev, node.st_ino)
                 log.debug("Linked legacy socket %s -> %s", legacy_sock, self.socket_path)
-            except Exception as err:
+            except OSError as err:
                 log.debug("Could not create legacy jarvis.sock symlink: %s", err)
 
     async def close(self):
@@ -118,8 +120,8 @@ class ControlServer:
         if self._owns_speak_socket:
             try:
                 unlink_owned_socket(SPEAK_SOCKET_PATH, self._owns_speak_socket)
-            except Exception as e:
-                pass
+            except OSError as error:
+                log.debug('Could not remove owned speak socket: %s', error)
             self._owns_speak_socket = False
         if self._owns_socket:
             unlink_owned_socket(self.socket_path, self._owns_socket)
@@ -127,8 +129,8 @@ class ControlServer:
         if getattr(self, '_legacy_symlink', None) and self._legacy_symlink.is_symlink():
             try:
                 unlink_owned_socket(self._legacy_symlink, self._legacy_identity)
-            except Exception as e:
-                pass
+            except OSError as error:
+                log.debug('Could not remove legacy socket symlink: %s', error)
 
     def broadcast_state(self, status: dict):
         """Write atomic state file for external readers."""
@@ -150,7 +152,7 @@ class ControlServer:
                 response = await response
             writer.write(response.encode() if isinstance(response, str) else response)
             await writer.drain()
-        except Exception as e:
+        except (OSError, TimeoutError, UnicodeError, ValueError, TypeError, AttributeError, RuntimeError) as e:
             log.warning('IPC client error: %s', e)
         finally:
             writer.close()
@@ -194,18 +196,20 @@ class ControlServer:
             user_text = req.get('user', '').strip()
             assistant_text = req.get('assistant', '').strip()
             device = str(req.get('device', 'mobile')).lower().strip() or 'mobile'
-            if not self.record_memory_cb:
+            record_memory_cb = self.record_memory_cb
+            if not record_memory_cb:
                 return json.dumps({'error': 'Memory recording unavailable'}) + '\n'
 
             async def _save_turn(u: str, a: str) -> None:
                 if not u and not a:
                     return
                 try:
-                    res = self.record_memory_cb(u, a, device=device)
+                    res = record_memory_cb(u, a, device=device)
                 except TypeError:
-                    res = self.record_memory_cb(u, a)
+                    res = record_memory_cb(u, a)
                 if asyncio.iscoroutine(res):
                     await res
+
 
             if records:
                 current_user = ""
@@ -348,7 +352,7 @@ class ControlServer:
             if isinstance(raw_data, str) and raw_data:
                 try:
                     file_bytes = base64.b64decode(raw_data, validate=True)
-                except Exception as e:
+                except ValueError:
                     file_bytes = raw_data.encode('utf-8')
             elif isinstance(raw_data, bytes):
                 file_bytes = raw_data
@@ -360,8 +364,8 @@ class ControlServer:
                     if p.is_file() and p.stat().st_size <= 40 * 1024 * 1024:
                         try:
                             file_bytes = p.read_bytes()
-                        except Exception as e:
-                            pass
+                        except OSError as error:
+                            log.debug('Could not read attached input file: %s', error)
                     elif p.is_dir() or not file_bytes:
                         name = str(p)
 
@@ -407,9 +411,11 @@ class ControlServer:
         if command.startswith('{'):
             try:
                 req = json.loads(command)
-                return self._handle_json_command(req)
-            except Exception as e:
+            except json.JSONDecodeError as e:
                 return json.dumps({'error': f'invalid json: {e}'}) + '\n'
+            if not isinstance(req, dict):
+                return json.dumps({'error': 'invalid json: request must be an object'}) + '\n'
+            return self._handle_json_command(req)
         if command in ('vision status', 'vision get'):
             mode = (self.get_vision_mode_cb() if self.get_vision_mode_cb
                     else self.status_provider().get('vision_mode', 'off'))
@@ -426,7 +432,7 @@ class ControlServer:
         if command == 'status --json':
             return json.dumps(self.status_provider()) + '\n'
         if command == 'status':
-            status = self.status_provider()
+            status: dict[str, Any] = self.status_provider()
             state = status.get('state') or ('listening' if status.get('listening') else 'idle')
             model = status.get('model', 'unknown')
             mode = status.get('mode')
@@ -534,8 +540,8 @@ class ControlServer:
                             remaining.append(tokens[idx])
                             idx += 1
                     clean_text = ' '.join(remaining).strip()
-                except Exception as e:
-                    pass
+                except ValueError as error:
+                    log.debug('Could not parse file arguments: %s', error)
 
             if file_arg:
                 if not self.send_input_cb:
@@ -546,8 +552,8 @@ class ControlServer:
                 if p.is_file() and p.stat().st_size <= 40 * 1024 * 1024:
                     try:
                         p_bytes = p.read_bytes()
-                    except Exception as e:
-                        pass
+                    except OSError as error:
+                        log.debug('Could not read attached input path: %s', error)
                 res = self.send_input_cb({'text': clean_text, 'data': p_bytes, 'mime': '', 'name': p_name})
                 if asyncio.iscoroutine(res):
                     asyncio.create_task(res)

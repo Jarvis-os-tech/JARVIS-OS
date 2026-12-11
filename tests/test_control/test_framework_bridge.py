@@ -91,6 +91,7 @@ async def test_list_tools_reports_accurate_policy_tiers():
 @pytest.mark.asyncio
 async def test_execute_enforces_tier2_confirmation_and_forbidden_precedence(monkeypatch):
     from unittest.mock import AsyncMock
+
     from control.security import TIER_FORBIDDEN, get_admin_tier
 
     cfg = Config()

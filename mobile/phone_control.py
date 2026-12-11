@@ -1,13 +1,12 @@
 """Allowlisted phone adapter for the existing PC executor, over authorized wireless ADB."""
 from __future__ import annotations
 
-import ipaddress
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
-from pathlib import Path
 import re
 import shlex
 import subprocess
@@ -15,6 +14,7 @@ import tempfile
 import time
 import uuid
 import xml.etree.ElementTree as ET
+from pathlib import Path
 from urllib.parse import urlsplit
 
 LINK_FILE = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config')) / 'jarvis' / 'phone_link.json'
@@ -87,7 +87,7 @@ def save_link(target, serial, model, path=LINK_FILE):
 
 def launcher_components(output):
     """Android prints indented components below Activity #N / priority headers."""
-    return re.findall(r'^[ \t]*([A-Za-z0-9_.]+/[A-Za-z0-9_.$]+)[ \t]*$', output, re.M)
+    return re.findall(r'^[ \t]*([A-Za-z0-9_.]+/[A-Za-z0-9_.$]+)[ \t]*$', output, re.MULTILINE)
 
 
 class PhoneController:
@@ -152,7 +152,7 @@ class PhoneController:
     def _connect(self):
         config = json.loads(self.link_file.read_text())
         if not isinstance(config, dict) or not isinstance(config.get('target'), str) or not isinstance(config.get('serial'), str):
-            raise ValueError('Phone link is invalid; reconnect with mobile_wireless.py')
+            raise TypeError('Phone link is invalid; reconnect with mobile_wireless.py')
         target = config.get('target', '')
         host, port = target.rsplit(':', 1)
         host = host.strip('[]')
@@ -179,7 +179,7 @@ class PhoneController:
             return self._native(tool, args)
         if action == 'status':
             battery = self._shell('dumpsys', 'battery')
-            level = re.search(r'^\s*level:\s*(\d+)', battery, re.M)
+            level = re.search(r'^\s*level:\s*(\d+)', battery, re.MULTILINE)
             result.update(connected=True, battery_percent=int(level[1]) if level else None,
                           display=self._shell('wm', 'size'))
             result['lock_screen_showing'] = 'mDreamingLockscreen=true' in self._shell('dumpsys', 'window')

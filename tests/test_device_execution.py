@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from control.device_execution import SharedToolExecutor
 from control.device_bridge import DeviceBridge
+from control.device_execution import SharedToolExecutor
 from voice.ipc import ControlServer
 
 

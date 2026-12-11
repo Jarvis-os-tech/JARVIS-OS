@@ -1,9 +1,9 @@
 import os
-from pathlib import Path
 import subprocess
 from unittest.mock import patch
 
 import pytest
+
 import scripts.jarvis_mode as jm
 
 
@@ -80,18 +80,16 @@ def test_failed_switch_restores_files_and_links(mode_paths):
     jm.BRIDGE_DROPIN.parent.mkdir()
     jm.BRIDGE_DROPIN.write_text('old bridge')
     jm._update_symlinks(jm.PRODUCTION_ROOT)
-    with patch.object(jm, 'restart_services'), patch.object(jm, 'verify_mode', return_value=False):
-        with pytest.raises(RuntimeError, match='original configuration restored'):
-            jm.switch_mode('test')
+    with patch.object(jm, 'restart_services'), patch.object(jm, 'verify_mode', return_value=False), pytest.raises(RuntimeError, match='original configuration restored'):
+        jm.switch_mode('test')
     assert not jm.DROPIN.exists()
     assert jm.BRIDGE_DROPIN.read_text() == 'old bridge'
     assert jm.SHARE_VOICE.resolve() == jm.PRODUCTION_ROOT
 
 
 def test_restart_timeout_is_not_success(mode_paths):
-    with patch.object(jm, 'restart_services', side_effect=[subprocess.TimeoutExpired('restart', 30), True]):
-        with pytest.raises(RuntimeError, match='original configuration restored'):
-            jm.switch_mode('test')
+    with patch.object(jm, 'restart_services', side_effect=[subprocess.TimeoutExpired('restart', 30), True]), pytest.raises(RuntimeError, match='original configuration restored'):
+        jm.switch_mode('test')
     assert not jm.DROPIN.exists()
     assert not jm.SHARE_VOICE.is_symlink()
 

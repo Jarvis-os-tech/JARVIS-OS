@@ -1,11 +1,11 @@
 """Test sovereign Obsidian vault layout: unified conversations, personal data, and performance tracking."""
 import re
 import tempfile
-from pathlib import Path
 import unittest
+from pathlib import Path
 
-from memory.config import MemoryConfig
 from memory.bridge import MemoryBridge
+from memory.config import MemoryConfig
 
 
 class SovereignMemoryLayoutTests(unittest.TestCase):

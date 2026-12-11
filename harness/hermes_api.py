@@ -10,8 +10,8 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import tempfile
+from pathlib import Path
 
 from learning.bundles import private_directory
 
@@ -58,7 +58,7 @@ class HermesAPI:
     async def catalog(self):
         result = await self.bridge._request('native_catalog', timeout=40)
         if not isinstance(result.get('operations'), list):
-            raise ValueError('Hermes is unavailable; no operation was submitted')
+            raise TypeError('Hermes is unavailable; no operation was submitted')
         # The operation name already selects the cron action.
         result = json.loads(json.dumps(result))
         for row in result['operations']:
@@ -86,7 +86,7 @@ class HermesAPI:
 
     async def call(self, operation, arguments=None, request_key=None):
         if not isinstance(operation, str) or not isinstance(arguments or {}, dict):
-            raise ValueError('Use an operation name and an arguments object')
+            raise TypeError('Use an operation name and an arguments object')
         args = dict(arguments or {})
         if len(json.dumps(args).encode()) > 48000:
             raise ValueError('Hermes operation arguments exceed the bounded request size')

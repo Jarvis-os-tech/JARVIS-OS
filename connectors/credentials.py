@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import shlex
 import tempfile
+from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SECRET_DIR = Path(os.environ.get('JARVIS_CONNECTOR_SECRET_DIR', str(PROJECT_ROOT / 'connectors/.secrets')))
@@ -40,10 +40,10 @@ def get(name, default=''):
     if val:
         return val
     project_env = read_env(PROJECT_ROOT / '.env')
-    if name in project_env and project_env[name]:
+    if project_env.get(name):
         return project_env[name]
     secret_env = read_env(SECRET_DIR / 'credentials.env')
-    if name in secret_env and secret_env[name]:
+    if secret_env.get(name):
         return secret_env[name]
     return default
 

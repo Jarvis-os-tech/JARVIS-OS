@@ -4,8 +4,8 @@ import pytest
 
 from control.config import Config
 from control.skills import ControlSkills, UnifiedSkills
-from voice.daemon import build_instruction
 from skills.skills import DesktopSkills
+from voice.daemon import build_instruction
 
 
 @pytest.mark.asyncio

@@ -2,8 +2,8 @@
 Network management tools - NetworkManager via nmcli.
 """
 
-from jarvis_framework.base import tool
 from jarvis_framework.apis import network
+from jarvis_framework.base import tool
 
 
 @tool(

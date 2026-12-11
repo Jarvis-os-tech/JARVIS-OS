@@ -1,12 +1,11 @@
 """Isolated, offline-only Needle inference. Never executes model-selected tools."""
 import copy
-import base64
 import json
 import os
 import re
-from pathlib import Path
 import sys
 import time
+from pathlib import Path
 
 import needle
 
@@ -24,7 +23,7 @@ def main():
     socket.socket.connect_ex = offline
     socket.create_connection = offline
     from offline_speech import OfflineSpeech
-    speech = OfflineSpeech()
+    OfflineSpeech()
     config = json.loads(sys.stdin.buffer.readline())
     # Load the model once, but keep each command's tool prompt small.
     needle._lib(3)

@@ -3,7 +3,8 @@ Audits the 9 core profile elements and produces an optimized rewrite and positio
 """
 
 from typing import Any
-from .base_agent import BaseLinkedInAgent, AgentResult
+
+from .base_agent import AgentResult, BaseLinkedInAgent
 
 
 class ProfileOptimizerAgent(BaseLinkedInAgent):
@@ -78,7 +79,7 @@ Please generate:
                 artifacts=["profile-thesis.txt"] if thesis else [],
                 metadata={"goal": goal, "audience": target_audience, "thesis": thesis},
             )
-        except Exception as e:
+        except (OSError, RuntimeError, ValueError) as e:
             return AgentResult(
                 success=False,
                 agent_id=self.agent_id,

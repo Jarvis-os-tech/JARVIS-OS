@@ -10,26 +10,21 @@ Covers:
 """
 from __future__ import annotations
 
-import asyncio
 import json
-from pathlib import Path
 import sqlite3
-import tempfile
 import time
+
 import pytest
 
 from harness.agent_orchestrator import (
-    AGENTS,
     AgentOrchestrator,
     detect_failover_reason,
 )
 from harness.personas import (
-    PERSONAS,
-    AGENT_FALLBACK_CANDIDATES,
     get_fallback_candidates,
     software_assignments,
 )
-from kernel.self_healer import AutoHealer, HealResult
+from kernel.self_healer import AutoHealer
 
 
 @pytest.fixture(autouse=True)
@@ -111,9 +106,9 @@ async def test_orchestrator_failover_claude_econnrefused_to_opencode(tmp_path):
             # Fail with real Claude ECONNREFUSED message
             return [
                 "python3", "-c",
-                "import sys; "
+                ("import sys; "
                 "sys.stderr.write('API Error: Connection refused \u2014 a firewall or proxy may be blocking it (ECONNREFUSED)\\n'); "
-                "sys.exit(1)"
+                "sys.exit(1)")
             ]
         elif agent == 'opencode':
             # Succeed on opencode
@@ -162,9 +157,9 @@ async def test_orchestrator_failover_codex_usage_limit_to_gemini(tmp_path):
         if agent == 'codex':
             return [
                 "python3", "-c",
-                "import sys; "
+                ("import sys; "
                 "sys.stderr.write('ERROR: You’ve hit your usage limit. Upgrade to Pro\\n'); "
-                "sys.exit(1)"
+                "sys.exit(1)")
             ]
         elif agent == 'gemini':
             return [
@@ -308,9 +303,9 @@ def test_auto_healer_test_job_watchdog(tmp_path):
 
 def test_auto_healer_action_dispatch():
     """Verify composite remediation dispatcher routes delegation alerts."""
-    res_del = AutoHealer.auto_heal_action("delegation_failure", "orchestrator")
+    AutoHealer.auto_heal_action("delegation_failure", "orchestrator")
     # Might be None or HealResult depending on local delegations.sqlite3
-    res_wd = AutoHealer.auto_heal_action("test_job_stalled", "test_runner")
+    AutoHealer.auto_heal_action("test_job_stalled", "test_runner")
     # Should not raise exception
 
 

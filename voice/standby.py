@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import asyncio
-from importlib.resources import files
 import json
 import logging
 import math
 import os
+from importlib.resources import files
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import numpy as np
 
@@ -27,7 +27,7 @@ class LocalPhraseDetector:
     def __init__(self, *, recognizer=None, model_path=None):
         if recognizer is None:
             try:
-                from vosk import Model, KaldiRecognizer
+                from vosk import KaldiRecognizer, Model
                 path = Path(model_path or os.environ.get('JARVIS_WAKE_MODEL',
                     str(Path(__file__).with_name('assets') / 'wake-model'))).expanduser()
                 # An explicit local path prevents Vosk from downloading a model.
@@ -78,12 +78,12 @@ class JarvisWakeDetector:
                         lambda: OpenWakeWordDetector(threshold=threshold, vad_threshold=vad_threshold)):
             try:
                 self.detectors.append(factory())
-            except WakeWordUnavailable as error:
-                errors.append(str(error))
+            except WakeWordUnavailable as wake_error:
+                errors.append(str(wake_error))
         if not self.detectors:
             raise WakeWordUnavailable('; '.join(errors))
-        for error in errors:
-            log.warning('Wake recognition degraded: %s', error)
+        for message in errors:
+            log.warning('Wake recognition degraded: %s', message)
         self.reset()
 
     @property

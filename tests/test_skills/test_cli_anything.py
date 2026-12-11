@@ -1,8 +1,7 @@
-import asyncio
 import json
+import tempfile
 import unittest
 from pathlib import Path
-import tempfile
 from unittest.mock import AsyncMock, patch
 
 from skills.skills import DesktopSkills, SkillError
@@ -39,7 +38,7 @@ class CLIAnythingSkillTests(unittest.IsolatedAsyncioTestCase):
 
     def test_all_adapters_approved(self):
         """Verify that all adapters for cli-anything skills are declared in ADAPTERS."""
-        for skill_name, spec in self.skills._skills.items():
+        for spec in self.skills._skills.values():
             if spec['adapter'].startswith('cli_hub.'):
                 self.assertIn(spec['adapter'], DesktopSkills.ADAPTERS)
                 adapter_method = DesktopSkills.ADAPTERS[spec['adapter']]
@@ -169,7 +168,7 @@ class CLIAnythingSkillTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(DesktopSkills, '_resolve_cli_entrypoint', return_value=None):
             for exclude in (False, True):
                 skills = DesktopSkills(exclude_unavailable=exclude)
-                for skill_name, spec in skills._skills.items():
+                for spec in skills._skills.values():
                     self.assertFalse(spec['adapter'].startswith('cli_hub.'))
 
     async def test_missing_cli_is_not_discoverable_or_accepted_in_tasks(self):

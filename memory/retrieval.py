@@ -78,7 +78,8 @@ def _timestamp(candidate):
         elif isinstance(value, datetime):
             result = (value if value.tzinfo else value.replace(tzinfo=UTC)).timestamp()
         elif isinstance(value, str):
-            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+            parsed = datetime.fromisoformat(normalized)
             result = (parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)).timestamp()
         else:
             return 0.0

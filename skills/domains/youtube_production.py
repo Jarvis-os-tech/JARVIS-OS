@@ -5,7 +5,10 @@ import asyncio
 import json
 from typing import TYPE_CHECKING
 
-from department_agents.youtube_production import YouTubeProductionDepartment, YouTubeProductionError
+from department_agents.youtube_production import (
+    YouTubeProductionDepartment,
+    YouTubeProductionError,
+)
 from skills.errors import SkillError
 
 if TYPE_CHECKING:

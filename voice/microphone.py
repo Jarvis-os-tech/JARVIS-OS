@@ -6,7 +6,6 @@ import re
 
 from .playback import stop_process
 
-
 MICROPHONE_CHECK_SECONDS = 1.0
 
 

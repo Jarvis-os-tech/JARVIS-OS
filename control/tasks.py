@@ -9,7 +9,6 @@ import contextlib
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import sqlite3
@@ -17,6 +16,7 @@ import subprocess
 import sys
 import time
 import uuid
+from pathlib import Path
 
 from . import config as cfg
 from .workspace_files import open_file
@@ -132,13 +132,13 @@ class SystemdSupervisor:
                    "--property=TimeoutStopSec=5", "--property=UMask=0077",
                    "--property=RuntimeMaxSec=" + str(task["settings"]["timeout_seconds"] + 15),
                    "--", sys.executable, str(entry), str(root), task["id"]]
-        result = subprocess.run(command, capture_output=True, text=True, timeout=10)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=10, check=False)
         if result.returncode:
             raise RuntimeError("Could not start task worker: " + result.stderr[-1000:])
 
     def state(self, unit):
         result = subprocess.run(["systemctl", "--user", "show", unit, "--property=ActiveState", "--value"],
-                                capture_output=True, text=True, timeout=5)
+                                capture_output=True, text=True, timeout=5, check=False)
         # Empty state with a working bus means the collected unit has gone away.
         if result.stdout.strip() in {"inactive", "failed"}:
             return result.stdout.strip()
@@ -148,7 +148,7 @@ class SystemdSupervisor:
 
     def stop(self, unit):
         result = subprocess.run(["systemctl", "--user", "stop", unit],
-                                capture_output=True, text=True, timeout=12)
+                                capture_output=True, text=True, timeout=12, check=False)
         if result.returncode and self.state(unit) not in {"inactive", "failed"}:
             raise RuntimeError("Task cancellation not confirmed: " + result.stderr[-300:])
 

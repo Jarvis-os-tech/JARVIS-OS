@@ -6,7 +6,12 @@ import pytest
 
 from learning.bundles import BundleRegistry, HarnessBundle
 from learning.refinement import UPSTREAM_REVISION, save_json, task_set
-from learning.trials import candidate_check, activate_trial, rollback_trial, trial_voice_tests
+from learning.trials import (
+    activate_trial,
+    candidate_check,
+    rollback_trial,
+    trial_voice_tests,
+)
 
 
 def prepared_trial(tmp_path, *, offline=False, baseline_failure=True):
@@ -48,7 +53,7 @@ def prepared_trial(tmp_path, *, offline=False, baseline_failure=True):
 
 
 def test_reviewed_trial_activation_voice_plan_and_rollback(tmp_path):
-    registry, run_id, root, candidate = prepared_trial(tmp_path)
+    registry, run_id, _root, candidate = prepared_trial(tmp_path)
     before = registry.status()
     gate = candidate_check(tmp_path, run_id)
     assert gate['eligible_for_controlled_trial'], gate

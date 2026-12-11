@@ -1,8 +1,8 @@
 import json
-import pytest
-from pathlib import Path
-from unittest.mock import patch, MagicMock
-from harness.release_manager import ReleaseManager, DEFAULT_REPO_URL
+from unittest.mock import patch
+
+from harness.release_manager import ReleaseManager
+
 
 def test_check_remote_update_no_update(tmp_path):
     rm = ReleaseManager(root_dir=tmp_path)
@@ -26,13 +26,12 @@ def test_check_remote_update_update_available(tmp_path):
         "commit": "abc1234",
         "branch": "JARVIS-OS"
     }))
-    with patch.object(rm, "_query_remote_sha", return_value="def5678"):
-        with patch.object(rm, "_query_remote_commit_message", return_value="feat: new update"):
-            res = rm.check_remote_update()
-            assert res["has_update"] is True
-            assert res["current_sha"] == "abc1234"
-            assert res["remote_sha"] == "def5678"
-            assert "feat: new update" in res["message"]
+    with patch.object(rm, "_query_remote_sha", return_value="def5678"), patch.object(rm, "_query_remote_commit_message", return_value="feat: new update"):
+        res = rm.check_remote_update()
+        assert res["has_update"] is True
+        assert res["current_sha"] == "abc1234"
+        assert res["remote_sha"] == "def5678"
+        assert "feat: new update" in res["message"]
 
 def test_prune_releases(tmp_path):
     rm = ReleaseManager(root_dir=tmp_path)

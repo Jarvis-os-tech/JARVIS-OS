@@ -1,16 +1,18 @@
+#!/usr/bin/env python3
 """Prepare only the widget additions over the active release; activation is explicit."""
 from __future__ import annotations
+
 import argparse
-from datetime import datetime, timezone
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1]
 
@@ -127,7 +129,7 @@ def prepare(destination):
     subprocess.run([str(python_bin), "-c", check], cwd=target, env=env,
                    timeout=30, check=True)
     metadata = json.loads((target / "release.json").read_text())
-    metadata["widget_extension"] = {"parent": str(parent), "created_at": datetime.now(timezone.utc).isoformat(),
+    metadata["widget_extension"] = {"parent": str(parent), "created_at": datetime.now(UTC).isoformat(),
                                     "sha256": {name: hashlib.sha256((target / name).read_bytes()).hexdigest() for name in changed}}
     write("release.json", json.dumps(metadata, indent=2) + "\n")
     return target, parent
@@ -144,7 +146,7 @@ def activate(staged):
     for name, digest in extension["sha256"].items():
         if hashlib.sha256((staged / name).read_bytes()).hexdigest() != digest:
             raise RuntimeError("Staged file changed: " + name)
-    name = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + "-existing-shell-widgets"
+    name = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ") + "-existing-shell-widgets"
     sys.path.insert(0, str(SOURCE))
     from harness.release_manager import ReleaseManager
     manager = ReleaseManager(root_dir=runtime)

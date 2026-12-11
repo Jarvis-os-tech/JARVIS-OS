@@ -3,7 +3,8 @@ Monitors industry posts and identifies high-visibility discussion opportunities.
 """
 
 from typing import Any
-from .base_agent import BaseLinkedInAgent, AgentResult
+
+from .base_agent import AgentResult, BaseLinkedInAgent
 
 
 class ThreadMonitorAgent(BaseLinkedInAgent):
@@ -53,7 +54,7 @@ Generate:
                 artifacts=[],
                 metadata={"author": author_name, "post_snippet": external_post[:100]},
             )
-        except Exception as e:
+        except (OSError, RuntimeError, ValueError) as e:
             return AgentResult(
                 success=False,
                 agent_id=self.agent_id,

@@ -3,22 +3,22 @@ Jarvis OS Control Framework
 Modular, auto-registering tools with direct system API bindings.
 """
 
+from .apis import audio, bluetooth, files, hyprland, network, packages, power
+from .base import Tool, requires_capability, tool
 from .dispatcher import Dispatcher, ToolSpec, create_dispatcher
-from .base import Tool, tool, requires_capability
-from .apis import hyprland, audio, power, network, bluetooth, files, packages
 
 __all__ = [
     "Dispatcher",
-    "ToolSpec",
-    "create_dispatcher",
     "Tool",
-    "tool",
-    "requires_capability",
-    "hyprland",
+    "ToolSpec",
     "audio",
-    "power",
-    "network",
     "bluetooth",
+    "create_dispatcher",
     "files",
+    "hyprland",
+    "network",
     "packages",
+    "power",
+    "requires_capability",
+    "tool",
 ]

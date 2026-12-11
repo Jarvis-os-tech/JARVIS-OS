@@ -5,10 +5,9 @@ atomic symlink switching, health verification, and rollback.
 """
 from __future__ import annotations
 
-import json
-from contextlib import closing, contextmanager
 import fcntl
 import hashlib
+import json
 import logging
 import os
 import shutil
@@ -17,6 +16,7 @@ import sqlite3
 import subprocess
 import tempfile
 import time
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -75,7 +75,7 @@ class ReleaseManager:
         if manifest.is_file():
             try:
                 return json.loads(manifest.read_text(encoding="utf-8"))
-            except Exception as e:
+            except (OSError, json.JSONDecodeError, TypeError) as e:
                 log.warning("Failed to parse %s: %s", manifest, e)
         return {}
 
@@ -94,14 +94,12 @@ class ReleaseManager:
             try:
                 res = subprocess.run(
                     ["git", "--git-dir", str(self.sync_git_dir), "log", "-1", "--format=%s (%an)", sha],
-                    capture_output=True,
-                    text=True,
-                    timeout=10,
+                    capture_output=True, text=True, timeout=10, check=False,
                 )
                 if res.returncode == 0 and res.stdout.strip():
                     return res.stdout.strip()
-            except Exception as e:
-                pass
+            except (OSError, subprocess.SubprocessError) as error:
+                log.debug("Cannot read local commit summary: %s", error)
         return ""
 
     def check_remote_update(self) -> dict[str, Any]:
@@ -111,7 +109,7 @@ class ReleaseManager:
 
         try:
             remote_sha = self._query_remote_sha()
-        except Exception as e:
+        except (OSError, subprocess.SubprocessError, RuntimeError) as e:
             return {
                 "has_update": False,
                 "current_sha": current_sha,
@@ -217,8 +215,8 @@ class ReleaseManager:
             for py_file in staging_dir.rglob("*.py"):
                 try:
                     py_file.chmod(0o444)
-                except Exception as e:
-                    pass
+                except OSError:
+                    log.debug("Cannot chmod staged release file %s", py_file, exc_info=True)
 
             # 4. Strip development/test artifacts not needed in operational runtime
             for clean_target in ("tests", ".pytest_cache", ".github"):
@@ -252,7 +250,7 @@ class ReleaseManager:
             staging_dir.rename(final_dir)
             return final_dir
 
-        except Exception as e:
+        except Exception:
             if staging_dir.exists():
                 shutil.rmtree(staging_dir)
             raise
@@ -277,8 +275,8 @@ class ReleaseManager:
                 try:
                     data = json.loads(manifest.read_text(encoding="utf-8"))
                     created_at = float(data.get("created_at", created_at))
-                except Exception as e:
-                    pass
+                except (OSError, ValueError, TypeError, AttributeError):
+                    log.debug("Cannot read release metadata %s", manifest, exc_info=True)
             releases.append((created_at, path))
 
         # Sort descending (newest first)
@@ -289,7 +287,6 @@ class ReleaseManager:
         previous_target = self.previous_link.resolve() if self.previous_link.exists() else None
 
         pruned: list[str] = []
-        to_keep = releases[:keep]
         to_delete = releases[keep:]
 
         for _, path in to_delete:
@@ -298,9 +295,8 @@ class ReleaseManager:
             try:
                 shutil.rmtree(path)
                 pruned.append(path.name)
-            except Exception as e:
-                log.warning("Failed to remove release %s: %s", path, e)
-
+            except OSError as error:
+                log.warning("Failed to remove release %s: %s", path, error)
         return pruned
 
     def list_releases(self) -> list[dict[str, Any]]:
@@ -320,8 +316,8 @@ class ReleaseManager:
             if manifest.is_file():
                 try:
                     meta.update(json.loads(manifest.read_text(encoding="utf-8")))
-                except Exception as e:
-                    pass
+                except (OSError, json.JSONDecodeError, TypeError):
+                    log.debug("Cannot read release metadata %s", manifest, exc_info=True)
 
             is_curr = bool(current_target and path.resolve() == current_target)
             is_prev = bool(previous_target and path.resolve() == previous_target)
@@ -369,7 +365,7 @@ class ReleaseManager:
                 res = subprocess.run(
                     ["systemctl", "--user", "is-active", "jarvis-voice.service",
                      "jarvis-device-bridge.service"],
-                    capture_output=True, text=True, timeout=min(2.0, remaining),
+                    capture_output=True, text=True, timeout=min(2.0, remaining), check=False,
                 )
                 healthy = res.returncode == 0 and res.stdout.split() == ["active", "active"]
                 if healthy:
@@ -473,7 +469,7 @@ class ReleaseManager:
                 self._restart_services()
                 if not self.verify_health(timeout=timeout):
                     raise RuntimeError("restored services failed health verification")
-            except Exception as recovery_error:
+            except Exception as recovery_error:  # noqa: BLE001 - recovery must attempt rollback after any activation error.
                 raise RuntimeError(
                     f"Activation failed: {activation_error}; release pointers restored, "
                     f"but recovery failed: {recovery_error}"
@@ -491,7 +487,7 @@ class ReleaseManager:
         (candidate / 'behavior-gate.json').unlink(missing_ok=True)
         result = subprocess.run(
             [python_bin, str(runner), '--report', str(candidate / 'behavior-gate.json')],
-            cwd=candidate, capture_output=True, text=True, timeout=140,
+            cwd=candidate, capture_output=True, text=True, timeout=140, check=False,
         )
         if result.returncode != 0:
             raise RuntimeError('Behavior gate failed; release was not activated.\n' +

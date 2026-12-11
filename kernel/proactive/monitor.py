@@ -6,10 +6,9 @@ starts, stops, or signals a process.
 """
 from __future__ import annotations
 
-from copy import deepcopy
 import math
+from copy import deepcopy
 from typing import Any
-
 
 ACTIVE = frozenset({"running"})
 TERMINAL = frozenset({"completed", "failed", "timed_out", "cancelled"})
@@ -88,7 +87,7 @@ class ProactiveMonitor:
             "detail": None,
             "metadata": deepcopy(metadata or {}),
         }
-        self._jobs[job["id"]] = job
+        self._jobs[job_id] = job
         return deepcopy(job)
 
     def update(

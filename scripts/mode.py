@@ -169,6 +169,7 @@ def sync_branch(root: Path, branch: str) -> dict[str, Any]:
     proc = subprocess.run(
         ['git', '-C', str(root), 'pull', '--ff-only', 'origin', branch],
         capture_output=True, text=True, timeout=30,
+        check=False,
     )
     if proc.returncode != 0:
         raise RuntimeError((proc.stderr or proc.stdout or 'git pull failed').strip())
@@ -214,7 +215,7 @@ def switch_mode(mode: str, *, restart: bool = True, sync: bool = False) -> dict[
                 restart_services()
                 if not verify_mode(root):
                     raise RuntimeError('Both services must be healthy and running from the requested root')
-        except Exception as error:
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
             for path, data in files.items():
                 if data is None:
                     path.unlink(missing_ok=True)
@@ -229,7 +230,7 @@ def switch_mode(mode: str, *, restart: bool = True, sync: bool = False) -> dict[
             if restart:
                 try:
                     restart_services()
-                except Exception as recovery_error:
+                except (OSError, RuntimeError, subprocess.SubprocessError) as recovery_error:
                     raise RuntimeError(f'Mode switch failed: {error}; recovery restart failed: {recovery_error}') from error
             raise RuntimeError(f'Mode switch failed; original configuration restored: {error}') from error
     return {'status': 'success' if restart else 'configured', 'mode': mode,
@@ -259,7 +260,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.delay:
             time.sleep(max(0, args.delay))
         result = switch_mode(args.mode, restart=not args.no_restart)
-    except Exception as exc:
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
         print(f'Error: {exc}', file=sys.stderr)
         return 1
     if args.mode == 'status':

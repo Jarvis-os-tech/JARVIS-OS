@@ -5,8 +5,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from voice.echo import MonitorEchoCancellation
+
 from voice.daemon import LiveVoice
+from voice.echo import MonitorEchoCancellation
 from voice.playback import Playback
 
 
@@ -88,7 +89,7 @@ async def test_health_monitor_syncs_before_reporting_recovered_input(monkeypatch
     async def sync(): order.append('sync')
     async def health():
         order.append('health')
-        return dict(source='owned-aec', muted=False, volume_percent=100, issue='')
+        return {'source': 'owned-aec', 'muted': False, 'volume_percent': 100, 'issue': ''}
     async def stop(_): raise asyncio.CancelledError
     monkeypatch.setattr(sys.modules[LiveVoice.__module__], 'read_microphone_state', health)
     monkeypatch.setattr(asyncio, 'sleep', stop)

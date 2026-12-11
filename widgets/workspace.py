@@ -9,10 +9,10 @@ if TYPE_CHECKING:
 else:
     try:
         from .native_cards import view
-        from .view_schema import validate_view, string
+        from .view_schema import string, validate_view
     except ImportError:
         from native_cards import view
-        from view_schema import validate_view, string
+        from view_schema import string, validate_view
 
 SECTIONS = ('brief', 'files', 'ideas', 'plan', 'tasks')
 

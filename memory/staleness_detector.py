@@ -21,7 +21,7 @@ import time
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from .paths import get_config_dir
 from .store import Fact, LocalFactStore
@@ -99,7 +99,7 @@ def get_pending_clarifications(path: Path | None = None) -> list[ClarificationRe
                     )
                 )
         return requests
-    except Exception as exc:
+    except (OSError, ValueError, TypeError, KeyError) as exc:
         log.warning("Failed to read pending clarifications: %s", exc)
         return []
 
@@ -115,7 +115,7 @@ def add_pending_clarification(
             existing = json.loads(p.read_text(encoding="utf-8"))
             if not isinstance(existing, list):
                 existing = []
-        except Exception:
+        except (OSError, ValueError, TypeError):
             existing = []
 
     # Deduplicate by prompt
@@ -150,7 +150,7 @@ def resolve_clarification(
             tmp_path.write_text(json.dumps(items, indent=2, ensure_ascii=False), encoding="utf-8")
             tmp_path.replace(p)
         return updated
-    except Exception as exc:
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
         log.warning("Failed to resolve clarification %s: %s", clarification_id, exc)
         return False
 
@@ -289,7 +289,7 @@ class KeyCollisionDetector:
     """Detects singleton entity key collisions and contradictory preferences."""
 
     # Regex rules for extracting canonical entity keys
-    _KEY_RULES: list[tuple[str, re.Pattern]] = [
+    _KEY_RULES: ClassVar[list[tuple[str, re.Pattern]]] = [
         ("preference:theme", re.compile(r"\b(?:prefers?|uses?|switched to|theme is)\s+(dark|light)\s+mode\b", re.IGNORECASE)),
         ("preference:shell", re.compile(r"\b(?:prefers?|default shell is|uses shell|switched to)\s+(zsh|bash|fish)\b", re.IGNORECASE)),
         ("preference:editor", re.compile(r"\b(?:prefers?|default editor is|uses?)\s+(neovim|nvim|vim|vscode|emacs|cursor|sublime)\b", re.IGNORECASE)),
@@ -401,7 +401,7 @@ class OsRealityDetector:
     _CLI_TOOL_RE = re.compile(r"\b(?:command|binary|tool)\s+`?([a-zA-Z0-9_\-]+)`?\b", re.IGNORECASE)
 
     # Unit paths to check for systemd services
-    _SYSTEMD_SEARCH_PATHS = [
+    _SYSTEMD_SEARCH_PATHS: ClassVar[list[Path]] = [
         Path("/etc/systemd/system"),
         Path("/usr/lib/systemd/system"),
         Path.home() / ".config/systemd/user",
@@ -418,34 +418,33 @@ class OsRealityDetector:
             raw_path = match.group(1).rstrip(".,:;)]'\"")
             expanded = os.path.expanduser(raw_path)
             # Only invalidate if path is asserted to exist or be a config/file
-            if not os.path.exists(expanded):
-                # Verify that the text frames it as an existing resource
-                if any(k in text.lower() for k in ("path", "file", "config", "stored at", "located at", "directory", "folder", "script", "saved at")):
-                    return StalenessIssue(
-                        fact_index=index,
-                        fact_text=text,
-                        detector="os_reality",
-                        reason=f"Referenced filesystem path does not exist on host: {raw_path}",
-                        suggested_action="close",
-                        safe_to_auto_heal=True,
-                    )
+            if not os.path.exists(expanded) and any(
+                k in text.lower()
+                for k in ("path", "file", "config", "stored at", "located at", "directory", "folder", "script", "saved at")
+            ):
+                return StalenessIssue(
+                    fact_index=index,
+                    fact_text=text,
+                    detector="os_reality",
+                    reason=f"Referenced filesystem path does not exist on host: {raw_path}",
+                    suggested_action="close",
+                    safe_to_auto_heal=True,
+                )
 
         # 2. Check Systemd Services
         for match in cls._SERVICE_RE.finditer(text):
             service = match.group(1)
             # Check unit paths
             unit_exists = any((search_dir / service).exists() for search_dir in cls._SYSTEMD_SEARCH_PATHS)
-            if not unit_exists:
-                # Also check shutil.which if service is standard
-                if any(k in text.lower() for k in ("service", "unit", "running", "enabled")):
-                    return StalenessIssue(
-                        fact_index=index,
-                        fact_text=text,
-                        detector="os_reality",
-                        reason=f"Referenced systemd service unit was not found: {service}",
-                        suggested_action="close",
-                        safe_to_auto_heal=True,
-                    )
+            if not unit_exists and any(k in text.lower() for k in ("service", "unit", "running", "enabled")):
+                return StalenessIssue(
+                    fact_index=index,
+                    fact_text=text,
+                    detector="os_reality",
+                    reason=f"Referenced systemd service unit was not found: {service}",
+                    suggested_action="close",
+                    safe_to_auto_heal=True,
+                )
 
         # 3. Check CLI Tools / Binaries
         for match in cls._CLI_TOOL_RE.finditer(text):
@@ -474,7 +473,7 @@ class TemporalDecayDetector:
     """Applies domain-aware half-life confidence decay for unverified facts."""
 
     # Half-life in seconds by detected domain
-    HALF_LIVES = {
+    HALF_LIVES: ClassVar[dict[str, int]] = {
         "status": 2 * 86400,        # 2 days for ephemeral status / bugs
         "task": 30 * 86400,         # 30 days for active projects / tasks
         "environment": 14 * 86400,  # 14 days for volatile system metrics

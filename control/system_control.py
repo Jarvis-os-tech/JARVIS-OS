@@ -9,8 +9,9 @@ from __future__ import annotations
 import json
 import math
 import os
-from pathlib import Path
 import re
+from pathlib import Path
+
 ACTIONS = (
     'volume_get', 'volume_set', 'volume_adjust',
     'mute_get', 'mute_set',
@@ -280,14 +281,14 @@ def execute(executor, action: str, value=None, enabled=None, workspace: str = ''
     try:
         value, workspace, target, direction = _arguments(action, value, enabled, workspace, target, direction)
 
-        if action.startswith('volume_') or action.startswith('mute_'):
+        if action.startswith(('volume_', 'mute_')):
             sink = _command(executor, ['omarchy', 'audio', 'output', 'sink'])
             if not sink or len(sink.splitlines()) != 1 or '\x00' in sink:
                 raise SystemControlError('Could not resolve the current physical output sink')
             if action.startswith('mute_'):
                 def muted():
                     text = _command(executor, ['pactl', 'get-sink-mute', sink])
-                    match = re.fullmatch(r'Mute:\s*(yes|no)', text, re.I)
+                    match = re.fullmatch(r'Mute:\s*(yes|no)', text, re.IGNORECASE)
                     if not match:
                         raise SystemControlError('The audio server returned no readable mute state')
                     return match[1].lower() == 'yes'
@@ -622,7 +623,7 @@ def execute(executor, action: str, value=None, enabled=None, workspace: str = ''
                 if not before:
                     raise SystemControlError('No active window to resize')
                 addr = before.get('address')
-                amt = int(round(value)) if value is not None else 60
+                amt = round(value) if value is not None else 60
                 if direction:
                     dshort, dlong = _window_direction(direction)
                     dx, dy = {'l': (-amt, 0), 'r': (amt, 0), 'u': (0, -amt), 'd': (0, amt)}[dshort]

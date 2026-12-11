@@ -12,22 +12,23 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import sqlite3
+import stat
 import sys
 import uuid
+from pathlib import Path
 
+from control.config import load as load_control_config
+from control.tasks import SCHEMAS as TASK_SCHEMAS
+from control.tasks import TaskManager
+from harness.agent_orchestrator import AGENTS, TERMINAL, AgentOrchestrator
+from harness.executables import installed_executables, installed_path
+from harness.task_names import task_name
+from harness.tool_tiers import routed_arguments_match
+from kernel.proactive.verification import capture_workspace, verify_workspace_changes
 from kernel.secret_env import sanitized_subprocess_env
 from learning.bundles import private_directory
 from learning.evidence import sanitize
-from harness.agent_orchestrator import AgentOrchestrator, AGENTS, TERMINAL
-from harness.tool_tiers import routed_arguments_match
-from harness.executables import installed_executables, installed_path
-from harness.task_names import task_name
-import stat
-from kernel.proactive.verification import capture_workspace, verify_workspace_changes
-from control.config import load as load_control_config
-from control.tasks import TaskManager, SCHEMAS as TASK_SCHEMAS
 
 WORKERS = tuple(agent for agent in AGENTS if agent != 'hermes')
 
@@ -138,7 +139,7 @@ class OrchestratorMCP:
             job = self._get(identity)
             if not job.get('native_task_id'):
                 try:
-                    def lookup():
+                    def lookup(job=job):
                         with self.tasks.store.connect() as db:
                             row = db.execute('SELECT data FROM tasks WHERE request_key=?', (job['native_request_key'],)).fetchone()
                             return json.loads(row[0]) if row else None
@@ -277,7 +278,7 @@ class OrchestratorMCP:
             watcher = asyncio.create_task(self._watch(job['id'], worker_id, baseline))
             self.watchers.add(watcher)
             watcher.add_done_callback(self.watchers.discard)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - admit no untracked worker after an unexpected failure.
             job.update(state='failed', summary=str(error)[:300])
             self._save(job)
         return job
@@ -301,7 +302,7 @@ class OrchestratorMCP:
             if result.get('failover_history'):
                 job['failover_history'] = result['failover_history']
             self._save(job)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - record unknown worker outcomes rather than replay.
             job = self._get(identity)
             job.update(state='interrupted', execution='unknown', summary='Result could not be recorded: ' + type(error).__name__)
             self._save(job)
@@ -419,7 +420,7 @@ class OrchestratorMCP:
             else:
                 return {'jsonrpc': '2.0', 'id': identity, 'error': {'code': -32601, 'message': 'Method not found'}}
             return {'jsonrpc': '2.0', 'id': identity, 'result': result}
-        except Exception as e:
+        except Exception:  # noqa: BLE001 - hide internal details at the JSON-RPC boundary.
             return {'jsonrpc': '2.0', 'id': identity, 'error': {'code': -32603, 'message': 'Bridge operation failed'}}
 
     async def close(self):
@@ -496,7 +497,7 @@ async def serve(args):
             try:
                 request = json.loads(raw)
                 if not isinstance(request, dict):
-                    raise ValueError('Request must be an object')
+                    raise TypeError('Request must be an object')
                 response = await bridge.handle(request)
             except (ValueError, UnicodeError):
                 response = {'jsonrpc': '2.0', 'id': None, 'error': {'code': -32700, 'message': 'Invalid JSON request'}}

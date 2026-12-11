@@ -9,8 +9,8 @@ try:
     from skills.input_bar import TestBar as InputBar
 except ImportError:
     from test_bar import TestBar as InputBar
-from skills import DesktopSkills
 from agent import LiveVoice
+from skills import DesktopSkills
 
 
 class InputBarTests(unittest.TestCase):

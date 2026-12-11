@@ -1,8 +1,22 @@
-import asyncio,json,shutil,subprocess,sys,tempfile
+import asyncio
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
+
 import pytest
+
 from harness.agent_orchestrator import AgentOrchestrator
 from harness.mcp_server import OrchestratorMCP
+
+
+async def _run_checked(command):
+    process = await asyncio.create_subprocess_exec(*command)
+    returncode = await process.wait()
+    if returncode:
+        raise subprocess.CalledProcessError(returncode, command)
 
 
 @pytest.fixture(autouse=True)
@@ -15,9 +29,9 @@ async def test_cancel_parent_stops_owned_process_group_and_leaves_other_work(tmp
     goals=tmp_path/'.jarvis-learning/task-agents';goals.mkdir(parents=True)
     parent='task-0123456789ab'
     workspace=tmp_path/'parent-workspace';workspace.mkdir()
-    subprocess.run(['git','init','--quiet',str(workspace)],check=True)
-    subprocess.run(['git','-C',str(workspace),'-c','user.name=Test','-c','user.email=test@localhost',
-                    '-c','commit.gpgsign=false','commit','--quiet','--allow-empty','-m','Test'],check=True)
+    await _run_checked(['git', 'init', '--quiet', str(workspace)])
+    await _run_checked(['git', '-C', str(workspace), '-c', 'user.name=Test', '-c', 'user.email=test@localhost',
+                        '-c', 'commit.gpgsign=false', 'commit', '--quiet', '--allow-empty', '-m', 'Test'])
     (goals/(parent+'.json')).write_text(json.dumps({'id':parent,'coordinator_owner':'hermes','owner_generation':1,'state':'running','workspace':str(workspace)}))
     def command(*args):
         return [sys.executable,'-c','import time; time.sleep(30)']
@@ -54,11 +68,11 @@ async def test_two_parent_delegates_get_distinct_snapshots(tmp_path):
     goals=tmp_path/'.jarvis-learning/task-agents';goals.mkdir(parents=True)
     parent='task-0123456789ab'
     workspace=tmp_path/'parent-workspace';workspace.mkdir()
-    subprocess.run(['git','init','--quiet',str(workspace)],check=True)
+    await _run_checked(['git', 'init', '--quiet', str(workspace)])
     (workspace/'code.txt').write_text('Original code')
-    subprocess.run(['git','-C',str(workspace),'add','code.txt'],check=True)
-    subprocess.run(['git','-C',str(workspace),'-c','user.name=Test','-c','user.email=test@localhost',
-                    '-c','commit.gpgsign=false','commit','--quiet','-m','Test'],check=True)
+    await _run_checked(['git', '-C', str(workspace), 'add', 'code.txt'])
+    await _run_checked(['git', '-C', str(workspace), '-c', 'user.name=Test', '-c', 'user.email=test@localhost',
+                        '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Test'])
     (workspace/'code.txt').write_text('Approved working edits')
     (workspace/'input.txt').write_text('Approved untracked input')
     (goals/(parent+'.json')).write_text(json.dumps({'id':parent,'coordinator_owner':'hermes','owner_generation':1,

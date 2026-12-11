@@ -5,9 +5,9 @@ Only English is admitted in this pilot; unsupported language is explicit.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import math
 import re
+from datetime import UTC, datetime
 
 from connectors.calendar_time import DEFAULT_ZONE, calendar_datetime, calendar_zone
 
@@ -49,8 +49,8 @@ def _slot(raw, masked, span, kind, value):
             and masked[span.start:span.end] == span.surface
             and raw[span.start:span.end] == span.surface):
         raise ValueError('Invalid parser offsets')
-    return dict(kind=kind, start=span.start, end=span.end,
-                surface=raw[span.start:span.end], value=value)
+    return {'kind': kind, 'start': span.start, 'end': span.end,
+            'surface': raw[span.start:span.end], 'value': value}
 
 
 def number_slots(text, language='en-US'):
@@ -157,8 +157,8 @@ def control_value_guidance(tool_name, arguments, text):
 
 
 def parse_values(text, *, language='en-US', include_temporal=False, anchor=None, time_zone=DEFAULT_ZONE):
-    result = dict(status='ok', raw_text=text, language=language, values=[], diagnostics=[],
-                  requires_clarification=False, candidate_only=True)
+    result = {'status': 'ok', 'raw_text': text, 'language': language, 'values': [], 'diagnostics': [],
+              'requires_clarification': False, 'candidate_only': True}
 
     def diagnose(code):
         result['diagnostics'].append(code)
@@ -194,8 +194,8 @@ def parse_values(text, *, language='en-US', include_temporal=False, anchor=None,
                     return result
                 match = iso[0]
                 value = calendar_datetime(match[0], zone)
-                result['values'].append(dict(kind='datetime', start=match.start(), end=match.end(),
-                                             surface=match[0], value=value.isoformat()))
+                result['values'].append({'kind': 'datetime', 'start': match.start(), 'end': match.end(),
+                                         'surface': match[0], 'value': value.isoformat()})
                 return result
             if re.search(r'\b\d{1,4}[/-]\d{1,2}[/-]\d{1,4}\b', masked):
                 diagnose('numeric_date_needs_explicit_iso_datetime')
@@ -216,7 +216,7 @@ def parse_values(text, *, language='en-US', include_temporal=False, anchor=None,
                 if elapsed is not None:
                     # A duration counts elapsed seconds across a DST transition,
                     # unlike calendar wall-clock addition in the upstream parser.
-                    local = (anchor.astimezone(timezone.utc) + elapsed.value).astimezone(zone)
+                    local = (anchor.astimezone(UTC) + elapsed.value).astimezone(zone)
                 else:
                     calendar_datetime(local.replace(tzinfo=None).isoformat(), zone)
                 temporal.append(_slot(text, masked, span, 'datetime', local.isoformat()))

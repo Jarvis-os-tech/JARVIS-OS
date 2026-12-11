@@ -8,13 +8,13 @@ through the existing recall_history API. These are acceptance tests, not skips
 or expected failures while integration is in progress.
 """
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from memory.config import MemoryConfig
 from memory.bridge import MemoryBridge
+from memory.config import MemoryConfig
 
 
 class MemoryStrengthTests(unittest.TestCase):

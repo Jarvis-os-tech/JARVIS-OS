@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
-import tempfile
 import subprocess
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -303,6 +303,7 @@ else:
             cli.write_text('#!/bin/sh\nexit 0\n')
             cli.chmod(0o755)
             result = subprocess.run(['/usr/bin/bash', str(launcher), '--check'],
+                check=False,
                 env={**os.environ, 'PATH': '/usr/bin:/bin'}, capture_output=True,
                 text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)

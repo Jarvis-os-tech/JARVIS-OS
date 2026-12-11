@@ -298,8 +298,8 @@ class NativeAudioEngine:
                     loop.call_soon_threadsafe(cb, new_state)
                 else:
                     cb(new_state)
-            except Exception as e:
-                pass
+            except Exception as error:  # noqa: BLE001  # User state callbacks must not escape the audio thread.
+                log.debug("Audio state callback failed: %s", type(error).__name__)
 
 
     # ------------------------------------------------------------------
@@ -331,7 +331,7 @@ class NativeAudioEngine:
                     except RuntimeError:
                         self._capture_drain_scheduled = False
                         self._capture_buffer.clear()
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001  # PortAudio callbacks must contain all frame-processing failures.
             log.debug("Input callback exception: %s", e)
 
     def _drain_capture(self):
@@ -353,7 +353,7 @@ class NativeAudioEngine:
                     continue
                 try:
                     self._safe_enqueue_input(raw_bytes, captured_at=captured_at)
-                except Exception as e:
+                except Exception:
                     log.warning('Capture frame processing failed', exc_info=True)
         finally:
             with self._capture_lock:
@@ -434,8 +434,8 @@ class NativeAudioEngine:
                 if self.on_barge_in is not None:
                     try:
                         self.on_barge_in()
-                    except Exception as e:
-                        pass
+                    except Exception as error:  # noqa: BLE001  # Barge-in callbacks must not escape the audio thread.
+                        log.debug("Audio barge-in callback failed: %s", type(error).__name__)
         else:
             self._quiet_frames += 1
             if self._quiet_frames >= self.release_frames:
@@ -651,7 +651,7 @@ class NativeAudioEngine:
                 self.speaking = True
             if started:
                 self._set_state('speaking')
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001  # Fail-safe audio recovery must replace callback errors with silence.
             outdata.fill(0)
             # A callback failure previously inserted a hard zero followed by
             # an un-faded PCM frame. Release the last sample smoothly and
@@ -664,7 +664,7 @@ class NativeAudioEngine:
                     outdata[:fade_len, 0] = fade
                 else:
                     outdata[:fade_len] = fade
-            except Exception as e:
+            except Exception:  # noqa: BLE001  # Failed edge-fade recovery falls back to silent output.
                 outdata.fill(0)
             self._last_output_sample = np.int16(0)
             self._playback_primed = False
@@ -727,12 +727,10 @@ class NativeAudioEngine:
             out_idx: int | None = None
             for idx, dev in enumerate(devices):
                 name = dev.get('name', '').lower()
-                if source_lower in name:
-                    if dev.get('max_input_channels', 0) > 0:
-                        in_idx = idx
-                if sink_lower in name:
-                    if dev.get('max_output_channels', 0) > 0:
-                        out_idx = idx
+                if source_lower in name and dev.get('max_input_channels', 0) > 0:
+                    in_idx = idx
+                if sink_lower in name and dev.get('max_output_channels', 0) > 0:
+                    out_idx = idx
             if in_idx is not None and out_idx is not None:
                 log.info(
                     'AEC devices resolved: input=%s (idx %d), output=%s (idx %d)',
@@ -770,6 +768,7 @@ class NativeAudioEngine:
                                 ['pactl', 'move-source-output', sid, source_name],
                                 stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL,
+                                check=False,
                             )
                             if moved.returncode == 0:
                                 self._aec_input_bound = True
@@ -789,10 +788,11 @@ class NativeAudioEngine:
                                 ['pactl', 'move-sink-input', sid, sink_name],
                                 stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL,
+                                check=False,
                             )
                             log.info('PortAudio playback stream #%s bound to AEC sink: %s', sid, sink_name)
                             break
-            except Exception as e:
+            except (OSError, subprocess.SubprocessError, ValueError, TypeError, RuntimeError) as e:
                 log.debug('PipeWire stream binding not applicable or failed: %s', e)
 
         threading.Thread(target=_binder, name='PipeWireAECBinder', daemon=True).start()
@@ -899,8 +899,8 @@ class NativeAudioEngine:
                     self.loop.call_soon_threadsafe(self.on_barge_in)
                 else:
                     self.on_barge_in()
-            except Exception as e:
-                pass
+            except Exception as error:  # noqa: BLE001  # User barge-in callbacks must not escape the audio thread.
+                log.debug("Explicit audio barge-in callback failed: %s", type(error).__name__)
 
     def set_muted(self, muted: bool) -> bool:
         """Toggle mic capture and playback enqueue gating."""
@@ -941,11 +941,11 @@ class NativeAudioEngine:
             if stream is not None:
                 try:
                     stream.stop()
-                except Exception as e:
+                except Exception:
                     log.warning('Failed to stop audio stream', exc_info=True)
                 finally:
                     try:
                         stream.close()
-                    except Exception as e:
+                    except Exception:
                         log.warning('Failed to close audio stream', exc_info=True)
         log.info('Native audio engine terminated')

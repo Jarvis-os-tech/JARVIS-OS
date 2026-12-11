@@ -3,8 +3,8 @@ Audio API bindings - PipeWire/WirePlumber via wpctl and pw-cli.
 """
 
 from __future__ import annotations
+
 import asyncio
-import json
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -19,7 +19,7 @@ class AudioDevice:
     volume: float  # 0.0-1.0+
     mute: bool
     default: bool
-    ports: list[dict] = None
+    ports: list[dict[str, Any]] | None = None
 
 
 @dataclass
@@ -136,26 +136,30 @@ class AudioController:
         return self._parse_streams(stdout.decode())
 
     def _parse_streams(self, output: str) -> list[AudioStream]:
-        streams = []
-        current = {}
+        streams: list[AudioStream] = []
+        current: dict[str, int | str] = {}
         for line in output.splitlines():
             line = line.strip()
             if line.startswith("id "):
                 if current:
-                    streams.append(self._make_stream(current))
+                    stream = self._make_stream(current)
+                    if stream is not None:
+                        streams.append(stream)
                 current = {"id": int(line.split()[1])}
             elif "=" in line and current:
                 key, val = line.split("=", 1)
                 current[key.strip()] = val.strip().strip('"')
         if current:
-            streams.append(self._make_stream(current))
+            stream = self._make_stream(current)
+            if stream is not None:
+                streams.append(stream)
         return streams
 
-    def _make_stream(self, data: dict) -> AudioStream | None:
+    def _make_stream(self, data: dict[str, int | str]) -> AudioStream | None:
         try:
             return AudioStream(
                 id=int(data.get("id", 0)),
-                name=data.get("node.name", ""),
+                name=str(data.get("node.name", "")),
                 device_id=int(data.get("node.target", 0)),
                 volume=float(data.get("node.volume", "1.0")),
                 mute=data.get("node.mute", "false") == "true",

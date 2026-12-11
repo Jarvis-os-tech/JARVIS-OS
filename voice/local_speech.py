@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from dataclasses import dataclass
 import json
 import math
 import os
-from pathlib import Path
 import re
 import sys
 import time
+from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass
@@ -62,7 +62,11 @@ def app_names(rows):
 
 
 def command_for(text, apps):
-    from control.command_values import number_slots, parse_control_command, protected_ranges
+    from control.command_values import (
+        number_slots,
+        parse_control_command,
+        protected_ranges,
+    )
     if not isinstance(text, str) or protected_ranges(text):
         return None
     parsed = parse_control_command(text)
@@ -243,7 +247,7 @@ class WhistleClient:
             if not self.ready:
                 raise RuntimeError('Whistle did not become ready')
             self.error = ''
-        except Exception as error:
+        except (OSError, TimeoutError, ValueError, TypeError, RuntimeError) as error:
             await self.close()
             self.error = type(error).__name__
 
@@ -278,7 +282,7 @@ class WhistleClient:
             except asyncio.CancelledError:
                 await self.close()
                 raise
-            except Exception as error:
+            except (OSError, TimeoutError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as error:
                 await self.close()
                 self.error = type(error).__name__
                 return None

@@ -16,12 +16,12 @@ from .network_control import NetworkController
 from .service import BridgeService, run_daemon
 
 __all__ = [
-    "BridgeService",
-    "run_daemon",
-    "NetworkController",
     "BluetoothController",
+    "BridgeService",
     "DBusEventListener",
     "DeviceWatcher",
-    "JournalStreamer",
     "FsWatcher",
+    "JournalStreamer",
+    "NetworkController",
+    "run_daemon",
 ]

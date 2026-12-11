@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 import asyncio
-from collections import OrderedDict
 import time
+from collections import OrderedDict
 
 from jsonschema import ValidationError
-from harness.task_events import validate_event
 
+from harness.task_events import validate_event
 
 _TERMINAL = {'completed', 'response_received', 'failed', 'cancelled', 'timed_out', 'interrupted'}
 

@@ -1,12 +1,12 @@
 import asyncio
 import base64
-from email import message_from_bytes
-from email.policy import default
 import json
 import time
 import unittest
-from urllib.parse import parse_qs, urlsplit
+from email import message_from_bytes
+from email.policy import default
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from connectors import google_workspace as google
 

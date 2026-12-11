@@ -8,28 +8,33 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from contextlib import contextmanager
 import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import uuid
-import threading
+from contextlib import contextmanager
+from pathlib import Path
 
-from kernel.secret_env import sanitized_subprocess_env
-from learning.evidence import sanitize
-from learning.bundles import private_directory
-from harness.hermes_bridge import HermesBridge
-from harness.task_agents import TaskAgents, JOB_ID, TERMINAL
-from harness.task_names import task_name
-from kernel.proactive.verification import capture_workspace, verify_workspace_changes, completion_evidence, verify_files
 from control.tasks import read_text
+from harness.hermes_bridge import HermesBridge
 from harness.integration_paths import locations
+from harness.task_agents import JOB_ID, TERMINAL, TaskAgents
+from harness.task_names import task_name
+from kernel.proactive.verification import (
+    capture_workspace,
+    completion_evidence,
+    verify_files,
+    verify_workspace_changes,
+)
+from kernel.secret_env import sanitized_subprocess_env
+from learning.bundles import private_directory
+from learning.evidence import sanitize
 
 
 class GoalSupervisor:
@@ -158,7 +163,7 @@ class DurableHermes(TaskAgents):
             self._save(job)
         try:
             self.supervisor.start(self.root, job)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - launch may have succeeded before the supervisor errored.
             # systemd may have accepted before its response was lost. Never relaunch.
             with self.transaction():
                 job = self._get(identity)
@@ -302,9 +307,9 @@ class DurableHermes(TaskAgents):
             await asyncio.sleep(.5)
         else:
             raise ValueError('Native admission is still being reconciled; ownership was not transferred')
-        if old['state'] not in TERMINAL and old.get('session_id'):
-            if not await GoalWorker(self.root, job_id, bridge=self.bridge).cancel_native(old):
-                raise ValueError('Native turn stop is unconfirmed; ownership was not transferred')
+        if (old['state'] not in TERMINAL and old.get('session_id')
+                and not await GoalWorker(self.root, job_id, bridge=self.bridge).cancel_native(old)):
+            raise ValueError('Native turn stop is unconfirmed; ownership was not transferred')
         worker = GoalWorker(self.root, job_id, bridge=self.bridge)
         assignments = worker.children(old)
         if not await worker.cancel_children(old):
@@ -404,7 +409,7 @@ class GoalWorker:
                 if type(generation) is int:
                     return (await self.bridge.cancel(job['session_id'], expected_generation=generation)).get('acknowledged') is True
             return (await self.bridge.cancel(job['session_id'])).get('acknowledged') is True
-        except Exception as e:
+        except Exception:  # noqa: BLE001 - uncertain cancellation must fail closed.
             return False
 
     def prompt(self, job):
@@ -566,7 +571,7 @@ class GoalWorker:
                         return
                 except OwnershipChanged:
                     return
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001 - reconcile arbitrary gateway failures without replay.
                     self.update(last_error=type(error).__name__, summary='Native connection needs reconciliation; the goal was not replayed.')
                 await asyncio.sleep(2)
         finally:

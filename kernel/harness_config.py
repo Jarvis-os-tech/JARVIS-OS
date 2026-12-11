@@ -1,9 +1,9 @@
 """Audio-independent construction of the shared JARVIS harness configuration."""
-from pathlib import Path
+from pathlib import Path  # noqa: I001  # Preserve voice persona initialization before router imports.
 from voice.persona import system_persona
 
 from harness.groq_tool_router import (
-    ROUTER_DECLARATION, configured_groq_api_keys, partition_declarations_for_router)
+    ROUTER_DECLARATION, configured_groq_api_keys)
 
 
 def live_config(voice, resume_handle=None, skills=None, *, config=None, memory_context=None, bundle=None):

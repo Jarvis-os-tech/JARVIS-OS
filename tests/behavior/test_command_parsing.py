@@ -1,7 +1,7 @@
 """Original-text and typed-value contracts for the English parsing pilot."""
 import asyncio
-from datetime import datetime
 import json
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
@@ -187,7 +187,7 @@ async def test_timed_out_parser_is_killed_and_cannot_report_success(monkeypatch)
     monkeypatch.setattr('asyncio.create_subprocess_exec', AsyncMock(return_value=process))
     async def expired(coroutine, timeout):
         coroutine.close()
-        raise asyncio.TimeoutError
+        raise TimeoutError
     monkeypatch.setattr('asyncio.wait_for', expired)
     result = await parse_command_values('tomorrow at five pm')
     assert result['status'] == 'parser_timeout' and result['values'] == []
@@ -204,9 +204,9 @@ async def test_invalid_anchor_is_rejected_before_starting_worker(monkeypatch):
 
 
 def test_parsing_tool_is_registered_read_only_and_not_action_evidence():
-    from skills.skills import DesktopSkills
-    from harness.tool_tiers import CORE_TOOLS, META_TOOLS
     from control.evidence import META_TOOLS as EVIDENCE_META_TOOLS
+    from harness.tool_tiers import CORE_TOOLS, META_TOOLS
+    from skills.skills import DesktopSkills
     registry = DesktopSkills.__new__(DesktopSkills)
     registry.manifest_dirs = [Path(__file__).resolve().parents[2] / 'skill_manifests']
     specs = registry._load_manifests()

@@ -3,8 +3,9 @@ import json
 from unittest.mock import AsyncMock
 
 import pytest
-from voice.ipc import ControlServer
+
 from control.device_bridge import DeviceBridge
+from voice.ipc import ControlServer
 
 
 @pytest.mark.asyncio

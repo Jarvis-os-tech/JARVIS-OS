@@ -3,7 +3,8 @@ Drafts value-first, relationship-building comment replies that deepen dialogue.
 """
 
 from typing import Any
-from .base_agent import BaseLinkedInAgent, AgentResult
+
+from .base_agent import AgentResult, BaseLinkedInAgent
 
 
 class ReplyHandlerAgent(BaseLinkedInAgent):
@@ -60,7 +61,7 @@ Generate:
                 artifacts=[],
                 metadata={"commenter": commenter_name, "comment": comment_text},
             )
-        except Exception as e:
+        except (OSError, RuntimeError, ValueError) as e:
             return AgentResult(
                 success=False,
                 agent_id=self.agent_id,

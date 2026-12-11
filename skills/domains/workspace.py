@@ -2,7 +2,6 @@
 from department_agents.google_workspace import google_workspace_department
 from skills.errors import SkillError
 
-
 ADAPTERS = {
     'google.gmail_search': '_adapter_google_gmail_search',
     'google.gmail_read': '_adapter_google_gmail_read',

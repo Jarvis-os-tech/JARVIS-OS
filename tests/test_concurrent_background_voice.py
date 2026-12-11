@@ -2,15 +2,15 @@
 import asyncio
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock
+
 import pytest
 
-from kernel.background_tasks import (
-    BackgroundTaskManager,
-    reset_background_task_manager,
-    get_background_task_manager,
-)
 from control.skills import UnifiedSkills
+from kernel.background_tasks import (
+    get_background_task_manager,
+    reset_background_task_manager,
+)
 from voice.config import Config, StandbyConfig
 from voice.daemon import LiveVoice
 from voice.playback import Playback

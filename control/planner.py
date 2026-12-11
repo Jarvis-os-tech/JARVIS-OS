@@ -77,7 +77,7 @@ class Planner:
         except PlannerUnavailable as exc:
             turn.error = str(exc)
             turn.reply = "My planner isn't configured yet."
-        except Exception as exc:  # a voice tool must not die on one bad turn
+        except Exception as exc:  # noqa: BLE001 - keep one bad turn from killing voice control
             turn.error = f"{type(exc).__name__}: {exc}"
             turn.reply = "Something went wrong with that."
         turn.elapsed = time.monotonic() - started

@@ -1,12 +1,11 @@
 """Public configuration is deliberately separate from credentials."""
 from __future__ import annotations
 
-from dataclasses import dataclass, asdict, field
 import hashlib
 import json
 import os
+from dataclasses import asdict, dataclass
 from pathlib import Path
-import re
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,7 +24,7 @@ def _load_env_file(path: Path) -> None:
             val = val.strip().strip("'\"")
             if key and key not in os.environ:
                 os.environ[key] = val
-    except Exception as e:
+    except (OSError, UnicodeError):
         pass
 
 _load_env_file(ROOT / ".env")
@@ -91,7 +90,7 @@ class Settings:
     @classmethod
     def model_validate(cls, data: dict[str, Any]) -> Settings:
         if not isinstance(data, dict):
-            raise ValueError("Settings data must be a dictionary")
+            raise TypeError("Settings data must be a dictionary")
         valid_keys = cls.__dataclass_fields__.keys()
         filtered = {k: v for k, v in data.items() if k in valid_keys}
         return cls(**filtered)
@@ -139,7 +138,7 @@ def read_overrides() -> dict:
     except (OSError, ValueError) as exc:
         raise ValueError("Invalid local configuration.") from exc
     if not isinstance(values, dict):
-        raise ValueError("Local configuration must be an object.")
+        raise TypeError("Local configuration must be an object.")
     default = InstructionsUpdate(instructions=values.get("default_instructions", DEFAULT_PROMPT)).instructions
     instructions = values.get("instructions")
     if isinstance(instructions, str) and hashlib.sha256(instructions.encode()).hexdigest() in _LEGACY_PROMPT_HASHES:

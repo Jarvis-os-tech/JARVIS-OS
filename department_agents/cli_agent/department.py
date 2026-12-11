@@ -1,6 +1,6 @@
 """Route integration tools through their existing validated skill dispatcher."""
 
-from .agents import AGENTS, AGENT_BY_TOOL, Dispatch
+from .agents import AGENT_BY_TOOL, AGENTS, Dispatch
 
 
 class CLIAgentDepartment:

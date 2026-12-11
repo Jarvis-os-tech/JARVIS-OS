@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import quote, urlencode, urlsplit
 
 import httpx
+
 from connectors import internet_search as web_search
 
 log = logging.getLogger(__name__)
@@ -40,7 +41,7 @@ def _public_url(value: object) -> bool:
     try:
         parsed = urlsplit(value)
         hostname = parsed.hostname
-    except Exception as e:
+    except ValueError:
         return False
     if parsed.scheme not in ("https", "http") or not hostname or parsed.username:
         return False
@@ -64,20 +65,19 @@ async def _get_json(url: str, *, headers: dict[str, str], timeout: float = 9.0) 
         # Prevent unmocked network calls during tests
         raise SearchProviderError("unmocked network call prohibited during test", retryable=False)
     try:
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
-            async with client.stream("GET", url, headers=headers) as response:
-                status = response.status_code
-                if status == 429:
-                    raise SearchProviderError("search provider quota is exhausted")
-                if status in (401, 403):
-                    raise SearchProviderError("search provider credentials were rejected", retryable=False)
-                if status >= 400:
-                    raise SearchProviderError("search provider is unavailable")
-                payload = bytearray()
-                async for chunk in response.aiter_bytes():
-                    payload.extend(chunk)
-                    if len(payload) > 1_000_000:
-                        raise SearchProviderError("search provider returned too much data")
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client, client.stream("GET", url, headers=headers) as response:
+            status = response.status_code
+            if status == 429:
+                raise SearchProviderError("search provider quota is exhausted")
+            if status in (401, 403):
+                raise SearchProviderError("search provider credentials were rejected", retryable=False)
+            if status >= 400:
+                raise SearchProviderError("search provider is unavailable")
+            payload = bytearray()
+            async for chunk in response.aiter_bytes():
+                payload.extend(chunk)
+                if len(payload) > 1_000_000:
+                    raise SearchProviderError("search provider returned too much data")
     except httpx.TimeoutException:
         raise SearchProviderError("search provider timed out or is unreachable") from None
     except httpx.RequestError:
@@ -196,7 +196,7 @@ async def fallback_background_search(
     """Try public providers under a single deadline without reusing old answers."""
     if deadline is None:
         deadline = time.monotonic() + 12
-    providers = []
+    providers: list[tuple[str, Any]] = []
     if brave_available():
         providers.append(('brave', brave_search))
     providers.extend([('duckduckgo', web_search.duckduckgo_lite_search),

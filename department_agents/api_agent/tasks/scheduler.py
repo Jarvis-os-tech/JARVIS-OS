@@ -3,20 +3,18 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
-from dataclasses import asdict
-from datetime import datetime, timedelta
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable
-import uuid
+from typing import Any
 
-from .contracts import Task, TaskResult, TaskStatus, DepartmentTask, MonitoringEvent
+from .contracts import DepartmentTask, MonitoringEvent, Task, TaskResult, TaskStatus
 
 
 class TaskScheduler:
     """Manages persistent scheduling of tasks and monitoring jobs."""
     
-    def __init__(self, storage_dir: Path, event_callback: Callable[[MonitoringEvent], None] | None = None):
+    def __init__(self, storage_dir: Path, event_callback: Callable[[MonitoringEvent], Awaitable[None]] | None = None):
         self.storage_dir = storage_dir
         self.storage_dir.mkdir(parents=True, exist_ok=True)
         self.event_callback = event_callback
@@ -37,7 +35,7 @@ class TaskScheduler:
     
     async def schedule_task(self, task: Task) -> str:
         """Schedule a one-time task for execution."""
-        task.updated_at = datetime.utcnow().isoformat()
+        task.updated_at = datetime.now(UTC).replace(tzinfo=None).isoformat()
         await self._save_task(task)
         return task.id
     
@@ -51,7 +49,7 @@ class TaskScheduler:
         self,
         job_id: str,
         interval_seconds: int,
-        callback: Callable[[], Any],
+        callback: Callable[[], Awaitable[Any]],
         metadata: dict[str, Any] | None = None
     ):
         """Add a recurring monitoring job."""
@@ -60,7 +58,7 @@ class TaskScheduler:
             "callback": callback,
             "metadata": metadata or {},
             "last_run": None,
-            "next_run": datetime.utcnow().isoformat(),
+            "next_run": datetime.now(UTC).replace(tzinfo=None).isoformat(),
         }
         await self._save_monitoring_jobs()
     
@@ -77,7 +75,7 @@ class TaskScheduler:
             task.status = status
             if progress is not None:
                 task.progress = progress
-            task.updated_at = datetime.utcnow().isoformat()
+            task.updated_at = datetime.now(UTC).replace(tzinfo=None).isoformat()
             await self._save_task(task)
     
     async def complete_task(self, task_id: str, result: TaskResult):
@@ -86,7 +84,7 @@ class TaskScheduler:
         if task:
             task.status = result.status
             task.progress = 1.0
-            task.updated_at = datetime.utcnow().isoformat()
+            task.updated_at = datetime.now(UTC).replace(tzinfo=None).isoformat()
             await self._save_task(task)
             await self._save_result(task_id, result)
     
@@ -107,13 +105,13 @@ class TaskScheduler:
     
     async def _monitoring_loop(self):
         while self._running:
-            now = datetime.utcnow()
+            now = datetime.now(UTC).replace(tzinfo=None)
             for job_id, job in list(self._monitoring_jobs.items()):
                 next_run = datetime.fromisoformat(job["next_run"])
                 if now >= next_run:
                     try:
                         await job["callback"]()
-                    except Exception as e:
+                    except Exception as e:  # noqa: BLE001 - report arbitrary callback failures and keep monitoring.
                         await self.emit_monitoring_event(MonitoringEvent(
                             type="monitoring_job_failed",
                             source_integration=job_id,
@@ -129,33 +127,33 @@ class TaskScheduler:
     async def _load_task(self, task_id: str) -> Task | None:
         path = self.storage_dir / "tasks" / f"{task_id}.json"
         if path.exists():
-            with open(path) as f:
+            with path.open() as f:
                 return Task.from_dict(json.load(f))
         return None
     
     async def _save_task(self, task: Task):
         path = self.storage_dir / "tasks" / f"{task.id}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "w") as f:
+        with path.open("w") as f:
             json.dump(task.to_dict(), f)
     
     async def _load_result(self, task_id: str) -> TaskResult | None:
         path = self.storage_dir / "results" / f"{task_id}.json"
         if path.exists():
-            with open(path) as f:
+            with path.open() as f:
                 return TaskResult.from_dict(json.load(f))
         return None
     
     async def _save_result(self, task_id: str, result: TaskResult):
         path = self.storage_dir / "results" / f"{task_id}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "w") as f:
+        with path.open("w") as f:
             json.dump(result.to_dict(), f)
     
     async def _load_department_task(self, task_id: str) -> DepartmentTask | None:
         path = self.storage_dir / "department_tasks" / f"{task_id}.json"
         if path.exists():
-            with open(path) as f:
+            with path.open() as f:
                 data = json.load(f)
                 data["subtasks"] = [Task.from_dict(t) for t in data.get("subtasks", [])]
                 if data.get("result"):
@@ -166,15 +164,14 @@ class TaskScheduler:
     async def _save_department_task(self, task: DepartmentTask):
         path = self.storage_dir / "department_tasks" / f"{task.id}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "w") as f:
+        with path.open("w") as f:
             json.dump(task.to_dict(), f)
     
     async def _load_monitoring_jobs(self):
         path = self.storage_dir / "monitoring_jobs.json"
         if path.exists():
-            with open(path) as f:
+            with path.open() as f:
                 self._monitoring_jobs = json.load(f)
-    
     async def _save_monitoring_jobs(self):
         path = self.storage_dir / "monitoring_jobs.json"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -183,11 +180,11 @@ class TaskScheduler:
             k: {k2: v2 for k2, v2 in v.items() if k2 != "callback"}
             for k, v in self._monitoring_jobs.items()
         }
-        with open(path, "w") as f:
+        with path.open("w") as f:
             json.dump(serializable, f)
     
     async def _save_monitoring_event(self, event: MonitoringEvent):
         path = self.storage_dir / "monitoring_events" / f"{event.id}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "w") as f:
+        with path.open("w") as f:
             json.dump(event.to_dict(), f)

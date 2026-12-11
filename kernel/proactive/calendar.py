@@ -22,7 +22,7 @@ def calendar_agenda(events, now):
                 if start_day == now.date() or start_day <= now.date() < end_day:
                     agenda.append({**item, 'all_day': True, 'start': raw})
                 continue
-            start = datetime.fromisoformat(raw.replace('Z', '+00:00'))
+            start = datetime.fromisoformat(raw)
             if start.tzinfo is None or start.utcoffset() is None:
                 continue
         except (ValueError, TypeError):

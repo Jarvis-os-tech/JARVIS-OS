@@ -10,19 +10,17 @@ Detects, diagnoses, and automatically remediates operational anomalies across:
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
 import gc
 import json
 import logging
 import os
-from pathlib import Path
-import re
-import shutil
 import signal
 import socket
 import subprocess
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
 
 log = logging.getLogger("jarvis.self_healer")
 
@@ -34,10 +32,10 @@ class HealResult:
     subsystem: str
     issue: str
     action_taken: str
-    details: Optional[str] = None
+    details: str | None = None
     timestamp: float = field(default_factory=time.time)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "success": self.success,
             "subsystem": self.subsystem,
@@ -52,7 +50,7 @@ class AutoHealer:
     """Core autonomous self-healing orchestrator for JARVIS OS."""
 
     @staticmethod
-    def _run_cmd(cmd: List[str], timeout: float = 5.0) -> Tuple[int, str, str]:
+    def _run_cmd(cmd: list[str], timeout: float = 5.0) -> tuple[int, str, str]:
         """Execute a synchronous command safely with timeout."""
         try:
             res = subprocess.run(
@@ -65,11 +63,11 @@ class AutoHealer:
             return res.returncode, res.stdout.strip(), res.stderr.strip()
         except subprocess.TimeoutExpired:
             return 124, "", f"Command timed out after {timeout}s: {' '.join(cmd)}"
-        except Exception as exc:
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
             return 1, "", str(exc)
 
     @classmethod
-    async def _async_run_cmd(cls, cmd: List[str], timeout: float = 5.0) -> Tuple[int, str, str]:
+    async def _async_run_cmd(cls, cmd: list[str], timeout: float = 5.0) -> tuple[int, str, str]:
         """Execute an asynchronous command safely with timeout."""
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -83,14 +81,14 @@ class AutoHealer:
                 stdout_b.decode(errors="replace").strip(),
                 stderr_b.decode(errors="replace").strip(),
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             try:
                 proc.kill()
                 await proc.wait()
-            except Exception as e:
-                pass
+            except OSError as error:
+                log.debug("Timed-out command cleanup failed: %s", error)
             return 124, "", f"Command timed out after {timeout}s"
-        except Exception as exc:
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError) as exc:
             return 1, "", str(exc)
 
     # -------------------------------------------------------------------------
@@ -98,7 +96,7 @@ class AutoHealer:
     # -------------------------------------------------------------------------
 
     @classmethod
-    async def heal_microphone_mute(cls, source: Optional[str] = None) -> HealResult:
+    async def heal_microphone_mute(cls, source: str | None = None) -> HealResult:
         """Automatically unmute microphone in PulseAudio/PipeWire."""
         cmd = ["pactl", "set-source-mute", source or "@DEFAULT_SOURCE@", "0"]
         rc, _, err = await cls._async_run_cmd(cmd, timeout=3.0)
@@ -120,7 +118,7 @@ class AutoHealer:
 
     @classmethod
     async def heal_microphone_volume(
-        cls, source: Optional[str] = None, target_percent: int = 80
+        cls, source: str | None = None, target_percent: int = 80
     ) -> HealResult:
         """Automatically restore microphone capture volume to healthy level."""
         target_vol = max(10, min(100, int(target_percent)))
@@ -166,7 +164,7 @@ class AutoHealer:
     @classmethod
     def heal_hanging_audio_sinks(cls) -> HealResult:
         """Terminate orphaned or hanging audio subprocesses (pw-play, pw-record)."""
-        terminated_pids: List[int] = []
+        terminated_pids: list[int] = []
         my_pid = os.getpid()
 
         for proc_name in ("pw-play", "pw-record"):
@@ -210,7 +208,7 @@ class AutoHealer:
     @classmethod
     def heal_voice_session(cls, restart_service: bool = False) -> HealResult:
         """Auto-heal degraded voice session by purging hanging sinks, stale sockets, and resetting state."""
-        actions: List[str] = []
+        actions: list[str] = []
 
         # 1. Clean up hanging audio sink processes
         sink_res = cls.heal_hanging_audio_sinks()
@@ -321,7 +319,7 @@ class AutoHealer:
                 details=err,
             )
 
-        candidates: List[Dict[str, Any]] = []
+        candidates: list[dict[str, Any]] = []
 
         for line in out.splitlines():
             parts = line.strip().split(None, 4)
@@ -329,7 +327,7 @@ class AutoHealer:
                 continue
             try:
                 pid = int(parts[0])
-                ppid = int(parts[1])
+                int(parts[1])
                 cpu_pct = float(parts[2])
                 comm = parts[3]
                 args = parts[4] if len(parts) > 4 else comm
@@ -377,9 +375,9 @@ class AutoHealer:
     # -------------------------------------------------------------------------
 
     @classmethod
-    def heal_stale_sockets(cls, socket_dir: Optional[Path] = None) -> List[HealResult]:
+    def heal_stale_sockets(cls, socket_dir: Path | None = None) -> list[HealResult]:
         """Detect and unlink dead Unix domain socket files with no listening daemon."""
-        results: List[HealResult] = []
+        results: list[HealResult] = []
         runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
         search_dirs = [runtime_dir / "jarvis", runtime_dir] if socket_dir is None else [socket_dir]
 
@@ -446,7 +444,7 @@ class AutoHealer:
                         if item.is_file():
                             freed_bytes += item.stat().st_size
                             item.unlink(missing_ok=True)
-                except Exception as exc:
+                except OSError as exc:
                     log.debug("Disk auto-prune notice for %s: %s", pdir, exc)
 
         freed_mb = freed_bytes / (1024 * 1024)
@@ -479,12 +477,12 @@ class AutoHealer:
     @classmethod
     def heal_memory_staleness(
         cls,
-        fact_store: Optional[Any] = None,
-        now: Optional[float] = None,
-    ) -> List[HealResult]:
+        fact_store: Any | None = None,
+        now: float | None = None,
+    ) -> list[HealResult]:
         """Scan long-term memory facts for temporal staleness and auto-heal them."""
         try:
-            from memory.store import LocalFactStore
+            from memory.store import LocalFactStore  # noqa: I001  # Preserve the optional store-first import boundary.
             from memory.staleness_detector import (
                 scan_memory_staleness,
                 add_pending_clarification,
@@ -497,12 +495,12 @@ class AutoHealer:
         if fact_store is None:
             try:
                 fact_store = LocalFactStore()
-            except Exception as exc:
+            except (OSError, ValueError, TypeError) as exc:
                 log.warning("AutoHealer: Failed to initialize LocalFactStore: %s", exc)
                 return []
 
         issues = scan_memory_staleness(fact_store, now=now)
-        repairs: List[HealResult] = []
+        repairs: list[HealResult] = []
 
         for issue in issues:
             if not issue.safe_to_auto_heal:
@@ -581,12 +579,12 @@ class AutoHealer:
     @classmethod
     def heal_delegation_failures(
         cls,
-        db_path: Optional[Path] = None,
-        orchestrator: Optional[Any] = None,
-        project_root: Optional[Path] = None,
-    ) -> List[HealResult]:
+        db_path: Path | None = None,
+        orchestrator: Any | None = None,
+        project_root: Path | None = None,
+    ) -> list[HealResult]:
         """Detect and heal failed agent delegations in delegations.sqlite3 or orchestrator."""
-        results: List[HealResult] = []
+        results: list[HealResult] = []
         root = project_root or Path(__file__).resolve().parents[1]
         target_db = Path(db_path) if db_path else root / ".jarvis-orchestration" / "delegations.sqlite3"
 
@@ -645,7 +643,7 @@ class AutoHealer:
                                 from harness.personas import get_fallback_candidates
                                 fallbacks = get_fallback_candidates(agent)
                                 rec_target = next((f for f in fallbacks if f != agent), "opencode")
-                            except Exception as e:
+                            except (ImportError, TypeError):
                                 rec_target = "opencode"
 
                             if not job.get("healed"):
@@ -667,7 +665,7 @@ class AutoHealer:
                                 ))
                 finally:
                     conn.close()
-            except Exception as exc:
+            except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
                 log.warning("AutoHealer: Failed inspecting delegations.sqlite3: %s", exc)
 
         # 3. If live orchestrator is provided, heal failed jobs in memory
@@ -679,7 +677,7 @@ class AutoHealer:
                     try:
                         from harness.agent_orchestrator import detect_failover_reason
                         reason = detect_failover_reason(out, ojob.get("exit_code"))
-                    except Exception as e:
+                    except TypeError:
                         reason = None
                     if reason:
                         fallback = None
@@ -706,12 +704,12 @@ class AutoHealer:
     def test_job_watchdog(
         cls,
         max_duration_seconds: float = 300.0,
-        orchestrator: Optional[Any] = None,
-        db_path: Optional[Path] = None,
-        project_root: Optional[Path] = None,
-    ) -> List[HealResult]:
+        orchestrator: Any | None = None,
+        db_path: Path | None = None,
+        project_root: Path | None = None,
+    ) -> list[HealResult]:
         """Watchdog for stuck, hung, or timed-out test/delegation jobs."""
-        results: List[HealResult] = []
+        results: list[HealResult] = []
         root = project_root or Path(__file__).resolve().parents[1]
         target_db = Path(db_path) if db_path else root / ".jarvis-orchestration" / "delegations.sqlite3"
         now_ts = time.time()
@@ -745,8 +743,8 @@ class AutoHealer:
                         from datetime import datetime
                         dt = datetime.fromisoformat(created_at_str)
                         elapsed = (datetime.now().astimezone() - dt).total_seconds()
-                    except Exception as e:
-                        pass
+                    except (TypeError, ValueError) as error:
+                        log.debug("Skipping invalid watchdog timestamp: %s", error)
 
                     if elapsed > max_duration_seconds:
                         job["state"] = "timed_out"
@@ -754,8 +752,8 @@ class AutoHealer:
                         if proc is not None:
                             try:
                                 proc.kill()
-                            except Exception as e:
-                                pass
+                            except OSError as error:
+                                log.debug("Timed-out process cleanup failed: %s", error)
                             processes.pop(jid, None)
                         results.append(HealResult(
                             success=True,
@@ -793,8 +791,8 @@ class AutoHealer:
                                 from datetime import datetime
                                 dt = datetime.fromisoformat(updated_at)
                                 elapsed = (datetime.now().astimezone() - dt).total_seconds()
-                            except Exception as e:
-                                pass
+                            except ValueError as error:
+                                log.debug("Skipping invalid ledger watchdog timestamp: %s", error)
 
                         if elapsed > max_duration_seconds or state in ("running", "queued"):
                             job["state"] = "timed_out"
@@ -810,7 +808,7 @@ class AutoHealer:
                             ))
                 finally:
                     conn.close()
-            except Exception as exc:
+            except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
                 log.warning("AutoHealer: test_job_watchdog ledger scan notice: %s", exc)
 
         return results
@@ -822,7 +820,7 @@ class AutoHealer:
     @classmethod
     def auto_heal_action(
         cls, alert_type: str, resource_name: str, details: str = ""
-    ) -> Optional[HealResult]:
+    ) -> HealResult | None:
         """Map a detected alert type to its corresponding automated healing action."""
         t = alert_type.lower()
         if t in ("service_failure", "server_down"):
@@ -852,9 +850,9 @@ class AutoHealer:
         return None
 
     @classmethod
-    def scan_and_heal(cls) -> List[HealResult]:
+    def scan_and_heal(cls) -> list[HealResult]:
         """Perform a full system diagnostic scan and apply safe auto-repairs."""
-        repairs: List[HealResult] = []
+        repairs: list[HealResult] = []
 
         # 1. Clean up dead Unix sockets
         stale_socks = cls.heal_stale_sockets()
@@ -865,7 +863,7 @@ class AutoHealer:
             sink_res = cls.heal_hanging_audio_sinks()
             if "Terminated" in sink_res.action_taken:
                 repairs.append(sink_res)
-        except Exception as exc:
+        except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as exc:
             log.warning("AutoHealer: Audio sink heal notice: %s", exc)
 
         # 3. Check for failed systemd user services
@@ -889,14 +887,14 @@ class AutoHealer:
             cpu_res = cls.heal_runaway_processes(cpu_threshold=90.0)
             if "Terminated" in cpu_res.action_taken:
                 repairs.append(cpu_res)
-        except Exception as exc:
+        except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as exc:
             log.warning("AutoHealer: Runaway process heal notice: %s", exc)
 
         # 6. Scan and auto-heal cognitive memory staleness
         try:
             mem_repairs = cls.heal_memory_staleness()
             repairs.extend(mem_repairs)
-        except Exception as exc:
+        except (OSError, ValueError, TypeError, RuntimeError) as exc:
             log.warning("AutoHealer: Memory staleness scan failed: %s", exc)
 
         # 7. Scan and auto-heal delegation failures and watchdog test jobs
@@ -905,7 +903,7 @@ class AutoHealer:
             repairs.extend(delegation_repairs)
             watchdog_repairs = cls.test_job_watchdog()
             repairs.extend(watchdog_repairs)
-        except Exception as exc:
+        except (OSError, TypeError, ValueError, RuntimeError) as exc:
             log.warning("AutoHealer: Delegation/watchdog healing notice: %s", exc)
 
         return repairs

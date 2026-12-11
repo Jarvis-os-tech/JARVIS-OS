@@ -2,17 +2,17 @@
 Self-contained multi-agent organization dedicated exclusively to LinkedIn strategy, copy, QA, and growth.
 """
 
-from .config import config, LinkedInConfig
-from .nim_client import nim_client, NIMClient, NIMResponse
-from .department import linkedin_dept, LinkedInDepartment, ReviewPackage
+from .config import LinkedInConfig, config
+from .department import LinkedInDepartment, ReviewPackage, linkedin_dept
+from .nim_client import NIMClient, NIMResponse, nim_client
 
 __all__ = [
-    "config",
     "LinkedInConfig",
-    "nim_client",
+    "LinkedInDepartment",
     "NIMClient",
     "NIMResponse",
-    "linkedin_dept",
-    "LinkedInDepartment",
     "ReviewPackage",
+    "config",
+    "linkedin_dept",
+    "nim_client",
 ]

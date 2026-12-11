@@ -1,13 +1,13 @@
 """Durable, local commitment inbox, independent of live voice."""
 from __future__ import annotations
 
-from contextlib import contextmanager
-from dataclasses import dataclass
-from datetime import datetime, time, timezone
-from pathlib import Path
 import os
 import re
 import sqlite3
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime, time
+from pathlib import Path
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -24,7 +24,7 @@ def _stamp(value: datetime) -> float:
 
 def _text(value: str, *, maximum: int, required=False) -> str:
     if not isinstance(value, str):
-        raise ValueError("text must be a string")
+        raise TypeError("text must be a string")
     value = " ".join(value.split())
     if len(value) > maximum or (required and not value):
         raise ValueError(f"text must be {'1' if required else '0'}–{maximum} characters")
@@ -117,7 +117,7 @@ class Followups:
             db.execute(
                 "INSERT INTO followup VALUES (?,?,?,?,?,'pending',NULL,?)",
                 (id, _text(goal, maximum=240, required=True), _text(checkpoint, maximum=1200),
-                 _stamp(due), 60 * grace_minutes, datetime.now(timezone.utc).timestamp()),
+                 _stamp(due), 60 * grace_minutes, datetime.now(UTC).timestamp()),
             )
             return self._get(db, id)
 
@@ -130,7 +130,7 @@ class Followups:
                 message=NULL, updated_at=? WHERE id=?""",
                 (item.checkpoint if checkpoint is _UNSET else _text(checkpoint, maximum=1200),
                  item.due_at if due is None else _stamp(due),
-                 datetime.now(timezone.utc).timestamp(), id))
+                 datetime.now(UTC).timestamp(), id))
             return self._get(db, id)
 
     def close(self, id: str, status: str) -> Followup:
@@ -141,7 +141,7 @@ class Followups:
             if item.status in {"completed", "cancelled", "expired"} and item.status != status:
                 raise ValueError("follow-up is already closed")
             db.execute("UPDATE followup SET status=?, message=NULL, updated_at=? WHERE id=?",
-                       (status, datetime.now(timezone.utc).timestamp(), id))
+                       (status, datetime.now(UTC).timestamp(), id))
             return self._get(db, id)
 
     def ack(self, id: str) -> Followup:
@@ -150,7 +150,7 @@ class Followups:
             if item.status not in {"ready", "read"}:
                 raise ValueError("follow-up is not in the inbox")
             db.execute("UPDATE followup SET status='read', updated_at=? WHERE id=?",
-                       (datetime.now(timezone.utc).timestamp(), id))
+                       (datetime.now(UTC).timestamp(), id))
             return self._get(db, id)
 
     def _list(self, clause: str) -> list[Followup]:
@@ -165,7 +165,7 @@ class Followups:
         return self._list("")
 
     def tick(self, now: datetime | None = None, *, quiet: QuietHours | None = None) -> list[str]:
-        now = now or datetime.now(timezone.utc)
+        now = now or datetime.now(UTC)
         instant = _stamp(now)
         if not self.control.get_state().can_run:
             return []

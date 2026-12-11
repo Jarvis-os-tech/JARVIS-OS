@@ -1,8 +1,9 @@
 """Small MJPEG preview streams; never send preview frames to the vision model."""
 import asyncio
-from contextlib import suppress, ExitStack
-from pathlib import Path
 import shutil
+from contextlib import ExitStack, suppress
+from pathlib import Path
+
 import anyio
 
 from . import inventory_camera as camera

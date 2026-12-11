@@ -15,14 +15,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
-from pathlib import Path
 import re
 import shutil
-import subprocess
 import time
 import unicodedata
-from typing import Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
 
 log = logging.getLogger(__name__)
 
@@ -97,9 +96,7 @@ class PhoneConnector:
     def _is_announced(self, event_type: str, number: str, window: float = 20.0) -> bool:
         clean = clean_phone_number(number) if number else "system"
         ts = self._announced_cache.get((event_type, clean))
-        if ts is not None and (time.time() - ts) < window:
-            return True
-        return False
+        return bool(ts is not None and time.time() - ts < window)
 
     # ── D-Bus Execution Helper ──────────────────────────────────────────
 
@@ -114,10 +111,10 @@ class PhoneConnector:
         try:
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
             return proc.returncode or 0, stdout.decode().strip(), stderr.decode().strip()
-        except asyncio.TimeoutError:
+        except TimeoutError:
             proc.kill()
             return -1, "", "D-Bus operation timed out"
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - Phone bus, file, and user callback failures are isolated so call monitoring can continue.
             return -1, "", str(e)
 
     # ── Gateway and Call Discovery ──────────────────────────────────────
@@ -139,7 +136,7 @@ class PhoneConnector:
             if isinstance(objects, list):
                 objects = dict(objects)  # oFono's array-of-structs representation
             if not isinstance(objects, dict):
-                raise ValueError("expected object map")
+                raise TypeError("expected object map")
             return objects
         except (ValueError, KeyError, TypeError) as error:
             raise PhoneError(f"Invalid phone discovery response ({method})") from error
@@ -161,7 +158,7 @@ class PhoneConnector:
                 if not isinstance(properties, dict):
                     raise PhoneError("Invalid phone call properties")
 
-                def string_property(name, default=""):
+                def string_property(name, default="", properties=properties):
                     value = properties.get(name, default)
                     if isinstance(value, dict):
                         value = value.get("data", default)
@@ -365,7 +362,7 @@ class PhoneConnector:
         try:
             data = json.loads(self.contacts_path.read_text(encoding="utf-8"))
             return data.get("contacts", []) if isinstance(data, dict) else []
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - Phone bus, file, and user callback failures are isolated so call monitoring can continue.
             log.warning("Could not read contacts from %s: %s", self.contacts_path, e)
             return []
 
@@ -455,7 +452,7 @@ class PhoneConnector:
             if f in ("missed", "incoming", "outgoing"):
                 calls = [c for c in calls if c.get("direction") == f]
             return calls[:limit]
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - Phone bus, file, and user callback failures are isolated so call monitoring can continue.
             log.warning("Could not read call history from %s: %s", self.history_path, e)
             return []
 
@@ -488,8 +485,8 @@ class PhoneConnector:
                     for e in data:
                         if isinstance(e, dict):
                             seen_keys.add((e.get("start"), e.get("number"), e.get("direction")))
-            except Exception as e:
-                pass
+            except (OSError, UnicodeError, json.JSONDecodeError) as error:
+                log.debug("Could not read initial call history: %s", error)
 
         last_mtime = 0.0
         try:
@@ -514,7 +511,8 @@ class PhoneConnector:
 
                 try:
                     entries = json.loads(self.recents_path.read_text(encoding="utf-8"))
-                except Exception as e:
+                except (OSError, UnicodeError, json.JSONDecodeError) as error:
+                    log.debug("Could not read updated call history: %s", error)
                     continue
 
                 if not isinstance(entries, list):
@@ -565,19 +563,18 @@ class PhoneConnector:
                                 "duration": 0,
                                 "direction": "incoming",
                             })
-                    elif direction == "incoming" and duration > 0:
-                        if not self._is_announced("call_ended", number):
-                            self._mark_announced("call_ended", number)
-                            await callback({
-                                "event": "call_ended",
-                                "number": number,
-                                "name": name,
-                                "duration": duration,
-                                "direction": "incoming",
-                            })
+                    elif direction == "incoming" and duration > 0 and not self._is_announced("call_ended", number):
+                        self._mark_announced("call_ended", number)
+                        await callback({
+                            "event": "call_ended",
+                            "number": number,
+                            "name": name,
+                            "duration": duration,
+                            "direction": "incoming",
+                        })
             except asyncio.CancelledError:
                 break
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - Phone bus, file, and user callback failures are isolated so call monitoring can continue.
                 log.debug("Recents file monitor error: %s", e)
 
     async def _handle_call_terminated(
@@ -589,7 +586,7 @@ class PhoneConnector:
         """Process termination for a tracked call."""
         num = info.get("number", "")
         nm = info.get("name", "") or num or "Unknown"
-        dur = int(round(time.time() - info["active_at"])) if info.get("answered") and info.get("active_at") else 0
+        dur = round(time.time() - info["active_at"]) if info.get("answered") and info.get("active_at") else 0
 
         try:
             if info.get("incoming"):
@@ -609,17 +606,16 @@ class PhoneConnector:
                         "number": num,
                         "name": nm,
                     })
-                elif info.get("answered"):
-                    if not self._is_announced("call_ended", num):
-                        self._mark_announced("call_ended", num)
-                        await callback({
-                            "event": "call_ended",
-                            "call_path": path,
-                            "number": num,
-                            "name": nm,
-                            "duration": dur,
-                            "direction": "incoming",
-                        })
+                elif info.get("answered") and not self._is_announced("call_ended", num):
+                    self._mark_announced("call_ended", num)
+                    await callback({
+                        "event": "call_ended",
+                        "call_path": path,
+                        "number": num,
+                        "name": nm,
+                        "duration": dur,
+                        "direction": "incoming",
+                    })
             else:  # Outgoing call
                 if not info.get("answered"):
                     if not self._is_announced("outgoing_disconnected", num):
@@ -643,7 +639,7 @@ class PhoneConnector:
                             "duration": dur,
                             "direction": "outgoing",
                         })
-        except Exception as cb_err:
+        except Exception as cb_err:  # noqa: BLE001 - Phone bus, file, and user callback failures are isolated so call monitoring can continue.
             log.error("Error in call termination callback: %s", cb_err)
 
     async def listen_for_calls(
@@ -676,7 +672,7 @@ class PhoneConnector:
                         self._mark_announced("phone_connected", "bt")
                         try:
                             await callback({"event": "phone_connected"})
-                        except Exception as err:
+                        except Exception as err:  # noqa: BLE001 - Phone bus, file, and user callback failures are isolated so call monitoring can continue.
                             log.error("Error in phone_connected callback: %s", err)
                     continue
                 if "ModemRemoved" in line:
@@ -685,7 +681,7 @@ class PhoneConnector:
                         self._mark_announced("phone_disconnected", "bt")
                         try:
                             await callback({"event": "phone_disconnected"})
-                        except Exception as err:
+                        except Exception as err:  # noqa: BLE001 - Phone bus, file, and user callback failures are isolated so call monitoring can continue.
                             log.error("Error in phone_disconnected callback: %s", err)
                     continue
 
@@ -694,7 +690,7 @@ class PhoneConnector:
                     await asyncio.sleep(0.15)
                     try:
                         active_calls = await self.get_calls()
-                    except Exception as e:
+                    except Exception:  # noqa: BLE001 - Phone bus, file, and user callback failures are isolated so call monitoring can continue.
                         active_calls = []
 
                     active_by_path = {c["path"]: c for c in active_calls}
@@ -707,10 +703,10 @@ class PhoneConnector:
 
                         if path not in self._tracked_calls:
                             is_incoming = state in ("incoming", "waiting")
-                            if not is_incoming and not number:
-                                if self._last_dialed and (time.time() - self._last_dialed.get("time", 0) < 30):
-                                    number = self._last_dialed.get("number", "")
-                                    name = self._last_dialed.get("name", "")
+                            if (not is_incoming and not number and self._last_dialed
+                                    and time.time() - self._last_dialed.get("time", 0) < 30):
+                                number = self._last_dialed.get("number", "")
+                                name = self._last_dialed.get("name", "")
                             if not name and number:
                                 name = self.resolve_number_to_name(number) or number
 
@@ -737,7 +733,7 @@ class PhoneConnector:
                                             "number": number,
                                             "name": name or number or "Unknown",
                                         })
-                                    except Exception as cb_err:
+                                    except Exception as cb_err:  # noqa: BLE001 - Phone bus, file, and user callback failures are isolated so call monitoring can continue.
                                         log.error("Error in incoming_call callback: %s", cb_err)
                             else:
                                 try:
@@ -748,7 +744,7 @@ class PhoneConnector:
                                         "name": name or number or "Unknown",
                                         "state": state,
                                     })
-                                except Exception as cb_err:
+                                except Exception as cb_err:  # noqa: BLE001 - Phone bus, file, and user callback failures are isolated so call monitoring can continue.
                                     log.error("Error in outgoing_call callback: %s", cb_err)
                         else:
                             info = self._tracked_calls[path]
@@ -769,7 +765,7 @@ class PhoneConnector:
                                             "number": info["number"],
                                             "name": info["name"],
                                         })
-                                    except Exception as cb_err:
+                                    except Exception as cb_err:  # noqa: BLE001 - Phone bus, file, and user callback failures are isolated so call monitoring can continue.
                                         log.error("Error in call_connected callback: %s", cb_err)
                             elif state == "disconnected":
                                 self._tracked_calls.pop(path, None)
@@ -782,13 +778,12 @@ class PhoneConnector:
                         if path not in active_by_path:
                             info = self._tracked_calls.pop(path)
                             await self._handle_call_terminated(info, path, callback)
-        except asyncio.CancelledError:
-            raise
+            # Cancellation still reaches this cleanup block; no re-raise handler is needed.
         finally:
             recents_task.cancel()
             try:
                 await recents_task
-            except (asyncio.CancelledError, Exception):
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001, S110 - recents task cleanup must not mask listener shutdown.
                 pass
             if proc.returncode is None:
                 try:

@@ -1,14 +1,12 @@
 """Tests for the Ada Jarvis frontend interface and widget engine in JARVIS OS."""
 
 import json
-from pathlib import Path
 import subprocess
-import time
-import urllib.request
-import urllib.error
-import threading
 import sys
-import os
+import urllib.error
+import urllib.request
+from pathlib import Path
+
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -120,9 +118,9 @@ def desktop_server(tmp_path_factory):
     if str(ADA_DIR) not in sys.path:
         sys.path.insert(0, str(ADA_DIR))
 
-    import desktop
     import backend.config as backend_config
     import backend.projects as backend_projects
+    import desktop
 
     isolated_store = backend_projects.ProjectStore(projects_dir)
     mp.setattr(desktop, "store", isolated_store)

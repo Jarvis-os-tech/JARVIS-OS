@@ -6,16 +6,15 @@ from __future__ import annotations
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import shlex
 import shutil
 import socket
 import subprocess
-import time
+from pathlib import Path
 from typing import Any
 
-from .security import check_package_removal, validate_package_removal, ProtectedPackageError
+from .security import validate_package_removal
 
 log = logging.getLogger('jarvis.privileged')
 
@@ -70,7 +69,7 @@ def speak_explanation(text: str) -> None:
                     s.sendall(payload.encode())
                     _ = s.recv(1024)
                     return
-            except Exception as err:
+            except OSError as err:
                 log.debug("Speech socket error on %s: %s", sock_path, err)
 
 
@@ -85,7 +84,7 @@ def set_voice_listening_paused(paused: bool) -> None:
             s.connect(str(CONTROL_SOCK))
             s.sendall(req.encode())
             _ = s.recv(1024)
-    except Exception as err:
+    except OSError as err:
         log.debug("Failed toggling voice mute on %s: %s", CONTROL_SOCK, err)
 
 
@@ -133,8 +132,8 @@ def run_privileged_action(
         try:
             from kernel.desktop_session import recover_desktop_environment
             env.update(recover_desktop_environment(env))
-        except Exception as e:
-            pass
+        except (ImportError, OSError, RuntimeError, ValueError) as e:
+            log.debug("Could not recover desktop environment for sudo: %s", e)
         if ASKPASS_BIN.exists():
             env["SUDO_ASKPASS"] = str(ASKPASS_BIN)
         env["JARVIS_SUDO_REASON"] = reason
@@ -147,7 +146,7 @@ def run_privileged_action(
             env=env,
             capture_output=True,
             text=True,
-            timeout=timeout
+            timeout=timeout, check=False
         )
 
         ok = (proc.returncode == 0)
@@ -171,7 +170,7 @@ def run_privileged_action(
     except subprocess.TimeoutExpired:
         log.warning("Privileged action timed out after %ds: %s", timeout, cmd_str)
         return {"ok": False, "output": f"Command timed out after {timeout} seconds", "code": 124}
-    except Exception as exc:
+    except (OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError) as exc:
         log.error("Privileged execution error: %s", exc)
         return {"ok": False, "output": str(exc), "code": 1}
     finally:
@@ -209,7 +208,7 @@ def execute_manage_packages(
 
         def run_removal_command(cmd, timeout):
             try:
-                return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+                return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
             except subprocess.TimeoutExpired:
                 return subprocess.CompletedProcess(cmd, 124, "", "Timed out; outcome unknown.")
             except OSError as error:
@@ -308,21 +307,21 @@ def execute_manage_packages(
             try:
                 from kernel.desktop_session import recover_desktop_environment
                 env_yay.update(recover_desktop_environment(env_yay))
-            except Exception as e:
-                pass
+            except (ImportError, OSError, RuntimeError, ValueError) as e:
+                log.debug("Could not recover desktop environment for yay: %s", e)
             if ASKPASS_BIN.exists():
                 env_yay["SUDO_ASKPASS"] = str(ASKPASS_BIN)
             env_yay["JARVIS_SUDO_REASON"] = spk_reason
             env_yay["JARVIS_SUDO_CMD"] = " ".join(cmd_yay)
             set_voice_listening_paused(True)
             try:
-                proc_yay = subprocess.run(cmd_yay, env=env_yay, capture_output=True, text=True, timeout=300)
+                proc_yay = subprocess.run(cmd_yay, env=env_yay, capture_output=True, text=True, timeout=300, check=False)
                 return {
                     "ok": proc_yay.returncode == 0,
                     "output": (proc_yay.stdout + "\n" + proc_yay.stderr).strip(),
                     "code": proc_yay.returncode
                 }
-            except Exception as yay_err:
+            except (OSError, subprocess.SubprocessError) as yay_err:
                 return {"ok": False, "output": f"yay execution failed: {yay_err}", "code": 1}
             finally:
                 set_voice_listening_paused(False)
@@ -337,11 +336,11 @@ def execute_manage_packages(
         query = " ".join(pkg_list) if pkg_list else ""
         if not query:
             return {"ok": False, "output": "No search query provided", "code": 1}
-        proc = subprocess.run(["pacman", "-Ss", query], capture_output=True, text=True, timeout=30)
+        proc = subprocess.run(["pacman", "-Ss", query], capture_output=True, text=True, timeout=30, check=False)
         return {"ok": proc.returncode == 0, "output": proc.stdout[:4000].strip(), "code": proc.returncode}
 
     elif action in ("list_installed", "query"):
-        proc = subprocess.run(["pacman", "-Qe"], capture_output=True, text=True, timeout=30)
+        proc = subprocess.run(["pacman", "-Qe"], capture_output=True, text=True, timeout=30, check=False)
         return {"ok": proc.returncode == 0, "output": proc.stdout[:4000].strip(), "code": proc.returncode}
 
     else:
@@ -384,15 +383,15 @@ def execute_manage_system_service(
             cmd = ["systemctl", "--user", "status", unit]
         else:
             cmd = ["systemctl", "--user", action, unit]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=False)
         return {"ok": proc.returncode == 0, "output": (proc.stdout + proc.stderr).strip(), "code": proc.returncode}
 
     # System scope
     if action in ("status", "is-active", "is-enabled"):
-        proc = subprocess.run(["systemctl", action, unit], capture_output=True, text=True, timeout=30)
+        proc = subprocess.run(["systemctl", action, unit], capture_output=True, text=True, timeout=30, check=False)
         return {"ok": proc.returncode == 0, "output": (proc.stdout + proc.stderr).strip(), "code": proc.returncode}
     elif action == "logs":
-        proc = subprocess.run(["journalctl", "-u", unit, "-n", "50", "--no-pager"], capture_output=True, text=True, timeout=30)
+        proc = subprocess.run(["journalctl", "-u", unit, "-n", "50", "--no-pager"], capture_output=True, text=True, timeout=30, check=False)
         return {"ok": proc.returncode == 0, "output": (proc.stdout + proc.stderr).strip(), "code": proc.returncode}
     else:
         # State-modifying actions require sudo
@@ -418,7 +417,7 @@ def execute_modify_system_config(
         try:
             import shutil
             shutil.copy2(target_path, backup_path)
-        except Exception as err:
+        except OSError as err:
             log.warning("Could not create backup of %s: %s", target_path, err)
 
     # 2. Write modification
@@ -429,7 +428,7 @@ def execute_modify_system_config(
             with open(target_path, mode, encoding="utf-8") as f:
                 f.write(patch_or_content)
             return {"ok": True, "output": f"Successfully updated {target_path} (backup at {backup_path.name})", "code": 0}
-        except Exception as exc:
+        except (OSError, UnicodeError, ValueError) as exc:
             return {"ok": False, "output": f"Failed writing {target_path}: {exc}", "code": 1}
     else:
         # Write to temporary file, then copy via privileged action
@@ -440,8 +439,8 @@ def execute_modify_system_config(
             if append and target_path.exists():
                 try:
                     tmp.write(target_path.read_text(encoding="utf-8", errors="ignore"))
-                except Exception as e:
-                    pass
+                except (OSError, UnicodeError) as exc:
+                    log.debug("Could not read existing system config %s: %s", target_path, exc)
             tmp.write(patch_or_content)
 
         try:
@@ -481,7 +480,7 @@ def execute_general_command(
             "code": 1,
         }
     proc = subprocess.run(["/usr/bin/setpriv", "--no-new-privs", "--", "bash", "-c", cmd_str],
-                          capture_output=True, text=True, timeout=120)
+                          capture_output=True, text=True, timeout=120, check=False)
     return {
         "ok": proc.returncode == 0,
         "output": (proc.stdout + proc.stderr).strip(),

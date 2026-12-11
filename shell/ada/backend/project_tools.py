@@ -1,6 +1,9 @@
 """One validated action registry shared by Gemini and the project UI."""
+from .inventory_tools import DECLARATIONS as INVENTORY_DECLARATIONS
+from .inventory_tools import INSTRUCTIONS as INVENTORY_INSTRUCTIONS
+from .inventory_tools import NAMES as INVENTORY_ACTIONS
+from .inventory_tools import READ as INVENTORY_READ
 from .projects import WorkspaceError, store
-from .inventory_tools import DECLARATIONS as INVENTORY_DECLARATIONS, NAMES as INVENTORY_ACTIONS, READ as INVENTORY_READ, INSTRUCTIONS as INVENTORY_INSTRUCTIONS
 
 S = {'type': 'STRING'}
 B = {'type': 'BOOLEAN'}
@@ -312,6 +315,7 @@ def run_action(name, arguments, *, context_id=None, from_voice=False):
         raise WorkspaceError('Project deletion requires a connected conversation and a separate user confirmation.')
     if name in INVENTORY_ACTIONS:
         import json
+
         from .inventory_routes import voice_action
         with store.lock:
             if from_voice and store.active() != context_id:
@@ -326,7 +330,7 @@ def run_action(name, arguments, *, context_id=None, from_voice=False):
                     raise WorkspaceError('Change inventory allocations for the active project only.')
         return voice_action(name, arguments)
     if name == 'generate_demo_image':
-        from .image_generation import prepare_demo_image, generate_demo_image
+        from .image_generation import generate_demo_image, prepare_demo_image
         with store.lock:
             if from_voice and (not context_id or store.active() != context_id or arguments['project_id'] != context_id):
                 raise WorkspaceError('The active project changed. Open the intended project before acting.')
@@ -336,21 +340,26 @@ def run_action(name, arguments, *, context_id=None, from_voice=False):
     with store.lock:
         if from_voice and name != 'list_projects' and store.active() != context_id:
             raise WorkspaceError('The active project changed. This action belongs to the previous conversation.')
-        if from_voice and name not in GLOBAL_ACTIONS:
-            if not context_id or store.active() != context_id or arguments.get('project_id') != context_id:
-                raise WorkspaceError('The active project changed. Open the intended project before acting.')
+        if (from_voice and name not in GLOBAL_ACTIONS
+                and (not context_id or store.active() != context_id or arguments.get('project_id') != context_id)):
+            raise WorkspaceError('The active project changed. Open the intended project before acting.')
         if name == 'inspect_image':
             return {'path': arguments['path'], 'image': store.image_part(arguments['project_id'], arguments['path'])}
         if name in UI_ACTIONS:
             raise WorkspaceError('Screen controls require a connected voice session.')
         if name in {'list_local_files', 'import_local_file', 'export_local_file'}:
-            from .local_files import list_local_files, import_local_file, export_local_file
+            from .local_files import (
+                export_local_file,
+                import_local_file,
+                list_local_files,
+            )
             result = {'list_local_files':list_local_files, 'import_local_file':import_local_file,
                       'export_local_file':export_local_file}[name](**arguments)
         else:
             result = store.execute(name, arguments)
         if name in {'write_file','edit_file','delete_file','move_file','restore_file','restore_version','import_local_file','update_project'}:
             import sqlite3
+
             from .inventory_parts import report
             try:
                 report(arguments['project_id'])

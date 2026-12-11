@@ -2,18 +2,15 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import tempfile
+from pathlib import Path
 from unittest.mock import MagicMock, patch
-
-import pytest
 
 from scripts.ci_self_heal import (
     AiHealer,
     FailureParser,
     GitManager,
     HeuristicHealer,
-    run_test_command,
     self_heal_pipeline,
 )
 

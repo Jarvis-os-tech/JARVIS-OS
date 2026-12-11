@@ -179,7 +179,7 @@ def main():
                     img.save(str(config_png))
                 except Exception as e:
                     pass
-        except Exception as e:
+        except (OSError, ValueError, RuntimeError) as e:
             print(f"[WARNING] Could not save PNG image: {e}")
 
         if not args.no_ascii:

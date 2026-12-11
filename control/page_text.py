@@ -44,7 +44,7 @@ def paste_text(text, paste, focused):
 
 def _read(*args, primary=True):
     try:
-        got = subprocess.run(["wl-paste", *(["--primary"] if primary else []), *args], capture_output=True, timeout=2)
+        got = subprocess.run(["wl-paste", *(["--primary"] if primary else []), *args], capture_output=True, timeout=2, check=False)
     except (OSError, subprocess.SubprocessError) as exc:
         raise SelectionError("primary selection is unavailable") from exc
     if got.returncode:
@@ -61,7 +61,7 @@ def _write(data, primary=True):
     with tempfile.TemporaryFile() as errors:
         try:
             done = subprocess.run(args, input=data, stdout=subprocess.DEVNULL,
-                                  stderr=errors, timeout=2)
+                                  stderr=errors, timeout=2, check=False)
         except (OSError, subprocess.SubprocessError) as exc:
             raise SelectionError("could not restore/write primary selection") from exc
     if done.returncode:

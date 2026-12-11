@@ -1,11 +1,11 @@
 """Integrator regression tests for the new memory components working together."""
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from memory.config import Config, MemoryConfig
 from memory.bridge import MemoryBridge, MemoryError, rank_all
+from memory.config import Config, MemoryConfig
 from memory.skills import DesktopSkills
 
 
@@ -42,9 +42,8 @@ class MemoryUpgradeTests(unittest.TestCase):
 
     def test_voice_history_is_saved_even_if_structured_capture_fails(self):
         self.memory.start()
-        with patch.object(self.memory.knowledge, 'upsert', side_effect=OSError('test ledger error')):
-            with self.assertRaises(OSError):
-                self.memory.record_exchange('I prefer English.', 'Understood.')
+        with patch.object(self.memory.knowledge, 'upsert', side_effect=OSError('test ledger error')), self.assertRaises(OSError):
+            self.memory.record_exchange('I prefer English.', 'Understood.')
         self.assertEqual(len(self.memory.recall_history()), 2)
 
     def test_documents_and_old_history_support_concept_matching(self):

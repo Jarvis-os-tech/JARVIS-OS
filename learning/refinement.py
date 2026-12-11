@@ -4,22 +4,27 @@ The optimizer may propose guidance, but cannot change tools, source code, model,
 authority, evaluator, or activation. All artifacts remain local pending review.
 """
 import asyncio
-from contextlib import contextmanager
 import fcntl
 import hashlib
 import importlib.util
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import time
 import uuid
+from contextlib import contextmanager
+from pathlib import Path
 
 from .bundles import BundleRegistry, HarnessBundle, private_directory
 from .evidence import sanitize
 from .research import ResearchCorpus, assess, seed_bundle
-from .research_runtime import CallBudget, GeminiBackend, ScriptedBackend, research_rollout
+from .research_runtime import (
+    CallBudget,
+    GeminiBackend,
+    ScriptedBackend,
+    research_rollout,
+)
 
 UPSTREAM_REVISION = '1cfe254e8d25b15f37048c3730134686abe60335'
 UPSTREAM_HASHES = {
@@ -72,9 +77,13 @@ def git(root, *arguments):
     from kernel.secret_env import sanitized_subprocess_env
     env = {k: v for k, v in sanitized_subprocess_env().items() if not k.startswith('GIT_')}
     env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null', GIT_TERMINAL_PROMPT='0')
-    subprocess.run(['git', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false',
-                    '-C', str(root), *arguments], env=env, check=True, timeout=15,
-                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    subprocess.run(
+        ['git', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-C', str(root), *arguments],
+        env=env,
+        check=True,
+        timeout=15,
+        capture_output=True,
+    )
 
 
 def task_set():
@@ -97,7 +106,7 @@ def task_set():
 
 class ResearchAdapter:
     def __init__(self, root, backend, base_bundle):
-        from harness2.core.spec import BenchSpec, BenchPrompts, ChannelSpec
+        from harness2.core.spec import BenchPrompts, BenchSpec, ChannelSpec
         from harness2.core.tree import SurfaceSpec
         self.root, self.backend, self.bundle = root, backend, base_bundle
         # Reuse the upstream Codex *file layout*; no Codex process is launched.
@@ -206,7 +215,7 @@ class NativeProposer:
 
     def call(self, mission, context_dir, label, **kwargs):
         from google.genai import types
-        from harness2.core.proposer import Reply, ProposerError
+        from harness2.core.proposer import ProposerError, Reply
         started = time.monotonic()
         try:
             files = {}
@@ -245,7 +254,7 @@ class NativeProposer:
             return Reply(label=label, text='<notes>Instruction-only proposal returned.</notes>',
                 ok=True, attempts=1, channel='jarvis-native-text', workspace=directory,
                 wall_s=time.monotonic() - started)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - Provider and holdout failures vary; proposals are rejected and failed trials remain measured.
             raise ProposerError('Native research proposal rejected: ' + type(error).__name__, attempts=1) from None
 
 
@@ -276,7 +285,7 @@ def run_refinement(state_dir, *, offline=False, model=None, max_calls=32, second
             'max_calls': max_calls, 'seconds': seconds, 'activation': 'never', **feedback_identity})
         try:
             adapter = ResearchAdapter(root, backend, bundle)
-            from .experience import ExperienceLibrary, PROJECT
+            from .experience import PROJECT, ExperienceLibrary
             library_path = root / 'experience-context'
             recalled = ExperienceLibrary(state_dir).export_for_optimizer(
                 library_path, project=PROJECT, model=backend.model, bundle=bundle.digest)
@@ -307,7 +316,7 @@ def run_refinement(state_dir, *, offline=False, model=None, max_calls=32, second
                     try:
                         directory = adapter.execute(task, harness, task + '-' + label)
                         holdouts[task][label] = adapter.score(directory, task)
-                    except Exception as error:
+                    except Exception as error:  # noqa: BLE001 - Provider and holdout failures vary; proposals are rejected and failed trials remain measured.
                         holdouts[task][label] = {'passed': False, 'status': 'execution_failed',
                                                'error_type': type(error).__name__}
             baseline_passes = int(assessments['base']['passed']) + sum(int(row['baseline']['passed']) for row in holdouts.values())

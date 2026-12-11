@@ -3,11 +3,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from datetime import datetime, timezone
-from email.message import EmailMessage
-from email.policy import SMTP
+import binascii
 import hashlib
-from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 import re
@@ -18,11 +15,14 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import webbrowser
-from connectors.calendar_time import calendar_zone, calendar_interval
+from datetime import UTC, datetime
+from email.message import EmailMessage
+from email.policy import SMTP
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from connectors.browser import open_url
 from connectors import credentials
+from connectors.browser import open_url
+from connectors.calendar_time import calendar_interval, calendar_zone
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 OAUTH_PORT = 8085
@@ -70,7 +70,7 @@ def _load_tokens():
         with open(path, encoding="utf-8") as stream:
             tokens = json.load(stream)
         if not isinstance(tokens, dict):
-            raise ValueError
+            raise TypeError
         if not tokens.get('access_token') and tokens.get('token'):
             tokens['access_token'] = tokens['token']
         return tokens
@@ -84,7 +84,7 @@ def _expiry(tokens):
         return float(value)
     if isinstance(value, str):
         try:
-            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+            return datetime.fromisoformat(value).timestamp()
         except ValueError:
             return 0.0
     return 0.0
@@ -101,7 +101,7 @@ def _http_json(url, method="GET", body=None, headers=None, timeout=15):
             return json.loads(raw) if raw else {}
     except urllib.error.HTTPError as exc:
         return {"error": f"HTTP {exc.code}"}
-    except Exception as e:
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, TypeError):
         return {"error": "Google request failed"}
 
 
@@ -130,7 +130,7 @@ def _refresh(tokens):
             refreshed = json.loads(response.read(100_000))
     except urllib.error.HTTPError as exc:
         raise RuntimeError(f"Google authorization failed (HTTP {exc.code}).") from None
-    except Exception as e:
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, TypeError):
         raise RuntimeError("Google authorization request failed.") from None
     if not isinstance(refreshed, dict) or not refreshed.get("access_token"):
         raise RuntimeError("Google authorization response was invalid.")
@@ -138,7 +138,7 @@ def _refresh(tokens):
     tokens["access_token"] = refreshed["access_token"]
     expiry = time.time() + int(refreshed.get("expires_in", 3600))
     tokens["expires_at"] = expiry
-    tokens["expiry"] = datetime.fromtimestamp(expiry, timezone.utc).isoformat().replace("+00:00", "Z")
+    tokens["expiry"] = datetime.fromtimestamp(expiry, UTC).isoformat().replace("+00:00", "Z")
     credentials.save_tokens(tokens)
 
 
@@ -264,7 +264,7 @@ def _api_text(url):
         return {"text": raw[:20_000].decode("utf-8", errors="replace"), "truncated": len(raw) > 20_000}
     except urllib.error.HTTPError as exc:
         return {"error": f"HTTP {exc.code}"}
-    except Exception as e:
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, TypeError):
         return {"error": "Google request failed"}
 
 
@@ -329,7 +329,7 @@ def _column_number(label):
     return value
 
 
-_A1_RANGE = re.compile(r"(?:(?:'[^']*(?:''[^']*)*'|[^!]+)!)?([A-Z]+)([1-9][0-9]*):([A-Z]+)([1-9][0-9]*)\Z", re.I)
+_A1_RANGE = re.compile(r"(?:(?:'[^']*(?:''[^']*)*'|[^!]+)!)?([A-Z]+)([1-9][0-9]*):([A-Z]+)([1-9][0-9]*)\Z", re.IGNORECASE)
 
 
 def sheets_read_range(spreadsheet_id, cell_range="A1:J25"):
@@ -389,7 +389,7 @@ def _extract_body(payload):
         if data:
             try:
                 return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode("utf-8", errors="replace")
-            except Exception as e:
+            except (ValueError, UnicodeDecodeError, binascii.Error):
                 return ""
     for part in payload.get("parts", []):
         result = _extract_body(part)
@@ -459,7 +459,7 @@ def gmail_list_labels():
 
 
 def calendar_list_events(calendar_id="primary", max_results=10, time_min=None, time_max=None, query=None):
-    params = {"maxResults": _bounded(max_results), "orderBy": "startTime", "singleEvents": "true", "timeMin": time_min or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    params = {"maxResults": _bounded(max_results), "orderBy": "startTime", "singleEvents": "true", "timeMin": time_min or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}
     if time_max: params["timeMax"] = time_max
     if query: params["q"] = query
     cid = urllib.parse.quote(str(calendar_id), safe="")
@@ -779,12 +779,12 @@ def google_authorize():
                     tokens = json.loads(resp.read(100_000))
                 if tokens.get("access_token") and tokens.get("refresh_token"):
                     tokens["expires_at"] = time.time() + int(tokens.get("expires_in", 3600))
-                    tokens["expiry"] = datetime.fromtimestamp(tokens["expires_at"], timezone.utc).isoformat().replace("+00:00", "Z")
+                    tokens["expiry"] = datetime.fromtimestamp(tokens["expires_at"], UTC).isoformat().replace("+00:00", "Z")
                     tokens["client_id"] = client_id
                     tokens["client_secret"] = client_secret
                     credentials.save_tokens(tokens)
                     success = True
-            except Exception as e:
+            except (urllib.error.URLError, TimeoutError, OSError, ValueError, TypeError):
                 success = False
 
             self.send_response(200)
@@ -803,8 +803,9 @@ def google_authorize():
                         ["notify-send", "JARVIS", "Google Workspace connected successfully!"],
                         capture_output=True,
                         timeout=5,
+                        check=False,
                     )
-                except Exception as e:
+                except (OSError, subprocess.SubprocessError):
                     pass
             else:
                 self.wfile.write(
@@ -822,7 +823,7 @@ def google_authorize():
         if _auth_server is not None:
             try:
                 _auth_server.server_close()
-            except Exception as e:
+            except OSError:
                 pass
             _auth_server = None
 
@@ -844,7 +845,7 @@ def google_authorize():
                     if _auth_server == server:
                         try:
                             server.server_close()
-                        except Exception as e:
+                        except OSError:
                             pass
                         _auth_server = None
 
@@ -930,5 +931,5 @@ async def dispatch(tool, arguments):
         return result
     except KeyError as exc:
         return {"success": False, "error": f"Missing required argument: {exc.args[0]}"}
-    except Exception as e:
+    except (RuntimeError, OSError, ValueError, TypeError):
         return {"success": False, "error": "Google connector request failed"}

@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Callable, Dict, List, Optional
+from collections.abc import Callable
+from typing import Any
 
 from dbus_fast import BusType, MessageType
 from dbus_fast.aio import MessageBus
+from dbus_fast.errors import DBusError
 from dbus_fast.message import Message
 
 from .constants import (
@@ -30,16 +32,16 @@ from .constants import (
 
 log = logging.getLogger("jarvis.bridge.dbus")
 
-EventCallback = Callable[[str, Dict[str, Any]], None]
+EventCallback = Callable[[str, dict[str, Any]], None]
 
 
 class DBusEventListener:
     """Listens for hardware and OS lifecycle events over DBus and emits structured events."""
 
-    def __init__(self, on_event: Optional[EventCallback] = None):
+    def __init__(self, on_event: EventCallback | None = None):
         self.on_event = on_event
-        self._system_bus: Optional[MessageBus] = None
-        self._session_bus: Optional[MessageBus] = None
+        self._system_bus: MessageBus | None = None
+        self._session_bus: MessageBus | None = None
         self._running = False
         self._last_battery_alert = 0.0
 
@@ -51,7 +53,7 @@ class DBusEventListener:
             self._system_bus.add_message_handler(self._handle_system_message)
             await self._register_system_matches()
             log.info("DBus system bus event listener connected")
-        except Exception as err:
+        except (DBusError, OSError, TimeoutError, RuntimeError, ValueError) as err:
             log.warning("Could not connect to system bus: %s", err)
 
         try:
@@ -59,7 +61,7 @@ class DBusEventListener:
             self._session_bus.add_message_handler(self._handle_session_message)
             await self._register_session_matches()
             log.info("DBus session bus event listener connected")
-        except Exception as err:
+        except (DBusError, OSError, TimeoutError, RuntimeError, ValueError) as err:
             log.warning("Could not connect to session bus: %s", err)
 
     async def close(self) -> None:
@@ -84,7 +86,7 @@ class DBusEventListener:
                     body=[rule],
                 )
             )
-        except Exception as err:
+        except (DBusError, OSError, TimeoutError, RuntimeError) as err:
             log.debug("AddMatch failed for rule '%s': %s", rule, err)
 
     async def _register_system_matches(self) -> None:
@@ -114,11 +116,11 @@ class DBusEventListener:
         for rule in rules:
             await self._add_match(self._session_bus, rule)
 
-    def _emit(self, event_name: str, payload: Dict[str, Any]) -> None:
+    def _emit(self, event_name: str, payload: dict[str, Any]) -> None:
         if self.on_event and callable(self.on_event):
             try:
                 self.on_event(event_name, payload)
-            except Exception as err:
+            except Exception as err:  # noqa: BLE001 - isolate subscriber failures
                 log.error("Error in DBus event callback for %s: %s", event_name, err)
 
     def _handle_system_message(self, msg: Message) -> None:
@@ -165,22 +167,21 @@ class DBusEventListener:
                     if any("Device" in i for i in ifaces):
                         self._emit(EVENT_BLUETOOTH_DEVICE_REMOVED, {"path": path})
 
-            elif iface == "org.freedesktop.DBus.Properties" and member == "PropertiesChanged":
-                if len(body) >= 2:
-                    target_iface = body[0]
-                    changed_props = body[1]
-                    if target_iface == "org.bluez.Device1":
-                        payload: Dict[str, Any] = {"path": msg.path}
-                        for k, v in changed_props.items():
-                            val = v.value if hasattr(v, "value") else v
-                            payload[k.lower()] = val
-                        self._emit(EVENT_BLUETOOTH_DEVICE_CHANGED, payload)
-                    elif target_iface == "org.bluez.Adapter1":
-                        payload = {"path": msg.path}
-                        for k, v in changed_props.items():
-                            val = v.value if hasattr(v, "value") else v
-                            payload[k.lower()] = val
-                        self._emit(EVENT_BLUETOOTH_ADAPTER_CHANGED, payload)
+            elif iface == "org.freedesktop.DBus.Properties" and member == "PropertiesChanged" and len(body) >= 2:
+                target_iface = body[0]
+                changed_props = body[1]
+                if target_iface == "org.bluez.Device1":
+                    payload: dict[str, Any] = {"path": msg.path}
+                    for k, v in changed_props.items():
+                        val = v.value if hasattr(v, "value") else v
+                        payload[k.lower()] = val
+                    self._emit(EVENT_BLUETOOTH_DEVICE_CHANGED, payload)
+                elif target_iface == "org.bluez.Adapter1":
+                    payload = {"path": msg.path}
+                    for k, v in changed_props.items():
+                        val = v.value if hasattr(v, "value") else v
+                        payload[k.lower()] = val
+                    self._emit(EVENT_BLUETOOTH_ADAPTER_CHANGED, payload)
 
         # 3. UPower Battery and Lid
         elif msg.path and "UPower" in msg.path:
@@ -207,16 +208,14 @@ class DBusEventListener:
                     self._emit(EVENT_POWER_LID_CHANGED, {"closed": bool(lid.value if hasattr(lid, "value") else lid)})
 
         # 4. logind Sleep / Session
-        elif iface == "org.freedesktop.login1.Manager":
-            if member == "PrepareForSleep" and body:
-                going_to_sleep = bool(body[0])
-                self._emit(EVENT_SESSION_SLEEP_PREPARE, {"sleep": going_to_sleep})
+        elif iface == "org.freedesktop.login1.Manager" and member == "PrepareForSleep" and body:
+            going_to_sleep = bool(body[0])
+            self._emit(EVENT_SESSION_SLEEP_PREPARE, {"sleep": going_to_sleep})
 
     def _handle_session_message(self, msg: Message) -> None:
         if msg.message_type != MessageType.SIGNAL:
             return
-        if msg.interface == "org.freedesktop.ScreenSaver":
-            if msg.member == "ActiveChanged" and msg.body:
-                active = bool(msg.body[0])
-                event = EVENT_SESSION_LOCKED if active else EVENT_SESSION_UNLOCKED
-                self._emit(event, {"locked": active})
+        if msg.interface == "org.freedesktop.ScreenSaver" and msg.member == "ActiveChanged" and msg.body:
+            active = bool(msg.body[0])
+            event = EVENT_SESSION_LOCKED if active else EVENT_SESSION_UNLOCKED
+            self._emit(event, {"locked": active})

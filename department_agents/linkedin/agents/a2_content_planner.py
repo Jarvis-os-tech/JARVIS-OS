@@ -2,10 +2,11 @@
 Generates structured content calendars balancing content pillars, hook formulas, and audience goals.
 """
 
-from datetime import datetime, timedelta
 import json
+from datetime import datetime, timedelta
 from typing import Any
-from .base_agent import BaseLinkedInAgent, AgentResult
+
+from .base_agent import AgentResult, BaseLinkedInAgent
 
 
 class ContentPlannerAgent(BaseLinkedInAgent):
@@ -92,7 +93,7 @@ Please generate:
                         "calendar": parsed_calendar,
                     }
                     self.write_json_state("content-calendar.json", existing_state)
-                except Exception as e:
+                except json.JSONDecodeError:
                     pass
 
             return AgentResult(
@@ -103,7 +104,7 @@ Please generate:
                 artifacts=["content-calendar.json"] if parsed_calendar else [],
                 metadata={"days": days_count, "items_count": len(parsed_calendar)},
             )
-        except Exception as e:
+        except (OSError, RuntimeError, ValueError) as e:
             return AgentResult(
                 success=False,
                 agent_id=self.agent_id,

@@ -17,9 +17,8 @@ class GreetingMemory:
 
     @contextmanager
     def _connect(self):
-        with closing(sqlite3.connect(self.path)) as db:
-            with db:
-                yield db
+        with closing(sqlite3.connect(self.path)) as db, db:
+            yield db
 
     def prepare(self, history, current, cooldown):
         users = [item for item in history if item.get('role') == 'user']

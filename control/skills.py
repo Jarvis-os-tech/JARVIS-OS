@@ -2,19 +2,16 @@
 from __future__ import annotations
 
 import asyncio
-from concurrent.futures import ThreadPoolExecutor
 import json
 import logging
-from pathlib import Path
 import re
-import subprocess
 import time
-from typing import Any
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, ClassVar
 
-from .config import Config
-from .session import _matches
-from .tools import Executor, tools_for
 from . import to_gemini_tools
+from .config import Config
+from .tools import Executor, tools_for
 
 log = logging.getLogger(__name__)
 
@@ -52,17 +49,17 @@ class ControlSkills:
             elif name == "cancel_last":
                 try:
                     return await self._run(self.cancel, timeout=call_timeout)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     return "ERROR: timed out"
             else:
                 try:
                     outcome = await self._run(self.executor.call, name, args, timeout=call_timeout)
                     return outcome.as_tool_result()
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     return "ERROR: timed out"
         except asyncio.CancelledError:
             raise
-        except Exception as e:
+        except (OSError, RuntimeError, TypeError, ValueError) as e:
             return f"ERROR: {e}"
 
     async def hold_for_confirmation(self, name: str, args: dict[str, Any]) -> str:
@@ -78,8 +75,8 @@ class ControlSkills:
             if getattr(self, "_worker", None) is not None:
                 try:
                     self._worker.shutdown(wait=False)
-                except Exception as e:
-                    pass
+                except RuntimeError as e:
+                    log.debug("Could not shut down rejected control worker: %s", e)
             self._worker = ThreadPoolExecutor(max_workers=4, thread_name_prefix='jarvis-control')
         return self._worker
 
@@ -116,8 +113,8 @@ class ControlSkills:
                     worker.shutdown(wait=True, cancel_futures=True)
                     try:
                         self.executor.vision.stop_owned()
-                    except Exception as e:
-                        log.warning("Could not stop the owned camera during shutdown")
+                    except (OSError, RuntimeError) as e:
+                        log.warning("Could not stop the owned camera during shutdown: %s", e)
 
                 await asyncio.to_thread(drain_and_close)
 
@@ -126,7 +123,7 @@ class ControlSkills:
         return await self._run(self._background_events)
 
     def _background_events(self) -> list[dict]:
-        events = []
+        events: list[dict[str, Any]] = []
         if self.config.tasks_enabled:
             manager = self.executor.task_manager()
             manager.list()  # Reconcile workers which exited without a result.
@@ -164,7 +161,7 @@ class ControlSkills:
         held = approval["description"]
         confirm_words = getattr(self.config, "confirm_words", None)
         cancel_words = getattr(self.config, "cancel_words", None)
-        from .nlu import NLUEngine, ConfirmationDecision
+        from .nlu import ConfirmationDecision, NLUEngine
         decision = NLUEngine.evaluate_confirmation(
             heard_phrase,
             confirm_words=confirm_words,
@@ -205,7 +202,7 @@ class ControlSkills:
 class UnifiedSkills:
     """Combines memory skills, control skills, and desktop skills under a single interface."""
 
-    _voice_background_labels = {
+    _voice_background_labels: ClassVar[dict[str, str]] = {
         'linkedin_draft_post': 'LinkedIn draft',
         'linkedin_plan_sprint': 'LinkedIn sprint plan',
         'linkedin_audit_profile': 'LinkedIn profile audit',
@@ -251,7 +248,7 @@ class UnifiedSkills:
         })
         self._desktop_task_status = 'task_status' in desktop_names_available
 
-        self._control_names = set()
+        self._control_names: set[str] | frozenset[str] = set()
         if self.control and hasattr(self.control, "declarations"):
             for d in self.control.declarations:
                 if d["name"] not in self._memory_names and d["name"] not in desktop_preferred:
@@ -259,7 +256,7 @@ class UnifiedSkills:
                     self._control_names.add(d["name"])
         self._control_names = frozenset(self._control_names)
 
-        self._desktop_names = set()
+        self._desktop_names: set[str] | frozenset[str] = set()
         existing = self._memory_names | self._control_names
         if self.desktop and hasattr(self.desktop, "declarations"):
             for d in self.desktop.declarations:
@@ -364,7 +361,7 @@ class UnifiedSkills:
                     if asyncio.iscoroutine(res):
                         res = await res
                     return json.dumps(res) if isinstance(res, (dict, list)) else str(res)
-                except Exception as err:
+                except (OSError, RuntimeError, TypeError, ValueError) as err:
                     return json.dumps({'error': str(err)})
             return json.dumps({'error': 'standby mode is unavailable'})
         if name in ('confirm_system_action', 'confirm_last'):
@@ -411,9 +408,8 @@ class UnifiedSkills:
                     args['url'] = 'https://google.com'
                 elif raw_url.lower() in ('whatsapp', 'whatsapp web', 'web whatsapp'):
                     args['url'] = 'https://web.whatsapp.com'
-                elif not raw_url.startswith(('http://', 'https://')):
-                    if '.' in raw_url:
-                        args['url'] = f'https://{raw_url}'
+                elif not raw_url.startswith(('http://', 'https://')) and '.' in raw_url:
+                    args['url'] = f'https://{raw_url}'
             res = self.desktop.execute(name, args)
             if asyncio.iscoroutine(res):
                 res = await res
@@ -504,7 +500,7 @@ class UnifiedSkills:
         try:
             from kernel.background_tasks import get_background_task_manager
             events.extend(get_background_task_manager().events())
-        except Exception as err:
+        except (ImportError, OSError, RuntimeError, ValueError) as err:
             log.debug("Background task manager events lookup error: %s", err)
         presented = self.desktop is not None and hasattr(self.desktop, 'refresh_task_presentation')
         if not presented:
@@ -543,7 +539,7 @@ class UnifiedSkills:
             try:
                 from kernel.background_tasks import get_background_task_manager
                 get_background_task_manager().acknowledge_event(identity)
-            except Exception as err:
+            except (ImportError, OSError, RuntimeError, ValueError) as err:
                 log.debug("Background task manager acknowledge error: %s", err)
         elif identity.startswith('task-event:'):
             presenter = getattr(self.desktop, '_task_presentation', None)

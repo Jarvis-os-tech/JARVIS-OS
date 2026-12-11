@@ -2,16 +2,14 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
-import json
-import uuid
 import time
+import uuid
+from datetime import datetime
 
-from control.outcomes import classify_result
-from control.execution_policy import requires_confirmation
 from contracts.phase1_contracts import admit_task_plan, decode_plan, read_only_step
+from control.execution_policy import requires_confirmation
 from control.nlu import task_allows_awareness
-
+from control.outcomes import classify_result
 
 FILE_TASK_TOOLS = frozenset({
     'make_directory', 'write_file', 'append_file', 'edit_file',
@@ -86,7 +84,7 @@ class TaskRunner:
         self._jobs[task_id] = job
         worker = asyncio.create_task(self._run(task_id))
         self._workers[task_id] = worker
-        worker.add_done_callback(lambda done, key=task_id: self._workers.pop(key, None))
+        worker.add_done_callback(lambda done: self._workers.pop(task_id, None))
         return self.status(task_id)
 
     async def _run(self, task_id: str) -> None:
@@ -126,7 +124,7 @@ class TaskRunner:
                         break
                     if step['tool'] in FILE_TASK_TOOLS:
                         await self._verify_step_ground_truth(step['tool'], step['args'])
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001 - every registered tool failure must fail the task.
                     if task_id in self._cancel_requested:
                         step['status'] = 'cancelled'
                         job['status'] = 'cancelled'

@@ -10,13 +10,13 @@ import asyncio
 import concurrent.futures
 import json
 import logging
-import os
-import re
 import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
+
+from dbus_fast.errors import DBusError
 
 log = logging.getLogger("jarvis.control.extension")
 
@@ -86,23 +86,24 @@ class SystemControlExtensionError(ValueError):
     pass
 
 
-def validate(action: str, target: str = '', password: str = '') -> Optional[str]:
+def validate(action: str, target: str = '', password: str = '') -> str | None:
     """Return an argument error without touching the system."""
     if action not in EXTENSION_ACTIONS:
         return 'Unknown extension action; choose one of: ' + ', '.join(EXTENSION_ACTIONS)
     if action in ('wifi_connect', 'wifi_forget', 'bt_connect', 'bt_disconnect',
-                   'bt_pair', 'bt_remove', 'bt_audio_route',
-                   'vpn_connect', 'vpn_disconnect', 'process_kill'):
-        if not target or not isinstance(target, str) or not target.strip():
-            return f'target is required for {action}'
+                  'bt_pair', 'bt_remove', 'bt_audio_route',
+                  'vpn_connect', 'vpn_disconnect', 'process_kill') and (
+        not target or not isinstance(target, str) or not target.strip()
+    ):
+        return f'target is required for {action}'
     return None
 
 
-def _run_cmd(cmd: List[str], timeout: float = 10.0) -> Tuple[int, str, str]:
+def _run_cmd(cmd: list[str], timeout: float = 10.0) -> tuple[int, str, str]:
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
         return res.returncode, res.stdout.strip(), res.stderr.strip()
-    except Exception as exc:
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
         return 1, "", str(exc)
 
 
@@ -308,7 +309,7 @@ def execute(executor, action: str, target: str = '', password: str = '') -> Any:
                 if not shutil.which('slurp'):
                     return Result(False, 'Region selection tool (slurp) is not installed')
                 # slurp provides interactive region selection
-                slurp = subprocess.run(['slurp'], capture_output=True, text=True, timeout=30)
+                slurp = subprocess.run(['slurp'], capture_output=True, text=True, timeout=30, check=False)
                 if slurp.returncode != 0:
                     return Result(False, 'Region selection cancelled')
                 geometry = slurp.stdout.strip()
@@ -319,7 +320,7 @@ def execute(executor, action: str, target: str = '', password: str = '') -> Any:
 
             elif action == 'screenshot_window':
                 # Capture active window geometry from hyprctl
-                hypr = subprocess.run(['hyprctl', '-j', 'activewindow'], capture_output=True, text=True, timeout=2)
+                hypr = subprocess.run(['hyprctl', '-j', 'activewindow'], capture_output=True, text=True, timeout=2, check=False)
                 if hypr.returncode != 0:
                     return Result(False, 'Could not query active window')
                 try:
@@ -341,6 +342,6 @@ def execute(executor, action: str, target: str = '', password: str = '') -> Any:
         return Result(False, str(error))
     except concurrent.futures.TimeoutError:
         return Result(False, f'Extension action {action} timed out after 30s')
-    except Exception as error:
+    except (DBusError, OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError) as error:
         log.warning("Extension action %s failed: %s", action, error)
         return Result(False, f'Extension action failed: {error}')

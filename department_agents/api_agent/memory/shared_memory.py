@@ -2,15 +2,13 @@
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
-import time
-from dataclasses import dataclass
-from datetime import datetime
+import uuid
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any
-import uuid
 
 
 class AccessLevel(str, Enum):
@@ -30,12 +28,12 @@ class MemoryEntry:
     created_at: str = ""
     updated_at: str = ""
     version: int = 1
-    tags: list[str] = None
-    metadata: dict[str, Any] = None
+    tags: list[str] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
     
     def __post_init__(self):
         if not self.created_at:
-            self.created_at = datetime.utcnow().isoformat()
+            self.created_at = datetime.now(UTC).replace(tzinfo=None).isoformat()
         if not self.updated_at:
             self.updated_at = self.created_at
         if self.tags is None:
@@ -51,7 +49,7 @@ class AgentIdentity:
     agent_type: str  # "prime_orchestrator", "department_orchestrator", "specialist"
     department: str
     role: str  # e.g., "discovery", "learning", "orchestrator"
-    permissions: dict[str, AccessLevel] = None  # namespace -> access level
+    permissions: dict[str, AccessLevel] = field(default_factory=dict)
     
     def __post_init__(self):
         if self.permissions is None:
@@ -159,7 +157,7 @@ class MemoryManager:
                 role=role,
                 permissions={
                     f"departments/api_anything/{role}/**": AccessLevel.FULL,
-                    f"departments/api_anything/**": AccessLevel.READ,
+                    "departments/api_anything/**": AccessLevel.READ,
                     "prime_orchestrator/**": AccessLevel.READ,
                 }
             ))
@@ -205,9 +203,8 @@ class MemoryManager:
         # Check explicit permissions
         max_level = AccessLevel.NONE
         for pattern, level in identity.permissions.items():
-            if self._match_namespace(pattern, namespace):
-                if level.value > max_level.value:
-                    max_level = level
+            if self._match_namespace(pattern, namespace) and level.value > max_level.value:
+                max_level = level
         
         granted = max_level.value >= required.value
         reason = f"Agent {agent_id} has {max_level.value} on {namespace}, required {required.value}"
@@ -221,7 +218,7 @@ class MemoryManager:
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 str(uuid.uuid4()),
-                datetime.utcnow().isoformat(),
+                datetime.now(UTC).replace(tzinfo=None).isoformat(),
                 requester,
                 namespace,
                 key,
@@ -256,7 +253,7 @@ class MemoryManager:
         if not granted:
             raise PermissionError(f"Write denied: {reason}")
         
-        now = datetime.utcnow().isoformat()
+        now = datetime.now(UTC).replace(tzinfo=None).isoformat()
         with sqlite3.connect(self.db_path) as conn:
             # Check existing
             row = conn.execute(

@@ -1,19 +1,17 @@
 """Tests for the consolidated voice_layer package."""
-import pytest
 
 
 def test_voice_layer_exports():
-    import voice
     from voice import (
-        LiveVoice,
-        EchoCancellation,
-        SpeechTurnGate,
-        Playback,
-        ControlServer,
         ConnectionRecovery,
-        OpenWakeWordDetector,
+        ControlServer,
+        EchoCancellation,
         HyprlandMonitor,
+        LiveVoice,
+        OpenWakeWordDetector,
+        Playback,
         SessionContext,
+        SpeechTurnGate,
     )
 
     assert LiveVoice is not None

@@ -3,6 +3,7 @@ Tool dispatcher with dynamic plugin discovery and capability gating.
 """
 
 from __future__ import annotations
+
 import importlib
 import importlib.util
 import logging
@@ -10,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .base import ToolSpec, get_registry, get_capabilities, clear_registry
+from .base import ToolSpec, clear_registry, get_capabilities, get_registry
 
 log = logging.getLogger(__name__)
 
@@ -61,7 +62,7 @@ class Dispatcher:
                     spec.loader.exec_module(module)
                     self._loaded_modules.add(module_name)
                     log.debug("Loaded plugin module: %s", module_name)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - plugin loading isolates any broken module.
                 log.error("Failed to load plugin %s: %s", py_file, e)
 
     def _path_to_module_name(self, path: Path, root: Path) -> str:

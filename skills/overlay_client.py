@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Native Wayland transparent floating overlay client for JARVIS Input Bar."""
-import os
 import signal
 import sys
 
@@ -8,8 +7,8 @@ try:
     import gi
     gi.require_version('Gtk', '3.0')
     gi.require_version('WebKit2', '4.1')
-    from gi.repository import Gtk, WebKit2, Gdk, GLib
-except Exception as err:
+    from gi.repository import Gdk, GLib, Gtk, WebKit2
+except (ImportError, ValueError) as err:
     print(f"WebKitGTK not available: {err}", file=sys.stderr)
     sys.exit(1)
 

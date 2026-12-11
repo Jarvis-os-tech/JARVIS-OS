@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import asyncio
-from collections import deque
-from contextlib import asynccontextmanager
 import heapq
 import itertools
 import time
+from collections import deque
+from contextlib import asynccontextmanager
 
 
 class SendStalled(ConnectionError):
@@ -160,7 +160,7 @@ class AudioSendScheduler:
             if priority == self.VIDEO and self._owner_generation < self._active_generation:
                 raise SendStalled('Video write interrupted by a newer audio generation') from None
             raise
-        except Exception as e:
+        except Exception:
             self.fail()
             raise
         finally:

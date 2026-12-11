@@ -1,4 +1,5 @@
-from types import SimpleNamespace as NS
+
+import itertools
 
 import pytest
 
@@ -89,15 +90,15 @@ def test_same_task_varies_short_words_across_turns():
     for _ in range(8):
         previous = short_ack('ack_search', previous)
         clips.append(previous)
-    assert all(a != b for a, b in zip(clips, clips[1:]))
+    assert all(a != b for a, b in itertools.pairwise(clips))
     assert len(set(clips)) == 4
 
 
 def test_all_contextual_phrases_are_cached_as_non_silent_pcm():
-    import json
     import hashlib
-    from pathlib import Path
+    import json
     import struct
+    from pathlib import Path
     repo_root = Path(__file__).resolve().parents[1]
     root = repo_root / 'voice/assets' if (repo_root / 'voice/assets').exists() else repo_root / 'voice_layer/assets'
     manifest = json.loads((root / 'acknowledgements.json').read_text())

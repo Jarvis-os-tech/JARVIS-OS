@@ -3,7 +3,6 @@ import asyncio
 import os
 import uuid
 
-
 ROUTES = {
     'fast': ('gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'),
     'background': ('gemini-3.6-flash', 'gemini-3.8-flash'),
@@ -79,7 +78,7 @@ class ModelJobs:
         except asyncio.CancelledError:
             job['status'] = 'cancelled'
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - provider errors are surfaced as failed route results.
             job.update(status='failed', error=type(error).__name__)
         finally:
             self.workers.pop(key, None)

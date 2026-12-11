@@ -4,8 +4,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from harness.hermes_api import HermesAPI, workflow_prompt
 from harness.durable_hermes import DurableHermes, GoalWorker
+from harness.hermes_api import HermesAPI, workflow_prompt
+
 try:
     from tests.test_orchestration.test_durable_hermes import Bridge, Supervisor
 except ImportError:

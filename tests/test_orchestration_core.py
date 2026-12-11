@@ -9,13 +9,10 @@ Tests:
 """
 from __future__ import annotations
 
-import asyncio
-import copy
 import json
-from pathlib import Path
 import subprocess
 import sys
-import tempfile
+
 import pytest
 
 from harness import tool_tiers
@@ -24,14 +21,11 @@ from harness.agent_orchestrator import (
     AgentOrchestrator,
     OrchestrationError,
     command_for,
-    clear_task_brief,
-    validate_model,
 )
-from harness.personas import PERSONAS, software_assignments
-from harness.model_policy import apply_model_policy
 from harness.evolution import EvolutionManager, _emit_hud_proposal, verification_command
-from skills.skills import DesktopSkills
+from harness.personas import PERSONAS
 from skills.errors import SkillError
+from skills.skills import DesktopSkills
 
 
 @pytest.fixture(autouse=True)

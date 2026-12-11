@@ -2,8 +2,8 @@
 Example plugin: Hyprland window management tools.
 """
 
-from jarvis_framework.base import tool
 from jarvis_framework.apis import hyprland
+from jarvis_framework.base import tool
 
 
 @tool(

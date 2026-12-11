@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import asyncio
-from contextvars import ContextVar
 import json
 import os
 import time
+from contextvars import ContextVar
+from types import MappingProxyType
 
 from google import genai
 from google.genai import types
@@ -14,7 +15,7 @@ from .cad_schema import provider_schema
 from .config import api_key
 from .projects import WorkspaceError
 
-request_context = ContextVar('cad_model_request', default={})
+request_context = ContextVar('cad_model_request', default=MappingProxyType({}))
 
 
 def setting(name, default, low, high):
@@ -77,10 +78,10 @@ class StreamResult:
         self.dirty = False
 
     def add_summary(self, index, content):
-        if get(content, 'type') == 'text' and isinstance(value := get(content, 'text'), str):
-            if index in self.summaries or len(self.summaries) < 20:
-                self.summaries[index] = (self.summaries.get(index, '') + value)[-2000:]
-                self.dirty = True
+        if (get(content, 'type') == 'text' and isinstance(value := get(content, 'text'), str)
+                and (index in self.summaries or len(self.summaries) < 20)):
+            self.summaries[index] = (self.summaries.get(index, '') + value)[-2000:]
+            self.dirty = True
 
     def feed(self, event):
         kind, index = get(event, 'event_type'), get(event, 'index', 0)

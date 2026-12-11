@@ -9,68 +9,88 @@ excluded at load time with a warning (graceful degradation).
 """
 from __future__ import annotations
 
-from dataclasses import asdict
-
 import asyncio
 import configparser
-import contextlib
 import copy
 import datetime as dt
 import ipaddress
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import shutil
 import sqlite3
 import subprocess
 import time
 import uuid
+from dataclasses import asdict
+from pathlib import Path
+from typing import ClassVar
 from urllib.parse import urlsplit
+
 import filesystem as fs
-from filesystem.task_runner import TaskPlanError, TaskRunner
-from harness.agent_orchestrator import AgentOrchestrator, OrchestrationError
-from harness.desktop_execution import DesktopAgentOrchestrator
-from harness.evolution import EvolutionManager
-from connectors import google_workspace
-from connectors import github
-from connectors import internet_search as web_search
 from connectors import credentials
-try:
-    from memory.config import MemoryConfig
-except ImportError:
-    from config import MemoryConfig
-from kernel.workers import BoundedWorker, WorkerBusyError
-from kernel.secret_env import sanitized_subprocess_env
-from memory.bridge import MemoryBridge
-try:
-    from skills.input_bar import TestBar
-except ImportError:
-    from test_bar import TestBar
+from connectors import internet_search as web_search
+from filesystem.task_runner import TaskPlanError, TaskRunner
+from harness.desktop_execution import DesktopAgentOrchestrator
 from kernel.proactive.followups import Followups
 from kernel.proactive.runtime import ProactiveRuntime
+from kernel.secret_env import sanitized_subprocess_env
+from kernel.workers import BoundedWorker, WorkerBusyError
+from memory.bridge import MemoryBridge
+from memory.config import MemoryConfig
 from memory.paths import get_config_dir
 from skills import system_control
-from skills.gui_control import GuiControl, GuiControlError
 from skills.browser_decision import BrowserDecisionLoop
+from skills.gui_control import GuiControl, GuiControlError
+from skills.input_bar import TestBar
 
 log = logging.getLogger(__name__)
 
 
+from harness.tool_tiers import (
+    CORE_TOOLS,
+    DOMAINS,
+    META_SPECS,
+    META_TOOLS,
+    domain_for_tool,
+)
+from skills.domains.agent_reach import ADAPTER_COMMANDS as AGENT_REACH_COMMANDS
+from skills.domains.agent_reach import ADAPTERS as AGENT_REACH_ADAPTERS
+from skills.domains.agent_reach import AgentReachDomain
+from skills.domains.api_anything import ADAPTER_COMMANDS as API_ANYTHING_COMMANDS
+from skills.domains.api_anything import ADAPTERS as API_ANYTHING_ADAPTERS
+from skills.domains.api_anything import ApiAnythingDomain
+from skills.domains.composio import ADAPTER_COMMANDS as COMPOSIO_COMMANDS
+from skills.domains.composio import ADAPTERS as COMPOSIO_ADAPTERS
+from skills.domains.composio import ComposioDomain
+from skills.domains.github import ADAPTER_COMMANDS as GITHUB_COMMANDS
+from skills.domains.github import ADAPTERS as GITHUB_ADAPTERS
+from skills.domains.github import GithubDomain
+from skills.domains.linkedin import ADAPTER_COMMANDS as LINKEDIN_COMMANDS
+from skills.domains.linkedin import ADAPTERS as LINKEDIN_ADAPTERS
+from skills.domains.linkedin import LinkedInDomain
+from skills.domains.memory import ADAPTER_COMMANDS as MEMORY_COMMANDS
+from skills.domains.memory import ADAPTERS as MEMORY_ADAPTERS
+from skills.domains.memory import MemoryDomain
+from skills.domains.orchestration import ADAPTER_COMMANDS as ORCHESTRATION_COMMANDS
+from skills.domains.orchestration import ADAPTERS as ORCHESTRATION_ADAPTERS
+from skills.domains.orchestration import OrchestrationDomain
+from skills.domains.widgets import ADAPTER_COMMANDS as WIDGET_COMMANDS
+from skills.domains.widgets import ADAPTERS as WIDGET_ADAPTERS
+from skills.domains.widgets import WidgetsDomain
+from skills.domains.workspace import ADAPTER_COMMANDS as WORKSPACE_COMMANDS
+from skills.domains.workspace import ADAPTERS as WORKSPACE_ADAPTERS
+from skills.domains.workspace import WorkspaceDomain
+from skills.domains.youtube_production import (
+    ADAPTER_COMMANDS as YOUTUBE_PRODUCTION_COMMANDS,
+)
+from skills.domains.youtube_production import ADAPTERS as YOUTUBE_PRODUCTION_ADAPTERS
+from skills.domains.youtube_production import YouTubeProductionDomain
 from skills.errors import SkillError
-from skills.domains.workspace import WorkspaceDomain, ADAPTERS as WORKSPACE_ADAPTERS, ADAPTER_COMMANDS as WORKSPACE_COMMANDS
-from skills.domains.github import GithubDomain, ADAPTERS as GITHUB_ADAPTERS, ADAPTER_COMMANDS as GITHUB_COMMANDS
-from skills.domains.orchestration import OrchestrationDomain, ADAPTERS as ORCHESTRATION_ADAPTERS, ADAPTER_COMMANDS as ORCHESTRATION_COMMANDS
-from skills.domains.composio import ComposioDomain, ADAPTERS as COMPOSIO_ADAPTERS, ADAPTER_COMMANDS as COMPOSIO_COMMANDS
-from skills.domains.api_anything import ApiAnythingDomain, ADAPTERS as API_ANYTHING_ADAPTERS, ADAPTER_COMMANDS as API_ANYTHING_COMMANDS
-from skills.domains.widgets import WidgetsDomain, ADAPTERS as WIDGET_ADAPTERS, ADAPTER_COMMANDS as WIDGET_COMMANDS
-from skills.domains.linkedin import LinkedInDomain, ADAPTERS as LINKEDIN_ADAPTERS, ADAPTER_COMMANDS as LINKEDIN_COMMANDS
-from skills.domains.agent_reach import AgentReachDomain, ADAPTERS as AGENT_REACH_ADAPTERS, ADAPTER_COMMANDS as AGENT_REACH_COMMANDS
-from skills.domains.memory import MemoryDomain, ADAPTERS as MEMORY_ADAPTERS, ADAPTER_COMMANDS as MEMORY_COMMANDS
-from youtube_brain.domain import YtBrainDomain, ADAPTERS as YT_BRAIN_ADAPTERS, ADAPTER_COMMANDS as YT_BRAIN_COMMANDS
-from skills.domains.youtube_production import YouTubeProductionDomain, ADAPTERS as YOUTUBE_PRODUCTION_ADAPTERS, ADAPTER_COMMANDS as YOUTUBE_PRODUCTION_COMMANDS
-from harness.tool_tiers import CORE_TOOLS, META_TOOLS, DOMAINS, META_SPECS, domain_for_tool
+from youtube_brain.domain import ADAPTER_COMMANDS as YT_BRAIN_COMMANDS
+from youtube_brain.domain import ADAPTERS as YT_BRAIN_ADAPTERS
+from youtube_brain.domain import YtBrainDomain
 
 
 def _normalized(value: str) -> str:
@@ -81,7 +101,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
     """Small, auditable set of controls for an Omarchy/Hyprland desktop."""
 
     # ── Adapter → method mapping ──────────────────────────────────────
-    ADAPTERS = {
+    ADAPTERS: ClassVar[dict[str, str]] = {
         **WORKSPACE_ADAPTERS,
         **GITHUB_ADAPTERS,
         **ORCHESTRATION_ADAPTERS,
@@ -249,7 +269,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
     }
 
     # ── Adapter → required system commands ────────────────────────────
-    ADAPTER_COMMANDS = {
+    ADAPTER_COMMANDS: ClassVar[dict[str, tuple[str, ...]]] = {
         **WORKSPACE_COMMANDS,
         **GITHUB_COMMANDS,
         **ORCHESTRATION_COMMANDS,
@@ -404,7 +424,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         'cli_hub.matrix_install': ('cli-hub',),
     }
 
-    SKILL_ALIASES = {
+    SKILL_ALIASES: ClassVar[dict[str, str]] = {
         'toggle_wifi': 'control_wifi',
         'toggle_bluetooth': 'control_bluetooth',
         'system_power': 'control_power',
@@ -768,9 +788,9 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             if not isinstance(value, dict):
                 return False
             props = schema.get('properties')
-            if props is not None and not schema.get('additionalProperties', False):
-                if not set(value) <= set(props):
-                    return False
+            if (props is not None and not schema.get('additionalProperties', False)
+                    and not set(value) <= set(props)):
+                return False
             if not set(schema.get('required', [])) <= set(value):
                 return False
             if props:
@@ -1292,7 +1312,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             if self._gui is not None:
                 try:
                     await self._gui.close()
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001 -- cleanup must not abort shutdown
                     log.warning('GUI observation cleanup failed: %s', type(error).__name__)
             if self._memory_writes:
                 await asyncio.gather(*tuple(self._memory_writes), return_exceptions=True)
@@ -1324,8 +1344,8 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
                 if await proc.wait() == 0:
                     await self._launch('/usr/bin/python3', overlay_script, url)
                     return {'status': 'opened', 'accepts': ['text', 'image', 'audio', 'pdf', 'file']}
-            except Exception as e:
-                pass
+            except Exception as error:  # noqa: BLE001 -- optional overlay falls back to web app
+                log.debug('Native input bar unavailable: %s', type(error).__name__)
         await self._launch(self._command('omarchy-launch-webapp'), url)
         return {'status': 'opened', 'accepts': ['text', 'image', 'audio', 'pdf', 'file']}
 
@@ -1491,7 +1511,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
                 done.result()
             except asyncio.CancelledError:
                 pass
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 -- memory jobs report failures here
                 log.warning('Memory capture failed: %s', type(error).__name__)
         task.add_done_callback(finished)
 
@@ -1563,7 +1583,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         try:
             presenter = self._task_presenter()
             event = await asyncio.to_thread(presenter.observe, source, copy.deepcopy(job))
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001
             # Presentation failure must not turn an admitted job into a failed
             # tool call that encourages the user/model to submit it again.
             log.warning('Task presentation unavailable: %s', type(error).__name__)
@@ -1831,21 +1851,21 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
                 res = await get_client().read(url)
                 if res.get("ok"):
                     return {'status': 'success', 'url': url, 'content': res.get("text", "")}
-            except Exception as e:
-                pass
+            except Exception as error:  # noqa: BLE001 -- provider failure falls back to bounded fetch
+                log.debug("Agent Reach read failed; trying bounded fetch: %s", type(error).__name__)
 
-        from control.web_text import bounded_page_text, PageReadError
+        from control.web_text import bounded_page_text
         try:
             text = await asyncio.to_thread(bounded_page_text, url, timeout=12)
             return {'status': 'success', 'url': url, 'content': text}
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- bounded fetch failure tries Agent Reach
             try:
                 from connectors.agent_reach import get_client
                 res = await get_client().read(url)
                 if res.get("ok"):
                     return {'status': 'success', 'url': url, 'content': res.get("text", "")}
-            except Exception as e:
-                pass
+            except Exception as fallback_error:  # noqa: BLE001 -- fallback failure becomes a tool error
+                log.debug("Agent Reach fallback failed: %s", type(fallback_error).__name__)
             return {'status': 'error', 'url': url, 'error': str(error)}
 
     async def _adapter_adjust_volume(self, action, amount=5):
@@ -2099,7 +2119,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
     async def _adapter_workspace_awareness(self, action='status'):
         """Read local workspace observations or change their collection state."""
         from kernel.awareness import prompt_context, read_snapshot
-        from kernel.workspace_observer import control, context_current
+        from kernel.workspace_observer import context_current, control
 
         if action in ('pause', 'resume'):
             return await control(action)
@@ -2143,7 +2163,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         async def _safe_run(coro):
             try:
                 return await coro
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 -- preserve per-query failures in partial results
                 return e
 
         # Prepare coroutines in exact order for deterministic execution and mock compatibility
@@ -2329,7 +2349,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             payload = json.dumps({"mode": mode})
             cmd = ["/usr/share/omarchy/bin/omarchy-shell", "-q", "vision-pip", "setState", payload]
             subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except Exception as err:
+        except OSError as err:
             log.debug("Could not broadcast to vision-pip: %s", err)
 
     async def _screen_stream_loop(self):
@@ -2353,7 +2373,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
                 if proc.returncode == 0 and stdout and stdout.startswith(b'\xff\xd8'):
                     tmp_file.write_bytes(stdout)
                     os.replace(tmp_file, target_file)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 -- one failed frame must not stop the stream
                 log.debug("Screen stream loop error: %s", e)
             await asyncio.sleep(0.5)
 
@@ -2378,7 +2398,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             self._camera_stream_proc = subprocess.Popen(
                 cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 -- optional camera must not abort other controls
             log.warning("Could not launch camera streamer: %s", e)
 
     def _stop_camera_stream(self):
@@ -2393,7 +2413,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 -- cleanup failure must not abort shutdown
                 log.debug("Error stopping camera streamer: %s", e)
 
     async def _adapter_control_vision_mode(self, mode, action='start'):
@@ -2574,7 +2594,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         return {'status': 'focused' if verified else 'unverified', 'verified': verified,
                 'window': window, 'reason': reason,
                 'evidence': {'source': 'hyprctl activewindow',
-                             'observed_at': dt.datetime.now(dt.timezone.utc).isoformat()}}
+                             'observed_at': dt.datetime.now(dt.UTC).isoformat()}}
 
     async def _adapter_list_workspaces(self):
         """List active desktop workspaces, their window count, and focused workspace."""
@@ -2666,7 +2686,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
 
     async def _adapter_confirm_system_action(self, heard_phrase="yes"):
         """Confirm the pending power/session action."""
-        from skills.system_power import POWER_MANAGER, CONFIRM_PHRASES
+        from skills.system_power import CONFIRM_PHRASES, POWER_MANAGER
         pending = POWER_MANAGER.get_pending()
         if not pending:
             return {'status': 'error', 'message': 'No system action is currently waiting for confirmation.'}
@@ -2698,7 +2718,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         await asyncio.sleep(delay)
         try:
             await self._run(cmd, arg)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- detached confirmed-command failures are logged
             log.warning("Deferred power command %s %s failed: %s", cmd, arg, error)
 
     async def _adapter_take_screenshot(self, region='full'):
@@ -2799,7 +2819,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             await asyncio.sleep(delay)
             from scripts.jarvis_mode import restart_services
             await self._file_worker.run(restart_services)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- detached restart failures are reported here
             log.warning("Deferred service restart error: %s", type(error).__name__)
 
     async def _adapter_get_jarvis_mode(self):
@@ -2807,7 +2827,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         try:
             from scripts.jarvis_mode import current_mode
             return await self._file_worker.run(current_mode)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- public skill boundary normalizes failures
             raise SkillError(f"Failed to query JARVIS mode: {error}") from None
 
     async def _adapter_switch_jarvis_mode(self, mode, sync=False):
@@ -2822,7 +2842,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         try:
             from scripts.jarvis_mode import schedule_mode_switch
             return await self._file_worker.run(schedule_mode_switch, target_mode)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- public skill boundary normalizes failures
             raise SkillError(f"Failed to switch JARVIS mode: {error}") from None
 
     async def _adapter_sync_jarvis_branch(self):
@@ -2841,7 +2861,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
                 "sync_result": sync_res.get("status"),
                 "message": f"Branch {branch} synced with git. Restarting JARVIS service in two seconds.",
             }
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- public skill boundary normalizes failures
             raise SkillError(f"Failed to sync JARVIS branch: {error}") from None
 
     async def _adapter_system_update(self, action="check"):
@@ -2858,7 +2878,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
                 meta = rm.rollback()
                 return {"status": "rolled_back", "commit": meta.get("commit"), "message": meta.get("message")}
             raise SkillError(f"Unknown update action: {action}")
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- public skill boundary normalizes failures
             raise SkillError(f"System update failed: {error}") from None
 
     async def _adapter_control_power(self, action, confirm=False):
@@ -2935,7 +2955,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             stderr=asyncio.subprocess.PIPE,
             env=sanitized_subprocess_env())
         try:
-            _, stderr = await asyncio.wait_for(
+            _, _ = await asyncio.wait_for(
                 process.communicate(content.encode('utf-8')), 5)
         except TimeoutError:
             process.kill()
@@ -2971,37 +2991,37 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
     async def _adapter_phone_call(self, recipient):
         try:
             return await self.phone.dial(recipient)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- phone tool boundary normalizes failures
             raise SkillError(f'Phone call failed: {error}') from None
 
     async def _adapter_phone_answer(self, call_id=None):
         try:
             return await self.phone.answer(call_path=call_id)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- phone tool boundary normalizes failures
             raise SkillError(f'Phone answer failed: {error}') from None
 
     async def _adapter_phone_hangup(self, call_id=None):
         try:
             return await self.phone.hangup(call_path=call_id)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- phone tool boundary normalizes failures
             raise SkillError(f'Phone hangup failed: {error}') from None
 
     async def _adapter_phone_decline(self, call_id=None):
         try:
             return await self.phone.decline(call_path=call_id)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- phone tool boundary normalizes failures
             raise SkillError(f'Phone decline failed: {error}') from None
 
     async def _adapter_phone_mute(self, action):
         try:
             return await self.phone.set_mute(action)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- phone tool boundary normalizes failures
             raise SkillError(f'Phone mute failed: {error}') from None
 
     async def _adapter_phone_send_tones(self, digits):
         try:
             return await self.phone.send_tones(digits)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- phone tool boundary normalizes failures
             raise SkillError(f'Phone send tones failed: {error}') from None
 
     async def _adapter_phone_list_contacts(self, query='', limit=10):
@@ -3011,7 +3031,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             if asyncio.iscoroutine(res):
                 res = await res
             return {'contacts': res, 'count': len(res)}
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- phone tool boundary normalizes failures
             raise SkillError(f'Phone list contacts failed: {error}') from None
 
     async def _adapter_phone_recent_calls(self, filter='all', limit=10):
@@ -3021,13 +3041,13 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             if asyncio.iscoroutine(res):
                 res = await res
             return {'calls': res, 'count': len(res), 'filter': filter}
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- phone tool boundary normalizes failures
             raise SkillError(f'Phone recent calls failed: {error}') from None
 
     async def _adapter_phone_status(self):
         try:
             return await self.phone.get_status()
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- phone tool boundary normalizes failures
             raise SkillError(f'Phone status failed: {error}') from None
 
     async def _adapter_phone_open(self):

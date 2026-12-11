@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Reconnect an authorized Android phone and its shared-executor tunnel over Wi-Fi."""
 import argparse
+import importlib.util
 import ipaddress
 import subprocess
 import sys
-import importlib.util
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -29,7 +29,7 @@ def main():
             parser.error('Device must require authenticated ADB')
         adb('-s', args.enable_from_usb, 'tcpip', str(args.port))
     endpoint = f'[{ip}]:{args.port}' if ip.version == 6 else f'{ip}:{args.port}'
-    connected = adb('connect', endpoint)
+    adb('connect', endpoint)
     model = adb('-s', endpoint, 'shell', 'getprop', 'ro.product.model')
     if not model:
         parser.error('Phone did not authenticate; enable debugging and authorize this PC')

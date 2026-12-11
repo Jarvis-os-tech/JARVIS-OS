@@ -1,6 +1,5 @@
 """Bounded private observation events; successful delivery is not verification."""
 import asyncio
-from contextlib import contextmanager
 import hashlib
 import json
 import logging
@@ -9,9 +8,11 @@ import re
 import sqlite3
 import time
 import uuid
+from contextlib import contextmanager
 
 from kernel.secret_env import is_secret_name
 from kernel.workers import BoundedWorker
+
 from .bundles import private_directory
 
 log = logging.getLogger(__name__)
@@ -202,7 +203,7 @@ class EpisodeCapture:
             try:
                 await self.worker.run(self.store.append, episode, 'capture_health', sanitize(
                     {'incomplete': True, 'dropped_events': self.dropped, 'failed_events': self.failed}))
-            except Exception as e:
+            except Exception:  # noqa: BLE001 - Capture shutdown must continue after persistence failures and retain the incomplete episode.
                 log.warning('Could not persist incomplete learning capture status')
             else:
                 self.incomplete.discard(episode)

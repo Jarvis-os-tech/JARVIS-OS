@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
 import signal
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,7 +9,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from skills import DesktopSkills, ground_truth, system_control
+from skills import DesktopSkills, system_control
 
 
 @pytest.mark.asyncio
@@ -323,7 +322,7 @@ async def test_screen_record_start_status_stop(tmp_path: Path, monkeypatch):
         if sig == signal.SIGINT:
             out_file.write_bytes(b"\x00\x00\x00\x20ftypmp42")
             alive["running"] = False
-            return None
+            return
         if sig == 0 and not alive["running"]:
             raise ProcessLookupError()
 

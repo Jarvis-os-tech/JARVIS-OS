@@ -10,11 +10,9 @@ import json
 import logging
 import os
 import re
-import shutil
-import subprocess
 import time
 from pathlib import Path
-from typing import Optional
+from typing import ClassVar
 
 logging.basicConfig(
     level=logging.INFO,
@@ -36,7 +34,7 @@ if not GROQ_API_KEY:
         if env_file.is_file():
             try:
                 for line in env_file.read_text().splitlines():
-                    if line.startswith("GROQ_API_KEY_1=") or line.startswith("GROQ_API_KEY="):
+                    if line.startswith(("GROQ_API_KEY_1=", "GROQ_API_KEY=")):
                         GROQ_API_KEY = line.split("=", 1)[1].strip().strip('"\'')
                         if GROQ_API_KEY:
                             break
@@ -72,12 +70,12 @@ class SpeechClient:
                     )
                     writer.write(payload.encode())
                     await writer.drain()
-                    resp_line = await asyncio.wait_for(reader.readline(), timeout=0.8)
+                    await asyncio.wait_for(reader.readline(), timeout=0.8)
                     writer.close()
                     await writer.wait_closed()
                     log.info("Dispatched alert via %s (silent=%s, priority=%s): '%s'", sock_path.name, silent, priority, text)
                     return True
-                except Exception as err:
+                except (OSError, TimeoutError, RuntimeError) as err:
                     log.debug("Socket %s communication failed: %s", sock_path, err)
 
         return False
@@ -87,7 +85,7 @@ class EventClassifier:
     """Classifies system events and notifications into must-tell criticals vs silent context."""
 
     # Trivial / routine noise patterns that must NEVER be spoken aloud
-    NOISE_PATTERNS = [
+    NOISE_PATTERNS: ClassVar[list[str]] = [
         r'\b(?:screenshot|omasnap|copied to clipboard|saved to)\b',
         r'\b(?:layout set|theme changed|workspace \d|switched to workspace)\b',
         r'\b(?:agent finished|task finished|git repository|build finished successfully)\b',
@@ -99,7 +97,7 @@ class EventClassifier:
     ]
 
     # Critical triggers that JARVIS MUST tell the user
-    CRITICAL_PATTERNS = [
+    CRITICAL_PATTERNS: ClassVar[list[tuple[str, str]]] = [
         # Failures & Crashes
         (r'\b(?:crash(?:ed|es)?|segfault|segmentation fault|core dump(?:ed)?|kernel panic)\b', 'crash'),
         (r'\b(?:failed with result|failed at step|service.*failed|failed to start|emergency|fatal error|unhandled exception)\b', 'failure'),
@@ -121,10 +119,9 @@ class EventClassifier:
 
         # 1. Check for genuine fatal crashes, panics, failures, or emergencies first
         for pattern, category in cls.CRITICAL_PATTERNS:
-            if re.search(pattern, lowered):
-                # Never alert if the notification explicitly reports issue resolved or auto-healed
-                if not re.search(r'\b(?:issue resolved|auto-healed|healed|restored|normal)\b', lowered):
-                    return True, category
+            if (re.search(pattern, lowered)
+                    and not re.search(r'\b(?:issue resolved|auto-healed|healed|restored|normal)\b', lowered)):
+                return True, category
 
         # 2. Noise, routine, thermal and cloudflare events are strictly silent in context
         for pattern in cls.NOISE_PATTERNS:
@@ -192,14 +189,14 @@ class SpeechArbiter:
                         ans = res.json()['choices'][0]['message']['content'].strip()
                         if ans and len(ans) < 160:
                             return ans
-            except Exception as err:
+            except Exception as err:  # noqa: BLE001  # Optional Groq humanization falls back to deterministic offline text.
                 log.debug("Groq humanizer skipped: %s", err)
 
         # Truncate cleanly if offline
         words = text.split()
         return " ".join(words[:16]) + ("." if not text.endswith(".") else "")
 
-    async def handle_event(self, text: str, priority: str = "normal", source: str = "os", dedup_key: str = "", urgency: int = 1, silent: Optional[bool] = None):
+    async def handle_event(self, text: str, priority: str = "normal", source: str = "os", dedup_key: str = "", urgency: int = 1, silent: bool | None = None):
         should_tell, category = EventClassifier.should_tell(text, source=source, urgency=urgency)
 
         # Deduplicate critical categories globally (e.g. collapse multiple thermal or CPU sensors into one alert)
@@ -245,6 +242,8 @@ async def watch_dbus_notifications(arbiter: SpeechArbiter):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL
             )
+            stdout = proc.stdout
+            assert stdout is not None
 
             current_app = ""
             current_summary = ""
@@ -254,7 +253,7 @@ async def watch_dbus_notifications(arbiter: SpeechArbiter):
             line_count = 0
 
             while True:
-                line_bytes = await proc.stdout.readline()
+                line_bytes = await stdout.readline()
                 if not line_bytes:
                     break
                 line = line_bytes.decode('utf-8', errors='ignore').strip()
@@ -282,8 +281,8 @@ async def watch_dbus_notifications(arbiter: SpeechArbiter):
                     elif in_notify and 'byte ' in line:
                         try:
                             current_urgency = int(line.split('byte ')[1].strip())
-                        except Exception as e:
-                            pass
+                        except ValueError as error:
+                            log.debug("Ignoring malformed D-Bus urgency: %s", error)
 
                     # End of Notify message (method return or new call)
                     if line.startswith('int32 ') or (line_count > 15 and current_summary):
@@ -291,8 +290,6 @@ async def watch_dbus_notifications(arbiter: SpeechArbiter):
                         app_lower = current_app.lower()
                         if app_lower not in IGNORED_APPS:
                             combined = f"{current_summary}. {current_body}".strip().rstrip('.') + "."
-                            # Urgency 2 = Critical
-                            priority = "critical" if current_urgency == 2 else "normal"
                             dedup = f"notif_{app_lower}_{current_summary[:20]}"
                             log.info("Notification received from %s (urgency=%d): %s", current_app, current_urgency, combined)
                             # Classify notification: criticals (crashes, failures, high usage, low battery) get spoken via natural voice; routine noise is registered silently in context
@@ -300,7 +297,7 @@ async def watch_dbus_notifications(arbiter: SpeechArbiter):
 
         except asyncio.CancelledError:
             break
-        except Exception as err:
+        except (OSError, TimeoutError, RuntimeError, ValueError) as err:
             log.warning("D-Bus notification monitor error: %s", err)
             await asyncio.sleep(2.0)
 
@@ -315,6 +312,7 @@ async def watch_upower_and_hardware(arbiter: SpeechArbiter):
     async def _battery_power_loop():
         from dbus_next.aio import MessageBus
         from dbus_next.constants import BusType
+        from dbus_next.errors import DBusError
 
         last_online = None
         alerted_20 = False
@@ -328,7 +326,7 @@ async def watch_upower_and_hardware(arbiter: SpeechArbiter):
                     intro_line = await bus.introspect('org.freedesktop.UPower', '/org/freedesktop/UPower/devices/line_power_ADP1')
                     proxy_line = bus.get_proxy_object('org.freedesktop.UPower', '/org/freedesktop/UPower/devices/line_power_ADP1', intro_line)
                     props_line = proxy_line.get_interface('org.freedesktop.DBus.Properties')
-                except Exception as e:
+                except (DBusError, OSError, RuntimeError, TimeoutError):
                     props_line = None
 
                 # Battery
@@ -336,7 +334,7 @@ async def watch_upower_and_hardware(arbiter: SpeechArbiter):
                     intro_bat = await bus.introspect('org.freedesktop.UPower', '/org/freedesktop/UPower/devices/battery_BAT0')
                     proxy_bat = bus.get_proxy_object('org.freedesktop.UPower', '/org/freedesktop/UPower/devices/battery_BAT0', intro_bat)
                     props_bat = proxy_bat.get_interface('org.freedesktop.DBus.Properties')
-                except Exception as e:
+                except (DBusError, OSError, RuntimeError, TimeoutError):
                     props_bat = None
 
                 while True:
@@ -369,7 +367,7 @@ async def watch_upower_and_hardware(arbiter: SpeechArbiter):
 
             except asyncio.CancelledError:
                 break
-            except Exception as e:
+            except (DBusError, OSError, RuntimeError, TimeoutError, ValueError, TypeError) as e:
                 log.debug("UPower monitor reconnecting: %s", e)
                 await asyncio.sleep(6.0)
 
@@ -397,7 +395,7 @@ async def watch_upower_and_hardware(arbiter: SpeechArbiter):
                         await arbiter.handle_event("Audio device disconnected.", priority="normal", source="hardware", dedup_key="udev_sound_rem")
             except asyncio.CancelledError:
                 break
-            except Exception as e:
+            except (OSError, TimeoutError, RuntimeError, UnicodeError) as e:
                 log.debug("udev monitor error: %s", e)
                 await asyncio.sleep(4.0)
 
@@ -421,7 +419,7 @@ async def watch_upower_and_hardware(arbiter: SpeechArbiter):
                         await arbiter.handle_event("Wi-Fi network disconnected.", priority="critical", source="network", dedup_key="wifi_state")
             except asyncio.CancelledError:
                 break
-            except Exception as e:
+            except (OSError, TimeoutError, RuntimeError, UnicodeError) as e:
                 log.debug("network monitor error: %s", e)
                 await asyncio.sleep(5.0)
 
@@ -450,7 +448,7 @@ async def watch_upower_and_hardware(arbiter: SpeechArbiter):
                                 await arbiter.handle_event("Bluetooth device disconnected.", priority="normal", source="hardware", dedup_key="bt_state")
             except asyncio.CancelledError:
                 break
-            except Exception as e:
+            except (OSError, TimeoutError, RuntimeError, UnicodeError) as e:
                 log.debug("bluetooth monitor error: %s", e)
                 await asyncio.sleep(5.0)
 
@@ -477,9 +475,11 @@ async def watch_systemd_health(arbiter: SpeechArbiter):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL
             )
+            stdout = proc.stdout
+            assert stdout is not None
 
             while True:
-                line_bytes = await proc.stdout.readline()
+                line_bytes = await stdout.readline()
                 if not line_bytes:
                     break
                 try:
@@ -491,12 +491,12 @@ async def watch_systemd_health(arbiter: SpeechArbiter):
                             unit_name = unit.replace('.service', '').replace('jarvis-', '')
                             alert = f"System alert: Service {unit_name} encountered an error: {msg}."
                             await arbiter.handle_event(alert, priority="critical", source="systemd", dedup_key=f"systemd_{unit}")
-                except Exception as e:
-                    pass
+                except (ValueError, TypeError, AttributeError) as error:
+                    log.debug("Skipping malformed systemd journal entry: %s", error)
 
         except asyncio.CancelledError:
             break
-        except Exception as e:
+        except (OSError, TimeoutError, RuntimeError, ValueError, TypeError) as e:
             log.debug("Systemd health monitor error: %s", e)
             await asyncio.sleep(3.0)
 

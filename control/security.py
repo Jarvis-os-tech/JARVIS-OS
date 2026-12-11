@@ -1,7 +1,7 @@
 """Data-only parsing at the desktop execution boundary."""
 import re
 
-_TOKEN = re.compile(r'''\s*(?: (?P<string>"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*') | (?P<number>[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?) | (?P<word>[A-Za-z_][A-Za-z_0-9]*) | (?P<punct>[{}\[\],;=()]) )''', re.X)
+_TOKEN = re.compile(r'''\s*(?: (?P<string>"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*') | (?P<number>[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?) | (?P<word>[A-Za-z_][A-Za-z_0-9]*) | (?P<punct>[{}\[\],;=()]) )''', re.VERBOSE)
 
 
 def dispatch_literal_error(expression):
@@ -92,7 +92,7 @@ def child_env():
     try:
         from kernel.desktop_session import recover_desktop_environment
         env.update(recover_desktop_environment(env))
-    except Exception as e:
+    except (ImportError, OSError, RuntimeError, ValueError):
         pass
     return env
 
@@ -115,7 +115,6 @@ CORE_PROTECTED_PACKAGES = frozenset({
 
 class ProtectedPackageError(ValueError):
     """Raised when an attempt is made to remove a protected core OS package."""
-    pass
 
 
 def normalize_package_name(pkg_name: str) -> str:
@@ -292,12 +291,11 @@ def get_admin_tier(action: str, args: dict | None = None) -> int:
             return TIER_DANGEROUS
         if sub in ("start", "restart", "enable"):
             return TIER_ELEVATED
-    if action == "system_control_extension" and sub:
-        if sub in (
-            "stop", "disable", "remove", "reboot", "shutdown",
-            "process_kill", "wifi_forget", "bt_remove",
-        ):
-            return TIER_DANGEROUS
+    if action == "system_control_extension" and sub in (
+        "stop", "disable", "remove", "reboot", "shutdown",
+        "process_kill", "wifi_forget", "bt_remove",
+    ):
+        return TIER_DANGEROUS
     if action.startswith("framework:"):
         inner = action.split(":", 1)[1].strip()
         if inner and not inner.startswith("framework:"):

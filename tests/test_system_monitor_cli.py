@@ -2,7 +2,6 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-import pytest
 
 SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "system_monitor.py"
 
@@ -10,6 +9,7 @@ SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "system_monitor.
 def test_cli_help():
     res = subprocess.run(
         [sys.executable, str(SCRIPT_PATH), "--help"],
+        check=False,
         capture_output=True,
         text=True,
     )
@@ -25,6 +25,7 @@ def test_cli_test_audio_argument():
     # Run --test-audio with mock/quiet or just verify it accepts argument and enumerates sounds
     res = subprocess.run(
         [sys.executable, str(SCRIPT_PATH), "--test-audio", "--quiet-audio"],
+        check=False,
         capture_output=True,
         text=True,
     )
@@ -69,6 +70,7 @@ def test_cli_once_json_output(tmp_path):
             "--config",
             str(config_file),
         ],
+        check=False,
         capture_output=True,
         text=True,
     )

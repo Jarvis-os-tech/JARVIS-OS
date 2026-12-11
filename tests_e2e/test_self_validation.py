@@ -1,9 +1,8 @@
 """Self-validation tests proving tests_e2e/validators.py passes clean fixtures and catches injected defects."""
 from __future__ import annotations
 
-import json
-from pathlib import Path
 import shutil
+from pathlib import Path
 
 import pytest
 

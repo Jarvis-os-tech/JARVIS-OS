@@ -1,12 +1,16 @@
 """Unit tests for JARVIS OS Autonomous Self-Healing Subsystem."""
-import asyncio
-from pathlib import Path
 import socket
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from kernel.self_healer import AutoHealer, HealResult
-from kernel.system_monitor import AlertAction, AlertStateManager, DesktopNotifier, JarvisVoiceSpeaker
+from kernel.system_monitor import (
+    AlertAction,
+    AlertStateManager,
+    DesktopNotifier,
+    JarvisVoiceSpeaker,
+)
 
 
 class TestSelfHealer(unittest.IsolatedAsyncioTestCase):
@@ -40,23 +44,21 @@ class TestSelfHealer(unittest.IsolatedAsyncioTestCase):
             (0, "", ""),          # restart
             (0, "active", ""),    # is-active
         ]
-        with patch.object(AutoHealer, "_run_cmd", side_effect=responses) as mock_run:
-            with patch.object(AutoHealer, "heal_stale_sockets", return_value=[]):
-                res = AutoHealer.heal_service("jarvis-voice")
-                self.assertTrue(res.success)
-                self.assertEqual(res.subsystem, "service")
-                self.assertIn("restarted 'jarvis-voice.service'", res.action_taken)
+        with patch.object(AutoHealer, "_run_cmd", side_effect=responses), patch.object(AutoHealer, "heal_stale_sockets", return_value=[]):
+            res = AutoHealer.heal_service("jarvis-voice")
+            self.assertTrue(res.success)
+            self.assertEqual(res.subsystem, "service")
+            self.assertIn("restarted 'jarvis-voice.service'", res.action_taken)
 
     def test_heal_service_restart_failure(self):
         responses = [
             (0, "", ""),                         # reset-failed
             (1, "", "Job for service failed"),   # restart failed
         ]
-        with patch.object(AutoHealer, "_run_cmd", side_effect=responses):
-            with patch.object(AutoHealer, "heal_stale_sockets", return_value=[]):
-                res = AutoHealer.heal_service("failing-service")
-                self.assertFalse(res.success)
-                self.assertIn("Job for service failed", res.details)
+        with patch.object(AutoHealer, "_run_cmd", side_effect=responses), patch.object(AutoHealer, "heal_stale_sockets", return_value=[]):
+            res = AutoHealer.heal_service("failing-service")
+            self.assertFalse(res.success)
+            self.assertIn("Job for service failed", res.details)
 
     def test_heal_stale_sockets(self, tmp_path=None):
         import tempfile
@@ -140,7 +142,7 @@ class TestSelfHealer(unittest.IsolatedAsyncioTestCase):
 
             # Notifier should receive the resolved notice
             notifier.notify.assert_called_once()
-            args, kwargs = notifier.notify.call_args
+            args, _kwargs = notifier.notify.call_args
             self.assertIn("[RESOLVED] jarvis-voice", args[0])
             self.assertIn("[Auto-Healed]", args[1])
 
@@ -149,7 +151,9 @@ class TestSelfHealer(unittest.IsolatedAsyncioTestCase):
             self.assertIn("System recovered: jarvis-voice was automatically healed", speaker.speak_alert.call_args[0][0])
 
     def test_heal_delegation_failures(self):
-        import json, sqlite3, tempfile
+        import json
+        import sqlite3
+        import tempfile
         with tempfile.TemporaryDirectory() as td:
             db_path = Path(td) / "delegations.sqlite3"
             conn = sqlite3.connect(str(db_path))
@@ -171,7 +175,6 @@ class TestSelfHealer(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Connection refused (ECONNREFUSED)", results[0].issue)
 
     def test_test_job_watchdog_hung_process(self):
-        import time
         mock_proc = MagicMock()
         mock_proc.pid = 999999
         mock_orch = MagicMock()
@@ -210,14 +213,13 @@ class TestSelfHealer(unittest.IsolatedAsyncioTestCase):
             (0, "45678\n", ""),  # pw-play
             (1, "", ""),          # pw-record
         ]
-        with patch.object(AutoHealer, "_run_cmd", side_effect=pgrep_results):
-            with patch("os.kill") as mock_kill:
-                res = AutoHealer.heal_hanging_audio_sinks()
-                self.assertTrue(res.success)
-                self.assertEqual(res.subsystem, "audio")
-                self.assertIn("Terminated 1 hanging audio process", res.action_taken)
-                self.assertIn("45678", res.action_taken)
-                mock_kill.assert_any_call(45678, 15)  # SIGTERM
+        with patch.object(AutoHealer, "_run_cmd", side_effect=pgrep_results), patch("os.kill") as mock_kill:
+            res = AutoHealer.heal_hanging_audio_sinks()
+            self.assertTrue(res.success)
+            self.assertEqual(res.subsystem, "audio")
+            self.assertIn("Terminated 1 hanging audio process", res.action_taken)
+            self.assertIn("45678", res.action_taken)
+            mock_kill.assert_any_call(45678, 15)  # SIGTERM
 
     def test_heal_hanging_audio_sinks_no_sinks(self):
         with patch.object(AutoHealer, "_run_cmd", return_value=(1, "", "")):
@@ -228,30 +230,29 @@ class TestSelfHealer(unittest.IsolatedAsyncioTestCase):
 
     def test_heal_voice_session(self):
         sink_mock = HealResult(True, "audio", "sinks", "Terminated 1 hanging audio process(es) (PIDs: [423077])")
-        with patch.object(AutoHealer, "heal_hanging_audio_sinks", return_value=sink_mock):
-            with patch.object(AutoHealer, "heal_stale_sockets", return_value=[]):
-                with patch.object(AutoHealer, "_run_cmd", side_effect=[
-                    (0, "active", ""),  # is-active jarvis-voice.service
-                ]):
-                    res = AutoHealer.heal_voice_session()
-                    self.assertTrue(res.success)
-                    self.assertEqual(res.subsystem, "voice")
-                    self.assertIn("Terminated 1 hanging audio process", res.action_taken)
+        with patch.object(AutoHealer, "heal_hanging_audio_sinks", return_value=sink_mock), \
+             patch.object(AutoHealer, "heal_stale_sockets", return_value=[]), \
+             patch.object(AutoHealer, "_run_cmd", side_effect=[
+                 (0, "active", ""),  # is-active jarvis-voice.service
+             ]):
+            res = AutoHealer.heal_voice_session()
+            self.assertTrue(res.success)
+            self.assertEqual(res.subsystem, "voice")
+            self.assertIn("Terminated 1 hanging audio process", res.action_taken)
 
     def test_heal_runaway_processes_reports_high_cpu_without_terminating(self):
         ps_output = (
             " 88881      1  98.5 python3         python3 -m runaway_loop\n"
             " 12345      1   2.1 pipewire        pipewire\n"
         )
-        with patch.object(AutoHealer, "_run_cmd", return_value=(0, ps_output, "")):
-            with patch("os.kill") as mock_kill:
-                res = AutoHealer.heal_runaway_processes(cpu_threshold=80.0)
-                self.assertFalse(res.success)
-                self.assertEqual(res.subsystem, "cpu")
-                self.assertIn("Reported 1 high-CPU process", res.action_taken)
-                self.assertIn("no process terminated", res.action_taken)
-                self.assertIn("88881", res.details)
-                mock_kill.assert_not_called()
+        with patch.object(AutoHealer, "_run_cmd", return_value=(0, ps_output, "")), patch("os.kill") as mock_kill:
+            res = AutoHealer.heal_runaway_processes(cpu_threshold=80.0)
+            self.assertFalse(res.success)
+            self.assertEqual(res.subsystem, "cpu")
+            self.assertIn("Reported 1 high-CPU process", res.action_taken)
+            self.assertIn("no process terminated", res.action_taken)
+            self.assertIn("88881", res.details)
+            mock_kill.assert_not_called()
 
     def test_heal_runaway_processes_protects_system_and_self(self):
         import os
@@ -262,13 +263,12 @@ class TestSelfHealer(unittest.IsolatedAsyncioTestCase):
             f" {my_pid}      1  95.0 pytest          pytest\n"
             f"   999      1  92.0 pipewire        pipewire\n"
         )
-        with patch.object(AutoHealer, "_run_cmd", return_value=(0, ps_output, "")):
-            with patch("os.kill") as mock_kill:
-                res = AutoHealer.heal_runaway_processes(cpu_threshold=80.0)
-                self.assertTrue(res.success)
-                self.assertEqual(res.subsystem, "cpu")
-                self.assertIn("No runaway processes detected", res.action_taken)
-                mock_kill.assert_not_called()
+        with patch.object(AutoHealer, "_run_cmd", return_value=(0, ps_output, "")), patch("os.kill") as mock_kill:
+            res = AutoHealer.heal_runaway_processes(cpu_threshold=80.0)
+            self.assertTrue(res.success)
+            self.assertEqual(res.subsystem, "cpu")
+            self.assertIn("No runaway processes detected", res.action_taken)
+            mock_kill.assert_not_called()
 
     def test_auto_heal_action_voice_and_cpu_routing(self):
         with patch.object(AutoHealer, "heal_runaway_processes", return_value=HealResult(True, "cpu", "high cpu", "terminated")):

@@ -3,7 +3,8 @@ import asyncio
 import json
 import threading
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
 
 
@@ -207,8 +208,8 @@ async def test_microphone_eof_reaches_session_without_hanging():
 
 @pytest.mark.asyncio
 async def test_capture_overflow_does_not_drop_turn_boundary():
-    from voice.daemon import LiveVoice, INPUT_BYTES
-    from voice.playback import Playback, MicrophoneBacklogError
+    from voice.daemon import INPUT_BYTES, LiveVoice
+    from voice.playback import MicrophoneBacklogError, Playback
     from voice.speech import GateFrame
 
     gate = MagicMock(active=True, tail_seconds=.45)
@@ -224,7 +225,7 @@ async def test_capture_overflow_does_not_drop_turn_boundary():
 
 @pytest.mark.asyncio
 async def test_turn_audio_sent_in_order_with_explicit_boundaries():
-    from voice.daemon import LiveVoice, INPUT_BYTES, supervise
+    from voice.daemon import INPUT_BYTES, LiveVoice, supervise
     from voice.playback import Playback
     from voice.speech import GateFrame
 
@@ -250,7 +251,7 @@ async def test_turn_audio_sent_in_order_with_explicit_boundaries():
 
 @pytest.mark.asyncio
 async def test_turn_audio_sent_auto_vad_flushes_when_capture_pauses():
-    from voice.daemon import LiveVoice, INPUT_BYTES, supervise
+    from voice.daemon import INPUT_BYTES, LiveVoice, supervise
     from voice.playback import Playback
     from voice.speech import GateFrame
 
@@ -275,7 +276,7 @@ async def test_turn_audio_sent_auto_vad_flushes_when_capture_pauses():
 
 @pytest.mark.asyncio
 async def test_audio_stream_end_sent_when_standby_engaged():
-    from voice.daemon import LiveVoice, INPUT_BYTES, supervise
+    from voice.daemon import INPUT_BYTES, LiveVoice, supervise
     from voice.playback import Playback
     from voice.speech import GateFrame
 
@@ -318,9 +319,10 @@ async def test_first_audio_latency_stays_fixed_across_response_chunks(monkeypatc
 
 
 def test_default_turn_wait_preserves_thinking_pauses_and_closes_after_1_2s():
+    import struct
+
     from voice.daemon import LiveVoice
     from voice.playback import Playback
-    import struct
 
     voice = LiveVoice(Playback('default'))
     voice.gate.active = True
@@ -424,8 +426,10 @@ async def test_stalled_transcribed_turn_requests_one_reply_without_filler(monkey
 @pytest.mark.asyncio
 async def test_production_setup_attaches_memory_and_drains_on_exit(tmp_path, monkeypatch):
     from google.genai import types
+
     from memory.bridge import MemoryBridge
-    from voice import config as voice_config, daemon
+    from voice import config as voice_config
+    from voice import daemon
     from voice.config import Config
     from voice.echo import MonitorEchoCancellation
 
@@ -474,10 +478,10 @@ async def test_production_setup_attaches_memory_and_drains_on_exit(tmp_path, mon
 
 @pytest.mark.asyncio
 async def test_provider_memory_tool_roundtrip_and_unknown_tool(tmp_path):
-    from voice.daemon import LiveVoice
-    from voice.config import Config
-    from voice.playback import Playback
     from memory.skills import MemorySkills
+    from voice.config import Config
+    from voice.daemon import LiveVoice
+    from voice.playback import Playback
     config = Config()
     config.memory.path = str(tmp_path)
     skills = MemorySkills(config)
@@ -535,12 +539,12 @@ def test_idle_connected_microphone_reports_listening():
 ])
 def test_system_microphone_block_cannot_report_listening(muted, volume, state, issue):
     from voice.daemon import LiveVoice
-    from voice.playback import Playback
     from voice.ipc import ControlServer
+    from voice.playback import Playback
     voice = LiveVoice(Playback('default'))
     voice.connected = True
-    voice.microphone_state = dict(source='actual-input', muted=muted,
-                                  volume_percent=volume, issue=issue)
+    voice.microphone_state = {'source': 'actual-input', 'muted': muted,
+                                  'volume_percent': volume, 'issue': issue}
     status = voice.status()
     assert status['state'] == state
     assert status['connection_state'] == state
@@ -558,9 +562,9 @@ async def test_microphone_monitor_recovers_when_system_unmutes(monkeypatch):
     from voice.playback import Playback
     voice = LiveVoice(Playback('default'))
     voice.connected = True
-    snapshots = [dict(source='actual-input', muted=True, volume_percent=42,
-                      issue='System microphone is muted.'),
-                 dict(source='actual-input', muted=False, volume_percent=42, issue='')]
+    snapshots = [{'source': 'actual-input', 'muted': True, 'volume_percent': 42,
+                      'issue': 'System microphone is muted.'},
+                 {'source': 'actual-input', 'muted': False, 'volume_percent': 42, 'issue': ''}]
     observed = []
     async def health():
         return snapshots.pop(0)
@@ -582,8 +586,8 @@ def test_unknown_microphone_health_does_not_invent_mute():
     from voice.playback import Playback
     voice = LiveVoice(Playback('default'))
     voice.connected = True
-    voice.microphone_state = dict(source='', muted=None, volume_percent=None,
-                                  issue='Unable to verify microphone state.')
+    voice.microphone_state = {'source': '', 'muted': None, 'volume_percent': None,
+                                  'issue': 'Unable to verify microphone state.'}
     assert voice.status()['listening']
     assert voice.status()['error'] == ''
 
@@ -627,10 +631,10 @@ async def test_tool_call_id_deduplicates_control_effect():
 @pytest.mark.asyncio
 async def test_voice_can_answer_another_turn_while_linkedin_draft_runs(monkeypatch):
     from control.skills import UnifiedSkills
+    from skills.domains.linkedin import linkedin_dept
+    from skills.skills import DesktopSkills
     from voice.daemon import LiveVoice
     from voice.playback import Playback
-    from skills.skills import DesktopSkills
-    from skills.domains.linkedin import linkedin_dept
 
     release = threading.Event()
     started = threading.Event()
@@ -718,7 +722,7 @@ def test_standby_status_and_confirm_wake():
 
 @pytest.mark.asyncio
 async def test_monitor_standby_raises_enter_standby():
-    from voice.daemon import LiveVoice, EnterStandby
+    from voice.daemon import EnterStandby, LiveVoice
     from voice.playback import Playback
     voice = LiveVoice(Playback('default'))
     await voice.standby.request()
@@ -727,10 +731,11 @@ async def test_monitor_standby_raises_enter_standby():
 
 
 def test_long_command_turn_silence_threshold():
+    import struct
+
+    from voice.config import Config
     from voice.daemon import LiveVoice
     from voice.playback import Playback
-    from voice.config import Config
-    import struct
 
     cfg = Config(turn_silence_frames=35)
     voice = LiveVoice(Playback('default'), config=cfg)
@@ -749,9 +754,9 @@ def test_long_command_turn_silence_threshold():
 
 @pytest.mark.asyncio
 async def test_send_greeting_skipped_if_already_greeted_or_user_speaking(tmp_path, monkeypatch):
+    from voice.config import Config
     from voice.daemon import LiveVoice
     from voice.playback import Playback
-    from voice.config import Config
 
     monkeypatch.setenv('XDG_RUNTIME_DIR', str(tmp_path))
     cfg = Config(greet_on_start=True)
@@ -826,9 +831,9 @@ async def test_tool_turn_complete_without_audio_does_not_hang():
 
 @pytest.mark.asyncio
 async def test_send_inputs_forwards_user_text_and_test_bar():
+    from skills.input_bar import TestBar
     from voice.daemon import LiveVoice
     from voice.playback import Playback
-    from skills.input_bar import TestBar
 
     class FakeSkills:
         def __init__(self):
@@ -921,9 +926,9 @@ async def test_interruption_does_not_drop_subsequent_model_response():
 
 @pytest.mark.asyncio
 async def test_send_inputs_prefetches_urls_and_attaches_web_content(monkeypatch):
+    from skills.input_bar import TestBar
     from voice.daemon import LiveVoice
     from voice.playback import Playback
-    from skills.input_bar import TestBar
 
     monkeypatch.setattr(
         'control.web_text.bounded_page_text',
@@ -961,9 +966,9 @@ async def test_send_inputs_prefetches_urls_and_attaches_web_content(monkeypatch)
 
 @pytest.mark.asyncio
 async def test_send_inputs_formats_code_and_image_attachments():
+    from skills.input_bar import TestBar
     from voice.daemon import LiveVoice
     from voice.playback import Playback
-    from skills.input_bar import TestBar
 
     class FakeSkills:
         def __init__(self):
@@ -1099,7 +1104,7 @@ def test_hyprland_monitor_and_session_context_ring_buffer_and_deictic():
 
 @pytest.mark.asyncio
 async def test_desktop_context_injected_into_voice_and_text_turns():
-    from voice.daemon import LiveVoice, INPUT_BYTES, supervise
+    from voice.daemon import INPUT_BYTES, LiveVoice, supervise
     from voice.playback import Playback
     from voice.speech import GateFrame
 
@@ -1155,7 +1160,7 @@ async def test_desktop_context_injected_into_voice_and_text_turns():
 
 @pytest.mark.asyncio
 async def test_unified_dictation_mode_isolates_mic_and_streams_text():
-    from voice.daemon import LiveVoice, INPUT_BYTES, supervise
+    from voice.daemon import LiveVoice
     from voice.local_speech import LocalSpeechConfig
     from voice.playback import Playback
     from voice.speech import GateFrame

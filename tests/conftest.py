@@ -13,7 +13,7 @@ except ImportError:
 
 try:
     import sounddevice  # noqa: F401
-except Exception as e:
+except Exception:  # noqa: BLE001 - optional audio import failures use the test mock.
     mock_sd = MagicMock()
     mock_sd.default = MagicMock()
     mock_sd.query_devices.return_value = [{'name': 'default', 'max_input_channels': 2, 'max_output_channels': 2}]

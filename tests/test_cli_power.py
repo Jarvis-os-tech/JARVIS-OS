@@ -1,7 +1,6 @@
 import subprocess
 import sys
 from pathlib import Path
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BIN_JARVIS = REPO_ROOT / "bin" / "jarvis"
@@ -14,18 +13,18 @@ def test_cli_power_status():
 
 
 def test_cli_shutdown_interactive_cancellation():
-    proc = subprocess.run([sys.executable, str(SCRIPT_POWER), "shutdown"], input="n\n", capture_output=True, text=True)
+    proc = subprocess.run([sys.executable, str(SCRIPT_POWER), "shutdown"], check=False, input="n\n", capture_output=True, text=True)
     assert proc.returncode == 1
     assert "cancelled" in proc.stdout.lower()
 
 
 def test_cli_restart_interactive_cancellation():
-    proc = subprocess.run([sys.executable, str(SCRIPT_POWER), "restart"], input="no\n", capture_output=True, text=True)
+    proc = subprocess.run([sys.executable, str(SCRIPT_POWER), "restart"], check=False, input="no\n", capture_output=True, text=True)
     assert proc.returncode == 1
     assert "cancelled" in proc.stdout.lower()
 
 
 def test_cli_lock_interactive_cancellation():
-    proc = subprocess.run([sys.executable, str(SCRIPT_POWER), "lock"], input="n\n", capture_output=True, text=True)
+    proc = subprocess.run([sys.executable, str(SCRIPT_POWER), "lock"], check=False, input="n\n", capture_output=True, text=True)
     assert proc.returncode == 1
     assert "cancelled" in proc.stdout.lower()

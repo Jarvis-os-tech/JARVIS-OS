@@ -1,6 +1,6 @@
 """Persistent proactive event, activity, policy, and monitoring primitives for JARVIS."""
 
-from .events import Event, EventBus, EventStatus
+from .events import Event, EventBus, EventStatus  # noqa: I001  # Preserve public re-export initialization order.
 from .ledger import Activity, ActivityLedger, ActivityStatus
 from .policy import (
     Action,

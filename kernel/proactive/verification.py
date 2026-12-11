@@ -9,13 +9,13 @@ import asyncio
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
 import re
 import signal
 import stat
 import sys
 import tempfile
 from asyncio import create_subprocess_exec as _verification_process
+from pathlib import Path, PurePosixPath
 
 from kernel.secret_env import sanitized_subprocess_env
 
@@ -129,7 +129,7 @@ async def _check_command(command, *, cwd=None, data=None, timeout=5):
             chunks, length = [], 0
             while chunk := await stream.read(65536):
                 if not isinstance(chunk, bytes):
-                    raise ValueError('invalid verifier subprocess output')
+                    raise TypeError('invalid verifier subprocess output')
                 length += len(chunk)
                 if length > MAX_STATUS_BYTES:
                     raise ValueError('verification subprocess output exceeded its budget')

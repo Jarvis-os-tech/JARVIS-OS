@@ -11,21 +11,20 @@ Enforces focused, non-intrusive widget presentation:
 from __future__ import annotations
 
 import argparse
-import asyncio
 import json
 import logging
 import os
-from pathlib import Path
 import signal
 import sys
 import time
+from pathlib import Path
 
 # Auto-reexec in repository virtualenv if available
 REPO_ROOT = Path(__file__).resolve().parents[1]
 _venv_python = REPO_ROOT / ".venv" / "bin" / "python"
-if "VIRTUAL_ENV" not in os.environ and _venv_python.is_file():
-    if Path(sys.executable).resolve() != _venv_python.resolve():
-        os.execv(str(_venv_python), [str(_venv_python), *sys.argv])
+if ("VIRTUAL_ENV" not in os.environ and _venv_python.is_file()
+        and Path(sys.executable).resolve() != _venv_python.resolve()):
+    os.execv(str(_venv_python), [str(_venv_python), *sys.argv])
 
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -56,7 +55,7 @@ def is_shell_ready() -> bool:
     try:
         status = backend.shell_call("status")
         return bool(status and status.get("ok"))
-    except Exception as e:
+    except Exception:  # noqa: BLE001 - Widgets are best-effort; transient shell/state failures must not interrupt mandatory-event polling.
         return False
 
 
@@ -74,7 +73,7 @@ def show_mandatory_widget(widget_id: str, title: str, text: str, expires_seconds
         )
         result = backend.shell_call("present", widget)
         return bool(result and result.get("ok"))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - Widgets are best-effort; transient shell/state failures must not interrupt mandatory-event polling.
         log.debug("Mandatory widget display suppressed: %s", exc)
         return False
 
@@ -85,7 +84,7 @@ def dismiss_widget(widget_id: str) -> bool:
     try:
         backend.shell_call("manage", {"id": widget_id, "action": "dismiss"})
         return True
-    except Exception as e:
+    except Exception:  # noqa: BLE001 - Widgets are best-effort; transient shell/state failures must not interrupt mandatory-event polling.
         return False
 
 
@@ -108,7 +107,7 @@ def check_mandatory_events(active_alerts: dict[str, str]) -> None:
     if STATE_FILE.is_file():
         try:
             data = json.loads(STATE_FILE.read_text())
-        except Exception as e:
+        except Exception:  # noqa: BLE001 - Widgets are best-effort; transient shell/state failures must not interrupt mandatory-event polling.
             data = {}
 
         mic = data.get("microphone") or {}
@@ -178,7 +177,7 @@ def run_daemon() -> None:
         try:
             check_mandatory_events(active_alerts)
             time.sleep(0.5)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - Widgets are best-effort; transient shell/state failures must not interrupt mandatory-event polling.
             log.error("Error in bridge check: %s", exc)
             time.sleep(1.0)
 

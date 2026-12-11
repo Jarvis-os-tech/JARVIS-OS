@@ -1,18 +1,21 @@
 import copy
-from datetime import UTC, datetime, timedelta, timezone
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
 from learning.os_contracts import (
-    MAX_INPUT_BYTES, canonical, check_change_paths, parse_incident,
-    parse_proposal, phase_one_policy,
+    MAX_INPUT_BYTES,
+    canonical,
+    check_change_paths,
+    parse_incident,
+    parse_proposal,
+    phase_one_policy,
 )
-
 
 NOW = datetime(2026, 11, 4, 12, tzinfo=UTC)
 BASELINE = 'a' * 64
@@ -220,19 +223,22 @@ def test_cli_validates_without_side_effects_and_does_not_echo_secrets(incident_d
     command = [sys.executable, '-m', 'learning.os_contracts']
     policy = subprocess.run(command + ['policy'], capture_output=True, text=True, check=True, cwd=ROOT)
     assert json.loads(policy.stdout) == phase_one_policy()
-    incident_data['observed_at'] = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+    incident_data['observed_at'] = datetime.now(UTC).isoformat().replace('+00:00', 'Z')
     incident_data['evidence'][0]['observed_at'] = incident_data['observed_at']
     valid = subprocess.run(command + ['validate-incident', '--baseline', BASELINE],
+                           check=False,
                            input=canonical(incident_data), capture_output=True, cwd=ROOT)
     assert valid.returncode == 0 and json.loads(valid.stdout)['disposition'] == 'validation_only'
     invalid = subprocess.run(command + ['validate-incident', '--baseline', BASELINE],
+                             check=False,
                              input=b'{"secret":"synthetic-secret-value"}', capture_output=True, cwd=ROOT)
     assert invalid.returncode == 1 and b'synthetic-secret-value' not in invalid.stdout + invalid.stderr
-    incident = parse_incident(canonical(incident_data), baseline_sha256=BASELINE, now=datetime.now(timezone.utc))
+    incident = parse_incident(canonical(incident_data), baseline_sha256=BASELINE, now=datetime.now(UTC))
     incident_file = tmp_path / 'incident.json'
     incident_file.write_bytes(canonical(incident_data))
     valid_proposal = subprocess.run(command + ['validate-proposal', '--baseline', BASELINE,
                                               '--incident', str(incident_file)],
+                                   check=False,
                                    input=canonical(proposal(incident)), capture_output=True, cwd=ROOT)
     assert valid_proposal.returncode == 0, valid_proposal.stderr
     assert json.loads(valid_proposal.stdout)['activation_allowed'] is False
@@ -259,6 +265,7 @@ def test_cli_rejects_nonregular_linked_and_oversized_incident_files(tmp_path, ki
         path.write_bytes(b' ' * (MAX_INPUT_BYTES + 1))
     result = subprocess.run([sys.executable, '-m', 'learning.os_contracts', 'validate-proposal',
                              '--baseline', BASELINE, '--incident', str(path)],
+                            check=False,
                             input=b'{}', capture_output=True, cwd=ROOT, timeout=5)
     assert result.returncode == 1
     assert result.stderr == b'{"valid": false, "error": "Contract or protection check failed"}\n'
@@ -266,8 +273,8 @@ def test_cli_rejects_nonregular_linked_and_oversized_incident_files(tmp_path, ki
 
 def test_cli_path_checks_are_checks_not_deployment():
     command = [sys.executable, '-m', 'learning.os_contracts', 'check-paths']
-    allowed = subprocess.run(command + ['learning/future_os_adapter.py'], capture_output=True, cwd=ROOT)
+    allowed = subprocess.run(command + ['learning/future_os_adapter.py'], check=False, capture_output=True, cwd=ROOT)
     assert allowed.returncode == 0
     assert json.loads(allowed.stdout)['activation_allowed'] is False
-    denied = subprocess.run(command + ['learning/os_contracts.py'], capture_output=True, cwd=ROOT)
+    denied = subprocess.run(command + ['learning/os_contracts.py'], check=False, capture_output=True, cwd=ROOT)
     assert denied.returncode == 1

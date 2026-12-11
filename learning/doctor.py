@@ -1,14 +1,14 @@
 """Local Harness readiness checks without model calls, installs or audio devices."""
 import json
 import os
-from pathlib import Path
 import sqlite3
 import stat
 import subprocess
 import sys
+from pathlib import Path
 
 from .bundles import BundleRegistry
-from .refinement import require_upstream, UPSTREAM_REVISION
+from .refinement import UPSTREAM_REVISION, require_upstream
 
 
 def doctor(state_dir):

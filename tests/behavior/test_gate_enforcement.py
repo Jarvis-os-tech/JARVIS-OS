@@ -103,7 +103,7 @@ def test_real_pytest_runs_cannot_silently_weaken_gate(tmp_path, body, passed):
         f'plugins=[BehaviorResults(cases, {str(report)!r})]))\n'
     )
     env = dict(os.environ, PYTHONPATH=str(ROOT), PYTEST_DISABLE_PLUGIN_AUTOLOAD='1')
-    result = subprocess.run([sys.executable, '-c', bootstrap], cwd=tmp_path,
+    result = subprocess.run([sys.executable, '-c', bootstrap], check=False, cwd=tmp_path,
                             env=env, capture_output=True, text=True, timeout=15)
     assert (result.returncode == 0) is passed, result.stdout + result.stderr
     payload = json.loads(report.read_text())
@@ -112,8 +112,8 @@ def test_real_pytest_runs_cannot_silently_weaken_gate(tmp_path, body, passed):
 
 def test_empty_or_duplicate_contracts_are_rejected(tmp_path):
     path = tmp_path / 'contracts.json'
-    for cases in ([], [dict(id='X', expectation='x', tests=[])],
-                  [dict(id='X', expectation='x', tests=['../outside.py::test_x'])]):
+    for cases in ([], [{'id': 'X', 'expectation': 'x', 'tests': []}],
+                  [{'id': 'X', 'expectation': 'x', 'tests': ['../outside.py::test_x']}]):
         path.write_text(json.dumps({'schema_version': 1, 'cases': cases}))
         with pytest.raises(ValueError):
             load_contract(path)

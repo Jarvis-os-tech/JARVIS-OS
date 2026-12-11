@@ -1,10 +1,10 @@
 """Local speech classification assists UI feedback; Gemini owns turn boundaries."""
 from __future__ import annotations
 
-from array import array
-from collections import deque
 import math
 import sys
+from array import array
+from collections import deque
 
 import webrtcvad
 

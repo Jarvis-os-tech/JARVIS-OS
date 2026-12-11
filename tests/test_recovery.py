@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from voice.recovery import ConnectionRecovery, RecoveryDecision
+from voice.recovery import ConnectionRecovery
 
 
 class FakeError(Exception):

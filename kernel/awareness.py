@@ -2,11 +2,12 @@
 import json
 import math
 import os
-from pathlib import Path
+import re
+import secrets
 import stat
 import time
-import secrets
-import re
+from pathlib import Path
+from typing import Any
 
 _LIMIT = 65536
 
@@ -92,8 +93,8 @@ def _safe(info):
 def write_snapshot(source: str, data: dict) -> None:
     name = _name(source)
     if not isinstance(data, dict):
-        raise ValueError('snapshot data must be an object')
-    raw = json.dumps(dict(version=1, observed_at=time.time(), data=data), allow_nan=False).encode()
+        raise TypeError('snapshot data must be an object')
+    raw = json.dumps({"version": 1, "observed_at": time.time(), "data": data}, allow_nan=False).encode()
     if len(raw) > _LIMIT:
         raise ValueError('snapshot too large')
     root = awareness_root()
@@ -127,7 +128,7 @@ def read_snapshot(source: str, max_age: float = 30) -> dict:
         if not isinstance(envelope, dict):
             return {}
         observed = envelope.get('observed_at')
-        if type(envelope.get('version')) is not int or envelope['version'] != 1 or not isinstance(envelope.get('data'), dict) or not _number(observed) or not 0 <= time.time() - observed <= max_age:
+        if type(envelope.get('version')) is not int or envelope['version'] != 1 or not isinstance(envelope.get('data'), dict) or observed is None or not _number(observed) or not 0 <= time.time() - observed <= max_age:
             return {}
         return envelope
     except (OSError, ValueError, TypeError, AttributeError, RecursionError):
@@ -143,7 +144,7 @@ def _object(value):
 
 
 def prompt_context() -> str:
-    result = {}
+    result: dict[str, Any] = {}
     for source in ('os', 'workspace'):
         snapshot = read_snapshot(source)
         if not snapshot:

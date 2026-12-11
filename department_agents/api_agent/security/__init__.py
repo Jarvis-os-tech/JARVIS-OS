@@ -1,4 +1,4 @@
 """Security and permission enforcement for the API Anything Department."""
-from .permissions import PermissionManager, PermissionRule, ResourceType, Action
+from .permissions import Action, PermissionManager, PermissionRule, ResourceType
 
-__all__ = ["PermissionManager", "PermissionRule", "ResourceType", "Action"]
+__all__ = ["Action", "PermissionManager", "PermissionRule", "ResourceType"]

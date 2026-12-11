@@ -3,9 +3,8 @@
 Full-duplex Gemini Live voice streaming over PipeWire with local speech gating
 and hard interruption.
 """
-from __future__ import annotations
+from __future__ import annotations  # noqa: I001  # Preserve established voice startup import order.
 
-import argparse
 import asyncio
 import contextlib
 import copy
@@ -26,18 +25,23 @@ import time
 from pathlib import Path
 import io
 import urllib.error
+from typing import Any
+from collections.abc import Callable
 import urllib.request
 import wave
 
 import filesystem as fs
 
 from .config import Config, load as load_config, load_env
+
+from .config import control_config
+from memory.config import Config as MemoryConfig
 from .persona import system_persona, SPOKEN_UPDATES, MEMORY_RULES
 from .ipc import ControlServer
 from .microphone import read_microphone_state
 from .playback import Playback, MicrophoneBacklogError, stop_process, audio_environment
 from .recovery import ConnectionRecovery, live_api_keys
-from .speech import SpeechTurnGate, SileroSpeechDetector, SpokenInterruption, GateFrame
+from .speech import SpeechTurnGate, SpokenInterruption, GateFrame
 from .local_speech import LocalSpeechConfig, WhistleClient, app_names, command_for, could_be_command
 from .needle_router import NeedleRouter, eligible_text
 from .decision_router import DecisionRouter
@@ -125,7 +129,7 @@ async def connect_session(client, **kwargs):
 
 def build_instruction(tools: list | None = None, *, desktop_context: str = '') -> str:
     """Build dynamically grounded system instruction reflecting currently loaded capabilities."""
-    active_tools = []
+    active_tools: list[str] = []
     if tools:
         for t in tools:
             if isinstance(t, dict):
@@ -249,10 +253,10 @@ def live_config(voice: str = 'Aoede', resume_handle: str | None = None, barge_in
 
     lang = getattr(config, 'language', 'en-US') or 'en-US'
     lang_codes = getattr(config, 'language_codes', None) or ['en-US', 'en-IN', 'en-GB']
-    speech_cfg = {'voice_config': {'prebuilt_voice_config': {'voice_name': voice}}}
+    speech_cfg: dict[str, Any] = {'voice_config': {'prebuilt_voice_config': {'voice_name': voice}}}
     if lang:
         speech_cfg['language_code'] = lang
-    input_transcription_cfg = {}
+    input_transcription_cfg: dict[str, Any] = {}
     if lang_codes:
         input_transcription_cfg['language_codes'] = list(lang_codes)
     input_transcription_cfg['custom_vocabulary'] = [
@@ -261,7 +265,7 @@ def live_config(voice: str = 'Aoede', resume_handle: str | None = None, barge_in
     ]
 
     auto_vad = getattr(config, 'auto_vad', True) if config is not None else True
-    auto_activity_detection = {'disabled': not auto_vad}
+    auto_activity_detection: dict[str, Any] = {'disabled': not auto_vad}
     if auto_vad:
         auto_activity_detection['prefix_padding_ms'] = 100
         auto_activity_detection['silence_duration_ms'] = 350
@@ -313,13 +317,50 @@ class LiveVoice:
         )
         self.last_decision = None
         self._last_turn_text = ''
-        self._local_apps = {}
+        self._local_apps: dict[str, Any] = {}
         self.local_commands_executed = 0
         self.last_local_outcome = None
         self._memory_user = ''
         self._memory_assistant = ''
         self.microphone_rms = 0.0
-        self.microphone_state = dict(source='', muted=None, volume_percent=None, issue='')
+        self.microphone_state: dict[str, Any] = {'source': '', 'muted': None, 'volume_percent': None, 'issue': ''}
+        self.microphone_frames_sent = 0
+        self.provider_audio_bytes = 0
+        self.recognized_input_events = 0
+        self.provider_interruptions = 0
+        self.local_interruptions = 0
+        self._waiting = False
+        self.response_delayed = False
+        self.last_error = ''
+        self._tool_response_pending = False
+        self._tool_intermediate_received = False
+        self._tools_in_flight = 0
+        self._pending_tool_batches = 0
+        # Reply watch and conversational filler state tracking:
+        self._reply_recovery_attempted = False
+        self._reply_recovery_active = False
+        self._status_reply_active = False
+        self._tool_answer_pending = False
+        self._reply_generation_done = False
+        self._turn_tool_invocations = 0
+        self._turn_rejected_tools = 0
+        self._turn_blocked_tools: set[str] = set()
+        self._waiting_notice_played = False   # Set once 'reply_waiting' has played for this turn
+        self._filler_played = False           # Limits to at most one conversational filler per speech turn
+        self._pending_task_ack = None
+        self._reply_wait_started_at = None    # Monotonic timestamp when user input upload/dispatch completed
+        self._last_reply_sound_at = None      # Monotonic timestamp when local audio (filler/notice/chunk) last played
+        self.interaction = InteractionPolicy()
+        self._listening_backchannel = False
+        self._backchannel_microphone: deque[bytes] = deque(maxlen=240)
+        self._backchannel_frames: list[bytes] = []
+        self.echo_cancellation_active = False
+        self.backchannels_played = 0
+        self.local_fillers_played = 0         # Cumulative count of local fillers triggered (for verification/telemetry)
+        self.last_filler_context = ''         # Context label ('system_mutation', 'sub_agent_spawn', etc.) of last filler
+        self.last_acknowledgement = ''
+        self._reply_serial = 0                # Monotonically increasing turn ID, used to vary alternating thinking sounds
+        self._reply_notices: dict[str, bytes] = {}              # Preloaded raw 24kHz 16-bit mono PCM audio assets
         self.microphone_frames_sent = 0
         self.provider_audio_bytes = 0
         self.recognized_input_events = 0
@@ -368,7 +409,7 @@ class LiveVoice:
         self._confirmation_gate_turn = None
         self._decision_confirmation_turn = None
         self._decision_confirmation_text = ''
-        self._tool_results = {}
+        self._tool_results: dict[str, Any] = {}
         self._greeting_active = False
         self._background_active = False
         self._session = None
@@ -381,7 +422,7 @@ class LiveVoice:
         self._barge_pending = False
         self._barge_turn = False
         self._barge_started_at: float | None = None
-        self._input_queue = asyncio.Queue()
+        self._input_queue: asyncio.Queue[Any] = asyncio.Queue()
         self._last_progress = time.monotonic()
         self._speech_opened_at: float | None = None
         self._speech_closed_at: float | None = None
@@ -389,10 +430,13 @@ class LiveVoice:
         self.response_first_audio_ms: int | None = None
         self.activity_end_sent_at: float | None = None
         self.provider_first_audio_ms: int | None = None
-        self.broadcast = None
+        self.broadcast: Callable[[dict[str, Any]], Any] | None = None
+        self.recent_os_alerts: deque[dict[str, Any]] = deque(maxlen=20)
+        self._speak_announcement_queue: asyncio.Queue[Any] = asyncio.Queue()
         silence_frames = getattr(config, 'turn_silence_frames', Config.turn_silence_frames)
         self.gate = speech_gate or SpeechTurnGate(silence_frames=silence_frames, tail_seconds=.35)
         self.barge_in_enabled = bool(barge_in)
+        self._last_progress = time.monotonic()
         ref = getattr(player, 'reference', None)
         detector = getattr(self.gate, 'detector', None) if self.gate else None
         min_rms = getattr(config, 'barge_in_min_rms', 0.004) if config else 0.004
@@ -422,9 +466,8 @@ class LiveVoice:
         self._capture_queue: asyncio.Queue | None = None
         self.vision_mode = 'off'
         self.vision_mode_event = asyncio.Event()
-        self.on_vision_mode_broadcast = None
+        self.on_vision_mode_broadcast: Callable[[str], None] | None = None
         self._camera_device = '/dev/video0'
-        self.recent_os_alerts = deque(maxlen=20)
         self._speak_announcement_queue = asyncio.Queue()
         self._offline_speech = None
         from kernel.background_tasks import get_background_task_manager
@@ -469,7 +512,7 @@ class LiveVoice:
                 'buffered_bytes': len(self._dictation_pcm),
             },
             'desktop_context': self.session_context.snapshot(),
-            'pending_approval': executor.pending_approval() if hasattr(executor, 'pending_approval') else None,
+            'pending_approval': executor.pending_approval() if executor is not None and hasattr(executor, 'pending_approval') else None,
             'standby': standby_engaged,
             'connection_state': ('standby' if standby_engaged else 'connecting' if not self.connected else 'muted' if self.muted else 'speaking' if speaking else input_state or 'listening'),
             'listening': self.connected and not self.muted and not speaking and not input_state and not standby_engaged,
@@ -694,7 +737,7 @@ class LiveVoice:
                     text = str(payload.get('text', '')).strip()
                     if text:
                         return text
-            except Exception as exc:
+            except (OSError, ValueError, TypeError, AttributeError) as exc:
                 log.debug('Groq dictation fallback: %s', type(exc).__name__)
 
         gemini_key = (
@@ -709,13 +752,16 @@ class LiveVoice:
                 client = genai.Client(api_key=gemini_key)
                 resp = client.models.generate_content(
                     model='gemini-2.5-flash',
-                    contents=[
-                        types.Part.from_bytes(data=wav_bytes, mime_type='audio/wav'),
-                        'Transcribe the spoken words verbatim. Output only the dictated text with punctuation and no commentary.',
-                    ],
+                    contents=types.Content(
+                        role='user',
+                        parts=[
+                            types.Part.from_bytes(data=wav_bytes, mime_type='audio/wav'),
+                            types.Part.from_text(text='Transcribe the spoken words verbatim. Output only the dictated text with punctuation and no commentary.'),
+                        ],
+                    ),
                 )
                 return str(getattr(resp, 'text', '') or '').strip()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  # External transcription-provider failures fall back to no text.
                 log.debug('Gemini dictation transcription failed: %s', type(exc).__name__)
         return ''
 
@@ -781,8 +827,8 @@ class LiveVoice:
                     env=env,
                 )
                 await asyncio.wait_for(proc.communicate(), timeout=2.0)
-            except Exception as e:
-                pass
+            except (OSError, subprocess.SubprocessError, TimeoutError, ValueError) as error:
+                log.debug('Clipboard typing fallback failed: %s', error)
 
         wtype = shutil.which('wtype')
         if wtype:
@@ -796,7 +842,7 @@ class LiveVoice:
                 if proc.returncode == 0:
                     return True
                 log.warning('Dictation wtype failed: %s', stderr.decode('utf-8', errors='replace').strip())
-            except Exception as exc:
+            except (OSError, subprocess.SubprocessError, TimeoutError, ValueError) as exc:
                 log.warning('Dictation typing failed: %s', exc)
         return wl_copy is not None
 
@@ -854,12 +900,12 @@ class LiveVoice:
         if callable(self.broadcast):
             try:
                 self.broadcast({'vision_mode': clean_mode})
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001  # Optional vision-state callbacks must not disrupt live voice.
                 log.debug('Could not broadcast vision mode: %s', e)
         if callable(self.on_vision_mode_broadcast):
             try:
                 self.on_vision_mode_broadcast(clean_mode)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001  # Optional vision-state callbacks must not disrupt live voice.
                 log.debug('Could not call on_vision_mode_broadcast: %s', e)
         return self.vision_mode
 
@@ -888,8 +934,8 @@ class LiveVoice:
                 screen_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 screen_file.write_bytes(stdout)
                 return stdout
-        except Exception as e:
-            pass
+        except (OSError, subprocess.SubprocessError, TimeoutError, ValueError) as error:
+            log.debug("Screen capture failed: %s", error)
         return None
 
     async def _capture_camera_frame(self) -> bytes | None:
@@ -919,8 +965,8 @@ class LiveVoice:
                 data = cam_file.read_bytes()
                 if data.startswith(b'\xff\xd8'):
                     return data
-        except Exception as e:
-            pass
+        except (OSError, subprocess.SubprocessError, TimeoutError, ValueError) as error:
+            log.debug("Camera capture failed: %s", error)
         return None
 
     async def stream_vision(self, session):
@@ -943,11 +989,11 @@ class LiveVoice:
                 async with self.send_lock:
                     if self.vision_mode != 'off' and self.connected and self._session is session:
                         await session.send_realtime_input(video=types.Blob(data=frame, mime_type='image/jpeg'))
-            except (asyncio.TimeoutError, TimeoutError):
+            except TimeoutError:
                 log.warning('Realtime video send timed out; frame dropped')
             except asyncio.CancelledError:
                 raise
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # Drop provider frame failures without stopping live audio.
                 log.debug('Realtime video send error: %s', error)
 
     def _start_reply_watch(self):
@@ -1028,7 +1074,7 @@ class LiveVoice:
             log.warning('%s provider reply in turn %d; requesting spoken summary once',
                         'Stalled' if stalled else 'Empty', self.gate.accepted_turns)
             return True
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # Keep speech recovery nonfatal when the provider is unavailable.
             if serial == self._reply_serial:
                 self._status_reply_active = False
             log.warning('Spoken reply recovery failed: %s', type(error).__name__)
@@ -1051,7 +1097,7 @@ class LiveVoice:
         try:
             async with asyncio.timeout(duration + 3):
                 await supervise(self.player.run(), drained())
-        except Exception as error:
+        except (OSError, RuntimeError, TimeoutError, ExceptionGroup) as error:
             log.warning('Offline voice feedback failed: %s', type(error).__name__)
 
     def _acknowledge_task_start(self, name, arguments=None):
@@ -1191,7 +1237,7 @@ class LiveVoice:
                     age = time.time() - float(row[0])
                     if 0 <= age < max_age_seconds:
                         return True
-        except Exception as exc:
+        except (OSError, sqlite3.Error, ValueError, TypeError) as exc:
             log.debug('Could not check recent conversation in db: %s', exc)
         return False
 
@@ -1220,8 +1266,8 @@ class LiveVoice:
             try:
                 flag_path.parent.mkdir(parents=True, exist_ok=True)
                 flag_path.touch()
-            except Exception as e:
-                pass
+            except OSError as error:
+                log.debug('Could not persist startup greeting marker: %s', error)
             log.info('Startup greeting skipped: active conversation within last 15 minutes')
             return
 
@@ -1229,8 +1275,8 @@ class LiveVoice:
         try:
             flag_path.parent.mkdir(parents=True, exist_ok=True)
             flag_path.touch()
-        except Exception as e:
-            pass
+        except OSError as error:
+            log.debug('Could not persist startup greeting marker: %s', error)
 
         self._greeting_active = True
         self._start_reply_watch()
@@ -1246,7 +1292,7 @@ class LiveVoice:
                 )])],
                 turn_complete=True,
             ), 3)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # Provider greeting failure must not terminate voice input.
             log.warning('Failed to send startup greeting: %s', exc)
 
     async def announce_background(self, text: str, *, task_event=None) -> bool:
@@ -1347,7 +1393,7 @@ class LiveVoice:
                     f"OS alert: {text}",
                     device="os"
                 )
-            except Exception as err:
+            except Exception as err:  # noqa: BLE001  # Memory context injection is optional to the alert path.
                 log.debug("Continuous memory alert injection error: %s", err)
 
         if silent:
@@ -1357,7 +1403,7 @@ class LiveVoice:
         # Deduplicate spoken announcements to prevent repeating alerts in quick succession
         now = time.monotonic()
         if not hasattr(self, '_recent_announcements'):
-            self._recent_announcements = {}
+            self._recent_announcements: dict[str, float] = {}
         # Prune entries older than 180 seconds
         self._recent_announcements = {k: v for k, v in self._recent_announcements.items() if now - v < 180.0}
         norm_key = re.sub(r'[^a-zA-Z0-9]+', ' ', text).strip().lower()[:32]
@@ -1413,7 +1459,7 @@ class LiveVoice:
                 delivered = await self.announce_background(text)
             except asyncio.CancelledError:
                 return
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # Keep the announcement worker alive after provider failures.
                 log.warning("Failed sending announcement to Gemini Live: %s", error)
             finally:
                 if not fut.done():
@@ -1469,7 +1515,7 @@ class LiveVoice:
                         page_text = await asyncio.to_thread(bounded_page_text, u_target, timeout=12)
                         if page_text:
                             fetched_contexts.append(f"[Live Web Page Content for {u_target}]:\n{page_text[:12000]}")
-                    except Exception as err:
+                    except (OSError, ValueError, RuntimeError) as err:
                         log.info('URL background fetch skipped or failed for %s: %s', u_target, err)
                         fetched_contexts.append(f"[Note: Could not fetch web content for {u_target}: {err}]")
 
@@ -1504,7 +1550,7 @@ class LiveVoice:
                             else:
                                 file_res = await asyncio.to_thread(fs.read_text, str(candidate_path), 0, 20000)
                                 fetched_contexts.append(f"[Attached File Analysis for {candidate_path}]:\n" + file_res.get('content', ''))
-                except Exception as err:
+                except (OSError, ValueError, RuntimeError) as err:
                     log.warning("Could not read attached item from disk for %s: %s", name, err)
 
             full_text = text
@@ -1544,7 +1590,7 @@ class LiveVoice:
 
                 if is_image:
                     img_mime = content_mime if content_mime.startswith('image/') else (
-                        f'image/{ext}' if ext in ('png', 'jpeg', 'webp', 'gif') else ('image/jpeg' if ext == 'jpg' else 'image/jpeg')
+                        f'image/{ext}' if ext in ('png', 'jpeg', 'webp', 'gif') else 'image/jpeg'
                     )
                     parts.append(types.Part.from_bytes(data=data, mime_type=img_mime))
                     log.info('Forwarding user attached image to Gemini Live (%d bytes, %s, %s)', len(data), img_mime, filename)
@@ -1556,7 +1602,8 @@ class LiveVoice:
                     video_text = ""
                     rendered_keyframes = []
                     try:
-                        import tempfile, subprocess
+                        import subprocess
+                        import tempfile
                         v_suffix = '.' + ext if ext else '.mp4'
                         with tempfile.NamedTemporaryFile(suffix=v_suffix, delete=True) as tmp:
                             tmp.write(data)
@@ -1585,8 +1632,8 @@ class LiveVoice:
                                     if p_proc.returncode == 0 and p_proc.stdout:
                                         p_data = json.loads(p_proc.stdout)
                                         dur_secs = float(p_data.get('format', {}).get('duration', 0))
-                                except Exception as e:
-                                    pass
+                                except (OSError, subprocess.SubprocessError, TimeoutError, ValueError, TypeError) as error:
+                                    log.debug("Video metadata probe failed: %s", error)
 
                             if ffmpeg_bin:
                                 timestamps = [
@@ -1603,7 +1650,7 @@ class LiveVoice:
                                     )
                                     if kf_proc.returncode == 0 and kf_proc.stdout and kf_proc.stdout.startswith(b'\xff\xd8'):
                                         rendered_keyframes.append(kf_proc.stdout)
-                    except Exception as err:
+                    except (OSError, subprocess.SubprocessError, TimeoutError, ValueError, TypeError, AttributeError, RuntimeError) as err:
                         log.warning("Video processing failed: %s", err)
                         video_text = f"[Attached Video File: {filename} ({len(data)} bytes, Error analyzing video: {err})]"
 
@@ -1633,7 +1680,8 @@ class LiveVoice:
                     pdf_text = ""
                     rendered_pages = []
                     try:
-                        import tempfile, subprocess
+                        import subprocess
+                        import tempfile
                         with tempfile.NamedTemporaryFile(suffix='.pdf', delete=True) as tmp:
                             tmp.write(data)
                             tmp.flush()
@@ -1675,14 +1723,14 @@ class LiveVoice:
                                             )
                                             if ocr_res.returncode == 0 and ocr_res.stdout.strip():
                                                 pdf_text += f"\n--- Page {len(rendered_pages)} (OCR) ---\n" + ocr_res.stdout.strip()
-                    except Exception as err:
+                    except (OSError, subprocess.SubprocessError, TimeoutError, ValueError, TypeError, RuntimeError) as err:
                         log.warning("PDF extraction failed: %s", err)
 
                     if not pdf_text:
                         try:
                             pdf_text = fs._python_extract_pdf_stream_text(data)
-                        except Exception as e:
-                            pass
+                        except (OSError, ValueError, TypeError, IndexError) as error:
+                            log.debug("Python PDF text extraction failed: %s", error)
 
                     # If pages were rendered from a scanned PDF, send images to Gemini Live
                     if rendered_pages:
@@ -1711,7 +1759,7 @@ class LiveVoice:
                             tmp.write(data)
                             tmp.flush()
                             doc_content, _ = fs._extract_office_document(Path(tmp.name))
-                    except Exception as err:
+                    except (OSError, ValueError, TypeError, KeyError, RuntimeError) as err:
                         doc_content = f"[Attached Document: {filename} (Error parsing: {err})]"
 
                     parts.append(types.Part.from_text(text=doc_content[:32000]))
@@ -1728,7 +1776,7 @@ class LiveVoice:
                             tmp.write(data)
                             tmp.flush()
                             archive_content, _ = fs._inspect_binary_or_archive(Path(tmp.name))
-                    except Exception as err:
+                    except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError) as err:
                         archive_content = f"[Attached Archive: {filename} (Error reading: {err})]"
 
                     parts.append(types.Part.from_text(text=archive_content[:32000]))
@@ -1802,7 +1850,7 @@ class LiveVoice:
                         await asyncio.sleep(0.05)
                         while self.player.busy and time.monotonic() < deadline:
                             await asyncio.sleep(0.05)
-                except Exception as err:
+                except (OSError, RuntimeError, ValueError) as err:
                     log.warning('Could not play standby announcement asset: %s', err)
 
             # Wait for any lingering model audio or speaker buffer to clear
@@ -2051,9 +2099,10 @@ class LiveVoice:
         """Wait until user speech or input begins while a tool is in flight."""
         await asyncio.sleep(min_running_seconds)
         while True:
-            if self._user_speaking_event.is_set() or (self.gate and self.gate.active):
-                if not self.muted and not (self.standby and getattr(self.standby, 'engaged', False)):
-                    return True
+            if ((self._user_speaking_event.is_set() or (self.gate and self.gate.active))
+                    and not self.muted
+                    and not (self.standby and getattr(self.standby, 'engaged', False))):
+                return True
             await asyncio.sleep(0.04)
 
     async def handle_tools(self, tool_call, session):
@@ -2206,7 +2255,7 @@ class LiveVoice:
                 except TimeoutError:
                     response = {'ok': False, 'status': 'unknown',
                                 'error': 'Tool timed out; outcome is unknown. Inspect current state before retrying any action.'}
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001  # Tool failures return failed status without bypassing policy.
                     from control.security import redact_text
                     log.warning('Tool %s failed: %s: %s', name, type(error).__name__,
                                 redact_text(str(error))[:500].replace('\n', ' '))
@@ -2245,126 +2294,123 @@ class LiveVoice:
     async def _capture_audio(self, reader, queue):
         activity_open = False
         held_frames = 0
-        try:
-            while True:
-                try:
-                    chunk = await reader.readexactly(INPUT_BYTES)
-                except asyncio.IncompleteReadError:
-                    raise EOFError('Microphone stream ended')
-                samples = struct.unpack('<320h', chunk)
-                now = time.monotonic()
-                playing = self.player.is_playing(ECHO_TAIL_SECONDS)
-                if self._listening_backchannel and not playing:
-                    self._listening_backchannel = False
-                listening = self._listening_backchannel
-                assistant_active = not listening and (
-                    playing
-                    or (self._model_active and self._reply_started and not getattr(self.player, 'reply_complete', False))
-                )
-                # Half-duplex holdoff: while the assistant's voice is in the room/speakers,
-                # suppress microphone input to prevent self-interruption and echo loops.
-                held = not self.barge_in_enabled and assistant_active
-                if held:
-                    held_frames += 1
-                    self.microphone_rms = 0.0
-                    self.gate.process(chunk, now=now, blocked=True)
-                    if self.barge_gate is not None:
-                        self.barge_gate.reset()
-                    continue
-
-                if held_frames:
-                    log.info('Microphone held %d frames while assistant was speaking', held_frames)
-                    held_frames = 0
-
-                self.microphone_rms = 0.0 if self.muted else (sum(x * x for x in samples) / 320) ** 0.5 / 32768
-                occupied = playing and not listening
-                frame = None
-                if (self.barge_in_enabled and self.barge_gate is not None and occupied
-                        and not self.muted and not self._drop_response and not self._barge_pending):
-                    frame = self.barge_gate.process(chunk, now)
-                    if frame is not None:
-                        self._accept_interruption()
-                elif self.barge_gate is not None:
+        while True:
+            try:
+                chunk = await reader.readexactly(INPUT_BYTES)
+            except asyncio.IncompleteReadError:
+                raise EOFError('Microphone stream ended')
+            samples = struct.unpack('<320h', chunk)
+            now = time.monotonic()
+            playing = self.player.is_playing(ECHO_TAIL_SECONDS)
+            if self._listening_backchannel and not playing:
+                self._listening_backchannel = False
+            listening = self._listening_backchannel
+            assistant_active = not listening and (
+                playing
+                or (self._model_active and self._reply_started and not getattr(self.player, 'reply_complete', False))
+            )
+            # Half-duplex holdoff: while the assistant's voice is in the room/speakers,
+            # suppress microphone input to prevent self-interruption and echo loops.
+            held = not self.barge_in_enabled and assistant_active
+            if held:
+                held_frames += 1
+                self.microphone_rms = 0.0
+                self.gate.process(chunk, now=now, blocked=True)
+                if self.barge_gate is not None:
                     self.barge_gate.reset()
-                if frame is None:
-                    correlation = None
-                    if listening:
-                        self._backchannel_microphone.extend(
-                            sum(samples[i:i + 8]) / 8 for i in range(0, 320, 8))
-                        self._backchannel_frames.append(chunk)
-                        # Collect the 80 ms correlation window without dropping resumed words.
-                        if len(self._backchannel_microphone) < 160:
-                            continue
-                        correlation = self.player.reference.correlation(self._backchannel_microphone, now)
-                    elif self._backchannel_frames:
-                        self._backchannel_frames.append(chunk)
-                    chunks = self._backchannel_frames or [chunk]
-                    threshold = getattr(self.config, 'barge_in_echo_threshold', .45)
-                    filtered = []
-                    opened = closed = False
-                    resumed = False
-                    for pending in chunks:
-                        if correlation is not None and correlation >= threshold:
-                            pending = bytes(INPUT_BYTES)
-                        frame = self.gate.process(pending, now=now, blocked=self.muted or occupied)
-                        filtered.append(frame.pcm)
-                        opened = opened or frame.opened
-                        closed = closed or frame.closed
-                        resumed = resumed or (listening and self.gate.last_probability >= .5)
-                    frame = replace(frame, pcm=b''.join(filtered), opened=opened, closed=closed)
-                    self._backchannel_frames.clear()
-                else:
-                    resumed = False
-                if listening and (resumed or frame.closed):
-                    self._stop_backchannel()
-                if frame.opened:
-                    self._user_speaking_event.set()
-                    self._start_reply_watch()
-                    if not getattr(frame, 'barge_in', False):
-                        self._barge_pending = self._barge_turn = False
-                    self._greeting_active = False
-                    self._background_active = False
-                    self._speech_opened_at = now
-                    self._last_voiced_at = now
-                    self._speech_closed_at = None
-                    self.response_first_audio_ms = None
-                    self.response_delayed = False
-                    self.last_error = ''
-                    self._tool_response_pending = False
-                    self._tool_intermediate_received = False
-                    self.activity_end_sent_at = None
-                    self.provider_first_audio_ms = None
-                    self._user_text = self._assistant_text = ''
-                    self._reply_authorized = self._waiting = (not self.local_speech.ready) and (not self.dictation_mode)
-                    self._reply_started = self._drop_response = self._model_active = False
-                    self._last_progress = now
-                    activity_open = True
-                    log.info('Accepted local speech turn id=%d', self.gate.accepted_turns)
-                if self.gate.active:
-                    self._last_voiced_at = now
-                if frame.closed:
-                    self._speech_closed_at = now
-                    log.info('Local speech closed after %.0f ms',
-                             (now - self._speech_opened_at) * 1000 if self._speech_opened_at else 0)
-                    self._last_progress = now
-                if not activity_open:
-                    continue
-                if not self.gate.active and not frame.closed:
-                    frame = GateFrame(bytes(INPUT_BYTES), closed=True)
-                try:
-                    frame = replace(frame, turn_id=self.gate.accepted_turns)
-                    queue.put_nowait((frame, self.player.generation))
-                except asyncio.QueueFull:
-                    raise MicrophoneBacklogError(
-                        'Active microphone backlog exceeded four seconds') from None
-                if self.gate.active:
-                    self._last_voiced_at = now
-                if frame.closed:
-                    activity_open = False
-                elif not self.dictation_mode:
-                    self._maybe_backchannel(now)
-        except asyncio.CancelledError:
-            raise
+                continue
+
+            if held_frames:
+                log.info('Microphone held %d frames while assistant was speaking', held_frames)
+                held_frames = 0
+
+            self.microphone_rms = 0.0 if self.muted else (sum(x * x for x in samples) / 320) ** 0.5 / 32768
+            occupied = playing and not listening
+            frame = None
+            if (self.barge_in_enabled and self.barge_gate is not None and occupied
+                    and not self.muted and not self._drop_response and not self._barge_pending):
+                frame = self.barge_gate.process(chunk, now)
+                if frame is not None:
+                    self._accept_interruption()
+            elif self.barge_gate is not None:
+                self.barge_gate.reset()
+            if frame is None:
+                correlation = None
+                if listening:
+                    self._backchannel_microphone.extend(
+                        sum(samples[i:i + 8]) / 8 for i in range(0, 320, 8))
+                    self._backchannel_frames.append(chunk)
+                    # Collect the 80 ms correlation window without dropping resumed words.
+                    if len(self._backchannel_microphone) < 160:
+                        continue
+                    correlation = self.player.reference.correlation(self._backchannel_microphone, now)
+                elif self._backchannel_frames:
+                    self._backchannel_frames.append(chunk)
+                chunks = self._backchannel_frames or [chunk]
+                threshold = getattr(self.config, 'barge_in_echo_threshold', .45)
+                filtered = []
+                opened = closed = False
+                resumed = False
+                for pending in chunks:
+                    if correlation is not None and correlation >= threshold:
+                        pending = bytes(INPUT_BYTES)
+                    frame = self.gate.process(pending, now=now, blocked=self.muted or occupied)
+                    filtered.append(frame.pcm)
+                    opened = opened or frame.opened
+                    closed = closed or frame.closed
+                    resumed = resumed or (listening and self.gate.last_probability >= .5)
+                frame = replace(frame, pcm=b''.join(filtered), opened=opened, closed=closed)
+                self._backchannel_frames.clear()
+            else:
+                resumed = False
+            if listening and (resumed or frame.closed):
+                self._stop_backchannel()
+            if frame.opened:
+                self._user_speaking_event.set()
+                self._start_reply_watch()
+                if not getattr(frame, 'barge_in', False):
+                    self._barge_pending = self._barge_turn = False
+                self._greeting_active = False
+                self._background_active = False
+                self._speech_opened_at = now
+                self._last_voiced_at = now
+                self._speech_closed_at = None
+                self.response_first_audio_ms = None
+                self.response_delayed = False
+                self.last_error = ''
+                self._tool_response_pending = False
+                self._tool_intermediate_received = False
+                self.activity_end_sent_at = None
+                self.provider_first_audio_ms = None
+                self._user_text = self._assistant_text = ''
+                self._reply_authorized = self._waiting = (not self.local_speech.ready) and (not self.dictation_mode)
+                self._reply_started = self._drop_response = self._model_active = False
+                self._last_progress = now
+                activity_open = True
+                log.info('Accepted local speech turn id=%d', self.gate.accepted_turns)
+            if self.gate.active:
+                self._last_voiced_at = now
+            if frame.closed:
+                self._speech_closed_at = now
+                log.info('Local speech closed after %.0f ms',
+                         (now - self._speech_opened_at) * 1000 if self._speech_opened_at else 0)
+                self._last_progress = now
+            if not activity_open:
+                continue
+            if not self.gate.active and not frame.closed:
+                frame = GateFrame(bytes(INPUT_BYTES), closed=True)
+            try:
+                frame = replace(frame, turn_id=self.gate.accepted_turns)
+                queue.put_nowait((frame, self.player.generation))
+            except asyncio.QueueFull:
+                raise MicrophoneBacklogError(
+                    'Active microphone backlog exceeded four seconds') from None
+            if self.gate.active:
+                self._last_voiced_at = now
+            if frame.closed:
+                activity_open = False
+            elif not self.dictation_mode:
+                self._maybe_backchannel(now)
 
     async def send_audio(self, session, reader):
         queue = asyncio.Queue(maxsize=CAPTURE_QUEUE_FRAMES)
@@ -2460,7 +2506,7 @@ class LiveVoice:
                 self._play_reply_notice('reply_unavailable')
         except asyncio.CancelledError:
             raise
-        except Exception as e:
+        except Exception:  # noqa: BLE001  # Local command failures stay failed and cannot trigger another action.
             self.last_local_outcome = 'failed'
             if token == (self.gate.accepted_turns, self.player.generation):
                 self._play_reply_notice('reply_unavailable')
@@ -2477,7 +2523,7 @@ class LiveVoice:
         try:
             from skills.system_power import POWER_MANAGER
             return POWER_MANAGER.get_pending() is not None
-        except Exception as e:
+        except ImportError:
             return False
 
     async def _handle_decision_gate(self, pcm_data, token, buffered, forwarded, session):
@@ -2801,19 +2847,19 @@ class LiveVoice:
 
 
 async def run(args, key: str):
-    from memory.skills import MemorySkills
+    from memory.skills import MemorySkills  # noqa: I001  # Preserve memory-before-control startup order.
     from control.skills import ControlSkills, UnifiedSkills
 
     config = getattr(args, 'config_obj', None) or load_config()
     config.validate()
-    mem_skills = MemorySkills(config=config, api_key=key)
-    ctrl_skills = ControlSkills(config=config) if getattr(config, 'enable_tools', True) else None
+    mem_skills = MemorySkills(config=MemoryConfig(memory=config.memory), api_key=key)
+    ctrl_skills = ControlSkills(config=control_config(config)) if getattr(config, 'enable_tools', True) else None
     desktop_skills = None
     if getattr(config, 'enable_tools', True):
         try:
             from skills.skills import DesktopSkills
             desktop_skills = DesktopSkills(config=config, api_key=key)
-        except Exception as e:
+        except (ImportError, OSError, ValueError, RuntimeError) as e:
             log.warning("Could not initialize DesktopSkills: %s", e)
     skills = UnifiedSkills(memory_skills=mem_skills, control_skills=ctrl_skills, desktop_skills=desktop_skills)
     try:
@@ -2867,7 +2913,7 @@ async def _run_voice(args, key: str, config, skills):
             skills.desktop.on_standby_request = voice.standby.request
             skills.desktop.on_vision_mode_change = voice.set_vision_mode
 
-    from control.device_execution import SharedToolExecutor
+    from control.device_execution import SharedToolExecutor  # noqa: I001  # Preserve executor-before-state import order.
     from .config import STATE_HOME
     shared_execution = SharedToolExecutor(skills, STATE_HOME / 'jarvis' / 'device-calls.sqlite3')
     ipc = ControlServer(
@@ -2901,8 +2947,8 @@ async def _run_voice(args, key: str, config, skills):
             payload = json.dumps({'mode': mode})
             cmd = ['/usr/share/omarchy/bin/omarchy-shell', '-q', 'vision-pip', 'setState', payload]
             subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except Exception as e:
-            pass
+        except (OSError, subprocess.SubprocessError) as error:
+            log.debug("Could not update vision widget: %s", error)
 
     voice.on_vision_mode_broadcast = _broadcast_vision_mode
 
@@ -2976,46 +3022,45 @@ async def _run_voice(args, key: str, config, skills):
                                           barge_in=voice.barge_in_enabled, tools=tools,
                                           skills=skills, config=replace(config, model=model), memory_context=context,
                                           desktop_context=voice.get_desktop_context() or None)
-                async with genai.Client(api_key=live_keys[live_key_index], http_options={'api_version': 'v1beta'}).aio as client:
-                    async with connect_session(client, model=model, config=session_cfg) as session:
-                        await stop_offline()
-                        session_opened = True
-                        voice.connected = True
-                        voice._session = session
-                        voice.last_error = ''
-                        log.info('Connected to Gemini Live — streaming audio')
-                        await player.prepare()
+                async with genai.Client(api_key=live_keys[live_key_index], http_options={'api_version': 'v1beta'}).aio as client, connect_session(client, model=model, config=session_cfg) as session:
+                    await stop_offline()
+                    session_opened = True
+                    voice.connected = True
+                    voice._session = session
+                    voice.last_error = ''
+                    log.info('Connected to Gemini Live — streaming audio')
+                    await player.prepare()
 
-                        mic_args = ['pw-record', '--rate', '16000', '--channels', '1',
-                                    '--format', 's16', '--latency', '20ms',
-                                    '--properties', 'application.id=jarvis-voice node.name=jarvis-microphone']
-                        if mic_target:
-                            mic_args.extend(['--target', mic_target])
-                        mic_args.extend(['-a', '-'])
+                    mic_args = ['pw-record', '--rate', '16000', '--channels', '1',
+                                '--format', 's16', '--latency', '20ms',
+                                '--properties', 'application.id=jarvis-voice node.name=jarvis-microphone']
+                    if mic_target:
+                        mic_args.extend(['--target', mic_target])
+                    mic_args.extend(['-a', '-'])
 
-                        microphone = await asyncio.create_subprocess_exec(
-                            *mic_args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-                            env=audio_environment())
+                    microphone = await asyncio.create_subprocess_exec(
+                        *mic_args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                        env=audio_environment())
 
-                        async def greet_and_wait():
-                            if getattr(voice, '_wake_confirmation_pending', False):
-                                await voice.send_wake_confirmation(session)
-                            else:
-                                await voice.send_greeting(session)
-                            await asyncio.Event().wait()
+                    async def greet_and_wait():
+                        if getattr(voice, '_wake_confirmation_pending', False):
+                            await voice.send_wake_confirmation(session)
+                        else:
+                            await voice.send_greeting(session)
+                        await asyncio.Event().wait()
 
-                        await supervise(
-                            greet_and_wait(),
-                            voice.send_audio(session, microphone.stdout),
-                            voice.send_inputs(session),
-                            voice.receive(session),
-                            voice.stream_vision(session),
-                            player.run(),
-                            voice.publish_status(),
-                            voice.monitor_microphone(echo),
-                            voice.monitor_response(),
-                            voice.monitor_standby(),
-                        )
+                    await supervise(
+                        greet_and_wait(),
+                        voice.send_audio(session, microphone.stdout),
+                        voice.send_inputs(session),
+                        voice.receive(session),
+                        voice.stream_vision(session),
+                        player.run(),
+                        voice.publish_status(),
+                        voice.monitor_microphone(echo),
+                        voice.monitor_response(),
+                        voice.monitor_standby(),
+                    )
             except EnterStandby:
                 # Suspend offline capture during active standby
                 await stop_offline()
@@ -3052,7 +3097,7 @@ async def _run_voice(args, key: str, config, skills):
                 voice.standby_active = False
                 try:
                     voice.player.enqueue(_standby_release_sound())
-                except Exception as err:
+                except (OSError, RuntimeError, ValueError) as err:
                     log.debug('Could not play standby release sound: %s', err)
                 voice.confirm_wake()
                 if callable(voice.broadcast):
@@ -3098,7 +3143,7 @@ async def _run_voice(args, key: str, config, skills):
                 voice.response_first_audio_ms = None
                 voice.provider_first_audio_ms = None
                 voice.response_delayed = False
-                voice.microphone_state = dict(source='', muted=None, volume_percent=None, issue='')
+                voice.microphone_state = {'source': '', 'muted': None, 'volume_percent': None, 'issue': ''}
                 voice.gate.reset()
                 if voice.barge_gate is not None:
                     voice.barge_gate.reset()
@@ -3167,6 +3212,6 @@ def main(args=None):
     except (KeyboardInterrupt, asyncio.CancelledError):
         log.info('JARVIS Voice Core shut down cleanly.')
         return 0
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001  # Convert startup failures to a CLI exit status.
         print(f'Error: {e}', file=sys.stderr)
         return 1

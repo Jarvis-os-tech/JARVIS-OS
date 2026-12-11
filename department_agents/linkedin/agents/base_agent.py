@@ -2,16 +2,16 @@
 Provides shared tooling for reference retrieval, state management, and LLM calls via NVIDIA NIM.
 """
 
-from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
 import json
 import logging
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
-from ..config import config, LinkedInConfig
-from ..nim_client import nim_client, NIMClient
-from ..tools import linkedin_tools, LinkedInTools
+from ..config import LinkedInConfig, config
+from ..nim_client import NIMClient, nim_client
+from ..tools import LinkedInTools, linkedin_tools
 
 logger = logging.getLogger("departments.linkedin.agents")
 
@@ -24,7 +24,7 @@ class AgentResult:
     output: Any
     artifacts: list[str] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
-    error: Optional[str] = None
+    error: str | None = None
 
 
 class BaseLinkedInAgent(ABC):
@@ -36,9 +36,9 @@ class BaseLinkedInAgent(ABC):
 
     def __init__(
         self,
-        cfg: Optional[LinkedInConfig] = None,
-        client: Optional[NIMClient] = None,
-        tools: Optional[LinkedInTools] = None,
+        cfg: LinkedInConfig | None = None,
+        client: NIMClient | None = None,
+        tools: LinkedInTools | None = None,
     ):
         self.cfg = cfg or config
         self.client = client or (NIMClient(cfg) if cfg is not None else nim_client)
@@ -72,7 +72,7 @@ class BaseLinkedInAgent(ABC):
             return {}
         try:
             return json.loads(raw)
-        except Exception as e:
+        except json.JSONDecodeError as e:
             logger.warning("Failed to parse JSON state %s: %s", filename, e)
             return {}
 
@@ -84,8 +84,8 @@ class BaseLinkedInAgent(ABC):
     def call_llm(
         self,
         prompt: str,
-        system_prompt: Optional[str] = None,
-        model: Optional[str] = None,
+        system_prompt: str | None = None,
+        model: str | None = None,
         temperature: float = 0.7,
         max_tokens: int = 2048,
         extract_final: bool = True,
@@ -117,4 +117,3 @@ class BaseLinkedInAgent(ABC):
     @abstractmethod
     def execute(self, task_input: dict[str, Any]) -> AgentResult:
         """Execute the agent's core task."""
-        pass

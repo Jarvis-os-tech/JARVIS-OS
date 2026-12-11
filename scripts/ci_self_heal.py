@@ -16,13 +16,12 @@ import argparse
 import ast
 import json
 import os
-from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -31,10 +30,10 @@ class FailureParser:
     """Parses test execution outputs (pytest, python unittest, or behavior gates)."""
 
     @staticmethod
-    def parse_pytest_output(output: str) -> Dict[str, Any]:
-        failed_tests: List[str] = []
-        file_references: List[Dict[str, Any]] = []
-        error_messages: List[str] = []
+    def parse_pytest_output(output: str) -> dict[str, Any]:
+        failed_tests: list[str] = []
+        file_references: list[dict[str, Any]] = []
+        error_messages: list[str] = []
 
         # Extract FAILED test names e.g. FAILED tests/test_foo.py::test_bar - AssertionError: ...
         for line in output.splitlines():
@@ -45,9 +44,8 @@ class FailureParser:
                 failed_tests.append(test_ident)
                 if len(parts) > 1:
                     error_messages.append(parts[1].strip())
-            elif "AssertionError:" in line or "Error:" in line or "Exception:" in line:
-                if line_strip not in error_messages:
-                    error_messages.append(line_strip)
+            elif ("AssertionError:" in line or "Error:" in line or "Exception:" in line) and line_strip not in error_messages:
+                error_messages.append(line_strip)
 
         # Extract files and line numbers from tracebacks: e.g. File "foo.py", line 123
         file_line_matches = re.findall(r'File ["\']([^"\']+)["\'], line (\d+)', output)
@@ -83,10 +81,8 @@ class HeuristicHealer:
     """Deterministic, rule-based healing for common CI & test discrepancies."""
 
     @staticmethod
-    def attempt_heal(failure_info: Dict[str, Any]) -> List[Dict[str, str]]:
-        repaired_files: List[Dict[str, str]] = []
-        raw_tail = failure_info.get("raw_tail", "")
-        error_msgs = failure_info.get("error_messages", [])
+    def attempt_heal(failure_info: dict[str, Any]) -> list[dict[str, str]]:
+        repaired_files: list[dict[str, str]] = []
 
         # Pattern 1: Missing newline or trailing comma causing SyntaxError
         for ref in failure_info.get("file_references", []):
@@ -105,19 +101,18 @@ class HeuristicHealer:
                 if e.lineno and e.lineno <= len(lines):
                     problem_line = lines[e.lineno - 1]
                     # Check for common unmatched parenthesis or missing colon
-                    if problem_line.strip().startswith("def ") or problem_line.strip().startswith("if "):
-                        if not problem_line.rstrip().endswith(":"):
-                            lines[e.lineno - 1] = problem_line + ":"
-                            new_content = "\n".join(lines) + "\n"
-                            try:
-                                ast.parse(new_content)
-                                file_path.write_text(new_content, encoding="utf-8")
-                                repaired_files.append({
-                                    "file": rel_file,
-                                    "action": "heuristic_syntax_colon_fix"
-                                })
-                            except SyntaxError:
-                                pass
+                    if problem_line.strip().startswith(("def ", "if ")) and not problem_line.rstrip().endswith(":"):
+                        lines[e.lineno - 1] = problem_line + ":"
+                        new_content = "\n".join(lines) + "\n"
+                        try:
+                            ast.parse(new_content)
+                            file_path.write_text(new_content, encoding="utf-8")
+                            repaired_files.append({
+                                "file": rel_file,
+                                "action": "heuristic_syntax_colon_fix"
+                            })
+                        except SyntaxError:
+                            pass
 
         return repaired_files
 
@@ -132,7 +127,7 @@ class AiHealer:
     def is_available(self) -> bool:
         return bool(self.api_key)
 
-    def attempt_heal(self, failure_info: Dict[str, Any]) -> List[Dict[str, str]]:
+    def attempt_heal(self, failure_info: dict[str, Any]) -> list[dict[str, str]]:
         if not self.is_available():
             print("[Self-Heal] Gemini API key not provided; skipping LLM repair step.")
             return []
@@ -148,7 +143,7 @@ class AiHealer:
                     text = path.read_text(encoding="utf-8")
                     if len(text) < 40000:
                         relevant_files[rel_file] = text
-                except Exception as e:
+                except OSError:
                     continue
 
         if not relevant_files:
@@ -161,7 +156,7 @@ class AiHealer:
 
         return self._apply_ai_repairs(response_text, relevant_files)
 
-    def _build_prompt(self, failure_info: Dict[str, Any], files: Dict[str, str]) -> str:
+    def _build_prompt(self, failure_info: dict[str, Any], files: dict[str, str]) -> str:
         files_block = []
         for path, code in files.items():
             files_block.append(f"--- FILE: {path} ---\n{code}\n--- END FILE ---")
@@ -200,7 +195,7 @@ Example:
 Do not include any conversational explanation before or after the JSON block. Return ONLY the JSON.
 """
 
-    def _call_gemini(self, prompt: str) -> Optional[str]:
+    def _call_gemini(self, prompt: str) -> str | None:
         try:
             from google import genai
             client = genai.Client(api_key=self.api_key)
@@ -210,30 +205,29 @@ Do not include any conversational explanation before or after the JSON block. Re
                 config={"temperature": 0.1, "max_output_tokens": 8192}
             )
             return response.text
-        except Exception as e:
+        except (ImportError, OSError, RuntimeError, ValueError) as e:
             print(f"[Self-Heal] Gemini API call error: {e}", file=sys.stderr)
             return None
 
-    def _apply_ai_repairs(self, response_text: str, original_files: Dict[str, str]) -> List[Dict[str, str]]:
+    def _apply_ai_repairs(self, response_text: str, original_files: dict[str, str]) -> list[dict[str, str]]:
         # Clean JSON markdown fences if present
         clean_json = response_text.strip()
         if clean_json.startswith("```json"):
             clean_json = clean_json[7:]
         elif clean_json.startswith("```"):
             clean_json = clean_json[3:]
-        if clean_json.endswith("```"):
-            clean_json = clean_json[:-3]
+        clean_json = clean_json.removesuffix("```")
         clean_json = clean_json.strip()
 
         try:
             fixes = json.loads(clean_json)
-        except Exception as e:
+        except json.JSONDecodeError:
             # Fallback regex extraction of JSON array
             match = re.search(r'\[\s*\{.*\}\s*\]', response_text, re.DOTALL)
             if match:
                 try:
                     fixes = json.loads(match.group(0))
-                except Exception as e:
+                except json.JSONDecodeError:
                     return []
             else:
                 return []
@@ -277,7 +271,7 @@ class GitManager:
     @staticmethod
     def get_current_branch() -> str:
         res = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"],
-                             cwd=REPO_ROOT, capture_output=True, text=True)
+                             cwd=REPO_ROOT, capture_output=True, text=True, check=False)
         branch = res.stdout.strip()
         if branch == "HEAD" or not branch:
             # Check GITHUB_HEAD_REF or GITHUB_REF_NAME in GitHub Actions
@@ -287,18 +281,16 @@ class GitManager:
     @staticmethod
     def has_uncommitted_changes() -> bool:
         res = subprocess.run(["git", "status", "--porcelain"],
-                             cwd=REPO_ROOT, capture_output=True, text=True)
+                             cwd=REPO_ROOT, capture_output=True, text=True, check=False)
         return bool(res.stdout.strip())
 
     @staticmethod
     def check_infinite_loop_guard(max_consecutive: int = 5) -> bool:
         """Prevent runaway self-healing loops if multiple consecutive commits are automated fixes."""
         res = subprocess.run(["git", "log", f"-n{max_consecutive}", "--oneline"],
-                             cwd=REPO_ROOT, capture_output=True, text=True)
+                             cwd=REPO_ROOT, capture_output=True, text=True, check=False)
         lines = res.stdout.strip().splitlines()
-        if len(lines) >= max_consecutive and all("fix(ci): self-heal" in line for line in lines):
-            return False  # Loop detected
-        return True
+        return not (len(lines) >= max_consecutive and all("fix(ci): self-heal" in line for line in lines))
 
     @staticmethod
     def commit_and_push(commit_msg: str) -> bool:
@@ -316,7 +308,7 @@ class GitManager:
 
         # Stage and commit
         subprocess.run(["git", "add", "-A"], cwd=REPO_ROOT, check=True)
-        res_commit = subprocess.run(["git", "commit", "-m", commit_msg], cwd=REPO_ROOT, capture_output=True, text=True)
+        res_commit = subprocess.run(["git", "commit", "-m", commit_msg], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
         if res_commit.returncode != 0:
             print(f"[Self-Heal Git] Commit failed: {res_commit.stderr}", file=sys.stderr)
             return False
@@ -324,7 +316,7 @@ class GitManager:
         # Push to current branch
         branch = GitManager.get_current_branch()
         print(f"[Self-Heal Git] Pushing self-healed commit to origin/{branch}...")
-        res_push = subprocess.run(["git", "push", "origin", f"HEAD:{branch}"], cwd=REPO_ROOT, capture_output=True, text=True)
+        res_push = subprocess.run(["git", "push", "origin", f"HEAD:{branch}"], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
         if res_push.returncode != 0:
             print(f"[Self-Heal Git] Push failed: {res_push.stderr}", file=sys.stderr)
             return False
@@ -333,7 +325,7 @@ class GitManager:
         return True
 
 
-def run_test_command(cmd: str) -> Tuple[int, str, float]:
+def run_test_command(cmd: str) -> tuple[int, str, float]:
     """Execute test command and measure duration."""
     start = time.time()
     env = dict(os.environ)
@@ -345,7 +337,8 @@ def run_test_command(cmd: str) -> Tuple[int, str, float]:
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
-        env=env
+        env=env,
+        check=False,
     )
     duration = time.time() - start
     output = f"{proc.stdout}\n{proc.stderr}".strip()
@@ -356,7 +349,7 @@ def self_heal_pipeline(
     test_cmd: str,
     max_attempts: int = 3,
     auto_push: bool = False,
-    report_path: Optional[str] = None,
+    report_path: str | None = None,
     model_name: str = "gemini-3.5-flash"
 ) -> int:
     """Main self-healing orchestration loop."""
@@ -367,7 +360,7 @@ def self_heal_pipeline(
     print(f"Auto-Push to Branch: {auto_push}")
     print("=" * 70)
 
-    report_data: Dict[str, Any] = {
+    report_data: dict[str, Any] = {
         "timestamp": time.time(),
         "test_cmd": test_cmd,
         "max_attempts": max_attempts,
@@ -408,7 +401,7 @@ def self_heal_pipeline(
         print(f"\n--- [Healing Attempt {attempt}/{max_attempts}] ---")
         failure_info = FailureParser.parse_pytest_output(current_output)
         
-        attempt_record: Dict[str, Any] = {
+        attempt_record: dict[str, Any] = {
             "attempt": attempt,
             "failed_tests": failure_info["failed_tests"],
             "error_messages": failure_info["error_messages"],

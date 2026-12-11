@@ -1,6 +1,6 @@
 """Short, grounded acknowledgements selected without a model round trip."""
-from pathlib import Path
 import re
+from pathlib import Path
 
 PHRASES = {
     'ack_short_sure': 'Sure.',

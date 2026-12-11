@@ -6,13 +6,12 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 
+import skills.skills as desktop_module
 from connectors import internet_search as search
 from control import grounding
 from control.config import Config
 from control.skills import ControlSkills
 from skills import DesktopSkills, SkillError
-import skills.skills as desktop_module
-
 
 SOURCE = {'answer': 'Fresh report', 'sources': [
     {'title': 'Official report', 'url': 'https://example.org/report'}],

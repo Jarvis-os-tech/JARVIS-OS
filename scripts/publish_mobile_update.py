@@ -4,9 +4,9 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE_ROOT = Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local/share')) / 'jarvis' / 'mobile-updates'

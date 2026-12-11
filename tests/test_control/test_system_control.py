@@ -3,6 +3,7 @@ import json
 from unittest.mock import Mock
 
 import pytest
+
 from control.system_control import ACTIONS, SCHEMA, execute
 from control.tools import Result
 
@@ -109,7 +110,7 @@ def test_workspace_switch_and_back_verify_actual_state():
 
 
 def test_failed_workspace_switch_does_not_update_previous_state():
-    executor, state = workspace_executor()
+    executor, _state = workspace_executor()
     executor._tool_hypr_dispatch.side_effect = lambda lua: Result(True, 'no state change')
     result = execute(executor, 'workspace_switch', workspace='5')
     assert not result.ok

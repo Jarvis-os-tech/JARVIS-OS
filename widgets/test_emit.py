@@ -4,10 +4,10 @@
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 import socket
 import sys
 import uuid
+from pathlib import Path
 
 if __package__:
     from . import protocol

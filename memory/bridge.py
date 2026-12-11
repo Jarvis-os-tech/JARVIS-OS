@@ -6,35 +6,35 @@ as the absent Rust/FAISS/ColBERT/knowledge-graph extension.
 """
 from __future__ import annotations
 
-from dataclasses import asdict
-from hashlib import sha256
-from itertools import islice
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import sqlite3
 import tempfile
 import threading
 import time
+from dataclasses import asdict
 from datetime import datetime
+from hashlib import sha256
+from itertools import islice
+from pathlib import Path
 from urllib.parse import urlsplit
-from urllib.request import Request, build_opener, ProxyHandler
+from urllib.request import ProxyHandler, Request, build_opener
 
 log = logging.getLogger('jarvis_memory')
 
-from .store import LocalFactStore, _cross_process_lock
-from .scanner import InjectionScanner
-from .chunking import chunk_text, ChunkConfig
-from .session import SessionStore
-from .paths import get_config_dir
-from .knowledge import KnowledgeStore
 from .capture import extract_memories
-from .retrieval import rank_candidates, recall_with_evidence
+from .categories import CATEGORIES, category_for, validate_selection
+from .chunking import ChunkConfig, chunk_text
 from .embeddings import GeminiEmbeddingProvider, OllamaEmbeddingProvider
 from .hybrid import fuse_results
-from .categories import CATEGORIES, category_for, validate_selection
+from .knowledge import KnowledgeStore
+from .paths import get_config_dir
+from .retrieval import rank_candidates, recall_with_evidence
+from .scanner import InjectionScanner
+from .session import SessionStore
+from .store import LocalFactStore, _cross_process_lock
 from .vector_store import VectorStore
 
 
@@ -305,7 +305,7 @@ class MemoryBridge:
                 item['text'] = item.get('text', item.get('content', ''))
                 grouped[item['source_type']].append(item)
             self._semantic_state, self._semantic_error = 'available', None
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - any provider failure degrades semantic search safely.
             self._semantic_state, self._semantic_error = 'degraded', str(error)[:500]
         return grouped
 
@@ -687,9 +687,8 @@ class MemoryBridge:
                 if assistant_text.strip():
                     f.write(f'### [{time_str}] JARVIS\n{assistant_text.strip()}\n\n')
 
-        except Exception as error:
+        except OSError as error:
             log.warning('Failed writing to device memory (%s): %s', clean_dev, error)
-
         log.info('Continuous memory saved exchange (device=%s, user=%d chars, assistant=%d chars, total_stored=%d)',
                  clean_dev, len(user_text), len(assistant_text), total_saved)
 
@@ -791,7 +790,7 @@ class MemoryBridge:
         for s in self._device_sessions.values():
             try:
                 s.close()
-            except Exception as e:
-                pass
+            except (OSError, sqlite3.Error) as error:
+                log.debug("Device memory close failed: %s", error)
         self._device_sessions.clear()
         self._device_knowledge.clear()

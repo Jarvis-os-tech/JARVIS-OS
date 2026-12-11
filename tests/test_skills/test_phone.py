@@ -1,9 +1,9 @@
 import asyncio
 import json
-from pathlib import Path
 import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from mobile.phone import PhoneConnector, PhoneError, clean_phone_number
@@ -130,9 +130,8 @@ class PhoneConnectorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await self.connector.get_gateways(), [])
         for reply in ((1, '', 'service unavailable'), (0, 'invalid json', '')):
             with self.subTest(reply=reply), patch.object(self.connector, '_run_busctl',
-                    new=AsyncMock(return_value=reply)):
-                with self.assertRaises(PhoneError):
-                    await self.connector.get_gateways()
+                    new=AsyncMock(return_value=reply)), self.assertRaises(PhoneError):
+                await self.connector.get_gateways()
 
     async def test_missing_call_state_is_unknown_not_assumed_active(self):
         gateway = '/org/pipewire/Telephony/ag1'
@@ -144,7 +143,7 @@ class PhoneConnectorTests(unittest.IsolatedAsyncioTestCase):
     async def test_answer_and_hangup(self):
         mock_calls = [{"path": "/org/pipewire/Telephony/ag0/call0", "state": "incoming", "number": "+919949617551", "name": "Dad"}]
         with patch.object(self.connector, "get_calls", new=AsyncMock(return_value=mock_calls)), \
-             patch.object(self.connector, "_run_busctl", new=AsyncMock(return_value=(0, "", ""))) as mock_busctl:
+             patch.object(self.connector, "_run_busctl", new=AsyncMock(return_value=(0, "", ""))):
             ans = await self.connector.answer()
             self.assertEqual(ans["status"], "answered")
 
@@ -153,7 +152,7 @@ class PhoneConnectorTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_send_tones(self):
         with patch.object(self.connector, "get_gateways", new=AsyncMock(return_value=["/org/pipewire/Telephony/ag0"])), \
-             patch.object(self.connector, "_run_busctl", new=AsyncMock(return_value=(0, "", ""))) as mock_busctl:
+             patch.object(self.connector, "_run_busctl", new=AsyncMock(return_value=(0, "", ""))):
             res = await self.connector.send_tones("123#")
             self.assertEqual(res["status"], "sent")
             self.assertEqual(res["digits"], "123#")
@@ -222,7 +221,7 @@ class PhoneSkillIntegrationTests(unittest.IsolatedAsyncioTestCase):
             mock_mute.assert_awaited_once_with("mute")
 
         # Test phone_list_contacts execution
-        with patch.object(skills.phone, "list_contacts", return_value=[{"name": "Alice"}]) as mock_list:
+        with patch.object(skills.phone, "list_contacts", return_value=[{"name": "Alice"}]):
             res = await skills.execute("phone_list_contacts", {"query": "Alice"})
             self.assertEqual(res["count"], 1)
             self.assertEqual(res["contacts"][0]["name"], "Alice")

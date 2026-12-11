@@ -7,12 +7,12 @@ than relying on natural-language intent to grant permission.
 
 from __future__ import annotations
 
+import math
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-import math
-from typing import Deque, Dict, Optional
+from typing import ClassVar
 
 
 class ActionEffect(str, Enum):
@@ -42,12 +42,12 @@ class AutonomyLevel(int, Enum):
     L5 = 5
 
     # Semantic aliases
-    MANUAL = 0
-    ASSISTED = 1
-    READ_ONLY = 2
-    CONDITIONAL = 3
-    HIGH = 4
-    FULL = 5
+    MANUAL = L0
+    ASSISTED = L1
+    READ_ONLY = L2
+    CONDITIONAL = L3
+    HIGH = L4
+    FULL = L5
 
 
 class DecisionStatus(str, Enum):
@@ -116,12 +116,12 @@ class ProactivePolicy:
         {ActionEffect.READ_ONLY, ActionEffect.LOCAL_REVERSIBLE}
     )
 
-    def __init__(self, limits: Optional[PolicyLimits] = None) -> None:
+    def __init__(self, limits: PolicyLimits | None = None) -> None:
         self.limits = limits or PolicyLimits()
         self._paused = False
-        self._seen: Dict[str, float] = {}
-        self._last_by_trigger: Dict[str, float] = {}
-        self._accepted: Deque[float] = deque()
+        self._seen: dict[str, float] = {}
+        self._last_by_trigger: dict[str, float] = {}
+        self._accepted: deque[float] = deque()
 
     @property
     def paused(self) -> bool:
@@ -219,7 +219,7 @@ class PolicyEngine(ProactivePolicy):
     per-trigger deduplication, cooldowns, and rate limiting.
     """
 
-    _LEVEL_EFFECTS: dict[AutonomyLevel, frozenset[ActionEffect]] = {
+    _LEVEL_EFFECTS: ClassVar[dict[AutonomyLevel, frozenset[ActionEffect]]] = {
         AutonomyLevel.L0: frozenset(),
         AutonomyLevel.L1: frozenset(),
         AutonomyLevel.L2: frozenset({ActionEffect.READ_ONLY}),
@@ -240,7 +240,7 @@ class PolicyEngine(ProactivePolicy):
 
     def __init__(
         self,
-        limits: Optional[PolicyLimits] = None,
+        limits: PolicyLimits | None = None,
         *,
         autonomy_level: AutonomyLevel | int = AutonomyLevel.L3,
         quiet_hours_enabled: bool = False,

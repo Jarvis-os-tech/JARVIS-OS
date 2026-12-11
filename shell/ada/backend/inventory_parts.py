@@ -2,9 +2,9 @@
 import hashlib
 import re
 
-from .inventory import get_inventory
-from .projects import store, WorkspaceError
 from .image_generation import find_plan
+from .inventory import get_inventory
+from .projects import WorkspaceError, store
 
 
 def cells(line):

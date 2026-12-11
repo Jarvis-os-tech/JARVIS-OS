@@ -1,13 +1,13 @@
 """Validate that model-visible tools preserve current evidence and failures."""
 import inspect
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from kernel.agent import live_config
-from kernel.config import Config, AgentConfig
-from skills import DesktopSkills, SkillError
+from kernel.config import AgentConfig, Config
+from skills import DesktopSkills
 
 
 class SystemInformationWiringTests(unittest.IsolatedAsyncioTestCase):

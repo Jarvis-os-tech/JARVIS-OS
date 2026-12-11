@@ -242,7 +242,7 @@ class MemoryConfig:
         for name in ('path', 'extraction_model', 'extraction_url', 'obsidian_vault', 'obsidian_timezone',
                      'semantic_provider', 'semantic_model', 'semantic_url'):
             if not isinstance(getattr(self, name), str):
-                raise ValueError(f'memory.{name} must be a string')
+                raise TypeError(f'memory.{name} must be a string')
         if self.semantic_provider not in ('gemini', 'ollama'):
             raise ValueError('memory.semantic_provider must be gemini or ollama')
         if (isinstance(self.semantic_min_score, bool) or
@@ -477,7 +477,7 @@ def load_config(path: str | Path | None = None, **overrides: Any) -> Config:
             raise ValueError(f'Unsupported config file format: {suffix} (use .toml or .json)')
         try:
             data = loader(config_path)
-        except Exception as error:
+        except (OSError, ValueError) as error:
             raise ValueError(f'Cannot load config file {config_path}: {error}') from None
 
         if not isinstance(data, dict):

@@ -7,10 +7,13 @@ audio/echo_cancel.py).
 """
 from __future__ import annotations
 
-import asyncio
-from typing import Any, Callable, Protocol, runtime_checkable
+import logging
+from collections.abc import Callable
+from typing import Any, Protocol, runtime_checkable
 
 from .engine import NativeAudioEngine
+
+log = logging.getLogger(__name__)
 
 
 @runtime_checkable
@@ -41,19 +44,15 @@ class AudioHook(Protocol):
 
     def on_state_change(self, state: str) -> None:
         """Called when state transitions (e.g. 'listening', 'speaking', 'ducked', 'barged_in')."""
-        pass
 
     def on_barge_in(self) -> None:
         """Called when acoustic barge-in is triggered."""
-        pass
 
     def on_turn_started(self) -> None:
         """Called when a model turn commences."""
-        pass
 
     def on_turn_completed(self) -> None:
         """Called when a model turn finishes."""
-        pass
 
 
 class AudioExtensionRegistry:
@@ -116,8 +115,9 @@ class AudioExtensionRegistry:
                 break
             try:
                 result = getattr(processor, method)(current)
-            except Exception as e:
+            except Exception as error:  # noqa: BLE001  # Extension faults must not corrupt PCM or interrupt the pipeline.
                 self.processor_errors += 1
+                log.debug("Audio frame processor failed: %s", type(error).__name__)
                 continue
             if result is not None and (not isinstance(result, bytes) or len(result) != len(frame)):
                 self.invalid_results += 1
@@ -129,28 +129,32 @@ class AudioExtensionRegistry:
         for hook in tuple(self._hooks):
             try:
                 hook.on_state_change(state)
-            except Exception as e:
+            except Exception as error:  # noqa: BLE001  # A failed hook must not block later state hooks.
+                log.debug("Audio state hook failed: %s", type(error).__name__)
                 continue
 
     def dispatch_barge_in(self) -> None:
         for hook in tuple(self._hooks):
             try:
                 hook.on_barge_in()
-            except Exception as e:
+            except Exception as error:  # noqa: BLE001  # A failed hook must not block later barge-in hooks.
+                log.debug("Audio barge-in hook failed: %s", type(error).__name__)
                 continue
 
     def dispatch_turn_started(self) -> None:
         for hook in tuple(self._hooks):
             try:
                 hook.on_turn_started()
-            except Exception as e:
+            except Exception as error:  # noqa: BLE001  # A failed hook must not block later turn-start hooks.
+                log.debug("Audio turn-start hook failed: %s", type(error).__name__)
                 continue
 
     def dispatch_turn_completed(self) -> None:
         for hook in tuple(self._hooks):
             try:
                 hook.on_turn_completed()
-            except Exception as e:
+            except Exception as error:  # noqa: BLE001  # A failed hook must not block later turn-complete hooks.
+                log.debug("Audio turn-complete hook failed: %s", type(error).__name__)
                 continue
 
 
@@ -174,7 +178,7 @@ class ExtendedAudioEngine:
         self._on_barge_in = engine_kwargs.get('on_barge_in', getattr(self._engine, 'on_barge_in', None))
         self._on_state_change = engine_kwargs.get('on_state_change', getattr(self._engine, 'on_state_change', None))
         self._turn_active = False
-        self._last_barge_generation = None
+        self._last_barge_generation: int | None = None
         # These are the base engine's documented mutable callbacks, not
         # replacements for any locked core method.
         self._engine.on_barge_in = self._dispatch_barge_in
@@ -229,8 +233,8 @@ class ExtendedAudioEngine:
         try:
             if callable(self._on_state_change):
                 self._on_state_change(state)
-        except Exception as e:
-            pass
+        except Exception as error:  # noqa: BLE001  # External state callbacks must not interrupt engine transitions.
+            log.debug("External audio state callback failed: %s", type(error).__name__)
         self.registry.dispatch_state_change(state)
 
     def _notify_barge_hooks(self) -> None:
@@ -244,8 +248,8 @@ class ExtendedAudioEngine:
         try:
             if callable(self._on_barge_in):
                 self._on_barge_in()
-        except Exception as e:
-            pass
+        except Exception as error:  # noqa: BLE001  # External barge callbacks must not interrupt audio abort.
+            log.debug("External audio barge callback failed: %s", type(error).__name__)
         self._notify_barge_hooks()
 
     def register_processor(self, processor: AudioFrameProcessor, *, priority: int = 100) -> None:

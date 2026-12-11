@@ -8,12 +8,13 @@ through the background announcement bus.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
 import logging
 import time
-from typing import Any, Callable, Coroutine
 import uuid
+from collections.abc import Callable, Coroutine
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
 
 from control.outcomes import PENDING, classify_result
 
@@ -81,9 +82,9 @@ class BackgroundTask:
             "arguments": self.arguments,
             "status": self.status,
             "completed": self.status == "completed",
-            "created_at": datetime.fromtimestamp(self.created_at, tz=timezone.utc).isoformat(),
-            "started_at": datetime.fromtimestamp(self.started_at, tz=timezone.utc).isoformat() if self.started_at else None,
-            "completed_at": datetime.fromtimestamp(self.completed_at, tz=timezone.utc).isoformat() if self.completed_at else None,
+            "created_at": datetime.fromtimestamp(self.created_at, tz=UTC).isoformat(),
+            "started_at": datetime.fromtimestamp(self.started_at, tz=UTC).isoformat() if self.started_at else None,
+            "completed_at": datetime.fromtimestamp(self.completed_at, tz=UTC).isoformat() if self.completed_at else None,
             "elapsed_seconds": round(self.elapsed_seconds, 2),
             "progress": self.progress,
             "progress_percent": self.progress_percent,
@@ -185,9 +186,10 @@ class BackgroundTaskManager:
         self._prune_old_tasks()
 
         # Attach completion callback
-        running_task.add_done_callback(
-            lambda fut, t=task: self._handle_adopted_completion(t, fut)
-        )
+        def completed(future: asyncio.Future[Any]) -> None:
+            self._handle_adopted_completion(task, future)
+
+        running_task.add_done_callback(completed)
         log.info("Adopted and detached in-flight tool %s to background task %s: '%s'", name, task_id, desc)
         return task
 
@@ -240,7 +242,7 @@ class BackgroundTaskManager:
             task.status = "cancelled"
             log.info("Background task %s (%s) was cancelled", task.id, task.name)
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # Arbitrary task callbacks must not stop the worker; record the failure.
             task.status = "failed"
             task.error = str(exc)
             log.warning("Background task %s (%s) failed after %.2fs: %s", task.id, task.name, task.elapsed_seconds, exc)

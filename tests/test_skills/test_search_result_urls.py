@@ -27,9 +27,8 @@ class SearchResultURLTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_all_bad_results_return_normal_provider_error(self):
         payload = {'web': {'results': [{'url': 'https://[invalid'}]}}
-        with patch.object(search, '_get_json', new=AsyncMock(return_value=payload)):
-            with self.assertRaisesRegex(search.SearchProviderError, 'no usable results'):
-                await search.brave_search('test query', api_key='synthetic')
+        with patch.object(search, '_get_json', new=AsyncMock(return_value=payload)), self.assertRaisesRegex(search.SearchProviderError, 'no usable results'):
+            await search.brave_search('test query', api_key='synthetic')
 
     async def test_duckduckgo_lite_search_pytest_guard(self):
         with self.assertRaisesRegex(search.SearchProviderError, 'unmocked network call'):

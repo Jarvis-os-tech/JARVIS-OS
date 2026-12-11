@@ -1,12 +1,12 @@
 """Scoped research experience on the existing local knowledge/revision ledger."""
 import hashlib
 import json
-import os
-from pathlib import Path
 import re
 import time
+from pathlib import Path
 
 from memory.knowledge import KnowledgeStore
+
 from .bundles import BundleRegistry, HarnessBundle
 from .evidence import EpisodeStore, sanitize
 from .refinement import refinement_lease

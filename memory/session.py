@@ -15,7 +15,6 @@ from typing import Any
 
 from .paths import DEFAULT_CONFIG_DIR
 
-
 _MESSAGE_TABLE = """
     CREATE TABLE IF NOT EXISTS session_messages (
         id         INTEGER PRIMARY KEY AUTOINCREMENT,

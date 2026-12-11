@@ -2,8 +2,8 @@
 Example plugin: Power and session management tools.
 """
 
-from jarvis_framework.base import tool
 from jarvis_framework.apis import power
+from jarvis_framework.base import tool
 
 
 @tool(

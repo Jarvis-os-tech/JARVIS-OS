@@ -73,7 +73,7 @@ async def test_control_failure_is_sent_to_provider_as_failure():
 @pytest.mark.asyncio
 async def test_held_control_action_is_distinct_from_success_or_failure():
     held = 'ERROR: This action needs spoken confirmation. Stop here and ask the user to confirm out loud.'
-    voice, skills, session = control_fixture(name='omarchy_cli', result=held)
+    voice, _skills, session = control_fixture(name='omarchy_cli', result=held)
 
     await voice.handle(tool_event('omarchy_cli', {'command': 'held-fixture-action'}), session)
 
@@ -255,7 +255,7 @@ async def test_polite_desktop_action_executes_automatically():
     '{"status":"unverified","message":"No matching window appeared"}',
 ])
 async def test_structured_adapter_failure_is_not_reported_as_completed(result):
-    voice, skills, session = control_fixture(name='launch_app', result=result)
+    voice, _skills, session = control_fixture(name='launch_app', result=result)
     await voice.handle(tool_event('launch_app', {'app': 'fixture'}, transcript='Open fixture'), session)
     response = provider_result(session)
     assert not response['ok']
@@ -264,7 +264,7 @@ async def test_structured_adapter_failure_is_not_reported_as_completed(result):
 
 @pytest.mark.asyncio
 async def test_uncertain_adapter_result_preserves_unknown_status():
-    voice, skills, session = control_fixture(result='{"status":"unknown","error":"Connection lost after dispatch"}')
+    voice, _skills, session = control_fixture(result='{"status":"unknown","error":"Connection lost after dispatch"}')
     await voice.handle(tool_event(transcript='Check the time'), session)
     assert provider_result(session)['status'] == 'unknown'
 
@@ -326,7 +326,7 @@ async def test_spoken_acknowledgement_cannot_end_an_in_flight_action_batch():
     '{"status":"dispatched","reobserve_required":true}',
 ])
 async def test_unverified_input_is_never_complete(result):
-    voice, skills, session = control_fixture(result=result)
+    voice, _skills, session = control_fixture(result=result)
     await voice.handle(tool_event(transcript='Check the current state'), session)
     assert not provider_result(session)['ok']
     assert provider_result(session)['status'] != 'completed'

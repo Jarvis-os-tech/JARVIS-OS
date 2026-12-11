@@ -2,8 +2,8 @@
 import asyncio
 import json
 import logging
+import subprocess
 import uuid
-from typing import Optional
 
 from .playback import audio_environment, stop_process
 
@@ -56,10 +56,10 @@ class MonitorEchoCancellation:
         self.sink = ''
         self.microphone = ''
         self._physical_muted = None
-        self.process: Optional[asyncio.subprocess.Process] = None
+        self.process: asyncio.subprocess.Process | None = None
         self.active = False
 
-    async def start(self, microphone: Optional[str] = None, speaker: Optional[str] = None) -> bool:
+    async def start(self, microphone: str | None = None, speaker: str | None = None) -> bool:
         try:
             source = str(microphone) if microphone else await pactl('get-default-source')
             sink = str(speaker) if speaker else await pactl('get-default-sink')
@@ -72,10 +72,12 @@ class MonitorEchoCancellation:
                 'pw-cli', stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL, env=audio_environment())
 
+            stdin = self.process.stdin
+            assert stdin is not None
             command = 'load-module libpipewire-module-echo-cancel ' + json.dumps(
                 monitor_properties(source, sink, self.source)) + '\n'
-            self.process.stdin.write(command.encode())
-            await self.process.stdin.drain()
+            stdin.write(command.encode())
+            await stdin.drain()
 
             for _ in range(40):  # Wait up to 2 seconds
                 if self.process.returncode is not None:
@@ -93,8 +95,8 @@ class MonitorEchoCancellation:
                     self.active = True
                     try:
                         await pactl('set-source-volume', self.source, '100%')
-                    except Exception as e:
-                        pass
+                    except (OSError, RuntimeError, TimeoutError, subprocess.SubprocessError) as error:
+                        log.debug('Could not set AEC source volume: %s', error)
                     log.info('PipeWire Monitor AEC active: mic=%s target=%s speaker=%s',
                              source, self.source, self.sink)
                     return True
@@ -102,7 +104,7 @@ class MonitorEchoCancellation:
             log.warning('Timed out waiting for PipeWire AEC virtual source')
             await self.close()
             return False
-        except Exception as exc:
+        except (OSError, RuntimeError, TimeoutError, ValueError, TypeError, subprocess.SubprocessError) as exc:
             log.warning('Unable to start PipeWire AEC: %s (falling back to direct microphone)', exc)
             await self.close()
             return False

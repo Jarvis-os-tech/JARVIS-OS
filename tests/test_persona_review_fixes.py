@@ -1,18 +1,18 @@
 """Regressions found in the system-persona review; no live audio or service changes."""
 import asyncio
 import json
-from pathlib import Path
 import shutil
+from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+import scripts.prepare_persona_release as deploy
 from control.skills import UnifiedSkills
-from voice.background import deliver_once
 from harness.model_routes import ModelJobs
 from harness.release_manager import ReleaseManager
-import scripts.prepare_persona_release as deploy
+from voice.background import deliver_once
 
 
 @pytest.mark.asyncio

@@ -5,10 +5,10 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from control.wayland_pointer import validate_click
-from control.tools import Executor, Result
 from control.config import Config
 from control.outcomes import classify_result
+from control.tools import Executor, Result
+from control.wayland_pointer import validate_click
 from skills.gui_control import GuiControl, GuiControlError
 
 

@@ -2,6 +2,7 @@ from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
 
 import pytest
+
 from voice.daemon import LiveVoice
 from voice.playback import Playback
 

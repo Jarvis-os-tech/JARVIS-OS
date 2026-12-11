@@ -1,19 +1,14 @@
 """Tests for AdminExecutionJournal."""
-import asyncio
 import json
-import os
 import sqlite3
-import subprocess
 import threading
 import time
-from pathlib import Path
-from unittest.mock import MagicMock, patch
 
 import pytest
 
 from control.admin_execution import (
-    AdminExecutionJournal,
     AdminExecutionBlocked,
+    AdminExecutionJournal,
 )
 
 
@@ -58,7 +53,6 @@ def test_unknown_survives_restart(journal):
     assert state["state"] == "unknown"
 
     # Unknown blocks new execution
-    from control.admin_execution import AdminExecutionBlocked
     import pytest
     with pytest.raises(AdminExecutionBlocked) as exc:
         journal2.begin(["systemctl", "start", "another.service"])
@@ -89,9 +83,8 @@ def test_concurrent_reservation_collision(tmp_path):
     journal1 = AdminExecutionJournal(ledger)
     journal2 = AdminExecutionJournal(ledger)
 
-    id1, _ = journal1.begin(["systemctl", "start", "test.service"])
+    _id1, _ = journal1.begin(["systemctl", "start", "test.service"])
 
-    from control.admin_execution import AdminExecutionBlocked
     import pytest
     with pytest.raises(AdminExecutionBlocked):
         journal2.begin(["systemctl", "start", "another.service"])
@@ -102,8 +95,9 @@ def test_restart_unknown_blocks_new(journal):
     journal.finish(exec_id, "unknown")
 
     # New process sees unknown and blocks
-    from control.admin_execution import AdminExecutionJournal, AdminExecutionBlocked
     import pytest
+
+    from control.admin_execution import AdminExecutionJournal
     j2 = AdminExecutionJournal(journal.path)
     with pytest.raises(AdminExecutionBlocked) as exc:
         j2.begin(["systemctl", "start", "another.service"])
@@ -165,7 +159,6 @@ def test_no_sensitive_args_in_persisted_bytes(journal):
 
 def test_threads_collision_same_ledger(tmp_path):
     """Two threads racing begin() on same ledger: only one wins."""
-    from control.admin_execution import AdminExecutionBlocked
     ledger = tmp_path / "calls.sqlite"
     journal1 = AdminExecutionJournal(ledger)
     journal2 = AdminExecutionJournal(ledger)
@@ -177,7 +170,7 @@ def test_threads_collision_same_ledger(tmp_path):
         try:
             exec_id, _ = journal.begin(["systemctl", "start", "test.service"])
             results.append((exec_id, journal.get_state(exec_id)["state"]))
-        except Exception as e:
+        except AdminExecutionBlocked as e:
             errors.append(e)
 
     t1 = threading.Thread(target=worker, args=(journal1,))

@@ -6,11 +6,13 @@ import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import sqlite3
 import struct
-from typing import Any, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
 
+from memory.config import MemoryTypeError
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS vectors (
@@ -87,7 +89,7 @@ class VectorStore:
             connection.execute("PRAGMA busy_timeout = 30000")
             connection.execute(_SCHEMA)
             connection.commit()
-        except Exception as e:
+        except Exception:
             connection.close()
             raise
         return connection
@@ -101,15 +103,15 @@ class VectorStore:
         prepared: dict[str, tuple[str, str, str]] = {}
         for record in records:
             if not isinstance(record, Mapping):
-                raise ValueError("each record must be a mapping")
+                raise MemoryTypeError("each record must be a mapping")
             source_id, content = record.get("id"), record.get("text")
             metadata = record.get("metadata", {})
             if not isinstance(source_id, str) or not source_id:
                 raise ValueError("record id must be a non-empty string")
             if not isinstance(content, str):
-                raise ValueError("record text must be a string")
+                raise MemoryTypeError("record text must be a string")
             if not isinstance(metadata, Mapping):
-                raise ValueError("record metadata must be a mapping")
+                raise MemoryTypeError("record metadata must be a mapping")
             metadata_json = json.dumps(dict(metadata), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
             digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
             prepared[source_id] = (content, metadata_json, digest)
@@ -145,7 +147,7 @@ class VectorStore:
                 batch_ids = changed_ids[offset:offset + batch_size]
                 embed = getattr(provider, "embed_texts", None) or getattr(provider, "embed", None)
                 if not callable(embed):
-                    raise ValueError("provider must implement embed_texts")
+                    raise MemoryTypeError("provider must implement embed_texts")
                 vectors.extend(embed([prepared[source_id][0] for source_id in batch_ids]))
             if len(vectors) != len(changed_ids):
                 raise ValueError("provider returned the wrong number of embeddings")
@@ -165,7 +167,7 @@ class VectorStore:
                     )
             connection.commit()
             return {"embedded": len(changed_ids), "removed": len(stale), "total": len(prepared)}
-        except Exception as e:
+        except Exception:
             connection.rollback()
             raise
         finally:

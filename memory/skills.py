@@ -4,15 +4,16 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
-from pathlib import Path
 import sqlite3
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 from kernel.workers import BoundedWorker, WorkerBusyError
 
-from .bridge import MemoryBridge, MemoryError as BridgeMemoryError
-from .config import Config, MemoryConfig
+from .bridge import MemoryBridge
+from .bridge import MemoryError as BridgeMemoryError
 from .categories import CATEGORIES
+from .config import Config, MemoryConfig
 
 if TYPE_CHECKING:
     from typing import Literal, NotRequired, TypedDict
@@ -116,13 +117,13 @@ class MemorySkills:
         try:
             ctx = self.memory.context()
             return ctx[:self._memory_config.context_max_chars]
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - preserve memory-aware responses when any provider fails.
             log.warning("Memory context extraction failed: %s", error)
             return ""
 
     async def execute(self, tool_name: str, arguments: dict[str, Any] | None = None) -> Any:
         arguments = arguments or {}
-        adapter_map = {
+        adapter_map: dict[str, Callable[..., Awaitable[Any]]] = {
             "remember_memory": self._adapter_remember_memory,
             "recall_memory": self._adapter_recall_memory,
             "recall_conversation": self._adapter_recall_conversation,
@@ -226,7 +227,7 @@ class MemorySkills:
                 done.result()
             except asyncio.CancelledError:
                 pass
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 - background capture failures must be counted and logged.
                 self._capture_failures += 1
                 log.warning("Memory capture failed: %s", type(error).__name__)
 

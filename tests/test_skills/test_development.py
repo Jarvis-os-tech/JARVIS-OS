@@ -1,14 +1,14 @@
 """Voice routing and global control contracts for capability development."""
 import asyncio
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
+from kernel.agent import LiveVoice
 from kernel.config import Config
 from skills import DesktopSkills, SkillError
-from kernel.agent import LiveVoice
 
 
 class DevelopmentSkillsTests(unittest.IsolatedAsyncioTestCase):

@@ -6,12 +6,12 @@ from the build process and independently measures, checks and exports them.
 from __future__ import annotations
 
 import ast
-from collections import Counter
 import json
 import math
-from pathlib import Path
 import resource
 import sys
+from collections import Counter
+from pathlib import Path
 
 
 def limits():
@@ -39,7 +39,7 @@ def validate_source(source):
             'vars', 'input', 'breakpoint', 'help', 'exit', 'quit', 'memoryview', 'type'}):
             raise ValueError('Use geometry operations only.')
         if isinstance(node, (ast.ClassDef, ast.AsyncFunctionDef, ast.AsyncFor, ast.AsyncWith, ast.Global, ast.Nonlocal)):
-            raise ValueError('Use ordinary functions and geometry operations only.')
+            raise TypeError('Use ordinary functions and geometry operations only.')
         if isinstance(node, ast.FunctionDef) and node.decorator_list:
             raise ValueError('Function decorators are not supported.')
     return tree
@@ -52,7 +52,7 @@ def build():
     design = json.loads(Path('/input/design.json').read_text())
     parameters = {p['name']: p['value'] for p in design['parameters']}
     scope = {'parameters': parameters}
-    exec(compile(tree, 'model.py', 'exec'), scope)
+    exec(compile(tree, 'model.py', 'exec'), scope)  # noqa: S102 - validated source executes only inside the isolated, resource-limited CAD worker.
     shapes = scope.get('parts')
     expected = {p['id'] for p in design['parts']}
     if not isinstance(shapes, dict) or set(shapes) != expected:
@@ -60,7 +60,7 @@ def build():
     for key in expected:
         shape = shapes[key]
         if not isinstance(shape, bd.Shape):
-            raise ValueError(f'{key} is not a build123d Shape. Use builder.part for a BuildPart.')
+            raise TypeError(f'{key} is not a build123d Shape. Use builder.part for a BuildPart.')
         if not bd.export_brep(shape, f'/output/{key}.brep'):
             raise ValueError(f'Could not preserve solid geometry for {key}.')
 
@@ -182,6 +182,6 @@ if __name__ == '__main__':
     limits()
     try:
         {'build': build, 'inspect': inspect, 'preview': lambda: inspect(preview=True)}[sys.argv[1]]()
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - The isolated worker reports every job failure to stderr and exits nonzero for its parent.
         print(f'{type(error).__name__}: {str(error)[:4000]}', file=sys.stderr)
         sys.exit(1)

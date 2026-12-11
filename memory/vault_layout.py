@@ -36,7 +36,7 @@ def organized_notes(notes, groups, old_folder):
         parts = key.split('/')
         folder = parts[0]
         if folder == 'Scoped' and len(parts) >= 4:
-            scope, category = parts[1:3]
+            scope = parts[1]
             base = '06 Shared Memory' if scope.startswith('shared-') else '02 Long-Term Memory/Projects'
             return base + '/' + scope + '/' + '/'.join(parts[2:])
         if len(parts) == 1 and folder not in CORE and not groups.get(folder):
@@ -87,9 +87,8 @@ def sovereign_notes(notes, groups, old_folder, memory):
     - 00 HOME.md: Central dashboard with bidirectional links.
     """
     import json
-    from pathlib import Path
-    from .categories import category_for
 
+    from .categories import category_for
     from .obsidian import MARKER
     marker = MARKER
     sovereign = {}

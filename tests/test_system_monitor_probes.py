@@ -1,14 +1,10 @@
-import os
-from pathlib import Path
 import socket
 import urllib.request
-import pytest
 
 from kernel.system_monitor import (
-    ProbeResult,
     NetworkProbe,
-    ServerProbe,
     ResourceProbe,
+    ServerProbe,
     ServiceProbe,
 )
 

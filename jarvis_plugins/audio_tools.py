@@ -2,8 +2,8 @@
 Example plugin: Audio control tools.
 """
 
-from jarvis_framework.base import tool
 from jarvis_framework.apis import audio
+from jarvis_framework.base import tool
 
 
 @tool(

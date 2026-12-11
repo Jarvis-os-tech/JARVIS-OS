@@ -1,11 +1,9 @@
 """Tests for desktop modal detection, safe dialog handling, and focus self-healing."""
-import asyncio
-import json
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from skills import modal_healing, system_control
-from skills.modal_healing import DialogType, DesktopDialog
+from skills import modal_healing
+from skills.modal_healing import DialogType
 from skills.skills import DesktopSkills
 
 

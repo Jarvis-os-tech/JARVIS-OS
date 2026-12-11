@@ -1,12 +1,13 @@
+#!/usr/bin/env python3
 """Install a hidden-at-startup panel into the existing shell; never start another GUI."""
 import argparse
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import time
+from pathlib import Path
 
 PLUGIN_ID = "jarvis.widgets"
 
@@ -67,9 +68,9 @@ def install(config_home=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", required=True)
-    args = parser.parse_args()
+    parser.parse_args()
     result = install()
-    process = subprocess.run(["omarchy-shell", "shell", "rescanPlugins"], capture_output=True, text=True, timeout=5)
+    process = subprocess.run(["omarchy-shell", "shell", "rescanPlugins"], capture_output=True, text=True, timeout=5, check=False)
     result["rescan_ok"] = process.returncode == 0
     # Rescanning queues a reload. Wait for the new handler's real receipt.
     result["ready"] = False
@@ -78,7 +79,7 @@ def main():
         while time.monotonic() < deadline:
             try:
                 probe = subprocess.run(["omarchy-shell", "jarvis-canvas", "status"],
-                                       capture_output=True, text=True, timeout=2)
+                                       capture_output=True, text=True, timeout=2, check=False)
                 receipt = json.loads(probe.stdout)
                 if probe.returncode == 0 and receipt.get("ok") is True and receipt.get("engine") == "composed-v1":
                     result["ready"] = True

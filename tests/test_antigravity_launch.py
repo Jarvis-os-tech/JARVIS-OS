@@ -1,7 +1,9 @@
-import pytest
 from unittest.mock import Mock
-from control.tools import Executor, Result
+
+import pytest
+
 from control.config import Config
+from control.tools import Executor, Result
 
 
 @pytest.mark.parametrize("name", ["Antigravity", "ANTIGRAVITY", "antigravity.desktop"])

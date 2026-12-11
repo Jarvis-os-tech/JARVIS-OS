@@ -1,7 +1,7 @@
 """Offline unit tests for JARVIS Vision & Video Streaming skills."""
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from skills import DesktopSkills, SkillError

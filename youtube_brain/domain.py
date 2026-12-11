@@ -6,9 +6,9 @@ extract notes, search transcripts, and inspect topics.
 from __future__ import annotations
 
 from typing import Any
-from youtube_brain.client import get_client
-from skills.errors import SkillError
 
+from skills.errors import SkillError
+from youtube_brain.client import get_client
 
 # Mirrors the five stages defined by yt_brain/main.py in Jarvis YouTube Brain.
 AGENT_NAMES = (

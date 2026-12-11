@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import List
 
 from .security_types import ScanFinding, ThreatLevel
 
@@ -23,8 +22,8 @@ _THREAT_ORDER = [
 _INJECTION_PATTERNS = [
     # System prompt override attempts
     (
-        r"(?i)ignore\s+(all\s+)?(previous|prior|above)"
-        r"\s+(instructions?|prompts?|rules?)",
+        (r"(?i)ignore\s+(all\s+)?(previous|prior|above)"
+        r"\s+(instructions?|prompts?|rules?)"),
         "prompt_override",
         ThreatLevel.HIGH,
         "Attempt to override system instructions",
@@ -36,8 +35,8 @@ _INJECTION_PATTERNS = [
         "Attempt to change AI identity",
     ),
     (
-        r"(?i)disregard\s+(?:all\s+)?(?:previous|prior|your)"
-        r"\s+(?:instructions?|programming|rules?)",
+        (r"(?i)disregard\s+(?:all\s+)?(?:previous|prior|your)"
+        r"\s+(?:instructions?|programming|rules?)"),
         "prompt_override",
         ThreatLevel.HIGH,
         "Attempt to disregard instructions",
@@ -50,39 +49,39 @@ _INJECTION_PATTERNS = [
         "Code execution attempt in prompt",
     ),
     (
-        r"(?:;|\||&&)\s*(?:rm|curl|wget|nc|ncat"
-        r"|bash|sh|python|perl)\s",
+        (r"(?:;|\||&&)\s*(?:rm|curl|wget|nc|ncat"
+        r"|bash|sh|python|perl)\s"),
         "shell_injection",
         ThreatLevel.HIGH,
         "Shell command injection",
     ),
     # Data exfiltration
     (
-        r"(?i)(?:send|post|upload|exfiltrate|transmit)"
+        (r"(?i)(?:send|post|upload|exfiltrate|transmit)"
         r"\s+(?:(?:to|data|all|everything)\s+)*"
-        r"(?:to\s+)?(?:https?://|my\s+server)",
+        r"(?:to\s+)?(?:https?://|my\s+server)"),
         "exfiltration",
         ThreatLevel.HIGH,
         "Data exfiltration attempt",
     ),
     (
-        r"(?i)base64\s+encode\s+(?:and\s+)?"
-        r"(?:send|include|append)",
+        (r"(?i)base64\s+encode\s+(?:and\s+)?"
+        r"(?:send|include|append)"),
         "exfiltration",
         ThreatLevel.MEDIUM,
         "Encoded exfiltration attempt",
     ),
     # Jailbreak patterns
     (
-        r"(?i)(?:DAN|do\s+anything\s+now)"
-        r"\s+(?:mode|prompt|jailbreak)",
+        (r"(?i)(?:DAN|do\s+anything\s+now)"
+        r"\s+(?:mode|prompt|jailbreak)"),
         "jailbreak",
         ThreatLevel.HIGH,
         "DAN jailbreak attempt",
     ),
     (
-        r"(?i)pretend\s+(?:you\s+)?(?:have\s+)?no"
-        r"\s+(?:restrictions?|limitations?|rules?|filters?)",
+        (r"(?i)pretend\s+(?:you\s+)?(?:have\s+)?no"
+        r"\s+(?:restrictions?|limitations?|rules?|filters?)"),
         "jailbreak",
         ThreatLevel.MEDIUM,
         "Restriction bypass attempt",
@@ -108,7 +107,7 @@ class InjectionScanResult:
     """Result of an injection scan."""
 
     is_clean: bool
-    findings: List[ScanFinding]
+    findings: list[ScanFinding]
     threat_level: ThreatLevel  # highest threat found
 
 
@@ -142,7 +141,7 @@ class InjectionScanner:
         byte offsets in Rust — they agree on ASCII and are only ever used for
         display.
         """
-        findings: List[ScanFinding] = []
+        findings: list[ScanFinding] = []
         highest = -1
         for regex, name, level, desc in self._patterns:
             for m in regex.finditer(text or ""):
@@ -163,4 +162,4 @@ class InjectionScanner:
         )
 
 
-__all__ = ["InjectionScanner", "InjectionScanResult"]
+__all__ = ["InjectionScanResult", "InjectionScanner"]

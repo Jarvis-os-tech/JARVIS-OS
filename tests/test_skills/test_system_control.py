@@ -1,5 +1,4 @@
 """Tests for native Omarchy desktop and system control skills."""
-import asyncio
 import json
 import unittest
 from unittest.mock import ANY, AsyncMock, patch

@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 import asyncio
-from concurrent.futures import ThreadPoolExecutor
 import json
 import logging
-from typing import Any
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import TYPE_CHECKING
 
-from .tools import Policy, Result, Denied, NeedsConfirmation
+if TYPE_CHECKING:
+    from jarvis_framework.dispatcher import Dispatcher
+
 from .config import Config
 from .security import TIER_DANGEROUS, TIER_FORBIDDEN, get_admin_tier
+from .tools import Denied, NeedsConfirmation, Policy, Result
 
 log = logging.getLogger("jarvis.framework_bridge")
 
@@ -125,13 +129,13 @@ class FrameworkBridge:
     def __init__(self, config: Config, plugin_dirs: list[str] | None = None):
         self.config = config
         self.policy = Policy(config)
-        # Default to jarvis_plugins directory in the repo
         import pathlib
         repo_root = pathlib.Path(__file__).resolve().parents[1]
         default_plugin_dirs = [repo_root / "jarvis_plugins"]
-        self.plugin_dirs = [pathlib.Path(d) for d in (plugin_dirs or default_plugin_dirs)]
-        self._dispatcher = None
+        self.plugin_dirs: list[Path | str] = [pathlib.Path(d) for d in (plugin_dirs or default_plugin_dirs)]
+        self._dispatcher: Dispatcher | None = None
         self._initialized = False
+
     
     async def initialize(self) -> None:
         """Discover and load framework plugins."""
@@ -158,6 +162,7 @@ class FrameworkBridge:
             return []
         
         tools = []
+        assert self._dispatcher is not None
         for spec in self._dispatcher.list_tools():
             # Extract capability from tool name (e.g., "audio.volume_set" -> "audio")
             cap = spec.name.split(".")[0] if "." in spec.name else "unknown"
@@ -207,6 +212,7 @@ class FrameworkBridge:
         
         # Execute via dispatcher (use full tool name as registered)
         try:
+            assert self._dispatcher is not None
             result = await self._dispatcher.execute(tool_name, **args)
             return Result(True, str(result))
         except PermissionError as e:
@@ -223,6 +229,7 @@ class FrameworkBridge:
         if "." not in tool_name:
             return None
         
+        assert self._dispatcher is not None
         spec = self._dispatcher.get_tool(tool_name)
         if not spec:
             return None

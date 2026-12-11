@@ -1,15 +1,14 @@
 """Baseline recovery uses synthetic files only; no host inventory or services."""
-from contextlib import closing
 import copy
 import io
 import json
 import os
-from pathlib import Path
 import socket
 import sqlite3
 import stat
 import subprocess
 import tarfile
+from contextlib import closing
 
 import pytest
 
@@ -182,7 +181,7 @@ def test_memory_environment_override_is_resolved(sandbox, tmp_path, monkeypatch)
     (memory / "facts.json").write_text("[]")
     monkeypatch.setenv("JARVIS_MEMORY_PATH", str(memory))
     archive = baseline.create_backup()
-    manifest = json.loads(dict((member.name, data) for member, data in read_archive(archive))[
+    manifest = json.loads({member.name: data for member, data in read_archive(archive)}[
         "manifest.json"])
     assert any(entry["source"] == str(memory / "facts.json")
                for entry in manifest["files"].values())

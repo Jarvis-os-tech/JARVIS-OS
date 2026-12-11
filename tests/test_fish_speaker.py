@@ -1,8 +1,14 @@
 import time
-import pytest
-import numpy as np
 
-from voice.fish_speaker import FishAudioClient, emotion_demo, has_emotion_cues, strip_cues
+import numpy as np
+import pytest
+
+from voice.fish_speaker import (
+    FishAudioClient,
+    emotion_demo,
+    has_emotion_cues,
+    strip_cues,
+)
 
 
 @pytest.mark.parametrize("request_text,cue", [

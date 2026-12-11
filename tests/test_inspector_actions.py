@@ -1,6 +1,4 @@
-import pytest
 from pathlib import Path
-from unittest.mock import MagicMock
 
 
 def test_handle_export_glb_success(tmp_path, monkeypatch):

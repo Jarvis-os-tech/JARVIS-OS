@@ -1,12 +1,12 @@
 """Orchestration adapters extracted from the registry facade."""
 import logging
 import sqlite3
-from pathlib import Path
+
 from harness.agent_orchestrator import OrchestrationError
 from harness.evolution import EvolutionManager
+from harness.integration_paths import locations
 from kernel.workers import WorkerBusyError
 from skills.errors import SkillError
-from harness.integration_paths import locations
 
 log = logging.getLogger(__name__)
 
@@ -122,9 +122,11 @@ class OrchestrationDomain:
             raise SkillError(str(error)) from None
 
     async def _adapter_list_system_agents(self):
-        from department_agents.cli_agent import AGENT_NAMES as CLI_AGENT_NAMES
         from department_agents.api_agent import AGENT_NAMES as API_AGENT_NAMES
-        from department_agents.youtube_production import AGENT_NAMES as YOUTUBE_PRODUCTION_AGENT_NAMES
+        from department_agents.cli_agent import AGENT_NAMES as CLI_AGENT_NAMES
+        from department_agents.youtube_production import (
+            AGENT_NAMES as YOUTUBE_PRODUCTION_AGENT_NAMES,
+        )
 
         result = self._agent_orchestrator.discover()
         department_agents = {
@@ -229,8 +231,8 @@ class OrchestrationDomain:
             raise SkillError(str(error)) from None
 
     async def _adapter_start_agent_goal(self, goal, workspace, timeout_seconds=900, cost_profile='budget'):
-        from harness.personas import software_assignments
         from harness.model_policy import apply_model_policy
+        from harness.personas import software_assignments
         try:
             assignments = apply_model_policy(
                 software_assignments(self._agent_orchestrator.executables), cost_profile)

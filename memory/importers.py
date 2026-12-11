@@ -7,20 +7,19 @@ original identity and a stable content hash.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import datetime
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import re
 import sqlite3
 import tempfile
-from typing import Iterable
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import datetime
+from hashlib import sha256
+from pathlib import Path
 
 from .scanner import InjectionScanner
 from .service_facade import UniversalMemoryService
-
 
 SUPPORTED_AGENTS = frozenset({"claude", "codex", "gemini", "opencode", "hermes", "omp"})
 SUPPORTED_FORMATS = frozenset({"markdown", "jsonl", "hermes-sqlite"})
@@ -51,7 +50,7 @@ class SessionSource:
     project: str = ""
     repository: str = ""
 
-    def normalized(self) -> "SessionSource":
+    def normalized(self) -> SessionSource:
         agent = self.agent.casefold().strip()
         source_format = self.format.casefold().strip()
         if agent not in SUPPORTED_AGENTS:
@@ -268,7 +267,8 @@ class SiblingSessionImporter:
             return float(value) / 1000 if value > 100_000_000_000 else float(value)
         if isinstance(value, str):
             try:
-                return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+                normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+                return datetime.fromisoformat(normalized).timestamp()
             except ValueError:
                 return None
         return None
@@ -298,5 +298,11 @@ class SiblingSessionImporter:
             Path(temporary).unlink(missing_ok=True)
 
 
-__all__ = ["ImportReport", "SessionImportError", "SessionSource", "SiblingSessionImporter",
-           "SUPPORTED_AGENTS", "SUPPORTED_FORMATS"]
+__all__ = [
+    "SUPPORTED_AGENTS",
+    "SUPPORTED_FORMATS",
+    "ImportReport",
+    "SessionImportError",
+    "SessionSource",
+    "SiblingSessionImporter",
+]

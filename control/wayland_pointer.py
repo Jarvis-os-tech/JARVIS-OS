@@ -13,7 +13,7 @@ import time
 try:
     from .wayland_keyboard import Interface, Message, _function
 except ImportError:
-    from wayland_keyboard import Interface, Message, _function
+    from wayland_keyboard import Interface, Message, _function  # type: ignore[no-redef]
 
 
 def validate_click(address, pid, x, y, button='left', count=1):

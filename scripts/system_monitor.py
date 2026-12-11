@@ -7,14 +7,13 @@ playing distinct procedurally synthesized audio alerts and emitting desktop noti
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import json
-import os
-from pathlib import Path
 import signal
 import sys
 import time
-from typing import Any, Dict, List, Optional
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
 # Ensure project root is in sys.path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +21,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from kernel.system_monitor import (
+    SUPPORTED_ALERTS,
     AlertAction,
     AlertAudioEngine,
     AlertStateManager,
@@ -32,7 +32,6 @@ from kernel.system_monitor import (
     ResourceProbe,
     ServerProbe,
     ServiceProbe,
-    SUPPORTED_ALERTS,
     format_alert_speech,
 )
 
@@ -48,7 +47,7 @@ C_GRAY = "\033[90m"
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config" / "monitoring.json"
 
 
-def load_config(config_path: Optional[str] = None) -> Dict[str, Any]:
+def load_config(config_path: str | None = None) -> dict[str, Any]:
     target_path = Path(config_path) if config_path else DEFAULT_CONFIG_PATH
     if target_path.exists():
         try:
@@ -95,8 +94,8 @@ def load_config(config_path: Optional[str] = None) -> Dict[str, Any]:
     }
 
 
-def run_checks(config: Dict[str, Any]) -> List[ProbeResult]:
-    results: List[ProbeResult] = []
+def run_checks(config: dict[str, Any]) -> list[ProbeResult]:
+    results: list[ProbeResult] = []
 
     # 1. Network checks
     net_cfg = config.get("network", {})
@@ -162,8 +161,8 @@ def run_checks(config: Dict[str, Any]) -> List[ProbeResult]:
 
 
 def print_formatted_report(
-    results: List[ProbeResult],
-    actions: List[AlertAction],
+    results: list[ProbeResult],
+    actions: list[AlertAction],
     voice_connected: bool = False,
     voice_battery_only: bool = True,
 ) -> None:
@@ -244,7 +243,7 @@ def test_audio_mode(audio_engine: AlertAudioEngine, quiet: bool = False) -> None
     for alert_name, description in SUPPORTED_ALERTS.items():
         print(f"  • {C_BOLD}{alert_name:<18}{C_RESET} -> {description}")
         if not quiet:
-            wav_path = audio_engine.synthesize_alert_wav(alert_name)
+            audio_engine.synthesize_alert_wav(alert_name)
             audio_engine.play_alert(alert_name, async_play=False)
             time.sleep(0.35)
     print(f"\n{C_GREEN}All {len(SUPPORTED_ALERTS)} alert sounds synthesized and tested successfully.{C_RESET}\n")
@@ -376,7 +375,7 @@ def main() -> int:
             critical_count = sum(1 for r in results if r.status == "CRITICAL")
             warn_count = sum(1 for r in results if r.status == "WARN")
             payload = {
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": datetime.now(UTC).isoformat(),
                 "summary": {
                     "total": len(results),
                     "ok": sum(1 for r in results if r.status == "OK"),

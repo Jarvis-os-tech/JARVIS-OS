@@ -1,7 +1,6 @@
 # tests/test_config.py
 import os
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -105,7 +104,7 @@ def test_configured_credential_name_is_loaded(tmp_path, monkeypatch):
 
 
 def test_control_sections_share_voice_switches_and_preserve_policy(tmp_path, monkeypatch):
-    from voice.config import load, control_config
+    from voice.config import control_config, load
     directory = tmp_path / 'jarvis-voice'
     directory.mkdir()
     (directory / 'config.toml').write_text('''allow_shell = false
@@ -174,7 +173,8 @@ def test_invalid_barge_in_calibration_rejected(tmp_path, monkeypatch):
 
 def test_language_config_loaded_and_validated(tmp_path, monkeypatch):
     import pytest
-    from voice.config import load, Config
+
+    from voice.config import Config, load
     directory = tmp_path / 'jarvis-voice'
     directory.mkdir()
     (directory / 'config.toml').write_text(
@@ -192,7 +192,8 @@ def test_language_config_loaded_and_validated(tmp_path, monkeypatch):
 
 def test_standby_config_loaded_and_validated(tmp_path, monkeypatch):
     import pytest
-    from voice.config import load, Config, StandbyConfig
+
+    from voice.config import Config, StandbyConfig, load
     directory = tmp_path / 'jarvis-voice'
     directory.mkdir()
     (directory / 'config.toml').write_text(

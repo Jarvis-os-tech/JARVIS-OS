@@ -5,8 +5,9 @@ import logging
 import os
 import socket
 import stat
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any
 
 log = logging.getLogger("jarvis.ipc")
 
@@ -63,23 +64,23 @@ class JarvisIPCServer:
 
     def __init__(
         self,
-        socket_path: Optional[Path] = None,
-        status_provider: Optional[Callable[[], dict[str, Any]]] = None,
-        toggle_mute_cb: Optional[Callable[[], bool]] = None,
-        interrupt_cb: Optional[Callable[[], None]] = None,
-        set_vision_mode_cb: Optional[Callable[[str], dict[str, Any]]] = None,
-        test_voice_cb: Optional[Callable[[], dict[str, Any]]] = None,
-        set_mute_cb: Optional[Callable[[bool], bool]] = None,
+        socket_path: Path | None = None,
+        status_provider: Callable[[], dict[str, Any]] | None = None,
+        toggle_mute_cb: Callable[[], bool] | None = None,
+        interrupt_cb: Callable[[], None] | None = None,
+        set_vision_mode_cb: Callable[[str], dict[str, Any]] | None = None,
+        test_voice_cb: Callable[[], dict[str, Any]] | None = None,
+        set_mute_cb: Callable[[bool], bool] | None = None,
     ):
         self.socket_path = Path(socket_path) if socket_path else default_socket_path()
-        self.status_provider = status_provider or (lambda: {})
+        self.status_provider = status_provider or dict
         self.toggle_mute_cb = toggle_mute_cb or (lambda: False)
         self.interrupt_cb = interrupt_cb or (lambda: None)
         self.set_vision_mode_cb = set_vision_mode_cb or (lambda mode: {"vision_mode": mode})
         self.test_voice_cb = test_voice_cb
         self.set_mute_cb = set_mute_cb
-        self._server: Optional[asyncio.AbstractServer] = None
-        self._owns_socket = False
+        self._server: asyncio.AbstractServer | None = None
+        self._owns_socket: tuple[int, int] | None = None
         self._subscribers: set[asyncio.StreamWriter] = set()
 
     async def start(self) -> None:
@@ -101,6 +102,10 @@ class JarvisIPCServer:
             if not line:
                 return
             req = json.loads(line.decode("utf-8").strip())
+            if not isinstance(req, dict):
+                writer.write((json.dumps({"status": "error", "error": "Request must be an object"}) + "\n").encode("utf-8"))
+                await writer.drain()
+                return
             cmd = req.get("command")
 
             if cmd == "status":
@@ -157,16 +162,16 @@ class JarvisIPCServer:
             else:
                 writer.write((json.dumps({"status": "error", "error": f"Unknown command: {cmd}"}) + "\n").encode("utf-8"))
                 await writer.drain()
-        except Exception as e:
-            pass
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+            log.debug("Ignoring malformed or disconnected IPC client: %s", error)
         finally:
             if is_subscriber:
                 self._subscribers.discard(writer)
             try:
                 writer.close()
                 await writer.wait_closed()
-            except Exception as e:
-                pass
+            except (OSError, RuntimeError) as error:
+                log.debug("IPC client close failed: %s", error)
 
     def broadcast_state(self, state_payload: dict[str, Any]) -> None:
         msg = (json.dumps({"event": "state_change", **state_payload}) + "\n").encode("utf-8")
@@ -174,7 +179,8 @@ class JarvisIPCServer:
         for writer in list(self._subscribers):
             try:
                 writer.write(msg)
-            except Exception as e:
+            except (OSError, RuntimeError) as error:
+                log.debug("IPC subscriber disconnected: %s", error)
                 stale.append(writer)
         for writer in stale:
             self._subscribers.discard(writer)
@@ -183,8 +189,8 @@ class JarvisIPCServer:
         for writer in list(self._subscribers):
             try:
                 writer.close()
-            except Exception as e:
-                pass
+            except (OSError, RuntimeError) as error:
+                log.debug("IPC subscriber close failed: %s", error)
         self._subscribers.clear()
         if self._server:
             self._server.close()
@@ -195,4 +201,4 @@ class JarvisIPCServer:
                 unlink_owned_socket(self.socket_path, self._owns_socket)
             except OSError:
                 pass
-            self._owns_socket = False
+            self._owns_socket = None

@@ -6,10 +6,10 @@ device/player identifiers. No optional backend is treated as a working backend.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
 import json
 import re
 import shutil
+from datetime import UTC, datetime
 from typing import Any
 
 _OUTPUT_LIMIT = 65536
@@ -35,7 +35,8 @@ async def _run(*args: str) -> tuple[int, str, str]:
             stdout, stderr = await asyncio.gather(*readers)
         if len(stdout) > _OUTPUT_LIMIT or len(stderr) > _OUTPUT_LIMIT:
             return -1, "", "command output exceeded limit; observation incomplete"
-        return proc.returncode, stdout.decode(errors="replace").strip(), stderr.decode(errors="replace").strip()
+        return (proc.returncode if proc.returncode is not None else -1,
+                stdout.decode(errors="replace").strip(), stderr.decode(errors="replace").strip())
     except (TimeoutError, asyncio.CancelledError) as exc:
         if proc.returncode is None:
             try:
@@ -51,7 +52,7 @@ async def _run(*args: str) -> tuple[int, str, str]:
 
 def _result(status: str, source: str, **data: Any) -> dict[str, Any]:
     return {"status": status, "source": source,
-            "observed_at": datetime.now(timezone.utc).isoformat(), **data}
+            "observed_at": datetime.now(UTC).isoformat(), **data}
 
 
 async def _audio(category: str, action: str, target: str | None) -> dict[str, Any]:
@@ -67,7 +68,7 @@ async def _audio(category: str, action: str, target: str | None) -> dict[str, An
     try:
         raw = json.loads(out)
         if not isinstance(raw, list):
-            raise ValueError("expected a device list")
+            raise TypeError("expected a device list")
         devices = [{"id": str(d["name"]), "index": d.get("index"),
                     "description": d.get("description"), "state": d.get("state")}
                    for d in raw if isinstance(d, dict) and d.get("name")]

@@ -8,10 +8,13 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from pathlib import Path
 import sys
 import tempfile
 import time
+from datetime import UTC
+from pathlib import Path
+from typing import Any
+
 from kernel.secret_env import sanitized_subprocess_env
 
 
@@ -24,14 +27,14 @@ class GuiControl:
         self.executable = executable
         self.session = f'jarvis-{os.getpid()}'
         self._lock = asyncio.Lock()
-        self._elements = {}
-        self._desktop = None
-        self._screenshots = None
-        self._browser_tabs = {}
-        self._browser_routes = {}
-        self._isolated_pids = set()
+        self._elements: dict[tuple[int, int], tuple[float, Any, set[str]] | None] = {}
+        self._desktop: tuple[float, int, int] | None = None
+        self._screenshots: tempfile.TemporaryDirectory[str] | None = None
+        self._browser_tabs: dict[str, set[str]] = {}
+        self._browser_routes: dict[str, str] = {}
+        self._isolated_pids: set[int] = set()
 
-    async def _invoke(self, name: str, arguments: dict, timeout: int = 20) -> dict:
+    async def _invoke(self, name: str, arguments: dict[str, Any], timeout: int = 20) -> dict[str, Any]:
         try:
             proc = await asyncio.create_subprocess_exec(
                 self.executable, 'call', name, json.dumps(arguments),
@@ -61,11 +64,11 @@ class GuiControl:
             raise GuiControlError('GUI driver returned an invalid response')
         if result.get('isError') or result.get('error') or result.get('code'):
             reason = result.get('error') or result.get('code') or result.get('content')
-            detail = result.get('detail') or result.get('message')
-            raise GuiControlError((f'{reason}: {detail}' if detail else str(reason))[:500])
+            response_detail = result.get('detail') or result.get('message')
+            raise GuiControlError((f'{reason}: {response_detail}' if response_detail else str(reason))[:500])
         return result
 
-    async def _call(self, name: str, arguments: dict, timeout: int = 20) -> dict:
+    async def _call(self, name: str, arguments: dict[str, Any], timeout: int = 20) -> dict[str, Any]:
         try:
             return await self._invoke(name, arguments, timeout)
         except GuiControlError as exc:
@@ -97,13 +100,13 @@ class GuiControl:
                             raise
             raise GuiControlError('GUI driver could not start') from None
 
-    async def list_windows(self) -> dict:
+    async def list_windows(self) -> dict[str, Any]:
         result = await self._call('list_windows', {})
         windows = result.get('windows', [])
         if not isinstance(windows, list):
             raise GuiControlError('GUI driver returned an invalid window list')
         if any(isinstance(w,dict) and not self._window_address(w.get('address')) for w in windows):
-            from skills import system_control, ground_truth
+            from skills import ground_truth, system_control
             clients = await system_control._query_open_windows()
             for window in windows:
                 if not isinstance(window,dict) or self._window_address(window.get('address')):
@@ -125,7 +128,7 @@ class GuiControl:
         return {'windows': [{k: w.get(k) for k in ('pid', 'window_id', 'address', 'app_name', 'title', 'bounds', 'is_on_screen')}
                             for w in windows[:50] if isinstance(w, dict)]}
 
-    async def inspect_window(self, pid: int, window_id: int) -> dict:
+    async def inspect_window(self, pid: int, window_id: int) -> dict[str, Any]:
         if pid <= 0 or window_id <= 0:
             raise GuiControlError('Choose a window from gui_list_windows')
         result = await self._call('get_window_state', {
@@ -135,8 +138,12 @@ class GuiControl:
         elements = result.get('elements', [])
         if not isinstance(elements, list):
             elements = []
-        tokens = {item.get('element_token') for item in elements if isinstance(item, dict) and
-                  isinstance(item.get('element_token'), str)}
+        tokens: set[str] = set()
+        for item in elements:
+            if isinstance(item, dict):
+                token = item.get('element_token')
+                if isinstance(token, str):
+                    tokens.add(token)
         snapshot_id = result.get('snapshot_id')
         reliable = bool(snapshot_id and tokens and not result.get('degraded'))
         self._elements[(pid, window_id)] = (time.monotonic(), snapshot_id, tokens) if reliable else None
@@ -147,7 +154,7 @@ class GuiControl:
             'element_click_available': reliable,
         }
 
-    async def click_element(self, pid: int, window_id: int, element_token: str) -> dict:
+    async def click_element(self, pid: int, window_id: int, element_token: str) -> dict[str, Any]:
         observed = self._elements.get((pid, window_id))
         if not observed or time.monotonic() - observed[0] > 15 or element_token not in observed[2]:
             raise GuiControlError('Inspect this window again before clicking the element')
@@ -160,7 +167,7 @@ class GuiControl:
         return {'status': 'dispatched', 'effect': result.get('effect', 'unverified'),
                 'route': result.get('route'), 'reobserve_required': True}
 
-    async def observe_desktop(self) -> dict:
+    async def observe_desktop(self) -> dict[str, Any]:
         from pathlib import Path
         if self._screenshots is None:
             self._screenshots = tempfile.TemporaryDirectory(prefix='jarvis-gui-')
@@ -198,12 +205,14 @@ class GuiControl:
             # replay a timed-out or otherwise uncertain driver operation.
             if not str(error).startswith('foreground_unavailable:') or target.get('kind')!='window':
                 raise
-            address=verification.get('window_address')
+            address: Any = verification.get('window_address')
             if not address:
-                windows=(await self.list_windows())['windows']
-                observed=next((w for w in windows if w.get('window_id')==target_window_id and w.get('pid')==target['pid']),{})
-                address=observed.get('address')
-            if not self._window_address(address):raise
+                windows = (await self.list_windows())['windows']
+                observed: dict[str, Any] = next((w for w in windows if w.get('window_id') == target_window_id and w.get('pid') == target['pid']), {})
+                address = observed.get('address')
+            address = self._window_address(address)
+            if address is None:
+                raise
             process=await asyncio.create_subprocess_exec(sys.executable,
                 str(Path(__file__).resolve().parents[1]/'control/wayland_pointer.py'),
                 '--click',address,str(target['pid']),str(global_x),str(global_y),
@@ -234,7 +243,7 @@ class GuiControl:
                 'target_verified': verification['bounds_verified'] and
                 (not verify_active or verification['focus_verified'])}
 
-    def _require_desktop_point(self, x: int, y: int):
+    def _require_desktop_point(self, x: int, y: int) -> None:
         observed = self._desktop
         if not observed or time.monotonic() - observed[0] > 15:
             raise GuiControlError('Observe the desktop again before using coordinates')
@@ -242,7 +251,7 @@ class GuiControl:
         if x < 0 or y < 0 or x >= width or y >= height:
             raise GuiControlError('Coordinates are outside the observed desktop')
 
-    async def _query_active_window(self) -> dict | None:
+    async def _query_active_window(self) -> dict[str, Any] | None:
         import shutil
         hyprctl = shutil.which('hyprctl')
         if not hyprctl:
@@ -255,13 +264,13 @@ class GuiControl:
             stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=2)
             if proc.returncode == 0 and stdout:
                 return json.loads(stdout.decode('utf-8', errors='replace'))
-        except (OSError, asyncio.TimeoutError, json.JSONDecodeError):
+        except (TimeoutError, OSError, json.JSONDecodeError):
             return None
         return None
 
     async def _verify_action_point(self, x: int, y: int,
                                    target_window_id: int | None = None,
-                                   verify_active: bool = False):
+                                   verify_active: bool = False) -> dict[str, Any]:
         self._require_desktop_point(x, y)
         if verify_active and target_window_id is None:
             raise GuiControlError('verify_active requires an exact target_window_id')
@@ -272,7 +281,7 @@ class GuiControl:
         if target_window_id is not None:
             windows = (await self.list_windows()).get('windows', [])
             target = next((w for w in windows if w.get('window_id') == target_window_id), None)
-            if not target:
+            if target is None:
                 raise GuiControlError(f'Target window {target_window_id} not found in window list')
             if not target.get('is_on_screen', True):
                 raise GuiControlError(f'Target window {target_window_id} is not visible or on screen')
@@ -313,6 +322,8 @@ class GuiControl:
             if requested_identity != active_identity:
                 raise GuiControlError(
                     f'Target window {target_window_id} is not the active window {active_identity}')
+            if not isinstance(active, dict) or target is None:
+                raise GuiControlError('Active window could not be verified with exact window identity')
             if active.get('pid') != target['pid']:
                 raise GuiControlError('Active window process identity could not be verified')
             focus_verified = True
@@ -322,7 +333,7 @@ class GuiControl:
                 'target_window_id': target_window_id, 'target_bounds': target_bounds}
 
     @staticmethod
-    def _input_target(verification, x, y):
+    def _input_target(verification: dict[str, Any], x: int, y: int) -> tuple[dict[str, Any], int, int]:
         if verification.get('target_window_id') is None:
             return {'kind':'desktop','display_id':'primary'}, x, y
         bx, by, _, _ = verification['target_bounds']
@@ -330,7 +341,7 @@ class GuiControl:
                 'window_id':verification['target_window_id']}, x-bx, y-by
 
     @staticmethod
-    def _window_address(value) -> str | None:
+    def _window_address(value: Any) -> str | None:
         """Normalize only canonical Hyprland address values, never numeric IDs."""
         if not isinstance(value, str):
             return None
@@ -344,7 +355,7 @@ class GuiControl:
         return f'0x{identity:x}' if identity > 0 else None
 
     async def scroll_desktop(self, direction: str, x: int, y: int, amount: int,
-                             target_window_id: int | None = None) -> dict:
+                             target_window_id: int | None = None) -> dict[str, Any]:
         if direction not in ('up', 'down', 'left', 'right') or not 1 <= amount <= 10:
             raise GuiControlError('Invalid scroll direction or amount')
         verification = await self._verify_action_point(x, y, target_window_id=target_window_id)
@@ -360,7 +371,7 @@ class GuiControl:
                 **verification, 'target_verified': verification['bounds_verified']}
 
     async def type_at(self, x: int, y: int, text: str,
-                      target_window_id: int | None = None) -> dict:
+                      target_window_id: int | None = None) -> dict[str, Any]:
         verification = await self._verify_action_point(x, y, target_window_id=target_window_id)
         if not text or len(text) > 4000:
             raise GuiControlError('Text must contain 1 to 4000 characters')
@@ -377,7 +388,7 @@ class GuiControl:
 
     async def press_key_at(self, x: int, y: int, key: str,
                            modifiers: list[str] | None = None,
-                           target_window_id: int | None = None) -> dict:
+                           target_window_id: int | None = None) -> dict[str, Any]:
         verification = await self._verify_action_point(x, y, target_window_id=target_window_id)
         if not key or len(key) > 30:
             raise GuiControlError('Invalid key')
@@ -400,7 +411,7 @@ class GuiControl:
                 'route': result.get('route'), 'reobserve_required': True,
                 **verification, 'target_verified': verification['bounds_verified']}
 
-    async def browser_bind(self, pid: int, window_id: int) -> dict:
+    async def browser_bind(self, pid: int, window_id: int) -> dict[str, Any]:
         if pid <= 0 or window_id <= 0:
             raise GuiControlError('Choose a browser window from gui_list_windows')
         result = await self._call('get_browser_state', {
@@ -410,14 +421,18 @@ class GuiControl:
         tabs = result.get('tabs', [])
         if not isinstance(target_id, str) or not isinstance(tabs, list):
             return result
-        tab_ids = {tab.get('tab_id') for tab in tabs if isinstance(tab, dict) and
-                   isinstance(tab.get('tab_id'), str)}
+        tab_ids: set[str] = set()
+        for tab in tabs:
+            if isinstance(tab, dict):
+                tab_id = tab.get('tab_id')
+                if isinstance(tab_id, str):
+                    tab_ids.add(tab_id)
         self._browser_tabs[target_id] = tab_ids
         self._browser_routes[target_id] = 'dom_event' if pid in self._isolated_pids else 'trusted'
         return {'target_id': target_id, 'tabs': tabs[:30],
                 'binding': result.get('binding'), 'status': result.get('status')}
 
-    async def browser_open_isolated(self) -> dict:
+    async def browser_open_isolated(self) -> dict[str, Any]:
         result = await self._call('browser_prepare', {
             'profile': {'mode': 'isolated_new'}, 'allow_launch': True,
             'session': self.session,
@@ -437,11 +452,11 @@ class GuiControl:
                 'prepared_pid': pid, 'window_id': window.get('window_id') if window else None,
                 'message': result.get('message')}
 
-    def _check_browser_tab(self, target_id: str, tab_id: str):
+    def _check_browser_tab(self, target_id: str, tab_id: str) -> None:
         if tab_id not in self._browser_tabs.get(target_id, set()):
             raise GuiControlError('Bind the exact browser window and tab again')
 
-    async def browser_snapshot(self, target_id: str, tab_id: str) -> dict:
+    async def browser_snapshot(self, target_id: str, tab_id: str) -> dict[str, Any]:
         self._check_browser_tab(target_id, tab_id)
         result = await self._call('get_browser_state', {
             'target_id': target_id, 'tab_id': tab_id, 'snapshot_format': 'semantic_v2',
@@ -451,7 +466,7 @@ class GuiControl:
             raise GuiControlError('Browser snapshot is too large; narrow the page query')
         return result
 
-    async def browser_click(self, target_id: str, tab_id: str, ref: str) -> dict:
+    async def browser_click(self, target_id: str, tab_id: str, ref: str) -> dict[str, Any]:
         self._check_browser_tab(target_id, tab_id)
         if not ref or len(ref) > 100:
             raise GuiControlError('Use a current page element ref')
@@ -471,7 +486,7 @@ class GuiControl:
                 'reobserve_required': True}
 
     async def browser_type(self, target_id: str, tab_id: str, ref: str, text: str,
-                           replace: bool = False) -> dict:
+                           replace: bool = False) -> dict[str, Any]:
         self._check_browser_tab(target_id, tab_id)
         if not ref or len(ref) > 100 or len(text) > 4000:
             raise GuiControlError('Use a current editable ref and at most 4000 characters')
@@ -484,12 +499,12 @@ class GuiControl:
         return {'status': 'dispatched', 'driver_result': result,
                 'reobserve_required': True}
 
-    async def browser_navigate(self, target_id: str, tab_id: str, url: str) -> dict:
+    async def browser_navigate(self, target_id: str, tab_id: str, url: str) -> dict[str, Any]:
         from urllib.parse import urlsplit
         self._check_browser_tab(target_id, tab_id)
         try:
             parts = urlsplit(url)
-            parts.port
+            _ = parts.port
         except (ValueError, TypeError):
             raise GuiControlError('Browser navigation requires a valid URL') from None
         if (parts.scheme not in ('http', 'https', 'about') or len(url) > 2048
@@ -504,7 +519,7 @@ class GuiControl:
             return {'status': 'blocked', 'verified': False, 'driver_result': result}
         # Observe only the bound tab, and never replay navigation on a delayed
         # or failed readback. A different tab or redirect cannot prove this URL.
-        def canonical(value):
+        def canonical(value: Any) -> tuple[Any, ...] | None:
             if not isinstance(value, str):
                 return None
             try:
@@ -516,7 +531,7 @@ class GuiControl:
             except ValueError:
                 return None
 
-        observed_url = None
+        observed_url: Any = None
         for attempt in range(4):
             try:
                 snapshot = await self.browser_snapshot(target_id, tab_id)
@@ -528,20 +543,21 @@ class GuiControl:
             tabs = tabs if isinstance(tabs, list) else []
             tab = snapshot if snapshot.get('tab_id') == tab_id else next(
                 (item for item in tabs if isinstance(item, dict) and item.get('tab_id') == tab_id), {})
-            page = snapshot.get('page') if isinstance(snapshot.get('page'), dict) else {}
+            page_data = snapshot.get('page')
+            page: dict[str, Any] = page_data if isinstance(page_data, dict) else {}
             observed_url = tab.get('url') or (page.get('url') if snapshot.get('tab_id') == tab_id else None)
             if observed_url and canonical(url) is not None and canonical(observed_url) == canonical(url):
-                from datetime import datetime, timezone
+                from datetime import datetime
                 return {'status': 'navigated', 'verified': True, 'url': url,
                         'evidence': {'source': 'browser_snapshot', 'target_id': target_id, 'tab_id': tab_id,
-                                     'observed_url': observed_url, 'observed_at': datetime.now(timezone.utc).isoformat()}}
+                                     'observed_url': observed_url, 'observed_at': datetime.now(UTC).isoformat()}}
             if attempt < 3:
                 await asyncio.sleep(.08)
         return {'status': 'dispatched_unverified', 'verified': False,
                 'url': url, 'observed_url': observed_url, 'reobserve_required': True,
                 'reason': 'Requested URL was not observed in the bound tab; do not repeat navigation automatically.'}
 
-    async def browser_double_click(self, target_id: str, tab_id: str, ref: str) -> dict:
+    async def browser_double_click(self, target_id: str, tab_id: str, ref: str) -> dict[str, Any]:
         self._check_browser_tab(target_id, tab_id)
         if not ref or len(ref) > 100:
             raise GuiControlError('Use a current page ref')
@@ -559,7 +575,7 @@ class GuiControl:
 
     async def verify_window(self, pid: int, window_id: int,
                             role: str | None = None,
-                            label_contains: str | None = None) -> dict:
+                            label_contains: str | None = None) -> dict[str, Any]:
         if pid <= 0 or window_id <= 0:
             raise GuiControlError('Choose an exact window from gui_list_windows')
         if role or label_contains:

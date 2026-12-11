@@ -111,7 +111,7 @@ def test_every_existing_integration_tool_has_one_owner():
 async def test_department_forwards_arguments_and_unverified_result_unchanged(agent):
     result = {"ok": False, "unverified": True, "error": "Authorization required"}
     dispatch = AsyncMock(return_value=result)
-    tool = sorted(agent.tools)[0]
+    tool = min(agent.tools)
     arguments = {"request_key": "stable-key", "allow_writes": False}
     assert await CLIAgentDepartment(dispatch).execute(tool, arguments) is result
     dispatch.assert_awaited_once_with(tool, arguments)

@@ -166,8 +166,9 @@ def test_task_content_admission_recurses(action, allowed, wrapper, nested):
 @pytest.mark.parametrize('wrapper', [False, True])
 @pytest.mark.parametrize('fallback', [False, True])
 async def test_runtime_task_admission_blocks_content_before_any_executor(wrapper, fallback):
-    from filesystem.task_runner import TaskPlanError
     from unittest.mock import Mock
+
+    from filesystem.task_runner import TaskPlanError
     skills = object.__new__(DesktopSkills)
     runner = Mock()
     if fallback:

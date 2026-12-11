@@ -64,4 +64,4 @@ def tool_timeout(name, arguments=None):
         return 135
     if name.startswith('cli_hub_'):
         return 75
-    return 90 if name in SLOW_TOOLS else 30 if name == 'system_control' else 45 if name == 'system_control_extension' else 45
+    return 90 if name in SLOW_TOOLS else 30 if name == 'system_control' else 45

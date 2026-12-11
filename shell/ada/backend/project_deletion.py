@@ -21,9 +21,9 @@ class ProjectDeletion:
                 return {'cancelled': True, 'deleted': False}
             if name == 'delete_project':
                 project = store.project(arguments['project_id'])
-                self.pending = dict(project_id=project['id'], revision=project['revision'],
-                                    confirmation_id=uuid4().hex, sequence=sequence,
-                                    expires=time.monotonic() + 120, asked=False)
+                self.pending = {'project_id': project['id'], 'revision': project['revision'],
+                                    'confirmation_id': uuid4().hex, 'sequence': sequence,
+                                    'expires': time.monotonic() + 120, 'asked': False}
                 return {'confirmation_required': True, 'deleted': False,
                         'project_id': project['id'], 'confirmation_id': self.pending['confirmation_id'],
                         'question': f'Delete "{project["name"]}" and all its files and saved ideas from your library? '

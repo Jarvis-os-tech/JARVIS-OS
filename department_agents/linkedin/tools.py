@@ -4,12 +4,10 @@ Connects all live LinkedIn capabilities:
 2. API-Anything / Omarchy API Agent: Voyager API reverse-engineering for search, company scraping, and learning missing endpoints.
 """
 
-import asyncio
-from dataclasses import dataclass
-import json
 import logging
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger("departments.linkedin.tools")
 
@@ -18,7 +16,7 @@ logger = logging.getLogger("departments.linkedin.tools")
 class ToolExecutionResult:
     success: bool
     data: Any = None
-    error: Optional[str] = None
+    error: str | None = None
     provider: str = "composio"  # 'composio' or 'api_anything'
 
 
@@ -27,11 +25,11 @@ class LinkedInTools:
 
     def __init__(self, user_id: str = "local-user"):
         self.user_id = user_id
-        self._author_urn: Optional[str] = None
+        self._author_urn: str | None = None
 
     # ── 1. Native / Composio Authenticated Tools ──────────────────────────
 
-    def _execute_composio(self, action_query: str, arguments: Optional[Dict[str, Any]] = None) -> ToolExecutionResult:
+    def _execute_composio(self, action_query: str, arguments: dict[str, Any] | None = None) -> ToolExecutionResult:
         try:
             from connectors import composio
             res = composio.execute_platform_action("linkedin", action_query, arguments or {}, user_id=self.user_id)
@@ -42,7 +40,7 @@ class LinkedInTools:
                 error=res.get("error") or res.get("message") or "Action failed",
                 provider="composio",
             )
-        except Exception as e:
+        except (ImportError, OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError) as e:
             return ToolExecutionResult(success=False, error=str(e), provider="composio")
 
     def get_my_info(self) -> ToolExecutionResult:
@@ -54,7 +52,7 @@ class LinkedInTools:
                 self._author_urn = f"urn:li:person:{member_id}"
         return res
 
-    def resolve_author_urn(self) -> Optional[str]:
+    def resolve_author_urn(self) -> str | None:
         """Derive the person author URN (e.g. urn:li:person:4_jR4WANsE)."""
         if self._author_urn:
             return self._author_urn
@@ -70,8 +68,8 @@ class LinkedInTools:
         self,
         commentary: str,
         visibility: str = "PUBLIC",
-        asset_urn: Optional[str] = None,
-        image_path: Optional[str] = None,
+        asset_urn: str | None = None,
+        image_path: str | None = None,
     ) -> ToolExecutionResult:
         """Create a new post on LinkedIn for the authenticated user."""
         author_urn = self.resolve_author_urn()
@@ -82,7 +80,7 @@ class LinkedInTools:
                 provider="composio",
             )
 
-        args: Dict[str, Any] = {
+        args: dict[str, Any] = {
             "author": author_urn,
             "commentary": commentary,
             "visibility": visibility,
@@ -92,6 +90,7 @@ class LinkedInTools:
 
         if image_path is not None:
             from composio.core.models._files import FileUploadable
+
             from connectors import composio
 
             image = Path(image_path).expanduser()
@@ -102,7 +101,7 @@ class LinkedInTools:
                 upload = FileUploadable.from_path(
                     client=composio.get_client().client, file=image, tool=slug, toolkit="linkedin",
                 )
-            except Exception as error:
+            except (ImportError, OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError) as error:
                 return ToolExecutionResult(success=False, error=f"Image upload failed ({type(error).__name__}).")
             args["images"] = [upload.model_dump()]
             receipt = composio.execute_tool(slug, args)
@@ -138,7 +137,7 @@ class LinkedInTools:
 
     # ── 2. API Agent (API-Anything) for Discovery & Missing Operations ────
 
-    async def call_api_agent(self, operation: str, args: Optional[Dict[str, Any]] = None) -> ToolExecutionResult:
+    async def call_api_agent(self, operation: str, args: dict[str, Any] | None = None) -> ToolExecutionResult:
         """Invoke a discovered Voyager operation via the API Agent (getMe, getProfile, searchPeople, searchCompanies)."""
         try:
             from connectors import api_anything
@@ -150,7 +149,7 @@ class LinkedInTools:
                 error=res.get("error") or res.get("reason") or "API Agent call failed",
                 provider="api_anything",
             )
-        except Exception as e:
+        except (ImportError, OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError) as e:
             return ToolExecutionResult(success=False, error=str(e), provider="api_anything")
 
     async def search_people(self, keywords: str) -> ToolExecutionResult:
@@ -180,10 +179,10 @@ class LinkedInTools:
                 error=res.get("error") or "Blueprint proposal failed",
                 provider="api_anything",
             )
-        except Exception as e:
+        except (ImportError, OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError) as e:
             return ToolExecutionResult(success=False, error=str(e), provider="api_anything")
 
-    async def learn_missing_operation(self, blueprint: Dict[str, Any]) -> ToolExecutionResult:
+    async def learn_missing_operation(self, blueprint: dict[str, Any]) -> ToolExecutionResult:
         """API Agent Learner:
         Execute browser learning and activation for an approved blueprint.
         """
@@ -197,7 +196,7 @@ class LinkedInTools:
                 error=res.get("error") or "Blueprint learning failed",
                 provider="api_anything",
             )
-        except Exception as e:
+        except (ImportError, OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError) as e:
             return ToolExecutionResult(success=False, error=str(e), provider="api_anything")
 
 

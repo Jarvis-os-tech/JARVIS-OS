@@ -2,9 +2,13 @@ import json
 
 import pytest
 
-from department_agents.youtube_production import AGENT_NAMES, YouTubeProductionDepartment, YouTubeProductionError
-from skills import DesktopSkills
+from department_agents.youtube_production import (
+    AGENT_NAMES,
+    YouTubeProductionDepartment,
+    YouTubeProductionError,
+)
 from harness.model_routes import ModelJobs
+from skills import DesktopSkills
 
 
 def _draft(department, episode_id, suffix="one"):

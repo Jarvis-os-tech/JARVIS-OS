@@ -7,12 +7,12 @@ Old memory MCP sources are disconnected, never erased from their external stores
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path
 import shutil
 import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
 
 HISTORY = (
     'memories', 'sessions', '.hermes_history', 'MEMORY.md', 'USER.md',
@@ -76,10 +76,12 @@ def configured(current, repo, python, memory_database=None):
     for name, server in servers.items():
         if name == 'jarvis_memory':
             continue  # scoped project proposals are not old conversation history
-        if any(word in name.lower() for word in ('universal', 'cognee', 'memory', 'mem0', 'honcho', 'hindsight', 'supermemory')):
-            if isinstance(server, dict):
-                server['enabled'] = False
-                disabled.append(name)
+        if (
+            isinstance(server, dict)
+            and any(word in name.lower() for word in ('universal', 'cognee', 'memory', 'mem0', 'honho', 'hindsight', 'supermemory'))
+        ):
+            server['enabled'] = False
+            disabled.append(name)
     servers['jarvis_orchestrator'] = {
         'command': str(python), 'args': ['-I', str(repo / 'scripts/hermes-jarvis-mcp.py'),
             '--state-dir', str(repo / '.jarvis-orchestration'),
@@ -152,13 +154,13 @@ def apply(home, repo, python, *, reset_history=False):
     assert_offline(home)
     current = yaml.safe_load((home / 'config.yaml').read_text()) or {}
     if not isinstance(current, dict):
-        raise ValueError('Hermes config must be a mapping')
-    from voice.config import load as load_voice
+        raise TypeError('Hermes config must be a mapping')
     from memory.paths import get_config_dir
+    from voice.config import load as load_voice
     memory = load_voice().memory
     database = (Path(memory.path).expanduser() if memory.path else get_config_dir()) / 'knowledge.db'
     updated, disabled = configured(current, repo, python, database)
-    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
+    stamp = datetime.now(UTC).strftime('%Y%m%dT%H%M%S%fZ')
     backup = home / 'backups' / ('jarvis-fresh-' + stamp)
     backup.mkdir(parents=True, mode=0o700)
     backup.chmod(0o700)

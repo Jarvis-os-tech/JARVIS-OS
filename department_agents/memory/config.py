@@ -2,10 +2,12 @@
 Manages database paths, Obsidian vault bindings, TTL rules, and thresholds.
 """
 
+import logging
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 
 def _load_env_file(env_path: Path) -> dict[str, str]:
@@ -20,8 +22,8 @@ def _load_env_file(env_path: Path) -> dict[str, str]:
                     if "=" in line:
                         k, v = line.split("=", 1)
                         env_vars[k.strip()] = v.strip().strip("\"'")
-        except Exception as e:
-            pass
+        except (OSError, UnicodeError) as error:
+            logger.debug("Could not read memory environment file %s: %s", env_path, error)
     return env_vars
 
 
@@ -42,7 +44,7 @@ class MemoryConfig:
     ephemeral_default_ttl_seconds: int = 604800 # 7 days
     
     # Model Configuration
-    api_key: Optional[str] = None
+    api_key: str | None = None
     
     def __post_init__(self):
         self.state_dir = self.base_dir / "state"
@@ -54,8 +56,8 @@ class MemoryConfig:
             if k not in os.environ and not v.startswith("PASTE_YOUR_"):
                 os.environ[k] = v
 
-        def _clean_key(k: Optional[str]) -> Optional[str]:
-            if not k or k.startswith("PASTE_YOUR_") or k.startswith("<") or k.startswith("YOUR_"):
+        def _clean_key(k: str | None) -> str | None:
+            if not k or k.startswith(("PASTE_YOUR_", "<", "YOUR_")):
                 return None
             return k.strip()
 

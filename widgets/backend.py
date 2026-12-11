@@ -6,14 +6,13 @@ import asyncio
 import json
 import math
 import os
-from pathlib import Path
 import re
 import shutil
 import stat
 import subprocess
-import sys
 import tempfile
 import uuid
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 # Both installations ship the same widget helpers in different layouts.
@@ -25,15 +24,19 @@ if TYPE_CHECKING:
     from widgets.workspace import compile_workspace, legacy_view
 else:
     try:
-        from widgets.view_schema import validate_view
-        from widgets.native_cards import view as native_view, objects, line_chart
-        from widgets.workspace import compile_workspace, legacy_view
         from widgets.environment import omarchy_environment
+        from widgets.native_cards import line_chart, objects
+        from widgets.native_cards import view as native_view
+        from widgets.view_schema import validate_view
+        from widgets.workspace import compile_workspace, legacy_view
     except ModuleNotFoundError:
-        from native_cards import view as native_view, objects, line_chart
-        from view_schema import validate_view  # Installed shell's short-lived input helper.
-        from workspace import compile_workspace, legacy_view
         from environment import omarchy_environment
+        from native_cards import line_chart, objects
+        from native_cards import view as native_view
+        from view_schema import (
+            validate_view,  # Installed shell's short-lived input helper.
+        )
+        from workspace import compile_workspace, legacy_view
 
 KINDS = {"workspace", "metric", "list", "actions", "form", "choices", "view", "text", "qr", "image", "pip", "table", "chart", "progress", "3d"}
 FIELDS = {
@@ -240,7 +243,7 @@ def make_widget(kind, title, data, *, widget_id="", presentation="floating", exp
             subprocess.run([binary, "-t", "PNG", "-l", "M", "-s", "8", "-o", filename],
                            input=clean["content"], text=True, check=True,
                            capture_output=True, timeout=3)
-        except Exception as e:
+        except Exception:
             Path(filename).unlink(missing_ok=True)
             raise
         clean = {"source": Path(filename).as_uri()}

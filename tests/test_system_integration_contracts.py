@@ -1,4 +1,5 @@
 """Operational failures must survive voice, adapter and durable-cache boundaries."""
+import asyncio
 import json
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
@@ -6,12 +7,11 @@ from unittest.mock import AsyncMock
 import pytest
 
 from control.device_execution import SharedToolExecutor
+from control.execution_policy import tool_timeout
+from control.nlu import NLUEngine
 from control.outcomes import classify_result
 from voice.daemon import LiveVoice
 from voice.playback import Playback
-from control.execution_policy import tool_timeout
-from control.nlu import NLUEngine
-import asyncio
 
 
 @pytest.mark.parametrize('receipt', [

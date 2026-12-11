@@ -13,6 +13,7 @@ import time
 
 from audio.engine import StreamLostError
 from audio.plugins.native_backend import CaptureQueue
+
 from kernel.secret_env import sanitized_subprocess_env
 
 
@@ -130,7 +131,7 @@ class PipeWireProcessEngine:
             await operation
         except asyncio.CancelledError:
             raise
-        except Exception as error:
+        except (OSError, RuntimeError, TimeoutError, ValueError, TypeError) as error:
             self._failed = type(error).__name__
             self._ready.set()
 

@@ -1,7 +1,12 @@
-from learning.evidence import EpisodeStore, sanitize
-from learning.voice_tests import checklist, evidence_report
-from learning.voice_tests import record_result, timing_summary
 import pytest
+
+from learning.evidence import EpisodeStore, sanitize
+from learning.voice_tests import (
+    checklist,
+    evidence_report,
+    record_result,
+    timing_summary,
+)
 
 
 def test_voice_report_matches_fragments_without_awarding_pass(tmp_path):

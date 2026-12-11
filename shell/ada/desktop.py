@@ -2,15 +2,15 @@
 """Host Ada's project workspace on an interactive Wayland desktop layer."""
 from __future__ import annotations
 
-from http.cookies import SimpleCookie
 import json
 import mimetypes
 import os
-from pathlib import Path
 import secrets
 import sys
 import threading
 import time
+from http.cookies import SimpleCookie
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parent
@@ -24,13 +24,21 @@ os.environ.setdefault(
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backend.projects import store, WorkspaceError
 from backend.config import (
-    read_settings, save_settings, read_overrides, save_overrides,
-    save_voice, VoiceSelection, save_audio_preferences, AudioPreferencesUpdate,
-    save_instructions, InstructionsUpdate, reset_instructions,
-    VOICES, read_default_instructions, preferences_configured, api_key
+    VOICES,
+    AudioPreferencesUpdate,
+    InstructionsUpdate,
+    VoiceSelection,
+    api_key,
+    preferences_configured,
+    read_default_instructions,
+    read_settings,
+    reset_instructions,
+    save_audio_preferences,
+    save_instructions,
+    save_voice,
 )
+from backend.projects import WorkspaceError, store
 
 TOKEN = secrets.token_urlsafe(32)
 
@@ -101,7 +109,7 @@ class DesktopRequestHandler(BaseHTTPRequestHandler):
             cookie = SimpleCookie()
             try:
                 cookie.load(cookie_header)
-            except Exception as e:
+            except Exception:  # noqa: BLE001 - The HTTP/UI boundary converts malformed requests or optional desktop failures into contained responses.
                 cookie = None
             if cookie and "session" in cookie:
                 return secrets.compare_digest(cookie["session"].value, TOKEN)
@@ -184,7 +192,7 @@ class DesktopRequestHandler(BaseHTTPRequestHandler):
                         "voices": VOICES,
                         "default_instructions": read_default_instructions()
                     })
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - The HTTP/UI boundary converts malformed requests or optional desktop failures into contained responses.
                     return self.reply({"detail": str(exc)}, code=422)
 
             if url.path.startswith("/api/projects/") and url.path.endswith("/file"):
@@ -207,7 +215,7 @@ class DesktopRequestHandler(BaseHTTPRequestHandler):
         try:
             size = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(size)) if size > 0 else {}
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - The HTTP/UI boundary converts malformed requests or optional desktop failures into contained responses.
             return self.reply({"detail": f"Invalid JSON payload: {exc}"}, code=400)
 
         try:
@@ -258,7 +266,7 @@ class DesktopRequestHandler(BaseHTTPRequestHandler):
                 return self.reply({"ok": True, "kiosk": False})
 
             return self.reply({"detail": "Endpoint not found"}, code=404)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - The HTTP/UI boundary converts malformed requests or optional desktop failures into contained responses.
             return self.reply({"detail": str(exc)}, code=422)
 
     def do_PATCH(self):
@@ -269,7 +277,7 @@ class DesktopRequestHandler(BaseHTTPRequestHandler):
         try:
             size = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(size)) if size > 0 else {}
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - The HTTP/UI boundary converts malformed requests or optional desktop failures into contained responses.
             return self.reply({"detail": f"Invalid JSON payload: {exc}"}, code=400)
 
         try:
@@ -298,7 +306,7 @@ class DesktopRequestHandler(BaseHTTPRequestHandler):
                 return self.reply({"settings": read_settings().model_dump()})
 
             return self.reply({"detail": "Endpoint not found"}, code=404)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - The HTTP/UI boundary converts malformed requests or optional desktop failures into contained responses.
             return self.reply({"detail": str(exc)}, code=422)
 
 
@@ -342,16 +350,16 @@ def main():
     if os.getenv("JARVIS_ADA_SAMPLE", "1") == "1":
         try:
             sample()
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - The HTTP/UI boundary converts malformed requests or optional desktop failures into contained responses.
             print(f"[Warning] Failed to seed sample project: {e}", file=sys.stderr)
 
     port = int(os.getenv("JARVIS_ADA_PORT", "8899"))
-    server, thread = start_http_server("127.0.0.1", port)
-    print(f"============================================================")
-    print(f"  JARVIS ADA Desktop & Widget Engine Active")
+    server, _thread = start_http_server("127.0.0.1", port)
+    print("============================================================")
+    print("  JARVIS ADA Desktop & Widget Engine Active")
     print(f"  URL: http://{server.host}/{TOKEN}")
     print(f"  Directory: {ROOT}")
-    print(f"============================================================")
+    print("============================================================")
 
     has_display = bool(os.getenv("WAYLAND_DISPLAY") or os.getenv("DISPLAY"))
     serve_only = "--serve-only" in sys.argv or "--headless" in sys.argv
@@ -386,7 +394,7 @@ def main():
         window.connect("destroy", Gtk.main_quit)
         window.show_all()
         Gtk.main()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - The HTTP/UI boundary converts malformed requests or optional desktop failures into contained responses.
         print(f"[JARVIS Gtk Warning] Desktop GUI layer skipped: {e}. Keeping HTTP server active.", file=sys.stderr)
         try:
             while True:

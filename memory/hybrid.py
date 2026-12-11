@@ -15,7 +15,6 @@ import math
 import re
 import unicodedata
 
-
 _STRUCTURED_SOURCES = frozenset((
     "explicit-user-correction",
     "explicit-user-memory",
@@ -139,7 +138,7 @@ def fuse_results(lexical, semantic, limit=20, semantic_min_score=0.35):
         if has_lexical:
             reasons.append(entry["lexical_reason"])
         if semantic_accepted:
-            reasons.append("semantic similarity %.3f" % semantic_score)
+            reasons.append(f"semantic similarity {semantic_score:.3f}")
         if structured:
             reasons.append("active structured memory")
         result.update(

@@ -2,8 +2,8 @@
 Bluetooth management tools - BlueZ via bluetoothctl.
 """
 
-from jarvis_framework.base import tool
 from jarvis_framework.apis import bluetooth
+from jarvis_framework.base import tool
 
 
 @tool(

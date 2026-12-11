@@ -7,7 +7,7 @@ from .evidence import sanitize
 
 def selected_feedback(state_dir, feedback_ids, bundle):
     """Export notes, never transcripts, tools, verified lessons or authority."""
-    from .experience import ExperienceLibrary, PROJECT
+    from .experience import PROJECT, ExperienceLibrary
     if (not isinstance(feedback_ids, (list, tuple)) or not 1 <= len(feedback_ids) <= 5 or
             any(not isinstance(item, str) or not 1 <= len(item) <= 200 for item in feedback_ids) or
             len(set(feedback_ids)) != len(feedback_ids)):

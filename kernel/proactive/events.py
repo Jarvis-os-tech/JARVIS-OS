@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import UTC, datetime
-from enum import Enum
 import json
+import logging
 import os
-from pathlib import Path
 import sqlite3
 import threading
 import uuid
+from collections.abc import Callable, Mapping
 from contextlib import contextmanager
-from typing import Any, Callable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import Enum
+from pathlib import Path
+from typing import Any
 
+log = logging.getLogger(__name__)
 
 MAX_EVENT_TYPE_BYTES = 128
 MAX_PAYLOAD_BYTES = 64 * 1024
@@ -42,7 +45,7 @@ def _now() -> str:
 
 def _payload(value: Mapping[str, Any]) -> str:
     if not isinstance(value, Mapping):
-        raise ValueError("payload must be a mapping")
+        raise TypeError("payload must be a mapping")
     try:
         encoded = json.dumps(dict(value), ensure_ascii=False, sort_keys=True,
                              separators=(",", ":"), allow_nan=False)
@@ -114,7 +117,7 @@ class EventBus:
         """Subscribe to newly published events in this process; returns unsubscribe."""
         self._validate_type(event_type)
         if not callable(callback):
-            raise ValueError("callback must be callable")
+            raise TypeError("callback must be callable")
         with self._lock:
             self._listeners.setdefault(event_type, []).append(callback)
 
@@ -150,7 +153,8 @@ class EventBus:
         for callback in listeners:
             try:
                 callback(event)
-            except Exception as e:
+            except Exception as error:  # noqa: BLE001  # Isolate listeners so committed events remain durable.
+                log.warning("Proactive event listener failed: %s", type(error).__name__)
                 continue
         return event
 

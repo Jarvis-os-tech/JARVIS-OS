@@ -31,20 +31,18 @@ async def stop_process(process):
     """Terminate an owned audio process, escalating only if it will not exit."""
     if process is None:
         return
-    if getattr(process, 'returncode', None) is None:
-        if hasattr(process, 'terminate'):
-            with contextlib.suppress(ProcessLookupError):
-                process.terminate()
-    if getattr(process, 'stdin', None) is not None:
-        if hasattr(process.stdin, 'close'):
-            with contextlib.suppress(Exception):
-                process.stdin.close()
+    if getattr(process, 'returncode', None) is None and hasattr(process, 'terminate'):
+        with contextlib.suppress(ProcessLookupError):
+            process.terminate()
+    if getattr(process, 'stdin', None) is not None and hasattr(process.stdin, 'close'):
+        with contextlib.suppress(OSError, ValueError):
+            process.stdin.close()
     if hasattr(process, 'wait'):
         try:
             wait_coro = process.wait()
             if asyncio.iscoroutine(wait_coro):
                 await asyncio.wait_for(wait_coro, 1)
-        except (TimeoutError, asyncio.TimeoutError):
+        except TimeoutError:
             if hasattr(process, 'kill'):
                 with contextlib.suppress(ProcessLookupError):
                     process.kill()

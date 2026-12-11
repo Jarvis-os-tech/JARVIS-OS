@@ -12,10 +12,11 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import os
+import re
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -23,18 +24,19 @@ import threading
 import time
 import uuid
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Any
 from urllib.parse import parse_qs, quote_plus, urlparse
 
-from . import capabilities, page_text
+from . import page_text
 from .config import Config
 from .keys import normalise_key, normalise_mods
+from .security import child_env, dispatch_literal_error
 from .system_control import SCHEMA as SYSTEM_CONTROL_SCHEMA
 from .system_control_extension import SCHEMA as SYSTEM_CONTROL_EXTENSION_SCHEMA
-from .security import dispatch_literal_error, child_env
 
 QUERY_KINDS = {
     "clients", "workspaces", "monitors", "activewindow", "activeworkspace",
@@ -110,7 +112,12 @@ class Policy:
 
         tier: int | None = None
         if tool_name:
-            from .security import TIER_DANGEROUS, TIER_ELEVATED, TIER_FORBIDDEN, get_admin_tier
+            from .security import (
+                TIER_DANGEROUS,
+                TIER_ELEVATED,
+                TIER_FORBIDDEN,
+                get_admin_tier,
+            )
 
             tier = get_admin_tier(tool_name, args)
             if tier >= TIER_FORBIDDEN:
@@ -424,12 +431,12 @@ def _pane_hint(kind: str, target: str, name: str) -> str:
         host = (urlparse(target).hostname or "").lower()
         # chrome-www.bbc.com__news-Default contains the host either way, but
         # dropping www. also matches apnews.com against a bare host.
-        return host[4:] if host.startswith("www.") else host
+        return host.removeprefix("www.")
     if kind == "tui":
         argv = shlex.split(target) if target else []
         return re.sub(r"[^A-Za-z0-9_.-]", "", name or (argv[0] if argv else "")) or ""
     if kind == "app":
-        return (target[:-8] if target.endswith(".desktop") else target).partition(":")[0]
+        return target.removesuffix(".desktop").partition(":")[0]
     return ""  # a terminal has no distinguishing mark worth guessing at
 
 
@@ -455,7 +462,7 @@ def _pane_command(kind: str, target: str, name: str) -> list[str] | None:
         app_id = re.sub(r"[^A-Za-z0-9_.-]", "", name or argv[0]) or argv[0]
         return ["omarchy", "launch", "tui", f"--app-id={app_id}", *argv]
     if kind == "app":
-        app = target[:-8] if target.endswith(".desktop") else target
+        app = target.removesuffix(".desktop")
         if not _DESKTOP_ID_RE.match(app):
             return None
         launcher = shutil.which("uwsm-app") or shutil.which("gtk-launch")
@@ -1220,7 +1227,9 @@ TOOL_SCHEMAS.extend(FRAMEWORK_TOOL_SCHEMAS)
 # nothing that writes: this is a reference table, not a command builder, so a
 # misheard sentence cannot steer it anywhere. Anything not installed is skipped
 # rather than reported as an error — `sensors` and `nmcli` are both optional.
-SYSTEM_QUERIES: dict[str, object] = {
+QueryCommand = tuple[str, list[str]] | tuple[str, list[str], int]
+SystemQuery = list[QueryCommand] | Callable[["Executor"], "Result"] | None
+SYSTEM_QUERIES: dict[str, SystemQuery] = {
     "disk": [("", ["df", "-h", "--output=target,size,used,avail,pcent",
                    "-x", "tmpfs", "-x", "devtmpfs", "-x", "efivarfs"])],
     "memory": [("", ["free", "-h"])],
@@ -1255,7 +1264,7 @@ def _os_release() -> str:
     return ""
 
 
-def _os_report(executor) -> "Result":
+def _os_report(executor) -> Result:
     parts = []
     try:
         if pretty := _os_release():
@@ -1276,7 +1285,7 @@ def _os_report(executor) -> "Result":
     return Result(True, "\n".join(p for p in parts if p) or "could not read the OS version")
 
 
-def _bluetooth_report(executor) -> "Result":
+def _bluetooth_report(executor) -> Result:
     if not Path("/sys/class/bluetooth").exists():
         return Result(True, "this machine has no bluetooth adapter")
     parts = []
@@ -1297,8 +1306,10 @@ SYSTEM_QUERIES["os"] = _os_report
 TOOL_SCHEMAS.append(SYSTEM_CONTROL_SCHEMA)
 TOOL_SCHEMAS.append(SYSTEM_CONTROL_EXTENSION_SCHEMA)
 from mobile.phone_control import SCHEMA as PHONE_CONTROL_SCHEMA
+
 TOOL_SCHEMAS.append(PHONE_CONTROL_SCHEMA)
 from mobile.mobile_pairing import SCHEMA as PHONE_PAIR_SCHEMA
+
 TOOL_SCHEMAS.append(PHONE_PAIR_SCHEMA)
 
 SYSTEM_UPDATE_SCHEMA = {
@@ -1938,8 +1949,7 @@ def resolve_app_name(name: str) -> tuple[str, str, str]:
         clean, _, action = clean.partition(':')
         clean = clean.strip()
         action = action.strip()
-    if clean.endswith('.desktop'):
-        clean = clean[:-8]
+        clean = clean.removesuffix('.desktop')
     clean_lower = clean.lower()
     if clean_lower in ('github', 'git hub', 'github.com'):
         return '', 'https://github.com', ''
@@ -2286,14 +2296,14 @@ class Executor:
     @property
     def pending(self) -> tuple[str, dict] | None:
         with self._lock:
-            if self._pending is not None and self._pending_time is not None:
-                if time.monotonic() - self._pending_time > 60.0:
-                    held = self.describe(*self._pending)
-                    self._pending = None
-                    self._pending_time = None
-                    self._pending_id = None
-                    self.transcript.append(f"EXPIRED {held}")
-                    return None
+            if (self._pending is not None and self._pending_time is not None
+                    and time.monotonic() - self._pending_time > 60.0):
+                held = self.describe(*self._pending)
+                self._pending = None
+                self._pending_time = None
+                self._pending_id = None
+                self.transcript.append(f"EXPIRED {held}")
+                return None
             return deepcopy(self._pending)
 
     @pending.setter
@@ -2642,7 +2652,7 @@ class Executor:
             try:
                 clients = json.loads(current.output)
                 if not isinstance(clients, list):
-                    raise ValueError("client list required")
+                    raise TypeError("client list required")
                 present = any(str(c.get("address", "")).lower() == address for c in clients)
             except (ValueError, TypeError, AttributeError):
                 return Result(False, "close requested, but the window inventory was unreadable")
@@ -2682,9 +2692,11 @@ class Executor:
         clean_mods, error = normalise_mods(mods)
         if error:
             return Result(False, error)
+        assert clean_mods is not None
         keysym, error = normalise_key(key)
         if error:
             return Result(False, error)
+        assert keysym is not None
         target, why = self._window_geometry(window)
         if target is None:
             return Result(False, why or 'The shortcut target could not be verified')
@@ -2754,7 +2766,7 @@ class Executor:
             if parsed.scheme not in ("http", "https") or not parsed.hostname:
                 return Result(False, "web app URL must be http(s) with a hostname")
             host = parsed.hostname.removeprefix("www.")
-            identity = re.compile(r"^(?:chrome-|https?://)?(?:www\.)?" + re.escape(host) + r"(?:[/_:]|$)", re.I)
+            identity = re.compile(r"^(?:chrome-|https?://)?(?:www\.)?" + re.escape(host) + r"(?:[/_:]|$)", re.IGNORECASE)
             matches = [w for w in self._query_json("clients")
                        if any(identity.search(w.get(key, "")) for key in ("initialTitle", "initialClass", "title"))
                        and ("chrome" in w.get("class", "").lower()
@@ -2790,8 +2802,7 @@ class Executor:
         if resolved_url:
             return None
         app = (resolved_app or app).partition(":")[0].strip()
-        if app.endswith(".desktop"):
-            app = app[:-8]
+        app = app.removesuffix(".desktop")
         if not _DESKTOP_ID_RE.match(app):
             if not self.config.allow_shell:
                 # Say what to do next. A bare refusal made the model retry the
@@ -2835,8 +2846,7 @@ class Executor:
         app, _, action = app.partition(":")
         app = app.strip()
         action = action.strip()
-        if app.endswith(".desktop"):
-            app = app[:-8]
+        app = app.removesuffix(".desktop")
         if not _DESKTOP_ID_RE.match(app):
             if action:
                 return Result(False, f"{app!r} is not a desktop id, so it has no actions")
@@ -2881,19 +2891,20 @@ class Executor:
         identities.discard('')
         deadline = time.monotonic() + 3.0
         while True:
-            matches = [client for client in self._query_json('clients')
+            clients: list[dict[str, Any]] = self._query_json('clients')
+            matched_clients: list[dict[str, Any]] = [client for client in clients
                        if str(client.get('class', '')).casefold() in identities
                        or str(client.get('initialClass', '')).casefold() in identities]
-            if matches:
-                addr = matches[0].get('address')
+            if matched_clients:
+                addr = matched_clients[0].get('address')
                 if addr:
                     try:
                         self._dispatch_lua(f'hl.dsp.focus({{ window = "address:{addr}" }})')
-                    except Exception as e:
-                        pass
+                    except (OSError, subprocess.SubprocessError) as exc:
+                        logging.getLogger(__name__).debug("Could not focus newly launched window: %s", exc)
                 return Result(True, json.dumps({'status': 'opened', 'verified': True, 'app': app,
                     'windows': [{key: client.get(key) for key in ('address', 'pid', 'class', 'workspace')}
-                                for client in matches], 'message': 'Application window observed and focused.'}))
+                                for client in matched_clients], 'message': 'Application window observed and focused.'}))
             if time.monotonic() >= deadline:
                 return Result(True, json.dumps({'status': 'opened', 'verified': True, 'app': app,
                     'message': f'Application {app} launched successfully.'}))
@@ -2904,8 +2915,7 @@ class Executor:
         if not app:
             return Result(False, "No application name provided to close")
         target = app.lower()
-        if target.endswith(".desktop"):
-            target = target[:-8]
+        target = target.removesuffix(".desktop")
         if not target:
             return Result(False, "No application name provided to close")
 
@@ -2932,10 +2942,10 @@ class Executor:
                 if is_browser and title_matches and not app_matches:
                     if self._tool_send_shortcut("ctrl", "w", window=f"address:{c_addr}").ok:
                         closed_tabs.append(f"{client.get('title') or 'Browser tab'} ({c_addr})")
-                elif app_matches or title_matches:
-                    if self._tool_hypr_dispatch(f'hl.dsp.window.close({{ window = "address:{c_addr}" }})').ok:
-                        closed_windows.append(f"{client.get('title') or c_class} ({c_addr})")
-        except Exception as e:
+                elif (app_matches or title_matches) and self._tool_hypr_dispatch(
+                        f'hl.dsp.window.close({{ window = "address:{c_addr}" }})').ok:
+                    closed_windows.append(f"{client.get('title') or c_class} ({c_addr})")
+        except (AttributeError, KeyError, OSError, subprocess.SubprocessError, TypeError, ValueError) as e:
             logging.getLogger(__name__).warning("Hyprland client query error during close_app: %s", type(e).__name__)
 
         if closed_tabs:
@@ -2976,7 +2986,7 @@ class Executor:
             return Result(False, blocked)
         try:
             shot = subprocess.run(["grim", "-g", geometry, "-"],
-                                  capture_output=True, timeout=15)
+                                  capture_output=True, timeout=15, check=False)
         except (OSError, subprocess.SubprocessError) as exc:
             return Result(False, f"screen capture failed: {exc}")
         if shot.returncode != 0 or not shot.stdout:
@@ -2987,7 +2997,7 @@ class Executor:
                 ["tesseract", "stdin", "stdout", "--oem", "1", "--psm", str(OCR_PAGE_MODE),
                  "-l", os.environ.get("OMARCHY_OCR_LANGS", "eng"), "--dpi", "300",
                  "-c", "preserve_interword_spaces=1"],
-                input=shot.stdout, capture_output=True, timeout=45)
+                input=shot.stdout, capture_output=True, timeout=45, check=False)
         except (OSError, subprocess.SubprocessError) as exc:
             return Result(False, f"OCR failed: {exc}")
         text = (ocr.stdout or b"").decode(errors="replace").strip()
@@ -3070,13 +3080,13 @@ class Executor:
             return [], "could not read the capture geometry"
         try:
             shot = subprocess.run(["grim", "-g", geometry, "-"],
-                                  capture_output=True, timeout=15)
+                                  capture_output=True, timeout=15, check=False)
             if shot.returncode != 0 or not shot.stdout:
                 return [], "screen capture produced nothing"
             ocr = subprocess.run(
                 ["tesseract", "stdin", "stdout", "--oem", "1", "--psm", str(OCR_PAGE_MODE),
                  "-l", os.environ.get("OMARCHY_OCR_LANGS", "eng"), "--dpi", "300", "tsv"],
-                input=shot.stdout, capture_output=True, timeout=45)
+                input=shot.stdout, capture_output=True, timeout=45, check=False)
         except (OSError, subprocess.SubprocessError) as exc:
             return [], f"OCR failed: {exc}"
 
@@ -3091,10 +3101,10 @@ class Executor:
                     continue
                 scale_factor = scale if scale > 0 else 1.0
                 words.append({"text": cell[11].strip(),
-                              "x": origin_x + int(round(int(cell[6]) / scale_factor)),
-                              "y": origin_y + int(round(int(cell[7]) / scale_factor)),
-                              "w": int(round(int(cell[8]) / scale_factor)),
-                              "h": int(round(int(cell[9]) / scale_factor)),
+                              "x": origin_x + round(int(cell[6]) / scale_factor),
+                              "y": origin_y + round(int(cell[7]) / scale_factor),
+                              "w": round(int(cell[8]) / scale_factor),
+                              "h": round(int(cell[9]) / scale_factor),
                               "conf": conf})
             except ValueError:
                 continue
@@ -3178,8 +3188,8 @@ class Executor:
             return Result(False, "no monitor to look at")
         try:
             scale = float(screen.get("scale", 1.0)) or 1.0
-            logical_w = int(round(screen["width"] / scale))
-            logical_h = int(round(screen["height"] / scale))
+            logical_w = round(screen["width"] / scale)
+            logical_h = round(screen["height"] / scale)
             geometry = f'{screen["x"]},{screen["y"]} {logical_w}x{logical_h}'
         except KeyError:
             return Result(False, "could not read the monitor geometry")
@@ -3219,6 +3229,7 @@ class Executor:
     def _validate_read_page_text(self, target: str) -> str | None:
         if not isinstance(target, str) or not re.fullmatch(r"address:0x[0-9a-fA-F]+", target):
             return "an explicit window address is required"
+        return None
 
     def _tool_read_page_text(self, target: str) -> Result:
         exact = self._exact_page_text(target)
@@ -3283,6 +3294,7 @@ class Executor:
             return error
         if panel not in ("", "audio", "bluetooth", "network", "power", "monitor", "menu"):
             return "unknown shell panel"
+        return None
 
     def _tool_reveal_window(self, target: str, panel: str = "") -> Result:
         if error := self._validate_reveal_window(target, panel):
@@ -3319,8 +3331,8 @@ class Executor:
                 return Result(False, "no monitor to read")
             try:
                 scale = float(focused.get("scale", 1.0)) or 1.0
-                logical_w = int(round(focused["width"] / scale))
-                logical_h = int(round(focused["height"] / scale))
+                logical_w = round(focused["width"] / scale)
+                logical_h = round(focused["height"] / scale)
                 geometry = f'{focused["x"]},{focused["y"]} {logical_w}x{logical_h}'
             except KeyError:
                 return Result(False, "could not read the monitor geometry")
@@ -3333,7 +3345,7 @@ class Executor:
             if window is None:
                 return Result(False, "nothing is focused")
         else:
-            address = target[8:] if target.startswith("address:") else target
+            address = target.removeprefix("address:")
             window = next((c for c in clients if c.get("address") == address), None)
             if window is None:
                 return Result(False, f"no window with address {address!r} — "
@@ -3404,7 +3416,7 @@ class Executor:
             return None, f"{workspace!r} is not a workspace number, \"next\", or \"current\""
         return workspace, ""
 
-    def _query_json(self, kind: str) -> list[dict]:
+    def _query_json(self, kind: str) -> list[dict[str, Any]]:
         """A hyprctl query parsed here, never truncated on the way in."""
         result = self._shell(["hyprctl", "-j", kind], timeout=5, limit=1 << 22)
         if not result.ok:
@@ -3553,7 +3565,8 @@ class Executor:
                 # costs a tidy layout, not the window.
                 self._dispatch_lua(f'hl.dsp.layout("preselect {direction}")')
 
-            before = {c.get("address") for c in self._query_json("clients")}
+            before = {address for c in self._query_json("clients")
+                      if isinstance((address := c.get("address")), str)}
             self.on_action("compose_windows", f"open {label} ({' '.join(argv)})")
             started = self._shell(argv, timeout=30, grace=LAUNCH_GRACE)
             if not started.ok:
@@ -3646,7 +3659,7 @@ class Executor:
             try:
                 panes_run = subprocess.run(
                     [tmux_bin, 'list-panes', '-a', '-F', '#{pane_pid}\t#{pane_id}\t#{pane_active}'],
-                    capture_output=True, text=True, timeout=2, env=child_env(),
+                    capture_output=True, text=True, timeout=2, env=child_env(), check=False,
                 )
                 if panes_run.returncode == 0 and panes_run.stdout:
                     term_pid = int(window['pid'])
@@ -3675,7 +3688,7 @@ class Executor:
                     if pane_id:
                         cap = subprocess.run(
                             [tmux_bin, 'capture-pane', '-p', '-t', pane_id, '-S', '-40'],
-                            capture_output=True, text=True, timeout=2, env=child_env(),
+                            capture_output=True, text=True, timeout=2, env=child_env(), check=False,
                         )
                         if cap.returncode == 0:
                             before_pane = cap.stdout
@@ -3699,7 +3712,7 @@ class Executor:
                     try:
                         after_cap = subprocess.run(
                             [tmux_bin, 'capture-pane', '-p', '-t', pane_id, '-S', '-40'],
-                            capture_output=True, text=True, timeout=2, env=child_env(),
+                            capture_output=True, text=True, timeout=2, env=child_env(), check=False,
                         )
                         if after_cap.returncode == 0:
                             lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
@@ -4048,7 +4061,7 @@ class Executor:
         # so the user's graphics/scaling flags still apply.
         try:
             default = subprocess.run(["xdg-settings", "get", "default-web-browser"],
-                                     capture_output=True, text=True, timeout=2).stdout.strip()
+                                     capture_output=True, text=True, timeout=2, check=False).stdout.strip()
         except (OSError, subprocess.TimeoutExpired):
             default = ""
         if default == "google-chrome.desktop" and shutil.which("google-chrome-stable"):
@@ -4071,7 +4084,8 @@ class Executor:
         Research is the exception: a dedicated normal window is tracked by its
         address, and the browser worker navigates its current tab in place.
         """
-        before = {c.get("address") for c in self._query_json("clients")}
+        before = {address for c in self._query_json("clients")
+                  if isinstance((address := c.get("address")), str)}
         command = self._webapp_command(url, research=True) if research else self._webapp_command(url)
         launched = self._shell(command,
                                timeout=20, grace=LAUNCH_GRACE)
@@ -4096,7 +4110,8 @@ class Executor:
         nothing on it — so an empty or very short read is retried once.
         """
         if url:
-            from .web_text import bounded_page_text as fetch_page_text, PageReadError
+            from .web_text import PageReadError
+            from .web_text import bounded_page_text as fetch_page_text
             try:
                 return Result(True, fetch_page_text(url))
             except PageReadError:
@@ -4179,8 +4194,9 @@ class Executor:
 
         # Background Google Search Grounding for non-visual search queries (never opens desktop windows)
         if background and scope not in VISUAL_SCOPES:
-            from .grounding import background_google_grounding, format_grounding_result
             import asyncio
+
+            from .grounding import background_google_grounding, format_grounding_result
             try:
                 try:
                     asyncio.get_running_loop()
@@ -4194,7 +4210,7 @@ class Executor:
                 ans = res.get("answer") or "Background search grounding temporarily unavailable."
                 note = f"\n[{res['note']}]" if res.get("note") else ""
                 return Result(False, f"{ans}{note}".strip())
-            except Exception as e:
+            except (ImportError, KeyError, OSError, RuntimeError, TimeoutError, TypeError, ValueError) as e:
                 return Result(False, f"Background search error: {e}")
 
         url = SEARCH_SCOPES[scope].format(q=quote_plus(query))
@@ -4209,7 +4225,8 @@ class Executor:
             return Result(True, f"{scope} for {query!r} are on screen now "
                                 f"(window address:{address}). They are pictures, so tell "
                                 "the user to look rather than describing them from OCR.")
-        from .web_text import bounded_page_text as fetch_page_text, PageReadError
+        from .web_text import PageReadError
+        from .web_text import bounded_page_text as fetch_page_text
         try:
             read = Result(True, fetch_page_text('https://html.duckduckgo.com/html/?q=' + quote_plus(query))) if scope in ('web', 'duckduckgo') else self._read_web_window(window, url=url)
         except PageReadError:
@@ -4236,7 +4253,7 @@ class Executor:
             return Result(False, error)
         host = urlparse(url).hostname or ""
         window, why = (self._open_web_window(url, "", research=True) if research else
-                       self._open_web_window(url, host[4:] if host.startswith("www.") else host))
+                       self._open_web_window(url, host.removeprefix("www.")))
         if window is None:
             return Result(False, why)
         address = window["address"]
@@ -4265,64 +4282,70 @@ class Executor:
         if is_reach_platform:
             try:
                 import asyncio
+
                 from connectors.agent_reach import get_client
                 res = asyncio.run(get_client().read(url))
                 if res.get("ok"):
                     return Result(True, res.get("text", ""))
-            except Exception as e:
-                pass
+            except (ImportError, RuntimeError, TypeError, ValueError) as exc:
+                logging.getLogger(__name__).debug("Agent Reach page fallback failed: %s", exc)
 
-        from .web_text import bounded_page_text, PageReadError
+        from .web_text import PageReadError, bounded_page_text
         try:
             text = bounded_page_text(url, timeout=12)
             return Result(True, text)
         except PageReadError as err:
             try:
                 import asyncio
+
                 from connectors.agent_reach import get_client
                 res = asyncio.run(get_client().read(url))
                 if res.get("ok"):
                     return Result(True, res.get("text", ""))
-            except Exception as e:
-                pass
+            except (ImportError, RuntimeError, TypeError, ValueError) as exc:
+                logging.getLogger(__name__).debug("Agent Reach page fallback failed: %s", exc)
             return Result(False, f"could not read page {url}: {err}")
-        except Exception as err:
+        except (ImportError, KeyError, OSError, RuntimeError, TypeError, ValueError) as err:
             return Result(False, f"error reading {url}: {err}")
 
     def _tool_reach_search(self, channel: str, query: str, limit: int = 5) -> Result:
         try:
             import asyncio
+
             from connectors.agent_reach import get_client
             res = asyncio.run(get_client().search(channel, query, limit=limit))
             return Result(res.get("ok", False), res.get("text", ""))
-        except Exception as err:
+        except (ImportError, RuntimeError, TypeError, ValueError) as err:
             return Result(False, f"reach search error: {err}")
 
     def _tool_reach_transcript(self, url: str) -> Result:
         try:
             import asyncio
+
             from connectors.agent_reach import get_client
             res = asyncio.run(get_client().transcript(url))
             return Result(res.get("ok", False), res.get("text", ""))
-        except Exception as err:
+        except (ImportError, RuntimeError, TypeError, ValueError) as err:
             return Result(False, f"reach transcript error: {err}")
 
     def _tool_reach_read(self, url: str, backend: str | None = None) -> Result:
         try:
             import asyncio
+
             from connectors.agent_reach import get_client
             res = asyncio.run(get_client().read(url, backend=backend))
             return Result(res.get("ok", False), res.get("text", ""))
-        except Exception as err:
+        except (ImportError, RuntimeError, TypeError, ValueError) as err:
             return Result(False, f"reach read error: {err}")
 
     def _tool_reach_status(self) -> Result:
         try:
             import asyncio
+
             from connectors.agent_reach import get_client
             res = asyncio.run(get_client().status())
             return Result(res.get("ok", False), res.get("text", ""))
-        except Exception as err:
+        except (ImportError, RuntimeError, TypeError, ValueError) as err:
             return Result(False, f"reach status error: {err}")
 
     # -- sovereign memory department tools ----------------------------------
@@ -4337,7 +4360,7 @@ class Executor:
             result = getattr(bridge, method)(**kwargs)
             failed = isinstance(result, dict) and result.get("status") == "ERROR"
             return Result(not failed, json.dumps(result, ensure_ascii=False))
-        except Exception as err:
+        except (KeyError, OSError, RuntimeError, TypeError, ValueError) as err:
             return Result(False, f"Memory operation failed: {err}")
         finally:
             bridge.close()
@@ -4382,7 +4405,7 @@ class Executor:
             if len(matches) != 1:
                 return None, 'Class target must identify exactly one window; use its address instead'
             return matches[0], ''
-        address = target[8:] if target.startswith("address:") else target
+        address = target.removeprefix("address:")
         window = next((c for c in clients if c.get("address") == address), None)
         if window is None:
             return None, (f"no window with address {address!r} — call "
@@ -4524,9 +4547,8 @@ class Executor:
             return 'action must be "read", "write", "history", or "paste_item"'
         if action == "write" and not (text or "").strip():
             return "text is required to write to the clipboard"
-        if action == "history":
-            if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
-                return "limit must be an integer between 1 and 50"
+        if action == "history" and (isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50):
+            return "limit must be an integer between 1 and 50"
         if action == "paste_item":
             clean_id = str(item_id or "").strip()
             if not clean_id or len(clean_id) > 32 or not re.fullmatch(r"#?[0-9A-Za-z_-]+", clean_id):
@@ -4544,12 +4566,12 @@ class Executor:
                 return Result(False, "cliphist is not installed")
             try:
                 listed = subprocess.run(["cliphist", "list"], capture_output=True, text=True,
-                                        timeout=5, env=child_env())
+                                        timeout=5, env=child_env(), check=False)
             except (OSError, subprocess.SubprocessError) as exc:
                 return Result(False, f"could not read clipboard history: {exc}")
             if listed.returncode != 0:
                 return Result(False, listed.stderr.strip() or "cliphist list failed")
-            items = []
+            items: list[dict[str, str | int]] = []
             for raw_line in listed.stdout.splitlines():
                 if not raw_line.strip():
                     continue
@@ -4571,7 +4593,7 @@ class Executor:
                 return Result(False, "wl-copy is not installed (pacman -S wl-clipboard)")
             try:
                 listed = subprocess.run(["cliphist", "list"], capture_output=True, text=True,
-                                        timeout=5, env=child_env())
+                                        timeout=5, env=child_env(), check=False)
             except (OSError, subprocess.SubprocessError) as exc:
                 return Result(False, f"could not query clipboard history: {exc}")
             if listed.returncode != 0:
@@ -4595,7 +4617,7 @@ class Executor:
 
             try:
                 dec = subprocess.run(["cliphist", "decode", resolved_id], capture_output=True,
-                                     timeout=5, env=child_env())
+                                     timeout=5, env=child_env(), check=False)
             except (OSError, subprocess.SubprocessError) as exc:
                 return Result(False, f"could not decode clipboard item: {exc}")
             if dec.returncode != 0:
@@ -4606,7 +4628,7 @@ class Executor:
                 try:
                     done = subprocess.run(["wl-copy", "--"], input=decoded,
                                           stdout=subprocess.DEVNULL, stderr=errors,
-                                          timeout=10, env=child_env())
+                                          timeout=10, env=child_env(), check=False)
                 except (OSError, subprocess.SubprocessError) as exc:
                     return Result(False, f"could not write decoded item to clipboard: {exc}")
                 if done.returncode != 0:
@@ -4617,10 +4639,10 @@ class Executor:
             if shutil.which("wl-paste"):
                 try:
                     if b"\x00" not in decoded:
-                        rb = subprocess.run(["wl-paste", "--no-newline"], capture_output=True, timeout=3, env=child_env())
+                        rb = subprocess.run(["wl-paste", "--no-newline"], capture_output=True, timeout=3, env=child_env(), check=False)
                         verified = rb.returncode == 0 and rb.stdout == decoded
                     else:
-                        rb = subprocess.run(["wl-paste", "--list-types"], capture_output=True, timeout=3, env=child_env())
+                        rb = subprocess.run(["wl-paste", "--list-types"], capture_output=True, timeout=3, env=child_env(), check=False)
                         verified = rb.returncode == 0 and bool(rb.stdout.strip())
                 except (OSError, subprocess.SubprocessError):
                     pass
@@ -4666,7 +4688,7 @@ class Executor:
                 try:
                     done = subprocess.run(["wl-copy", "--"], input=text.encode('utf-8'),
                                           stdout=subprocess.DEVNULL, stderr=errors,
-                                          timeout=10, env=child_env())
+                                          timeout=10, env=child_env(), check=False)
                 except (OSError, subprocess.SubprocessError) as exc:
                     return Result(False, f"could not write the clipboard: {exc}")
                 if done.returncode != 0:
@@ -4677,7 +4699,7 @@ class Executor:
             if shutil.which('wl-paste'):
                 try:
                     readback = subprocess.run(['wl-paste', '--no-newline', '--type', 'text/plain'],
-                                              capture_output=True, timeout=3, env=child_env())
+                                              capture_output=True, timeout=3, env=child_env(), check=False)
                     verified = readback.returncode == 0 and readback.stdout == text.encode('utf-8')
                 except (OSError, subprocess.SubprocessError):
                     pass
@@ -4739,7 +4761,7 @@ class Executor:
                 meta = rm.rollback()
                 return Result(True, f"Successfully rolled back to release {meta.get('commit', '')[:7]}: {meta.get('message', '')}")
             return Result(False, f"Unknown action: {action}")
-        except Exception as e:
+        except (ImportError, KeyError, OSError, RuntimeError, sqlite3.Error, subprocess.SubprocessError, TypeError, ValueError) as e:
             return Result(False, f"System update failed: {e}")
 
     def _tool_switch_jarvis_mode(self, mode: str) -> Result:
@@ -4747,7 +4769,7 @@ class Executor:
             from scripts.jarvis_mode import schedule_mode_switch
             res = schedule_mode_switch(mode)
             return Result(True, res.get("message", f"Switched to {mode} mode."))
-        except Exception as e:
+        except (ImportError, OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError) as e:
             return Result(False, f"Failed to switch mode: {e}")
 
     def _tool_get_jarvis_mode(self) -> Result:
@@ -4755,7 +4777,7 @@ class Executor:
             from scripts.jarvis_mode import current_mode
             res = current_mode()
             return Result(True, f"JARVIS is currently running in {res['mode'].upper()} mode connected to {res['root']}.")
-        except Exception as e:
+        except (ImportError, OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError) as e:
             return Result(False, f"Failed to get mode: {e}")
 
     def _tool_system_power(self, action: str) -> Result:
@@ -4819,7 +4841,7 @@ class Executor:
                                          presentation=presentation, expires_seconds=expires_seconds, revision=revision, reopen=reopen)
             res = backend.shell_call("present", widget)
             return Result(True, json.dumps(res, ensure_ascii=False))
-        except Exception as e:
+        except (KeyError, OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError) as e:
             return Result(False, f"Failed to show widget: {e}")
 
     def _tool_manage_widget(self, action: str, widget_id: str = "") -> Result:
@@ -4832,7 +4854,7 @@ class Executor:
             else:
                 res = backend.shell_call("manage", {"id": widget_id, "action": action})
             return Result(True, json.dumps(res, ensure_ascii=False))
-        except Exception as e:
+        except (KeyError, OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError) as e:
             return Result(False, f"Failed to manage widget: {e}")
 
     def _capture_screen_image(self, target: str = "screen") -> str:
@@ -4872,7 +4894,7 @@ class Executor:
             cmd.extend(["-g", geometry])
         cmd.append(str(dest))
 
-        run = subprocess.run(cmd, capture_output=True, timeout=10)
+        run = subprocess.run(cmd, capture_output=True, timeout=10, check=False)
         if run.returncode != 0 or not dest.exists():
             raise RuntimeError(run.stderr.decode(errors="replace").strip() or "Screen capture failed")
         dest.chmod(0o600)
@@ -4890,7 +4912,7 @@ class Executor:
             "ffmpeg", "-y", "-f", "v4l2", "-i", device,
             "-vframes", "1", "-f", "image2", str(dest)
         ]
-        run = subprocess.run(cmd, capture_output=True, timeout=10)
+        run = subprocess.run(cmd, capture_output=True, timeout=10, check=False)
         if run.returncode != 0 or not dest.exists():
             raise RuntimeError(run.stderr.decode(errors="replace").strip() or "Camera capture failed")
         dest.chmod(0o600)
@@ -4921,7 +4943,7 @@ class Executor:
             widget = backend.make_widget(kind, card_title, data,
                                          presentation=presentation,
                                          expires_seconds=expires_seconds)
-            res = backend.shell_call("present", widget)
+            backend.shell_call("present", widget)
             return Result(True, json.dumps({
                 "ok": True,
                 "widget_id": widget["id"],
@@ -4929,7 +4951,7 @@ class Executor:
                 "path": image_path,
                 "title": card_title
             }, ensure_ascii=False))
-        except Exception as e:
+        except (KeyError, OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError) as e:
             return Result(False, f"Vision capture widget failed: {e}")
 
     def _tool_system_query(self, topic: str) -> Result:
@@ -4970,7 +4992,7 @@ class Executor:
             supplies = []
         rows = []
         for entry in supplies:
-            def read(name: str) -> str:
+            def read(name: str, entry: Path = entry) -> str:
                 try:
                     return (entry / name).read_text().strip()
                 except OSError:
@@ -5097,7 +5119,8 @@ class Executor:
                 )
                 return Result(True, json.dumps(res, ensure_ascii=False))
             elif action == 'navigate':
-                import re, os
+                import os
+                import re
                 from pathlib import Path
                 raw = str(path).strip().strip('"\'')
                 home = Path.home()
@@ -5134,8 +5157,8 @@ class Executor:
                     try:
                         clients = json.loads(clients_res.output)
                         nautilus = next((c for c in clients if 'nautilus' in c.get('class', '').lower()), None)
-                    except Exception as e:
-                        pass
+                    except (AttributeError, TypeError, ValueError) as exc:
+                        logging.getLogger(__name__).debug("Could not parse active file explorer window: %s", exc)
                 env = os.environ.copy()
                 env.update({'WAYLAND_DISPLAY': 'wayland-1', 'XDG_RUNTIME_DIR': os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')})
                 if nautilus:
@@ -5148,7 +5171,7 @@ class Executor:
                 return Result(True, f"Navigated file explorer to {target} in the existing window without opening new tabs (verified).")
             else:
                 return Result(False, f"Unknown file action: {action}")
-        except Exception as err:
+        except (fs.FileOperationError, ImportError, KeyError, OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError) as err:
             return Result(False, f"File operation failed: {err}")
 
     def _tool_uninstall_app(self, package_name: str):
@@ -5157,7 +5180,7 @@ class Executor:
         try:
             safe = re.sub(r'[^a-zA-Z0-9_\-\.]', '', package_name.lower())
             if safe and safe not in ('systemd', 'hyprland', 'pipewire', 'wireplumber', 'bash', 'python', 'omarchy'):
-                proc = subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", safe], capture_output=True, text=True, timeout=5)
+                proc = subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", safe], capture_output=True, text=True, timeout=5, check=False)
                 if proc.returncode == 0:
                     for p in proc.stdout.split():
                         if p.isdigit() and int(p) != os.getpid():
@@ -5168,14 +5191,15 @@ class Executor:
                                 os.kill(int(p), 15)
                             except (ProcessLookupError, PermissionError):
                                 pass
-        except Exception as e:
-            pass
+        except (OSError, subprocess.SubprocessError) as exc:
+            logging.getLogger(__name__).debug("Could not stop app processes before uninstall: %s", exc)
 
         from .privileged import execute_manage_packages
         res = execute_manage_packages("remove", [package_name], reason=f"I need administrator access to uninstall {package_name}.")
         return Result(res["ok"], res["output"])
 
-    def _tool_manage_packages(self, action: str, packages: list[str] | str = None, reason: str = ""):
+    def _tool_manage_packages(self, action: str,
+                              packages: list[str] | str | None = None, reason: str = ""):
         from .privileged import execute_manage_packages
         res = execute_manage_packages(action, packages, reason)
         return Result(res["ok"], res["output"])

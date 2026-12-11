@@ -42,11 +42,7 @@ def _check_data(value, depth=0) -> None:
             _check_data(item, depth + 1)
     elif isinstance(value, str):
         value.encode("utf-8")
-    elif value is None or isinstance(value, bool):
-        return
-    elif isinstance(value, int) and abs(value) <= (1 << 53) - 1:
-        return
-    elif isinstance(value, float) and math.isfinite(value):
+    elif value is None or isinstance(value, bool) or isinstance(value, int) and abs(value) <= (1 << 53) - 1 or isinstance(value, float) and math.isfinite(value):
         return
     else:
         raise ProtocolError("payload values must be plain JSON with finite numbers")
@@ -70,9 +66,8 @@ def validate_event(event: object) -> dict:
         widget_id = event.get("id")
         if not isinstance(widget_id, str) or WIDGET_ID.fullmatch(widget_id) is None:
             raise ProtocolError("widget id must be 1–80 letters, numbers, hyphens or underscores")
-        if action == "pin_widget":
-            if payload.keys() - {"pinned"} or not isinstance(payload.get("pinned", True), bool):
-                raise ProtocolError("pin payload may only contain a boolean pinned value")
+        if action == "pin_widget" and (payload.keys() - {"pinned"} or not isinstance(payload.get("pinned", True), bool)):
+            raise ProtocolError("pin payload may only contain a boolean pinned value")
         if action in {"dismiss_widget", "restore_widget"} and payload:
             raise ProtocolError(f"{action} does not take payload fields")
     try:

@@ -2,7 +2,6 @@
 Exports all 12 specialized agents and base classes.
 """
 
-from .base_agent import BaseLinkedInAgent, AgentResult
 from .a1_profile_optimizer import ProfileOptimizerAgent
 from .a2_content_planner import ContentPlannerAgent
 from .a3_post_writer import PostWriterAgent
@@ -15,6 +14,7 @@ from .a9_hook_extractor import HookExtractorAgent
 from .a10_humanizer import HumanizerAgent
 from .a11_interviewer import InterviewerAgent
 from .a12_content_scheduler import ContentSchedulerAgent
+from .base_agent import AgentResult, BaseLinkedInAgent
 
 AGENT_REGISTRY = {
     "A1": ProfileOptimizerAgent,
@@ -32,19 +32,19 @@ AGENT_REGISTRY = {
 }
 
 __all__ = [
-    "BaseLinkedInAgent",
-    "AgentResult",
     "AGENT_REGISTRY",
-    "ProfileOptimizerAgent",
+    "AgentResult",
+    "BaseLinkedInAgent",
     "ContentPlannerAgent",
-    "PostWriterAgent",
-    "ReplyHandlerAgent",
-    "RepurposerAgent",
-    "ThreadMonitorAgent",
-    "EngagerAnalyticsAgent",
+    "ContentSchedulerAgent",
     "EmployeeAdvocacyAgent",
+    "EngagerAnalyticsAgent",
     "HookExtractorAgent",
     "HumanizerAgent",
     "InterviewerAgent",
-    "ContentSchedulerAgent",
+    "PostWriterAgent",
+    "ProfileOptimizerAgent",
+    "ReplyHandlerAgent",
+    "RepurposerAgent",
+    "ThreadMonitorAgent",
 ]

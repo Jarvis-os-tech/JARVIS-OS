@@ -1,7 +1,8 @@
 """Unit tests for DownstreamRouter Raised-Cosine crossfader and local filler mixing."""
 import struct
 import unittest
-from audio.downstream import DownstreamRouter, SAMPLE_RATE, DEFAULT_FRAME_BYTES
+
+from audio.downstream import DEFAULT_FRAME_BYTES, DownstreamRouter
 
 
 class MockEngine:

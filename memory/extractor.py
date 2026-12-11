@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import Any, List, Optional
+from typing import Any
 
 from .types import Message, Role
 
@@ -42,7 +42,7 @@ class FactExtractor:
         max_tokens: int = 512,
         max_facts_per_turn: int = 10,
         max_fact_chars: int = 200,
-        system_prompt: Optional[str] = None,
+        system_prompt: str | None = None,
     ) -> None:
         self._engine = engine
         self._model = model
@@ -52,7 +52,7 @@ class FactExtractor:
         self._max_fact_chars = max_fact_chars
         self._system_prompt = system_prompt or _DEFAULT_SYSTEM_PROMPT
 
-    def extract(self, user_text: str, assistant_text: str = "") -> List[str]:
+    def extract(self, user_text: str, assistant_text: str = "") -> list[str]:
         """Return durable facts from the exchange. Never raises."""
         user_text = (user_text or "").strip()
         if not user_text:
@@ -79,7 +79,7 @@ class FactExtractor:
             # Extraction is best-effort, so swallow it.
             logger.debug("Memory extraction aborted: broken pipe", exc_info=True)
             return []
-        except Exception as e:  # noqa: BLE001 — extraction must never crash the worker
+        except Exception:
             logger.debug("Memory extraction failed", exc_info=True)
             return []
 
@@ -92,14 +92,14 @@ class FactExtractor:
 
     # -- parsing ------------------------------------------------------------
 
-    def _parse(self, content: str) -> List[str]:
+    def _parse(self, content: str) -> list[str]:
         """Parse model output into a clean, deduped, capped list of facts."""
         if not content or not content.strip():
             return []
 
         raw = self._coerce_to_list(content)
 
-        facts: List[str] = []
+        facts: list[str] = []
         seen: set[str] = set()
         for item in raw:
             fact = self._clean_fact(item)
@@ -114,7 +114,7 @@ class FactExtractor:
                 break
         return facts
 
-    def _coerce_to_list(self, content: str) -> List[str]:
+    def _coerce_to_list(self, content: str) -> list[str]:
         """Best-effort conversion of model output to a list of strings."""
         # 1. Try to locate and parse a JSON array anywhere in the output
         #    (models often wrap it in prose or code fences).
@@ -133,7 +133,7 @@ class FactExtractor:
         #    memory capture. Injected text can trivially add list markers, so
         #    filtering here buys no defence — provenance tagging and the
         #    injection scanner in MemoryService are the real gate.
-        items: List[str] = []
+        items: list[str] = []
         for line in content.splitlines():
             line = line.strip()
             if not line:

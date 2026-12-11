@@ -1,11 +1,11 @@
 """Task and result contracts for the API Anything Department."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field, asdict
-from datetime import datetime
+import uuid
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
-import uuid
 
 
 class TaskStatus(str, Enum):
@@ -33,8 +33,8 @@ class Task:
     inputs: dict[str, Any] = field(default_factory=dict)
     context: dict[str, Any] = field(default_factory=dict)
     parent_task_id: str | None = None
-    created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
-    updated_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None).isoformat())
+    updated_at: str = field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None).isoformat())
     status: TaskStatus = TaskStatus.PENDING
     assigned_agent: str | None = None
     progress: float = 0.0  # 0.0 to 1.0
@@ -44,7 +44,7 @@ class Task:
         return asdict(self)
     
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "Task":
+    def from_dict(cls, data: dict[str, Any]) -> Task:
         data = data.copy()
         if "permission_scope" in data and isinstance(data["permission_scope"], str):
             data["permission_scope"] = PermissionScope(data["permission_scope"])
@@ -62,13 +62,13 @@ class TaskResult:
     error: str | None = None
     source_references: list[str] = field(default_factory=list)  # API Anything spec refs, URLs, etc.
     metrics: dict[str, Any] = field(default_factory=dict)  # latency, tokens, etc.
-    completed_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
+    completed_at: str = field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None).isoformat())
     
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
     
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "TaskResult":
+    def from_dict(cls, data: dict[str, Any]) -> TaskResult:
         data = data.copy()
         if "status" in data and isinstance(data["status"], str):
             data["status"] = TaskStatus(data["status"])
@@ -83,7 +83,7 @@ class DepartmentTask:
     permission_scope: PermissionScope = PermissionScope.PUBLIC_READ
     inputs: dict[str, Any] = field(default_factory=dict)
     context: dict[str, Any] = field(default_factory=dict)
-    created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None).isoformat())
     status: TaskStatus = TaskStatus.PENDING
     subtasks: list[Task] = field(default_factory=list)
     result: TaskResult | None = None
@@ -103,7 +103,7 @@ class ProgressEvent:
     agent_name: str
     progress: float  # 0.0 to 1.0
     message: str
-    timestamp: str = field(default_factory=lambda: datetime.utcnow().isoformat())
+    timestamp: str = field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None).isoformat())
     metadata: dict[str, Any] = field(default_factory=dict)
     
     def to_dict(self) -> dict[str, Any]:
@@ -119,7 +119,7 @@ class MonitoringEvent:
     message: str = ""
     data: dict[str, Any] = field(default_factory=dict)
     severity: str = "info"  # "info", "warning", "critical"
-    timestamp: str = field(default_factory=lambda: datetime.utcnow().isoformat())
+    timestamp: str = field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None).isoformat())
     
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

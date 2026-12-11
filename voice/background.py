@@ -18,7 +18,7 @@ def desktop_notification(text: str) -> bool:
         result = subprocess.run(
             ['notify-send', '-a', 'JARVIS', '-u', 'normal', '--',
              'JARVIS background result', text[:2400]],
-            capture_output=True, timeout=3,
+            capture_output=True, timeout=3, check=False,
         )
         return result.returncode == 0
     except (OSError, subprocess.TimeoutExpired):
@@ -53,6 +53,6 @@ async def monitor(voice, control, interval=2.0) -> None:
         try:
             await deliver_once(voice, control)
             await announce_progress(voice, control, progress)
-        except Exception as e:
+        except Exception:
             # A missing supervisor/notification bus must not disconnect audio.
             log.warning('Background result delivery failed', exc_info=True)

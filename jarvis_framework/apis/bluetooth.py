@@ -3,10 +3,10 @@ Bluetooth API bindings - BlueZ via bluetoothctl and DBus.
 """
 
 from __future__ import annotations
+
 import asyncio
 import re
 from dataclasses import dataclass
-from typing import Any
 
 
 @dataclass
@@ -67,7 +67,7 @@ class BluetoothController:
         for line in output.splitlines():
             match = re.match(r"Controller\s+(\S+)\s+(.+)", line)
             if match:
-                mac, name = match.groups()
+                mac, _name = match.groups()
                 info = await self._get_adapter_info(mac)
                 if info:
                     adapters.append(info)
@@ -127,7 +127,7 @@ class BluetoothController:
         for line in output.splitlines():
             match = re.match(r"Device\s+(\S+)\s+(.+)", line)
             if match:
-                mac, name = match.groups()
+                mac, _name = match.groups()
                 info = await self._get_device_info(mac)
                 if info:
                     devices.append(info)

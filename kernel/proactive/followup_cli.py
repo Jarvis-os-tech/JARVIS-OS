@@ -2,17 +2,17 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, is_dataclass
-from datetime import datetime
 import json
 import logging
 import os
-from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
 import time
-from typing import TYPE_CHECKING
+from dataclasses import asdict, is_dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
 from zoneinfo import ZoneInfoNotFoundError
 
 from memory.config import load_config
@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from .control import AutonomyState
     from .followups import Followup
 
+log = logging.getLogger(__name__)
 
 def _default_root() -> Path:
     config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
@@ -32,7 +33,7 @@ def _default_root() -> Path:
 
 
 def _print(value) -> None:
-    print(json.dumps(value, default=lambda obj: asdict(obj) if is_dataclass(obj) else str(obj),
+    print(json.dumps(value, default=lambda obj: asdict(cast(Any, obj)) if is_dataclass(obj) else str(obj),
                      ensure_ascii=False, indent=2), flush=True)
 
 
@@ -47,9 +48,9 @@ def _pulse(count: int) -> None:
             check=False, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         if result.returncode:
-            logging.warning("Desktop notification unavailable; follow-ups are still in the inbox")
+            log.warning("Desktop notification unavailable; follow-ups are still in the inbox")
     except (OSError, subprocess.TimeoutExpired):
-        logging.warning("Desktop notification unavailable; follow-ups are still in the inbox")
+        log.warning("Desktop notification unavailable; follow-ups are still in the inbox")
 
 
 def main(argv=None) -> int:

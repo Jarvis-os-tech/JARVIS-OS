@@ -67,7 +67,7 @@ class YtBrainClient:
                     reply = await client.request(topic, payload, timeout=timeout)
                     if reply and reply.type in ("task.complete", "reply") and isinstance(reply.payload, dict):
                         return reply.payload
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - Agent bus, SQLite, and note-file failures are converted to fallback/error responses.
             log.debug("AgentBus query '%s' failed, falling back to SQLite: %s", topic, exc)
         return None
 
@@ -136,7 +136,7 @@ class YtBrainClient:
                 ]
                 return {"ok": True, "results": results, "query": query, "source": "sqlite_fallback"}
         except Exception as exc:
-            log.exception("Direct search failed: %s", exc)
+            log.exception("Direct search failed")
             return {"ok": False, "error": str(exc), "results": []}
 
     async def get(self, video_id: str | None = None, path: str | None = None) -> dict[str, Any]:
@@ -189,7 +189,7 @@ class YtBrainClient:
             with note_file.open(encoding="utf-8") as handle:
                 content = _bounded_content(handle.read(MAX_NOTE_CHARS + 1))
             return {"ok": True, "content": content, "meta": meta}
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - Agent bus, SQLite, and note-file failures are converted to fallback/error responses.
             return {"ok": False, "error": str(exc)}
 
     async def topics(self) -> dict[str, Any]:
@@ -213,7 +213,7 @@ class YtBrainClient:
                 ).fetchall()
                 topics = {r[0] or "uncategorized": r[1] for r in rows}
                 return {"ok": True, "topics": topics, "source": "sqlite_fallback"}
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - Agent bus, SQLite, and note-file failures are converted to fallback/error responses.
             return {"ok": False, "error": str(exc), "topics": {}}
 
     async def status(self) -> dict[str, Any]:
@@ -260,7 +260,7 @@ class YtBrainClient:
                 "latest_note": latest_info,
                 "source": "sqlite_direct",
             }
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - Agent bus, SQLite, and note-file failures are converted to fallback/error responses.
             return {"ok": False, "status": "error", "error": str(exc), "total_notes": 0}
 
 

@@ -1,4 +1,7 @@
 """Skills feature package: desktop automation, manifests & adapters."""
-from skills.skills import *
-from skills.input_bar import TestBar
-import skills.system_control as system_control
+from . import system_control
+from .errors import SkillError
+from .input_bar import TestBar
+from .skills import DesktopSkills
+
+__all__ = ["DesktopSkills", "SkillError", "TestBar", "system_control"]

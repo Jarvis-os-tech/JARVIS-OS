@@ -88,7 +88,7 @@ class DownstreamRouter:
                     pcm_bytes = filepath.read_bytes()
                     if len(pcm_bytes) % 2 != 0:
                         pcm_bytes = pcm_bytes[:-1]
-                except Exception as err:
+                except OSError as err:
                     log.warning("Could not precharge filler %s: %s", filepath, err)
 
             if pcm_bytes is None:
@@ -111,7 +111,7 @@ class DownstreamRouter:
             elif i >= total_samples - fade_len:
                 remain = total_samples - 1 - i
                 val *= 0.5 * (1.0 + math.cos(math.pi * (fade_len - remain) / fade_len))
-            struct.pack_into('<h', buf, i * 2, int(round(val)))
+            struct.pack_into('<h', buf, i * 2, round(val))
         return bytes(buf)
 
     def trigger_filler(self, context_type: str = "generic_deep_thought", generation: int | None = None) -> bool:

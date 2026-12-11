@@ -1,6 +1,6 @@
 """Manual voice checklist and capture report; no automatic quality verdict."""
-import re
 import math
+import re
 
 
 def record_result(store, episode, result, *, lag='none', note=''):

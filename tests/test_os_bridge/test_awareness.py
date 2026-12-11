@@ -1,6 +1,7 @@
 import json
-import os
+
 import pytest
+
 from kernel import awareness
 
 
@@ -124,6 +125,7 @@ def test_runtime_ancestor_symlink(runtime, monkeypatch):
 
 def test_bridge_event_and_heartbeat(runtime, monkeypatch):
     import asyncio
+
     from control.bridge import service
     bridge = service.BridgeService()
     monkeypatch.setattr(service.jarvis_dev, 'sysfs_snapshot', lambda: {'cpu_count': 4})

@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from voice.config import control_config, load, load_env
+
 from .discovery import TOPICS, lookup
 from .tools import Executor, tools_for
 
@@ -113,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "call":
         try:
             call_args = json.loads(args.args)
-        except Exception as e:
+        except json.JSONDecodeError as e:
             print(f"Invalid JSON args: {e}", file=sys.stderr)
             return 1
         if not isinstance(call_args, dict):
@@ -129,6 +130,7 @@ def main(argv: list[str] | None = None) -> int:
 
     elif args.command == "ground":
         import asyncio
+
         from .grounding import background_google_grounding, format_grounding_result
         grounding_result = asyncio.run(background_google_grounding(args.query))
         print(format_grounding_result(grounding_result))
@@ -169,6 +171,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == 'browser':
         import asyncio
         import shutil
+
         from skills.browser_decision import BrowserDecisionLoop
         from skills.gui_control import GuiControl, GuiControlError
 
@@ -209,8 +212,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f'Browser: {error}', file=sys.stderr)
             return 1
     elif args.command == 'framework':
-        from .framework_bridge import FrameworkBridge
         import asyncio
+
+        from .framework_bridge import FrameworkBridge
         bridge = FrameworkBridge(config)
         asyncio.run(bridge.initialize())
         action = args.framework_action

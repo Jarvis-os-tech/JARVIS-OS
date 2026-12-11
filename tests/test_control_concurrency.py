@@ -1,9 +1,11 @@
 import asyncio
+import time
 import unittest
 from unittest.mock import MagicMock
-from control.skills import ControlSkills
+
 from control.config import Config
-import time
+from control.skills import ControlSkills
+
 
 class TestControlConcurrency(unittest.IsolatedAsyncioTestCase):
     async def test_independent_calls_overlap(self):

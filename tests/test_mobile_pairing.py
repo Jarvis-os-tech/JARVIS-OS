@@ -3,9 +3,9 @@ import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
-from mobile.mobile_pairing import open_pairing_qr
-from control.tools import tools_for
 from control.config import Config
+from control.tools import tools_for
+from mobile.mobile_pairing import open_pairing_qr
 from scripts import pairing_window_state as state
 
 
@@ -64,6 +64,7 @@ async def request(port, token, session):
 
 def test_bridge_acknowledgement_requires_pairing_token_and_live_session(tmp_path, monkeypatch):
     import asyncio
+
     from control.device_bridge import DeviceBridge
     monkeypatch.setenv('XDG_RUNTIME_DIR', str(tmp_path))
     async def check():

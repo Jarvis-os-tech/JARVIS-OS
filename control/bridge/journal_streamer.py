@@ -11,7 +11,8 @@ import logging
 import re
 import shutil
 import time
-from typing import Any, Callable, Dict, Optional
+from collections.abc import Callable
+from typing import Any
 
 from .constants import (
     EVENT_JOURNAL_DISK_ERROR,
@@ -22,25 +23,25 @@ from .constants import (
 
 log = logging.getLogger("jarvis.bridge.journal")
 
-EventCallback = Callable[[str, Dict[str, Any]], None]
+EventCallback = Callable[[str, dict[str, Any]], None]
 
 # Regex patterns for critical system anomalies
-PATTERN_OOM = re.compile(r"(?:oom[-_]killer|oom_kill_process|Out of memory: Kill process\s+(\d+)\s+\(([^)]+)\))", re.I)
-PATTERN_SEGFAULT = re.compile(r"(\S+)\[(\d+)\]:\s*segfault at [0-9a-f]+ ip [0-9a-f]+ sp [0-9a-f]+ error \d+(?: in (\S+))?", re.I)
-PATTERN_COREDUMP = re.compile(r"Process (\d+) \(([^)]+)\) of user \d+ dumped core", re.I)
-PATTERN_DISK_ERROR = re.compile(r"(?:I/O error|Buffer I/O error|EXT4-fs error|BTRFS: error|read-only file system)", re.I)
-PATTERN_SERVICE_FAIL = re.compile(r"(?:Unit\s+(\S+)\s+has\s+failed|Failed with result '([^']+)')", re.I)
+PATTERN_OOM = re.compile(r"(?:oom[-_]killer|oom_kill_process|Out of memory: Kill process\s+(\d+)\s+\(([^)]+)\))", re.IGNORECASE)
+PATTERN_SEGFAULT = re.compile(r"(\S+)\[(\d+)\]:\s*segfault at [0-9a-f]+ ip [0-9a-f]+ sp [0-9a-f]+ error \d+(?: in (\S+))?", re.IGNORECASE)
+PATTERN_COREDUMP = re.compile(r"Process (\d+) \(([^)]+)\) of user \d+ dumped core", re.IGNORECASE)
+PATTERN_DISK_ERROR = re.compile(r"(?:I/O error|Buffer I/O error|EXT4-fs error|BTRFS: error|read-only file system)", re.IGNORECASE)
+PATTERN_SERVICE_FAIL = re.compile(r"(?:Unit\s+(\S+)\s+has\s+failed|Failed with result '([^']+)')", re.IGNORECASE)
 
 
 class JournalStreamer:
     """Async streamer for systemd journal anomalies."""
 
-    def __init__(self, on_event: Optional[EventCallback] = None):
+    def __init__(self, on_event: EventCallback | None = None):
         self.on_event = on_event
-        self._proc: Optional[asyncio.subprocess.Process] = None
-        self._task: Optional[asyncio.Task] = None
+        self._proc: asyncio.subprocess.Process | None = None
+        self._task: asyncio.Task | None = None
         self._running = False
-        self._dedup_cache: Dict[str, float] = {}
+        self._dedup_cache: dict[str, float] = {}
 
     async def start(self) -> None:
         """Launch journalctl follower and start processing stream."""
@@ -59,10 +60,10 @@ class JournalStreamer:
             try:
                 self._proc.terminate()
                 await asyncio.wait_for(self._proc.wait(), timeout=2.0)
-            except Exception as e:
+            except (OSError, TimeoutError, RuntimeError):
                 try:
                     self._proc.kill()
-                except Exception as e:
+                except (ProcessLookupError, OSError):
                     pass
             self._proc = None
 
@@ -88,11 +89,11 @@ class JournalStreamer:
         self._dedup_cache[key] = now
         return False
 
-    def _emit(self, event_name: str, payload: Dict[str, Any]) -> None:
+    def _emit(self, event_name: str, payload: dict[str, Any]) -> None:
         if self.on_event and callable(self.on_event):
             try:
                 self.on_event(event_name, payload)
-            except Exception as err:
+            except Exception as err:  # noqa: BLE001 - isolate event callback failures
                 log.error("Error in JournalStreamer callback for %s: %s", event_name, err)
 
     async def _stream_loop(self) -> None:
@@ -125,17 +126,17 @@ class JournalStreamer:
                     try:
                         entry = json.loads(line.decode("utf-8", errors="replace").strip())
                         self._analyze_entry(entry)
-                    except Exception as e:
-                        continue
+                    except (json.JSONDecodeError, RecursionError, TypeError, ValueError) as e:
+                        log.debug("Skipping malformed journal entry: %s", e)
 
             except asyncio.CancelledError:
                 break
-            except Exception as err:
+            except (OSError, RuntimeError, TypeError, ValueError) as err:
                 log.warning("Journal stream interrupted: %s; restarting in %.1fs", err, backoff)
                 await asyncio.sleep(backoff)
                 backoff = min(15.0, backoff * 1.5)
 
-    def _analyze_entry(self, entry: Dict[str, Any]) -> None:
+    def _analyze_entry(self, entry: dict[str, Any]) -> None:
         raw_msg = entry.get("MESSAGE", "")
         if isinstance(raw_msg, list):
             msg = bytes(raw_msg).decode("utf-8", errors="replace")

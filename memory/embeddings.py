@@ -7,11 +7,11 @@ validation prevents malformed or non-finite vectors entering an index.
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
-from hashlib import sha256
 import json
 import math
-from typing import Mapping, Sequence
+from abc import ABC, abstractmethod
+from collections.abc import Mapping, Sequence
+from hashlib import sha256
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -39,9 +39,9 @@ class EmbeddingProvider(ABC):
 
 
 class _NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
         """Reject redirects so a local server cannot redirect off-loopback."""
-        return None
+        return
 
 
 def _vector(value, dimension: int) -> list[float]:
@@ -71,7 +71,7 @@ class OllamaEmbeddingProvider(EmbeddingProvider):
         if endpoint not in ("embed", "embeddings"):
             raise ValueError("endpoint must be 'embed' or 'embeddings'")
         if not isinstance(base_url, str):
-            raise ValueError("Ollama URL must be a string")
+            raise TypeError("Ollama URL must be a string")
         parsed = urlsplit(base_url)
         try:
             port = parsed.port
@@ -326,5 +326,11 @@ class DeterministicFakeEmbeddingProvider(EmbeddingProvider):
         return result
 
 
-__all__ = ["EmbeddingError", "EmbeddingProvider", "OllamaEmbeddingProvider", "GeminiEmbeddingProvider",
-           "StaticEmbeddingProvider", "DeterministicFakeEmbeddingProvider"]
+__all__ = [
+    "DeterministicFakeEmbeddingProvider",
+    "EmbeddingError",
+    "EmbeddingProvider",
+    "GeminiEmbeddingProvider",
+    "OllamaEmbeddingProvider",
+    "StaticEmbeddingProvider",
+]

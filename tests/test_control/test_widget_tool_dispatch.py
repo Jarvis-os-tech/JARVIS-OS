@@ -1,9 +1,9 @@
 """Unit tests for widget tool dispatch via Executor."""
 import json
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 from control import Config, tools_for
-from control.tools import Executor, SHOW_WIDGET_SCHEMA, MANAGE_WIDGET_SCHEMA
+from control.tools import MANAGE_WIDGET_SCHEMA, SHOW_WIDGET_SCHEMA, Executor
 
 
 def test_widget_tool_schemas_present():
@@ -35,7 +35,7 @@ def test_executor_show_widget_success():
         assert res.ok is True
         assert "test-w1" in res.output
         mock_shell_call.assert_called_once()
-        args, kwargs = mock_shell_call.call_args
+        args, _kwargs = mock_shell_call.call_args
         assert args[0] == "present"
         assert args[1]["title"] == "System Summary"
         assert args[1]["kind"] == "text"
@@ -83,22 +83,22 @@ def test_executor_capture_vision_widget_screen():
     config = Config()
     executor = Executor(config)
 
-    with tempfile.NamedTemporaryFile(suffix=".png") as tmp:
-        with patch.object(executor, "_capture_screen_image", return_value=tmp.name) as mock_cap, \
-             patch("widgets.backend.shell_call") as mock_shell_call:
-            mock_shell_call.return_value = {"ok": True, "id": "vision-screen-1"}
-            res = executor.call("capture_vision_widget", {
-                "source": "screen",
-                "title": "Desktop Screen",
-                "caption": "Live screenshot"
-            })
-            assert res.ok is True
-            assert "vision-screen-1" in res.output or "Desktop Screen" in res.output
-            mock_shell_call.assert_called_once()
-            args, kwargs = mock_shell_call.call_args
-            assert args[0] == "present"
-            assert args[1]["kind"] == "image"
-            assert args[1]["title"] == "Desktop Screen"
+    with tempfile.NamedTemporaryFile(suffix=".png") as tmp, \
+         patch.object(executor, "_capture_screen_image", return_value=tmp.name), \
+         patch("widgets.backend.shell_call") as mock_shell_call:
+        mock_shell_call.return_value = {"ok": True, "id": "vision-screen-1"}
+        res = executor.call("capture_vision_widget", {
+            "source": "screen",
+            "title": "Desktop Screen",
+            "caption": "Live screenshot"
+        })
+        assert res.ok is True
+        assert "vision-screen-1" in res.output or "Desktop Screen" in res.output
+        mock_shell_call.assert_called_once()
+        args, _kwargs = mock_shell_call.call_args
+        assert args[0] == "present"
+        assert args[1]["kind"] == "image"
+        assert args[1]["title"] == "Desktop Screen"
 
 
 def test_executor_capture_vision_widget_camera():
@@ -106,18 +106,18 @@ def test_executor_capture_vision_widget_camera():
     config = Config()
     executor = Executor(config)
 
-    with tempfile.NamedTemporaryFile(suffix=".jpg") as tmp:
-        with patch.object(executor, "_capture_camera_frame", return_value=tmp.name) as mock_cam, \
-             patch("widgets.backend.shell_call") as mock_shell_call:
-            mock_shell_call.return_value = {"ok": True, "id": "vision-cam-1"}
-            res = executor.call("capture_vision_widget", {
-                "source": "camera",
-                "title": "Camera Snapshot"
-            })
-            assert res.ok is True
-            mock_shell_call.assert_called_once()
-            args, kwargs = mock_shell_call.call_args
-            assert args[0] == "present"
-            assert args[1]["kind"] == "pip"
-            assert args[1]["title"] == "Camera Snapshot"
+    with tempfile.NamedTemporaryFile(suffix=".jpg") as tmp, \
+         patch.object(executor, "_capture_camera_frame", return_value=tmp.name), \
+         patch("widgets.backend.shell_call") as mock_shell_call:
+        mock_shell_call.return_value = {"ok": True, "id": "vision-cam-1"}
+        res = executor.call("capture_vision_widget", {
+            "source": "camera",
+            "title": "Camera Snapshot"
+        })
+        assert res.ok is True
+        mock_shell_call.assert_called_once()
+        args, _kwargs = mock_shell_call.call_args
+        assert args[0] == "present"
+        assert args[1]["kind"] == "pip"
+        assert args[1]["title"] == "Camera Snapshot"
 

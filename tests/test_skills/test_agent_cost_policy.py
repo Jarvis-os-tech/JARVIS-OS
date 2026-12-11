@@ -20,9 +20,8 @@ class AgentCostPolicyTests(unittest.IsolatedAsyncioTestCase):
     async def test_default_goal_fails_closed_before_launch_without_budget_routes(self):
         skills = self.make_skills()
 
-        with patch.dict(os.environ, {}, clear=True):
-            with self.assertRaisesRegex(SkillError, 'JARVIS_BUDGET_MODEL_HERMES'):
-                await skills._adapter_start_agent_goal('Build feature', '/workspace')
+        with patch.dict(os.environ, {}, clear=True), self.assertRaisesRegex(SkillError, 'JARVIS_BUDGET_MODEL_HERMES'):
+            await skills._adapter_start_agent_goal('Build feature', '/workspace')
 
         skills._adapter_delegate_team.assert_not_awaited()
 
@@ -68,9 +67,8 @@ class AgentCostPolicyTests(unittest.IsolatedAsyncioTestCase):
         skills = self.make_skills()
         skills._agent_orchestrator.delegate = MagicMock()
 
-        with patch.dict(os.environ, {}, clear=True):
-            with self.assertRaisesRegex(SkillError, 'JARVIS_BUDGET_MODEL_HERMES'):
-                await skills._adapter_delegate_agent('hermes', 'Research', '/workspace')
+        with patch.dict(os.environ, {}, clear=True), self.assertRaisesRegex(SkillError, 'JARVIS_BUDGET_MODEL_HERMES'):
+            await skills._adapter_delegate_agent('hermes', 'Research', '/workspace')
 
         skills._agent_orchestrator.delegate.assert_not_called()
 

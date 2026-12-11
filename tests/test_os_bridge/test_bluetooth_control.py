@@ -1,7 +1,7 @@
 """Unit tests for BluetoothController."""
+from unittest.mock import AsyncMock, patch
+
 import pytest
-import asyncio
-from unittest.mock import patch, AsyncMock
 
 from control.bridge.bluetooth_control import BluetoothController
 

@@ -7,10 +7,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from connectors import api_anything as api, api_service as service
+from connectors import api_anything as api
+from connectors import api_service as service
 from control.execution_policy import tool_timeout
 from control.outcomes import classify_result
-from harness.tool_tiers import domain_for_tool, intent_domains, DOMAINS
+from harness.tool_tiers import DOMAINS, domain_for_tool, intent_domains
 
 
 @pytest.mark.parametrize('name,domain', [
@@ -49,7 +50,7 @@ async def test_process_status_and_machine_output_are_both_required(monkeypatch, 
 @pytest.mark.asyncio
 async def test_accepted_write_is_not_completed(monkeypatch, tmp_path):
     monkeypatch.setattr(api, '_resolve_bun', lambda: sys.executable)
-    monkeypatch.setattr(api, '_child_env', lambda: {})
+    monkeypatch.setattr(api, '_child_env', dict)
     result = await api._exec_bun_cmd('-c', 'print(\'{"ok":true,"write":"accepted"}\')', cwd=tmp_path)
     assert result['completed'] is False
     assert not classify_result(result).completed
@@ -86,7 +87,7 @@ async def test_invalid_requests_never_start_processes(monkeypatch, operation, ar
 @pytest.mark.asyncio
 async def test_cancellation_reaps_owned_process_group(monkeypatch, tmp_path):
     monkeypatch.setattr(api, '_resolve_bun', lambda: sys.executable)
-    monkeypatch.setattr(api, '_child_env', lambda: {})
+    monkeypatch.setattr(api, '_child_env', dict)
     pidfile = tmp_path / 'pid'
     code = f'import os,time;open({str(pidfile)!r},"w").write(str(os.getpid()));time.sleep(30)'
     task = asyncio.create_task(api._exec_bun_cmd('-c', code, cwd=tmp_path))

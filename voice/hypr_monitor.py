@@ -10,14 +10,14 @@ compact ambient desktop context into voice turns for deictic resolution.
 from __future__ import annotations
 
 import asyncio
-from collections import deque
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import time
-from typing import Any, Dict, Optional
+from collections import deque
+from pathlib import Path
+from typing import Any
 
 from kernel.desktop_session import recover_desktop_environment
 
@@ -64,8 +64,8 @@ class SessionContext:
 
     def __init__(self, maxlen: int = 10) -> None:
         self.maxlen = max(1, int(maxlen))
-        self.items: deque[Dict[str, Any]] = deque(maxlen=self.maxlen)
-        self.active_window: Dict[str, str] = {"class": "", "title": "", "address": ""}
+        self.items: deque[dict[str, Any]] = deque(maxlen=self.maxlen)
+        self.active_window: dict[str, str] = {"class": "", "title": "", "address": ""}
         self.workspace: str = ""
         self.monitor: str = ""
         self.last_file_path: str = ""
@@ -84,7 +84,7 @@ class SessionContext:
             or self.last_widget_id
         )
 
-    def _append(self, entry: Dict[str, Any]) -> None:
+    def _append(self, entry: dict[str, Any]) -> None:
         comparable = {k: v for k, v in entry.items() if k != "timestamp"}
         if self.items:
             latest = {k: v for k, v in self.items[-1].items() if k != "timestamp"}
@@ -193,12 +193,12 @@ class SessionContext:
     def record_from_tool(
         self,
         name: str,
-        arguments: Optional[Dict[str, Any]] = None,
+        arguments: dict[str, Any] | None = None,
         result: Any = None,
     ) -> None:
         """Update context ring buffer from executed OS/desktop tool results."""
         args = arguments if isinstance(arguments, dict) else {}
-        parsed_result: Optional[Dict[str, Any]] = None
+        parsed_result: dict[str, Any] | None = None
         if isinstance(result, dict):
             parsed_result = result
         elif isinstance(result, str) and result.lstrip().startswith("{"):
@@ -245,7 +245,7 @@ class SessionContext:
             if isinstance(wid, str) and wid.strip():
                 self.record_widget(wid)
 
-    def resolve_deictic(self, text: str) -> Optional[Dict[str, Any]]:
+    def resolve_deictic(self, text: str) -> dict[str, Any] | None:
         """Resolve deictic references ('this', 'that') without read_screen."""
         if not isinstance(text, str) or not text.strip():
             return None
@@ -320,7 +320,7 @@ class SessionContext:
             return ""
         return "[Desktop Context: " + " | ".join(parts) + "]"
 
-    def snapshot(self) -> Dict[str, Any]:
+    def snapshot(self) -> dict[str, Any]:
         return {
             "active_window": dict(self.active_window),
             "workspace": self.workspace,
@@ -333,15 +333,15 @@ class SessionContext:
 
 
 class HyprlandMonitor:
-    def __init__(self, context: Optional[SessionContext] = None) -> None:
+    def __init__(self, context: SessionContext | None = None) -> None:
         self.context = context or SessionContext(maxlen=10)
         self.signature = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
         self.runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
-        self.active_window: Dict[str, Any] = {}
+        self.active_window: dict[str, Any] = {}
         self.active_workspace: str = "1"
         self.active_monitor: str = ""
         self._running = False
-        self._task: Optional[asyncio.Task] = None
+        self._task: asyncio.Task | None = None
         self._last_aw_at = 0.0
         self._last_v2_at = 0.0
 
@@ -388,7 +388,7 @@ class HyprlandMonitor:
             async with asyncio.timeout(1.0):
                 reader, writer = await asyncio.open_unix_connection(str(sock))
                 try:
-                    writer.write(f"j/{command}".encode("utf-8"))
+                    writer.write(f"j/{command}".encode())
                     await writer.drain()
                     raw = await reader.read(65536)
                 finally:
@@ -397,7 +397,7 @@ class HyprlandMonitor:
             if not raw:
                 return None
             return json.loads(raw.decode("utf-8", errors="replace"))
-        except Exception as e:
+        except (OSError, TimeoutError, ValueError, TypeError):
             return None
 
     async def refresh_snapshot(self) -> bool:
@@ -477,7 +477,7 @@ class HyprlandMonitor:
                 await writer.wait_closed()
             except asyncio.CancelledError:
                 break
-            except Exception as e:
+            except (OSError, TimeoutError, ValueError, TypeError) as e:
                 log.debug("Hyprland socket reconnecting: %s", e)
                 await asyncio.sleep(2.0)
 

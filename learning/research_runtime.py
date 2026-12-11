@@ -1,17 +1,17 @@
 """Bounded text research using JARVIS's prompt builder and native tool dispatcher."""
-import json
 import asyncio
+import json
 import os
 import threading
 import time
 
-from .bundles import HarnessBundle
 from .research import ResearchCorpus
 
 
 async def execute_corpus_call(corpus, call, *, capture=None):
     """Use the production skill policy without starting the voice/audio runtime."""
     from google.genai import types
+
     from kernel.tool_dispatch import run_skill_call
     from skills.skills import SkillError
 
@@ -27,7 +27,7 @@ async def execute_corpus_call(corpus, call, *, capture=None):
             capture.action_end(episode, call.id, {'state': 'cancelled', 'effect': 'unknown'},
                                (time.perf_counter() - started) * 1000)
         raise
-    except Exception as e:
+    except Exception:  # noqa: BLE001 - Skill failures must become safe tool responses rather than escape the research runtime.
         body = {'error': 'desktop skill failed unexpectedly'}
     if episode is not None:
         capture.action_end(episode, call.id, body, (time.perf_counter() - started) * 1000)
@@ -94,7 +94,7 @@ class GeminiBackend:
             if not response.candidates or not response.candidates[0].content:
                 raise ValueError('Model returned no candidate content')
             return response.candidates[0].content
-        except Exception as e:
+        except Exception:
             record['state'] = 'failed'
             raise
         finally:
@@ -107,6 +107,7 @@ class GeminiBackend:
 async def research_rollout(backend, bundle, task, *, step_limit=4):
     """Text-only model transport; voice acoustics and Live model quality are separate."""
     from google.genai import types
+
     from kernel.harness_config import live_config
     corpus = ResearchCorpus(task['sources'])
     configuration = live_config('Aoede', skills=corpus, bundle=bundle)

@@ -1,15 +1,14 @@
 """API Anything Department — Specialist Agents."""
+# Backward compatibility - define legacy types
+from dataclasses import dataclass
+
+from .base import AgentContext, BaseAgent, Dispatch
 from .discovery import DiscoveryAgent
-from .learning import LearningAgent
 from .execution import ExecutionAgent
-from .verification import VerificationAgent
+from .learning import LearningAgent
 from .maintenance import MaintenanceAgent
 from .monitoring import MonitoringAgent
-from .base import BaseAgent, AgentContext, Dispatch
-
-# Backward compatibility - define legacy types
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from .verification import VerificationAgent
 
 
 @dataclass(frozen=True)
@@ -54,16 +53,16 @@ AGENT_BY_TOOL = {tool: agent for agent in AGENTS for tool in agent.tools}
 AGENT_NAMES = [agent.name for agent in AGENTS]
 
 __all__ = [
-    "DiscoveryAgent",
-    "LearningAgent",
-    "ExecutionAgent",
-    "VerificationAgent",
-    "MaintenanceAgent",
-    "MonitoringAgent",
-    "BaseAgent",
-    "AgentContext",
     "AGENTS",
     "AGENT_BY_TOOL",
     "AGENT_NAMES",
+    "AgentContext",
+    "BaseAgent",
+    "DiscoveryAgent",
     "Dispatch",
+    "ExecutionAgent",
+    "LearningAgent",
+    "MaintenanceAgent",
+    "MonitoringAgent",
+    "VerificationAgent",
 ]

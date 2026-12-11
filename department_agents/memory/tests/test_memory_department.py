@@ -3,27 +3,22 @@ Tests the 5 agents, SQLite WAL schema, FTS5 BM25 search, recursive CTE graph tra
 and event-driven day rollover compaction.
 """
 
-from datetime import datetime, date, timedelta
-from pathlib import Path
 import json
 import shutil
 import sqlite3
 import tempfile
 import time
 import unittest
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from unittest.mock import patch
 
+from department_agents.memory.agents import (
+    MemoryCandidate,
+)
 from department_agents.memory.config import MemoryConfig
 from department_agents.memory.db import MemoryDatabase
 from department_agents.memory.department import MemoryDepartment
-from department_agents.memory.agents import (
-    ExtractorGatekeeperAgent,
-    ConsolidationAgent,
-    ReflectionAgent,
-    RetrievalRouterAgent,
-    DayRolloverCompactorAgent,
-    MemoryCandidate,
-)
 
 
 class TestMemoryDepartment(unittest.TestCase):
@@ -168,10 +163,12 @@ class TestMemoryDepartment(unittest.TestCase):
 
     def test_agent2_retry_repairs_fact_projection(self):
         candidate = MemoryCandidate("retry_fact", "semantic", "preference", "Editor", "I prefer Neovim")
-        with patch("department_agents.memory.agents.a2_consolidation_agent.write_private_text",
-                   side_effect=PermissionError):
-            with self.assertRaises(PermissionError):
-                self.dept.a2_consolidation.consolidate(candidate)
+        with (
+            patch("department_agents.memory.agents.a2_consolidation_agent.write_private_text",
+                  side_effect=PermissionError),
+            self.assertRaises(PermissionError),
+        ):
+            self.dept.a2_consolidation.consolidate(candidate)
         self.assertIsNotNone(self.db.get_node(candidate.id))
         self.assertEqual(self.dept.a2_consolidation.consolidate(candidate)["decision"], "NO-OP")
         note = self.vault_path / "Memory Department" / "Facts" / "preference.md"
@@ -324,9 +321,11 @@ class TestMemoryDepartment(unittest.TestCase):
                 raise PermissionError(path)
             write_private_text(path, content)
 
-        with patch("department_agents.memory.department.write_note", side_effect=fail_note_only):
-            with self.assertRaises(PermissionError):
-                self.dept.sync_sessions_to_vault(sessions)
+        with (
+            patch("department_agents.memory.department.write_note", side_effect=fail_note_only),
+            self.assertRaises(PermissionError),
+        ):
+            self.dept.sync_sessions_to_vault(sessions)
         self.assertEqual(len(list(self.cfg.state_dir.glob("session-start-*.txt"))), 1)
 
         self.assertEqual(self.dept.sync_sessions_to_vault(sessions)["messages_synced"], 2)

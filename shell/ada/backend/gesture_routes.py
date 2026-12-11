@@ -1,9 +1,9 @@
 """One browser owns the CSI tracking worker; disconnect always releases hardware."""
 import asyncio
-from contextlib import suppress
 import json
 import os
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse

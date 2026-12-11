@@ -6,8 +6,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from control.skills import ControlSkills, UnifiedSkills
+
 from control.config import Config
+from control.skills import ControlSkills, UnifiedSkills
+from skills.errors import SkillError
 
 
 @pytest.mark.asyncio
@@ -100,8 +102,9 @@ async def test_disabled_tools_cannot_be_called_and_camera_is_cleaned_up(monkeypa
 
 @pytest.mark.asyncio
 async def test_unified_skills_with_desktop_skills():
-    from skills.skills import DesktopSkills
     import json
+
+    from skills.skills import DesktopSkills
 
     ctrl = ControlSkills(Config())
     desktop = DesktopSkills()
@@ -135,7 +138,7 @@ async def test_unified_skills_with_desktop_skills():
         phone_out = await unified.execute("phone_status", {})
         phone_data = json.loads(phone_out)
         assert "connected" in phone_data
-    except Exception as err:
+    except SkillError as err:
         assert "Phone" in str(err) or "Telephony" in str(err)
 
     # Close agent jobs
@@ -146,6 +149,7 @@ async def test_unified_skills_with_desktop_skills():
 @pytest.mark.asyncio
 async def test_unified_skills_enter_standby():
     import json
+
     from skills.skills import DesktopSkills
     ctrl = ControlSkills(Config())
     desktop = DesktopSkills()
@@ -182,10 +186,10 @@ async def test_unified_skills_enter_standby():
 
 def test_direct_task_worker_imports_without_compatibility_shim(tmp_path):
     import os
-    from pathlib import Path
     import shutil
     import subprocess
     import sys
+    from pathlib import Path
     root = Path(__file__).resolve().parents[2]
     src_control = (root / 'control') if (root / 'control').exists() else (root / 'jarvis_control')
     shutil.copytree(src_control, tmp_path / 'control',
@@ -203,7 +207,7 @@ def test_direct_task_worker_imports_without_compatibility_shim(tmp_path):
     code = "import runpy; runpy.run_path('control/task_worker.py', run_name='worker_import_check')"
     env = dict(os.environ)
     env.pop('PYTHONPATH', None)
-    result = subprocess.run([sys.executable, '-c', code], cwd=tmp_path, env=env,
+    result = subprocess.run([sys.executable, '-c', code], check=False, cwd=tmp_path, env=env,
                             text=True, capture_output=True, timeout=10)
     assert result.returncode == 0, result.stderr
 

@@ -1,13 +1,12 @@
 """Unit tests for parallel start_team execution and stale job reaping on reload."""
 from __future__ import annotations
 
-import asyncio
 import json
 import sys
 
 import pytest
 
-from harness.agent_orchestrator import AgentOrchestrator, OrchestrationError, TERMINAL
+from harness.agent_orchestrator import TERMINAL, AgentOrchestrator, OrchestrationError
 
 
 @pytest.mark.asyncio

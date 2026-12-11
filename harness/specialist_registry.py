@@ -12,10 +12,10 @@ Extends the existing AgentOrchestrator with bounded specialist roles:
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional, Callable, Awaitable
-import asyncio
+from typing import Any
 
 
 class SpecialistRole(str, Enum):
@@ -36,7 +36,7 @@ class SpecialistCapability:
     description: str
     tool_name: str
     parameters_json_schema: dict[str, Any]
-    acceptance_predicate: Optional[Callable[[Dict[str, Any]], Awaitable[bool]]] = None
+    acceptance_predicate: Callable[[dict[str, Any]], Awaitable[bool]] | None = None
     resource_budget: dict[str, Any] = field(default_factory=dict)
     model_preference: str = "auto"  # "small", "strong", "auto"
 
@@ -65,7 +65,7 @@ class BoundedTask:
     dependencies: list[str] = field(default_factory=list)
     deadline_seconds: float | None = None
     resource_budget: dict[str, Any] = field(default_factory=dict)
-    acceptance_predicate: Optional[Callable[[Dict[str, Any]], Awaitable[bool]]] = None
+    acceptance_predicate: Callable[[dict[str, Any]], Awaitable[bool]] | None = None
     context_references: list[str] = field(default_factory=list)
     checkpoint_data: dict[str, Any] = field(default_factory=dict)
     max_retries: int = 1
@@ -377,7 +377,7 @@ def get_specialist_registry() -> SpecialistRegistry:
     return _default_registry
 
 
-def decompose_goal(goal: str, registry: SpecialistRegistry) -> List[BoundedTask]:
+def decompose_goal(goal: str, registry: SpecialistRegistry) -> list[BoundedTask]:
     """Decompose a high-level goal into bounded specialist tasks.
 
     Uses keyword matching and capability analysis to break down goals into
@@ -543,9 +543,9 @@ def _build_arguments_for_capability(goal: str, cap: SpecialistCapability, role: 
 async def execute_bounded_task(
     task: BoundedTask,
     registry: SpecialistRegistry,
-    execute_fn: Callable[[str, Dict[str, Any]], Awaitable[Any]],
-    checkpoint_fn: Optional[Callable[[BoundedTask, Dict[str, Any]], Awaitable[None]]] = None
-) -> Dict[str, Any]:
+    execute_fn: Callable[[str, dict[str, Any]], Awaitable[Any]],
+    checkpoint_fn: Callable[[BoundedTask, dict[str, Any]], Awaitable[None]] | None = None
+) -> dict[str, Any]:
     """Execute a single bounded task with checkpointing and acceptance validation."""
     specialist = registry.get_specialist(task.specialist_role)
     if not specialist:
@@ -577,5 +577,5 @@ async def execute_bounded_task(
 
         return {"status": "completed", "result": result}
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - capability and acceptance callbacks are extension boundaries.
         return {"status": "failed", "error": str(e)}

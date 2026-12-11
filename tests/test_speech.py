@@ -1,9 +1,7 @@
 # tests/test_speech.py
 import struct
-import math
-from unittest.mock import MagicMock
-from pathlib import Path
 import sys
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -74,7 +72,7 @@ def test_fix4_absolute_silence_skips_detector():
 
 def test_fix5_quiet_frames_update_interruption_microphone_buffer():
     """Fix 5: quiet frames must still update the _microphone deque."""
-    from voice.speech import SpokenInterruption, PlaybackReference
+    from voice.speech import PlaybackReference, SpokenInterruption
 
     ref = PlaybackReference()
     detector = FakeDetector(scores=[0.0, 0.0, 0.0])
@@ -97,7 +95,7 @@ def test_speech_turn_opens_on_voiced_frames():
     gate = SpeechTurnGate(detector=detector, trigger_frames=2)
 
     speech = make_speech_frame()
-    f1 = gate.process(speech, now=0.0)
+    gate.process(speech, now=0.0)
     f2 = gate.process(speech, now=0.02)
 
     assert f2.opened is True
@@ -153,7 +151,7 @@ def test_speech_turn_gate_blocked_by_playback_holdoff():
 
 def test_spoken_interruption_rejects_speaker_bleed_low_rms():
     """SpokenInterruption rejects low-RMS acoustic speaker bleed (rms < 0.025)."""
-    from voice.speech import SpokenInterruption, PlaybackReference
+    from voice.speech import PlaybackReference, SpokenInterruption
 
     ref = PlaybackReference()
     detector = FakeDetector(scores=[0.95] * 10)
@@ -168,7 +166,7 @@ def test_spoken_interruption_rejects_speaker_bleed_low_rms():
 
 def test_spoken_interruption_rejects_echo_correlation():
     """SpokenInterruption rejects frames with correlation >= 0.35 against playback reference."""
-    from voice.speech import SpokenInterruption, PlaybackReference
+    from voice.speech import PlaybackReference, SpokenInterruption
 
     ref = PlaybackReference()
     # Mock high correlation to simulate speaker audio matching reference

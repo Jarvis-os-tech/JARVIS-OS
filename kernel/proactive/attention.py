@@ -6,8 +6,8 @@ or notification content. Admitting a notice does not authorize any other work.
 """
 from __future__ import annotations
 
-from collections import OrderedDict
 import math
+from collections import OrderedDict
 
 
 def _seconds(value, name):
@@ -50,10 +50,7 @@ class AttentionPolicy:
         if (self._last_activity is not None
                 and now - self._last_activity < self.quiet_seconds):
             return False
-        if (self._last_delivery is not None
-                and now - self._last_delivery < self.cooldown_seconds):
-            return False
-        return True
+        return self._last_delivery is None or now - self._last_delivery >= self.cooldown_seconds
 
     def delivered(self, now):
         now = _seconds(now, 'now')

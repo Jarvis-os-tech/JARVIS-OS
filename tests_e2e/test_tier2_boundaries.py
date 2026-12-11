@@ -2,10 +2,8 @@
 from __future__ import annotations
 
 import ctypes
-from datetime import datetime
 import importlib.util
 import json
-from pathlib import Path
 import re
 import shutil
 import socket
@@ -13,11 +11,12 @@ import sqlite3
 import subprocess
 import sys
 import tomllib
+from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
 from tests_e2e.validators import (
-    KERNEL_UAPI_HEADER,
     PATH_LEAK_SPACE_RE,
     STRAY_ROOT_FILENAMES,
     _split_issue_blocks,
@@ -137,6 +136,7 @@ def test_t2_f2_fill_bytes_zeroes_dirty_buffer_tail() -> None:
 def test_t2_f2_set_daemon_state_long_model_truncates_safely(monkeypatch: pytest.MonkeyPatch) -> None:
     import fcntl
     import os
+
     import kernel.jarvis_dev as jd
 
     seen = []
@@ -153,6 +153,7 @@ def test_t2_f2_set_daemon_state_long_model_truncates_safely(monkeypatch: pytest.
 def test_t2_f2_mocked_ioctl_zero_return_is_success(monkeypatch: pytest.MonkeyPatch) -> None:
     import fcntl
     import os
+
     import kernel.jarvis_dev as jd
 
     monkeypatch.setattr(os, "open", lambda *a, **kw: 12)
@@ -170,6 +171,7 @@ def test_t2_f2_mocked_ioctl_zero_return_is_success(monkeypatch: pytest.MonkeyPat
 def test_t2_f2_mocked_ioctl_oserror_returns_false_or_none(monkeypatch: pytest.MonkeyPatch) -> None:
     import fcntl
     import os
+
     import kernel.jarvis_dev as jd
 
     monkeypatch.setattr(os, "open", lambda *a, **kw: 13)
@@ -246,10 +248,10 @@ def test_t2_f4_legacy_configs_directory_does_not_exist(repo_root: Path) -> None:
 
 
 def test_t2_f4_empty_and_overlong_input_return_invalid_input() -> None:
-    from datetime import timezone
+
     from control.command_values import MAX_TEXT, parse_values
 
-    anchor = datetime(2026, 6, 1, 9, 0, tzinfo=timezone.utc)
+    anchor = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
     assert parse_values("   ", include_temporal=True, anchor=anchor)["status"] == "invalid_input"
     assert parse_values("x" * (MAX_TEXT + 1), include_temporal=True, anchor=anchor)["status"] == "invalid_input"
 
@@ -262,10 +264,10 @@ def test_t2_f4_non_english_language_returns_unsupported() -> None:
 
 
 def test_t2_f4_ambiguous_timezone_flagged_for_clarification() -> None:
-    from datetime import timezone
+
     from control.command_values import parse_values
 
-    anchor = datetime(2026, 6, 1, 9, 0, tzinfo=timezone.utc)
+    anchor = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
     res = parse_values("remind me at 3pm EST", include_temporal=True, anchor=anchor)
     assert res["status"] == "ambiguous" or res.get("requires_clarification") is True
 
@@ -311,6 +313,7 @@ def test_t2_f5_privileged_honors_askpass_env_override(monkeypatch: pytest.Monkey
     fake = tmp_path / "custom-askpass"
     fake.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
     import importlib
+
     import control.privileged as priv
 
     try:
@@ -342,8 +345,8 @@ def test_t2_f6_harness_copied_as_orchestration_imports_without_harness(repo_root
         [
             sys.executable,
             "-c",
-            "import orchestration; assert 'AgentOrchestrator' in orchestration.__all__; "
-            "from orchestration.task_events import CONTRACT; assert '$schema' in CONTRACT",
+            ("import orchestration; assert 'AgentOrchestrator' in orchestration.__all__; "
+            "from orchestration.task_events import CONTRACT; assert '$schema' in CONTRACT"),
         ],
         check=False,
         cwd=tmp_path,

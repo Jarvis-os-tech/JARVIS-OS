@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import logging
 import os
-from pathlib import Path
 import shutil
 import socket
 import subprocess
 import sys
+from pathlib import Path
 
 
 def _repo_root() -> Path:
@@ -46,7 +47,8 @@ def _run_qt(reason: str, cmd: str) -> tuple[bool, str | None]:
             qt_widgets = __import__(f"{mod_name}.QtWidgets", fromlist=["QApplication"])
             qt_core = __import__(f"{mod_name}.QtCore", fromlist=["Qt"])
             break
-        except Exception:
+        except (ImportError, OSError, RuntimeError) as err:
+            logging.getLogger(__name__).debug("Could not load %s askpass backend: %s", mod_name, err)
             continue
     if qt_widgets is None or qt_core is None:
         raise ImportError("PySide6/PyQt6 not installed")
@@ -248,6 +250,7 @@ def _run_gtk_subprocess(reason: str, cmd: str) -> tuple[bool, str | None]:
         env=env,
         capture_output=True,
         text=True,
+        check=False,
     )
     if proc.returncode == 0:
         return True, proc.stdout.rstrip("\n")
@@ -361,6 +364,7 @@ def _run_cli_prompt(reason: str, cmd: str) -> tuple[bool, str | None]:
             ["zenity", "--password", "--title=JARVIS Privileged Action", f"--text={prompt}"],
             capture_output=True,
             text=True,
+            check=False,
         )
         return True, (proc.stdout.rstrip("\n") if proc.returncode == 0 else None)
     if shutil.which("kdialog"):
@@ -368,6 +372,7 @@ def _run_cli_prompt(reason: str, cmd: str) -> tuple[bool, str | None]:
             ["kdialog", "--password", prompt, "--title", "JARVIS Privileged Action"],
             capture_output=True,
             text=True,
+            check=False,
         )
         return True, (proc.stdout.rstrip("\n") if proc.returncode == 0 else None)
     if shutil.which("pinentry"):
@@ -377,7 +382,7 @@ def _run_cli_prompt(reason: str, cmd: str) -> tuple[bool, str | None]:
             "SETPROMPT Password:\n"
             "GETPIN\n"
         )
-        proc = subprocess.run(["pinentry"], input=script, capture_output=True, text=True)
+        proc = subprocess.run(["pinentry"], input=script, capture_output=True, text=True, check=False)
         if proc.returncode == 0:
             for line in proc.stdout.splitlines():
                 if line.startswith("D "):
@@ -474,7 +479,7 @@ def main(argv: list[str] | None = None) -> int:
                     sys.stdout.flush()
                     return 0
                 return 1
-        except Exception as err:
+        except (ImportError, OSError, RuntimeError, ValueError) as err:
             errors.append(f"{backend.__name__}: {err}")
 
     sys.stderr.write(

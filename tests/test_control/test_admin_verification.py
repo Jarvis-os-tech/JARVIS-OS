@@ -1,10 +1,6 @@
 """Tests for admin_verification module."""
-import json
 import subprocess
-from pathlib import Path
 from unittest.mock import MagicMock, patch
-
-import pytest
 
 from control.admin_verification import verify_service_state
 

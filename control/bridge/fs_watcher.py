@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import Any
 
 import inotify_simple
 from inotify_simple import flags
@@ -22,7 +22,7 @@ from .constants import (
 
 log = logging.getLogger("jarvis.bridge.fs_watcher")
 
-EventCallback = Callable[[str, Dict[str, Any]], None]
+EventCallback = Callable[[str, dict[str, Any]], None]
 
 # Temporary extensions to ignore until completed
 INCOMPLETE_EXTENSIONS = frozenset({
@@ -37,14 +37,14 @@ INCOMPLETE_EXTENSIONS = frozenset({
 class FsWatcher:
     """Async inotify watcher for downloads, configurations, and themes."""
 
-    def __init__(self, on_event: Optional[EventCallback] = None):
+    def __init__(self, on_event: EventCallback | None = None):
         self.on_event = on_event
-        self._inotify: Optional[inotify_simple.INotify] = None
-        self._watch_descriptors: Dict[int, str] = {}
-        self._loop: Optional[asyncio.AbstractEventLoop] = None
-        self._fd: Optional[int] = None
+        self._inotify: inotify_simple.INotify | None = None
+        self._watch_descriptors: dict[int, str] = {}
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._fd: int | None = None
 
-    def start(self, loop: Optional[asyncio.AbstractEventLoop] = None) -> None:
+    def start(self, loop: asyncio.AbstractEventLoop | None = None) -> None:
         """Initialize inotify and add watched paths to asyncio reader."""
         self._loop = loop or asyncio.get_running_loop()
         self._inotify = inotify_simple.INotify()
@@ -85,24 +85,24 @@ class FsWatcher:
         if self._loop and self._fd is not None:
             try:
                 self._loop.remove_reader(self._fd)
-            except Exception as e:
-                pass
+            except (OSError, RuntimeError) as e:
+                log.debug("Could not detach inotify reader: %s", e)
             self._fd = None
 
         if self._inotify:
             try:
                 self._inotify.close()
-            except Exception as e:
-                pass
+            except OSError as e:
+                log.debug("Could not close inotify reader: %s", e)
             self._inotify = None
         self._watch_descriptors.clear()
         log.info("FsWatcher closed")
 
-    def _emit(self, event_name: str, payload: Dict[str, Any]) -> None:
+    def _emit(self, event_name: str, payload: dict[str, Any]) -> None:
         if self.on_event and callable(self.on_event):
             try:
                 self.on_event(event_name, payload)
-            except Exception as err:
+            except Exception as err:  # noqa: BLE001 - isolate event callback failures
                 log.error("Error in FsWatcher callback for %s: %s", event_name, err)
 
     def _on_fs_event(self) -> None:
@@ -135,7 +135,7 @@ class FsWatcher:
                     })
 
                 elif category == "hypr_config":
-                    if filename.endswith(".conf") or filename.endswith(".lua"):
+                    if filename.endswith((".conf", ".lua")):
                         self._emit(EVENT_FS_CONFIG_CHANGED, {
                             "component": "hyprland",
                             "file": filename,
@@ -145,5 +145,5 @@ class FsWatcher:
                     self._emit(EVENT_FS_THEME_CHANGED, {
                         "file": filename,
                     })
-        except Exception as err:
+        except (OSError, RuntimeError, TypeError, ValueError) as err:
             log.warning("Error reading inotify events: %s", err)

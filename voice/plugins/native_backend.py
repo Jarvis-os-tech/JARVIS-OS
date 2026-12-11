@@ -6,14 +6,14 @@ pipe transport on the asyncio loop and implements the conversation audio API.
 from __future__ import annotations
 
 import asyncio
-from collections import deque
 import json
 import logging
 import os
-from pathlib import Path
 import struct
 import subprocess
 import time
+from collections import deque
+from pathlib import Path
 
 from audio.engine import StreamLostError
 

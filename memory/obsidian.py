@@ -1,24 +1,24 @@
 """Publish memory as owned Markdown notes and links in an Obsidian vault."""
-from hashlib import sha256
-from datetime import datetime
-from zoneinfo import ZoneInfo
 import html
 import json
-from pathlib import Path
 import os
 import re
 import sqlite3
 import tempfile
 import time
+from datetime import datetime
+from hashlib import sha256
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from .categories import CATEGORIES, category_for
 from .store import _cross_process_lock
 from .summaries import render_daily_summary
-from .categories import CATEGORIES, category_for
 
 FOLDER = 'JARVIS-OMA Memory'
 MARKER = '<!-- jarvis-oma-memory-generated:v1 -->'
 OWNERSHIP_MARKERS = (MARKER, '<!-- jarvis-os-memory-generated:v1 -->')
-STOP = set('this that with from have your about were what when then them they their would could should '
-           'there which into just like also only will been want please using user assistant noted'.split())
+STOP = {'this', 'that', 'with', 'from', 'have', 'your', 'about', 'were', 'what', 'when', 'then', 'them', 'they', 'their', 'would', 'could', 'should', 'there', 'which', 'into', 'just', 'like', 'also', 'only', 'will', 'been', 'want', 'please', 'using', 'user', 'assistant', 'noted'}
 
 
 def digest(value):

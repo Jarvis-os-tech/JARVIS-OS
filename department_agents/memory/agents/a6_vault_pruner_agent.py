@@ -3,13 +3,13 @@ Sole Mandate: Scans the Obsidian vault to detect and remove empty markdown files
 whitespace-only files, and blank stubs, ensuring clean indices with no broken wikilinks.
 """
 
+import re
 from datetime import datetime
 from pathlib import Path
-import re
-from typing import Any, Dict, List, Optional, Set
+from typing import Any
 
-from .base_memory_agent import BaseMemoryAgent
 from .a5_day_rollover_compactor import SYNC_CURSOR
+from .base_memory_agent import BaseMemoryAgent
 
 PROTECTED_NAMES = {"00 HOME.md", "INDEX.md"}
 IGNORED_DIRS = {".obsidian", ".raw_backups", ".git"}
@@ -23,19 +23,19 @@ class VaultPrunerAgent(BaseMemoryAgent):
 
     def prune_empty_files(
         self,
-        vault_path: Optional[Path] = None,
+        vault_path: Path | None = None,
         dry_run: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Scan the vault and delete empty, whitespace-only, or blank stub markdown files."""
         root = vault_path or self.cfg.obsidian_vault_path
         if not root or not root.is_dir():
             return {"status": "ERROR", "reason": "Vault path does not exist", "pruned_files": []}
 
         today_str = datetime.now().strftime("%Y-%m-%d")
-        pruned_files: List[str] = []
+        pruned_files: list[str] = []
         bytes_freed = 0
         removed_stems: set[str] = set()
-        failed_files: List[str] = []
+        failed_files: list[str] = []
 
         for md_path in sorted(root.rglob("*.md")):
             # 1. Skip protected directories
@@ -114,11 +114,11 @@ class VaultPrunerAgent(BaseMemoryAgent):
 
             return False, "contains content"
 
-        except Exception as e:
+        except (OSError, UnicodeError) as e:
             self.logger.warning("Error inspecting file %s: %s", file_path, e)
             return False, f"error: {e}"
 
-    def _cleanup_dangling_index_links(self, root: Path, removed_stems: Set[str]) -> None:
+    def _cleanup_dangling_index_links(self, root: Path, removed_stems: set[str]) -> None:
         """Remove links to deleted files from INDEX.md files in the vault."""
         for index_path in root.rglob("INDEX.md"):
             if index_path.is_symlink():
@@ -137,5 +137,5 @@ class VaultPrunerAgent(BaseMemoryAgent):
                 if changed:
                     index_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
                     self.logger.info("Cleaned dangling links from %s", index_path.relative_to(root))
-            except Exception as e:
+            except (OSError, UnicodeError, ValueError) as e:
                 self.logger.warning("Failed cleaning index %s: %s", index_path, e)

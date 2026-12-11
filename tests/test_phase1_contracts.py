@@ -1,8 +1,8 @@
 """Fail-closed records and the real background-task admission boundary."""
 import asyncio
-from copy import deepcopy
 import json
 import time
+from copy import deepcopy
 from unittest.mock import AsyncMock
 
 import pytest

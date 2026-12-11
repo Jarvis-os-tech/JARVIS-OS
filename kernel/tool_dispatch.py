@@ -1,5 +1,5 @@
 """Shared skill policy and bounded execution for voice and headless harnesses."""
-from __future__ import annotations
+from __future__ import annotations  # noqa: I001  # Preserve the established skills/policy initialization order.
 
 import asyncio
 import logging

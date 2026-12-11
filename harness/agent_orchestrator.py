@@ -3,22 +3,27 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
-import shutil
 import signal
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
-import uuid
 
-from kernel.secret_env import sanitized_subprocess_env
-from harness.personas import PERSONAS, AGENT_FALLBACK_CANDIDATES, get_fallback_candidates
-from harness.harness2_adapter import Harness2Adapter
 from harness.executables import installed_executables, installed_path
-from harness.state_graph import TeamStateGraph, EdgeAction
-from harness.specialist_registry import get_specialist_registry, SpecialistRole, BoundedTask, SpecialistRegistry
+from harness.harness2_adapter import Harness2Adapter
+from harness.personas import (
+    PERSONAS,
+    get_fallback_candidates,
+)
+from harness.specialist_registry import (
+    SpecialistRole,
+    get_specialist_registry,
+)
+from harness.state_graph import EdgeAction, TeamStateGraph
+from kernel.secret_env import sanitized_subprocess_env
 
 AGENTS = ('codex', 'claude', 'opencode', 'gemini', 'hermes', 'omp', 'pi', 'crush', 'antigravity', 'api_agent')
 TERMINAL = frozenset({'completed', 'failed', 'cancelled', 'timed_out', 'rejected'})
@@ -54,7 +59,7 @@ FAILOVER_PATTERNS_CONNECTION = (
 )
 
 
-def detect_failover_reason(output: str, exit_code: Optional[int] = None) -> Optional[str]:
+def detect_failover_reason(output: str, exit_code: int | None = None) -> str | None:
     """Detect if an agent output/error indicates quota exhaustion or connection refusal."""
     if not output or exit_code == 0:
         return None
@@ -217,8 +222,8 @@ class AgentOrchestrator:
                         team_data['reaped'] = True
                         team_data.setdefault('error', 'Reaped stale interrupted team on orchestrator reload')
                         self.teams[team_data['id']] = team_data
-        except Exception:
-            pass  # Start fresh if load fails
+        except (OSError, json.JSONDecodeError, TypeError, KeyError, AttributeError) as error:
+            logging.getLogger(__name__).debug("Orchestrator state is unreadable: %s", error)
 
     def _save_state(self):
         """Persist orchestrator state to disk."""
@@ -233,8 +238,8 @@ class AgentOrchestrator:
             }
             self._persist_path.write_text(json.dumps(data, ensure_ascii=False, indent=2))
             self._dirty = False
-        except Exception:
-            pass
+        except (OSError, TypeError, ValueError) as error:
+            logging.getLogger(__name__).debug("Orchestrator state save failed: %s", error)
 
     def _persist_job_update(self, job_id: str):
         """Persist state when a job changes."""
@@ -274,7 +279,7 @@ class AgentOrchestrator:
         self._agent_health.pop(agent, None)
 
     def select_fallback_agent(self, agent: str, attempted: set[str],
-                              specified_fallbacks: Optional[list[str]] = None) -> Optional[str]:
+                              specified_fallbacks: list[str] | None = None) -> str | None:
         """Select next healthy available agent for failover."""
         candidates = list(specified_fallbacks) if specified_fallbacks else list(get_fallback_candidates(agent))
         for a in AGENTS:
@@ -348,7 +353,7 @@ class AgentOrchestrator:
         return self._response('Specialist roles available for delegation.', specialists=specialists)
 
     def delegate_to_specialist(self, role: str, capability: str, arguments: dict, workspace: str,
-                                timeout_seconds: int = 300, model: str = None, checkpoint_id: str = None) -> dict:
+                                timeout_seconds: int = 300, model: str | None = None, checkpoint_id: str | None = None) -> dict:
         """Delegate a bounded task to a specialist role.
 
         Args:
@@ -360,7 +365,7 @@ class AgentOrchestrator:
             model: Optional model override
             checkpoint_id: Optional checkpoint identifier for resumability
         """
-        from harness.specialist_registry import SpecialistRole, BoundedTask
+        from harness.specialist_registry import SpecialistRole
         validate_model(model)
         if self._closed:
             raise OrchestrationError('orchestrator has stopped; restart JARVIS')
@@ -368,7 +373,7 @@ class AgentOrchestrator:
             raise OrchestrationError('agent work is stopped; resume JARVIS before delegating')
 
         try:
-            specialist_role = SpecialistRole(role)
+            SpecialistRole(role)
         except ValueError:
             raise OrchestrationError(f'Unknown specialist role: {role}. Use discover_specialists() to list available roles.')
 
@@ -443,12 +448,12 @@ class AgentOrchestrator:
                 checkpoint_data = json.loads(checkpoint_path.read_text())
                 job['checkpoint_data'] = checkpoint_data
                 job['state'] = 'resumed'
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError, TypeError, AttributeError) as error:
+                logging.getLogger(__name__).debug("Checkpoint read failed: %s", error)
 
-        attempted_agents = set()
+        attempted_agents: set[str] = set()
 
-        async def save_checkpoint(state: str, output: str = None, result: dict = None):
+        async def save_checkpoint(state: str, output: str | None = None, result: dict | None = None):
             """Persist task checkpoint to disk."""
             if not checkpoint_path:
                 return
@@ -467,8 +472,8 @@ class AgentOrchestrator:
             }
             try:
                 checkpoint_path.write_text(json.dumps(data, ensure_ascii=False))
-            except Exception:
-                pass
+            except (OSError, TypeError, ValueError) as error:
+                logging.getLogger(__name__).debug("Checkpoint save failed: %s", error)
 
         try:
             while True:
@@ -565,7 +570,7 @@ class AgentOrchestrator:
                             job['state'] = 'cancelled' if job['cancel_requested'] else 'failed'
                             await save_checkpoint(job['state'])
                             break
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         job['state'] = 'timed_out'
                         await save_checkpoint('timed_out')
                         break
@@ -573,7 +578,7 @@ class AgentOrchestrator:
                         job['state'] = 'cancelled'
                         await save_checkpoint('cancelled')
                         break
-                    except Exception as e:
+                    except Exception as e:  # noqa: BLE001 - agent subprocess failures are job outcomes.
                         job['state'] = 'failed'
                         self._append(job, f"\n[Error] {e}\n")
                         await save_checkpoint('failed', result={'error': str(e)})
@@ -585,7 +590,7 @@ class AgentOrchestrator:
                         await asyncio.gather(*readers, return_exceptions=True)
                         self.processes.pop(job_id, None)
                         self._append(job, f"\n[State] {job['state']}\n")
-                except Exception:
+                except Exception:  # noqa: BLE001 - contain unexpected adapter errors during job cleanup.
                     break
         finally:
             if job.get('cancel_requested'):
@@ -601,7 +606,7 @@ class AgentOrchestrator:
                                    'workspace': job['workspace'], 'role': job.get('specialist_role'),
                                    'capability': job.get('specialist_capability')})
 
-    def _check_workspace_available(self, root: Path, _team_id: Optional[str] = None):
+    def _check_workspace_available(self, root: Path, _team_id: str | None = None):
         for job in self.jobs.values():
             if job['state'] in TERMINAL:
                 continue
@@ -786,7 +791,7 @@ class AgentOrchestrator:
                 except asyncio.CancelledError:
                     job['state'] = 'cancelled'
                     break
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001 - provider failures require safe failover.
                     if job['cancel_requested']:
                         job['state'] = 'cancelled'
                         break
@@ -1035,7 +1040,7 @@ class AgentOrchestrator:
                         await self.cancel(jid)
                 team['state'] = 'cancelled'
                 raise
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 - cancel team work after any child failure.
                 for jid in list(team['jobs']):
                     if jid in self.jobs and self.jobs[jid]['state'] not in TERMINAL:
                         await self.cancel(jid)
@@ -1147,7 +1152,7 @@ class AgentOrchestrator:
             state_graph.state = 'cancelled'
             team['state_graph'] = state_graph.to_dict()
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - retain terminal team failure for agent errors.
             team['state'] = 'failed'
             state_graph.state = 'failed'
             team['error'] = str(error)[:500]

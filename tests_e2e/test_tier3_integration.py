@@ -5,16 +5,15 @@ import asyncio
 import fcntl
 import json
 import os
-from pathlib import Path
 import re
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 from tests_e2e.validators import (
-    KERNEL_UAPI_HEADER,
     run_build_jarvis_de_dry_run,
     validate_agents_claude_sync,
     validate_askpass_and_privileged,
@@ -71,7 +70,7 @@ def test_t3_f2_f1_init_jarvis_policy_aligns_with_uapi_and_security(
         TIER_FORBIDDEN,
         TIER_SAFE,
     )
-    import kernel.jarvis_dev as jarvis_dev
+    from kernel import jarvis_dev
     from scripts.init_jarvis_policy import ADMIN_POLICIES
 
     assert (TIER_SAFE, TIER_ELEVATED, TIER_DANGEROUS, TIER_FORBIDDEN) == (0, 1, 2, 3)
@@ -175,8 +174,8 @@ def test_t3_f3_f6_desktop_skills_proactive_autonomy_lifecycle(
 def test_t3_f5_f1_privileged_package_removal_and_askpass_resolution(repo_root: Path) -> None:
     """F5 + F1: Privileged package management enforces security.py protection and portable askpass."""
     validate_askpass_and_privileged(repo_root).assert_ok()
+    from control import privileged
     from control.config import Config
-    import control.privileged as privileged
     from control.tools import Denied, Policy
 
     assert privileged.ASKPASS_BIN.resolve() == (repo_root / "bin/askpass").resolve()
@@ -299,7 +298,7 @@ def test_t3_f8_f6_install_sh_populates_systemd_and_importable_runtime(
         [
             str(interp),
             "-c",
-            "import importlib.util, pathlib, sys; "
+            ("import importlib.util, pathlib, sys; "
             f"cur = pathlib.Path({str(current)!r}).resolve(); "
             "sys.path.insert(0, str(cur)); "
             "import sitecustomize; "
@@ -310,7 +309,7 @@ def test_t3_f8_f6_install_sh_populates_systemd_and_importable_runtime(
             "assert jarvis_memory is memory and orchestration is harness and departments is department_agents and widget_engine is widgets; "
             f"mods = {module_targets!r}; "
             "specs = [(m, importlib.util.find_spec(m)) for m in mods]; "
-            "assert all(s is not None and s.origin and pathlib.Path(s.origin).resolve().is_relative_to(cur) for _, s in specs), specs",
+            "assert all(s is not None and s.origin and pathlib.Path(s.origin).resolve().is_relative_to(cur) for _, s in specs), specs"),
         ],
         check=False,
         cwd=tmp_home,

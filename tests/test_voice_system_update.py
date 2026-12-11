@@ -1,7 +1,8 @@
-import pytest
-from unittest.mock import patch, MagicMock
-from control.tools import Executor, Result
+from unittest.mock import patch
+
 from control.config import Config
+from control.tools import Executor
+
 
 def test_system_update_check():
     cfg = Config()

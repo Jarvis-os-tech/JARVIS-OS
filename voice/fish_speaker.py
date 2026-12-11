@@ -13,7 +13,6 @@ import time
 import urllib.error
 import urllib.request
 import wave
-from typing import Optional
 
 import numpy as np
 import scipy.signal
@@ -72,7 +71,7 @@ class FishAudioClient:
 
     def __init__(
         self,
-        api_key: Optional[str] = None,
+        api_key: str | None = None,
         model: str = "s2.1-pro",
         base_url: str = "https://api.fish.audio",
         cooldown_seconds: float = 60.0,
@@ -84,7 +83,7 @@ class FishAudioClient:
         self._explicit_key = api_key
         self._rejected_keys: set[str] = set()
         self._rate_limited_until: float = 0.0
-        self._last_error: Optional[str] = None
+        self._last_error: str | None = None
 
     def _available_keys(self) -> list[str]:
         values = [self._explicit_key] if self._explicit_key else [
@@ -139,9 +138,9 @@ class FishAudioClient:
     async def synthesize_pcm24k(
         self,
         text: str,
-        model: Optional[str] = None,
+        model: str | None = None,
         timeout: float = 15.0,
-    ) -> Optional[bytes]:
+    ) -> bytes | None:
         """Synthesize text to 24 kHz mono PCM16.
         
         Returns:
@@ -156,7 +155,7 @@ class FishAudioClient:
             return None
 
         if self.is_rate_limited:
-            remaining = int(self._rate_limited_until - time.monotonic())
+            remaining: float = int(self._rate_limited_until - time.monotonic())
             log.warning("Fish Audio is rate-limited (cooling down, %ds remaining); falling back", remaining)
             return None
 
@@ -204,7 +203,7 @@ class FishAudioClient:
             try:
                 with wave.open(io.BytesIO(body), "rb") as wf:
                     channels = wf.getnchannels()
-                    sampwidth = wf.getsampwidth()
+                    wf.getsampwidth()
                     rate = wf.getframerate()
                     frames = wf.readframes(wf.getnframes())
 
@@ -216,7 +215,7 @@ class FishAudioClient:
                 self._last_error = None
                 log.info("Fish Audio synthesized %d bytes at 24 kHz", len(pcm_24k))
                 return pcm_24k
-            except Exception as parse_err:
+            except (OSError, EOFError, ValueError, TypeError, wave.Error) as parse_err:
                 log.warning("Failed parsing Fish Audio WAV stream: %s", parse_err)
                 return None
 
@@ -267,7 +266,7 @@ class FishAudioClient:
                         elif event.get("event") == "finish":
                             return event.get("reason") == "stop"
                     return False
-            except Exception as error:
+            except (OSError, TimeoutError, ValueError, TypeError, KeyError, AttributeError, RuntimeError, websockets.exceptions.WebSocketException) as error:
                 log.warning("Fish streaming attempt failed: %s", type(error).__name__)
                 status = getattr(getattr(error, "response", None), "status_code", None)
                 if status in (401, 403):

@@ -2,26 +2,27 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
-from datetime import datetime
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Callable, Awaitable
-import uuid
+from typing import Any
 
-from .agents.base import BaseAgent, AgentContext, Dispatch
+from .agents.base import AgentContext, BaseAgent, Dispatch
 from .agents.discovery import DiscoveryAgent
-from .agents.learning import LearningAgent
 from .agents.execution import ExecutionAgent
-from .agents.verification import VerificationAgent
+from .agents.learning import LearningAgent
 from .agents.maintenance import MaintenanceAgent
 from .agents.monitoring import MonitoringAgent
+from .agents.verification import VerificationAgent
 from .engine.api_anything_adapter import APIAnythingAdapter, ServiceConfig
-from .registry.api_registry import APIRegistry
 from .memory.shared_memory import MemoryManager, SharedMemory
-from .security.permissions import PermissionManager, ResourceType, Action
+from .registry.api_registry import APIRegistry
+from .security.permissions import PermissionManager
 from .tasks.contracts import (
-    Task, TaskResult, TaskStatus, DepartmentTask,
-    PermissionScope, ProgressEvent, MonitoringEvent
+    DepartmentTask,
+    MonitoringEvent,
+    Task,
+    TaskResult,
+    TaskStatus,
 )
 from .tasks.scheduler import TaskScheduler
 
@@ -41,8 +42,8 @@ class APIAnythingOrchestrator:
     def __init__(
         self,
         storage_dir: Path,
-        api_anything_config: Optional[ServiceConfig] = None,
-        event_callback: Optional[Callable[[MonitoringEvent], Awaitable[None]]] = None,
+        api_anything_config: ServiceConfig | None = None,
+        event_callback: Callable[[MonitoringEvent], Awaitable[None]] | None = None,
     ):
         self.storage_dir = storage_dir
         self.storage_dir.mkdir(parents=True, exist_ok=True)
@@ -55,7 +56,7 @@ class APIAnythingOrchestrator:
         self.scheduler = TaskScheduler(storage_dir / "scheduler", event_callback)
         
         # Initialize specialist agents
-        self.agents: Dict[str, BaseAgent] = {}
+        self.agents: dict[str, BaseAgent] = {}
         self._init_agents()
         
         # Cross-agent references
@@ -66,7 +67,7 @@ class APIAnythingOrchestrator:
         
         # Running state
         self._running = False
-        self._active_tasks: Dict[str, DepartmentTask] = {}
+        self._active_tasks: dict[str, DepartmentTask] = {}
     
     def _init_agents(self):
         """Initialize all specialist agents with their contexts."""
@@ -97,7 +98,7 @@ class APIAnythingOrchestrator:
     def _setup_cross_references(self):
         """Set up cross-references between agents and shared components."""
         discovery = self.agents["discovery"]
-        learning = self.agents["learning"]
+        self.agents["learning"]
         execution = self.agents["execution"]
         verification = self.agents["verification"]
         maintenance = self.agents["maintenance"]
@@ -145,7 +146,7 @@ class APIAnythingOrchestrator:
             dept_task.result = final_result
             dept_task.status = final_result.status
             
-        except Exception as e:
+        except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError) as e:
             dept_task.status = TaskStatus.FAILED
             dept_task.result = TaskResult(
                 task_id=dept_task.id,
@@ -158,7 +159,7 @@ class APIAnythingOrchestrator:
         
         return dept_task
     
-    async def _plan_subtasks(self, dept_task: DepartmentTask) -> List[Task]:
+    async def _plan_subtasks(self, dept_task: DepartmentTask) -> list[Task]:
         """Plan subtasks based on the department task objective."""
         objective = dept_task.objective.lower()
         permission_scope = dept_task.permission_scope
@@ -260,9 +261,9 @@ class APIAnythingOrchestrator:
         
         return subtasks
     
-    async def _execute_subtasks(self, subtasks: List[Task]) -> Dict[str, TaskResult]:
+    async def _execute_subtasks(self, subtasks: list[Task]) -> dict[str, TaskResult]:
         """Execute subtasks, handling dependencies."""
-        results = {}
+        results: dict[str, TaskResult] = {}
         completed = set()
         
         # Simple topological execution based on parent_task_id
@@ -271,7 +272,7 @@ class APIAnythingOrchestrator:
         while pending:
             # Find tasks whose dependencies are met
             ready = []
-            for task_id, task in pending.items():
+            for task in pending.values():
                 parent_id = task.parent_task_id
                 if parent_id is None or parent_id in completed:
                     ready.append(task)
@@ -281,8 +282,8 @@ class APIAnythingOrchestrator:
                 ready = list(pending.values())
             
             # Execute ready tasks in parallel
-            async def execute_task(task: Task):
-                agent = self.agents.get(task.assigned_agent)
+            async def execute_task(task: Task) -> TaskResult:
+                agent = self.agents.get(task.assigned_agent) if task.assigned_agent is not None else None
                 if not agent:
                     return TaskResult(
                         task_id=task.id,
@@ -308,7 +309,7 @@ class APIAnythingOrchestrator:
         
         return results
     
-    def _aggregate_results(self, dept_task: DepartmentTask, results: Dict[str, TaskResult]) -> TaskResult:
+    def _aggregate_results(self, dept_task: DepartmentTask, results: dict[str, TaskResult]) -> TaskResult:
         """Aggregate subtask results into final result."""
         # Find the last execution result
         execution_results = [r for r in results.values() if r.data.get("result") is not None]
@@ -350,10 +351,10 @@ class APIAnythingOrchestrator:
             source_references=all_refs,
         )
     
-    async def _dispatch_tool(self, tool: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+    async def _dispatch_tool(self, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Dispatch a tool call to the appropriate handler."""
         # Map tool names to adapter methods
-        tool_map = {
+        tool_map: dict[str, Callable[[], Awaitable[dict[str, Any]]]] = {
             "api_anything_search": lambda: self.adapter.search(arguments.get("query", "")),
             "api_anything_list_operations": lambda: self.adapter.list_operations(arguments.get("site", "")),
             "api_anything_call": lambda: self.adapter.call_operation(
@@ -365,7 +366,7 @@ class APIAnythingOrchestrator:
             ),
             "api_anything_propose": lambda: self.adapter.propose_blueprint(arguments.get("problem", "")),
             "api_anything_learn": lambda: self.adapter.learn_and_activate(arguments.get("blueprint", {})),
-            "integrations.status": lambda: self.adapter.health_check(),
+            "integrations.status": lambda: self.health_check(),
         }
         
         handler = tool_map.get(tool)
@@ -374,16 +375,16 @@ class APIAnythingOrchestrator:
         
         try:
             return await handler()
-        except Exception as e:
+        except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError) as e:
             return {"ok": False, "error": str(e)}
     
     # --- Direct tool access for JARVIS integration ---
     
-    async def search(self, query: str) -> Dict[str, Any]:
+    async def search(self, query: str) -> dict[str, Any]:
         """Search for API operations."""
         return await self.adapter.search(query)
     
-    async def list_operations(self, site: str) -> Dict[str, Any]:
+    async def list_operations(self, site: str) -> dict[str, Any]:
         """List operations for a site."""
         return await self.adapter.list_operations(site)
     
@@ -391,30 +392,30 @@ class APIAnythingOrchestrator:
         self,
         site: str,
         op: str,
-        args: Optional[Dict[str, Any]] = None,
+        args: dict[str, Any] | None = None,
         allow_writes: bool = False,
-        request_key: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        request_key: str | None = None,
+    ) -> dict[str, Any]:
         """Execute an API operation."""
         return await self.adapter.call_operation(site, op, args, allow_writes, request_key)
     
-    async def propose_blueprint(self, problem: str) -> Dict[str, Any]:
+    async def propose_blueprint(self, problem: str) -> dict[str, Any]:
         """Propose an API blueprint."""
         return await self.adapter.propose_blueprint(problem)
     
-    async def learn_and_activate(self, blueprint: Dict[str, Any]) -> Dict[str, Any]:
+    async def learn_and_activate(self, blueprint: dict[str, Any]) -> dict[str, Any]:
         """Learn and activate an API operation."""
         return await self.adapter.learn_and_activate(blueprint)
     
-    def get_registry_stats(self) -> Dict[str, Any]:
+    def get_registry_stats(self) -> dict[str, Any]:
         """Get registry statistics."""
         return self.registry.get_stats()
     
-    def get_agent(self, role: str) -> Optional[BaseAgent]:
+    def get_agent(self, role: str) -> BaseAgent | None:
         """Get a specialist agent by role."""
         return self.agents.get(role)
     
-    async def health_check(self) -> Dict[str, Any]:
+    async def health_check(self) -> dict[str, Any]:
         """Check health of all components."""
         adapter_healthy = await self.adapter.health_check()
         
@@ -435,10 +436,10 @@ class APIAgentDepartment:
     """Backward-compatible wrapper for existing APIAgentDepartment interface."""
     
     def __init__(self, dispatch: Dispatch):
-        self._orchestrator = None
+        self._orchestrator: APIAnythingOrchestrator | None = None
         self._dispatch = dispatch
     
-    def set_orchestrator(self, orchestrator: APIAnythingOrchestrator):
+    def set_orchestrator(self, orchestrator: APIAnythingOrchestrator) -> None:
         self._orchestrator = orchestrator
     
     @staticmethod

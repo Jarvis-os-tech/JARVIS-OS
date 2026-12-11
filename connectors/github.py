@@ -5,20 +5,20 @@ import asyncio
 import base64
 import binascii
 import hashlib
-from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 import re
 import secrets
 import subprocess
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from connectors.browser import open_url
 from connectors import credentials
+from connectors.browser import open_url
 
 API = 'https://api.github.com'
 MAX_RESULTS = 50
@@ -116,7 +116,7 @@ def github_authorize():
                             'GITHUB_TOKEN': token['access_token'],
                         })
                         success = True
-                except (Exception, ValueError) as e:
+                except (urllib.error.URLError, TimeoutError, OSError, ValueError, TypeError):
                     success = False
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -140,7 +140,7 @@ def github_authorize():
         if _auth_server is not None:
             try:
                 _auth_server.server_close()
-            except Exception as e:
+            except OSError:
                 pass
             _auth_server = None
         try:
@@ -240,21 +240,24 @@ def _request(url, token='', max_bytes=1_000_000):
 
 async def _gh_request(path, max_bytes=1_000_000):
     """Use gh's existing auth without reading or exposing its token."""
-    process = subprocess.Popen(
-        ['gh', 'api', '--method', 'GET', path], stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL, env=None,
+    process = await asyncio.to_thread(
+        subprocess.Popen,
+        ['gh', 'api', '--method', 'GET', path],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env=None,
     )
     communicate = asyncio.create_task(asyncio.to_thread(process.communicate))
     try:
         output, _ = await asyncio.wait_for(asyncio.shield(communicate), TIMEOUT)
-    except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
+    except (TimeoutError, asyncio.CancelledError) as exc:
         try:
             process.terminate()
         except ProcessLookupError:
             pass
         try:
             await asyncio.wait_for(asyncio.shield(communicate), 2)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             try:
                 process.kill()
             except ProcessLookupError:
@@ -465,7 +468,7 @@ async def _read_repository_files(args):
                 data = await _fetch(f'/repos/{owner}/{repository}/contents/{encoded_path}',
                                     {'ref': ref})
                 mapped = _mapped('github_read_repository_file', data)
-            except Exception as e:
+            except (RuntimeError, OSError, ValueError, TypeError, KeyError, AttributeError):
                 mapped = {'success': False, 'error': 'GitHub file read failed'}
             if not mapped.get('success'):
                 return {'path': path, 'success': False, 'error': mapped.get('error', 'File unavailable')}
@@ -528,7 +531,7 @@ async def dispatch(tool: str, arguments: dict):
         return {'success': False, 'error': 'unsupported_tool'}
     try:
         if not isinstance(arguments, dict):
-            raise ValueError('arguments must be an object')
+            raise TypeError('arguments must be an object')
         if tool == 'github_authorize':
             return github_authorize()
         if tool == 'github_find_relevant_files':
@@ -540,15 +543,11 @@ async def dispatch(tool: str, arguments: dict):
         path, query = _route(tool, arguments)
         data = await _fetch(path, query)
         return _mapped(tool, data)
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
         return {'success': False, 'error': str(exc)}
-    except Exception as exc:
+    except (RuntimeError, OSError, TimeoutError, KeyError, AttributeError) as exc:
         message = str(exc)
-        if message.startswith('setup_required:'):
-            safe_error = message
-        elif re.fullmatch(r'GitHub request failed \(HTTP [0-9]{3}\)', message):
-            safe_error = message
-        elif message == 'GitHub request timed out':
+        if message.startswith('setup_required:') or re.fullmatch(r'GitHub request failed \(HTTP [0-9]{3}\)', message) or message == 'GitHub request timed out':
             safe_error = message
         else:
             safe_error = 'GitHub request failed'

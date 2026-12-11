@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import shutil
 import stat
 import subprocess
 import tempfile
 import uuid
+from pathlib import Path
 
 REPO_CLI_CANDIDATE = Path("/tmp/three-live/bin/three-live-cli.js")
 
@@ -70,14 +70,15 @@ def validate_script(script: str, cli_path: Path | None = None) -> dict:
     try:
         cmd = [str(cli)] if not str(cli).endswith(".js") else ["node", str(cli)]
         cmd.extend(["validate", "--json", str(temp_js)])
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=5.0)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=5.0, check=False)
+        
         if proc.stdout.strip():
             return json.loads(proc.stdout.strip())
         return {
             "valid": False,
             "diagnostics": [{"message": proc.stderr.strip() or "Validation failed"}],
         }
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - Compiler/process and generated-script failures are returned as diagnostics for the caller.
         return {
             "valid": False,
             "diagnostics": [{"message": str(exc)}],
@@ -114,6 +115,7 @@ def compile_3d(script: str, title: str, output_dir: Path | None = None) -> dict:
             capture_output=True,
             text=True,
             timeout=5.0,
+            check=False,
         )
         val_data = json.loads(val_proc.stdout.strip()) if val_proc.stdout.strip() else {}
         if not val_data.get("valid", False):
@@ -175,7 +177,7 @@ def compile_3d(script: str, title: str, output_dir: Path | None = None) -> dict:
             "triangles": index_count // 3,
             "vertices": vertex_count,
         }
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - Compiler/process and generated-script failures are returned as diagnostics for the caller.
         return {
             "valid": False,
             "error": str(exc),

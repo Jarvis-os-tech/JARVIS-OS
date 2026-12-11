@@ -46,7 +46,7 @@ def validate_view(spec):
         if depth > 8: raise ValueError("Expression too deep")
         if isinstance(value, (str, bool)): return
         if type(value) in (int, float): number(value); return
-        if not isinstance(value, dict): raise ValueError("Invalid expression")
+        if not isinstance(value, dict): raise TypeError("Invalid expression")
         if set(value) == {"ref"}:
             key = value["ref"]
             if not isinstance(key, str) or key not in refs: raise ValueError("Unknown state reference")

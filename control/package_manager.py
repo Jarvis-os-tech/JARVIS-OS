@@ -1,7 +1,8 @@
-import sys
 import shutil
 import subprocess
+
 from .security import validate_package_removal
+
 
 def uninstall_package(package_name: str) -> str:
     """Uninstall a package using the system's available package manager."""

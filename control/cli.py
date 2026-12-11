@@ -6,12 +6,13 @@ import argparse
 import json
 import os
 import shutil
-import textwrap
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
-from . import __version__, capabilities, config as cfg
+from . import __version__, capabilities
+from . import config as cfg
 from .planner import Planner
 from .session import daemon_running, send_control
 from .tools import Executor
@@ -63,7 +64,7 @@ def default_source() -> str:
     """The current default PipeWire source name, or '' if there is none."""
     try:
         out = subprocess.run(["pactl", "get-default-source"],
-                             capture_output=True, text=True, timeout=5).stdout.strip()
+                             capture_output=True, text=True, timeout=5, check=False).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
     return "" if out in ("", "@DEFAULT_SOURCE@") else out
@@ -73,7 +74,7 @@ def default_sink() -> str:
     """The current default PipeWire sink name, or '' if there is none."""
     try:
         out = subprocess.run(["pactl", "get-default-sink"],
-                             capture_output=True, text=True, timeout=5).stdout.strip()
+                             capture_output=True, text=True, timeout=5, check=False).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
     return "" if out in ("", "@DEFAULT_SINK@") else out
@@ -95,7 +96,8 @@ def echo_risk(config) -> str:
 def cmd_run(args, config) -> int:
     """Run the voice layer daemon."""
     import runpy
-    return runpy.run_module("voice.daemon", run_name="__main__")
+    runpy.run_module("voice.daemon", run_name="__main__")
+    return 0
 
 
 def cmd_listen(args, config) -> int:
@@ -143,8 +145,9 @@ def cmd_task(args, config) -> int:
 
 
 def cmd_framework(args, config) -> int:
-    from .framework_bridge import FrameworkBridge
     import asyncio
+
+    from .framework_bridge import FrameworkBridge
     bridge = FrameworkBridge(config)
     asyncio.run(bridge.initialize())
     action = args.framework_action
@@ -368,7 +371,7 @@ def cmd_log(args, config) -> int:
         print("no log yet")
         return 0
     if args.follow:
-        subprocess.run(["tail", "-f", str(cfg.LOG_FILE)])
+        subprocess.run(["tail", "-f", str(cfg.LOG_FILE)], check=False)
     else:
         lines = cfg.LOG_FILE.read_text().splitlines()
         print("\n".join(lines[-args.lines:]))

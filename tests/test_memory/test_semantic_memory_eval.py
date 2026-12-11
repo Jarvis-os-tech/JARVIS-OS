@@ -6,15 +6,14 @@ that quarantined text never reaches an embedding backend.
 """
 from __future__ import annotations
 
-from collections import Counter
-from pathlib import Path
 import math
 import tempfile
 import unittest
+from collections import Counter
+from pathlib import Path
 
-from memory.config import MemoryConfig
 from memory.bridge import MemoryBridge
-
+from memory.config import MemoryConfig
 
 CONCEPTS = (
     {"bicycle", "bike", "cycling", "pedal", "commute", "ride"},

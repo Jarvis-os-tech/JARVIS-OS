@@ -3,10 +3,10 @@ Packages API bindings - pacman, paru, yay.
 """
 
 from __future__ import annotations
+
 import asyncio
 import re
 from dataclasses import dataclass
-from typing import Any
 
 
 @dataclass
@@ -17,9 +17,9 @@ class Package:
     installed: bool
     repository: str
     size: int | None = None
-    groups: list[str] = None
-    depends: list[str] = None
-    optdepends: list[str] = None
+    groups: list[str] | None = None
+    depends: list[str] | None = None
+    optdepends: list[str] | None = None
 
 
 @dataclass
@@ -74,19 +74,28 @@ class PackageManager:
     async def _search_repo(self, query: str) -> list[Package]:
         output = await self._run("pacman", "-Ss", query)
         packages = []
-        current = {}
+        current: Package | None = None
         for line in output.splitlines():
             if line.startswith(" "):
-                current["description"] = line.strip()
+                if current is not None:
+                    current.description = line.strip()
             else:
-                if current:
-                    packages.append(Package(**current))
+                if current is not None:
+                    packages.append(current)
                 match = re.match(r"(\S+)/(\S+)\s+(\S+)", line)
                 if match:
                     repo, name, version = match.groups()
-                    current = {"name": name, "version": version, "description": "", "installed": False, "repository": repo}
-        if current:
-            packages.append(Package(**current))
+                    current = Package(
+                        name=name,
+                        version=version,
+                        description="",
+                        installed=False,
+                        repository=repo,
+                    )
+                else:
+                    current = None
+        if current is not None:
+            packages.append(current)
         return packages
 
     async def _search_aur(self, query: str) -> list[Package]:

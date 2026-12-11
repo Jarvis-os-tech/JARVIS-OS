@@ -1,8 +1,8 @@
 import unittest
-from unittest.mock import patch, AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from kernel.agent import live_config
-from kernel.config import Config, AgentConfig
+from kernel.config import AgentConfig, Config
 from skills import DesktopSkills
 
 

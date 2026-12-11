@@ -2,12 +2,14 @@ import asyncio
 import contextlib
 import importlib.util
 import json
-from pathlib import Path
 import tempfile
 import time
-from types import SimpleNamespace as N
 import unittest
-from unittest.mock import patch
+from pathlib import Path
+from types import SimpleNamespace as N
+from typing import ClassVar
+from unittest.mock import AsyncMock, patch
+
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 
@@ -15,8 +17,8 @@ spec = importlib.util.spec_from_file_location('iso_voice_setup', Path(__file__).
 setup = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(setup)
 
-PROFILE = dict(user_name='Test User', os_name='Orion', primary_focus='Coding',
-               preferred_tone='Concise', language='English', confirmed=True)
+PROFILE = {'user_name': 'Test User', 'os_name': 'Orion', 'primary_focus': 'Coding',
+               'preferred_tone': 'Concise', 'language': 'English', 'confirmed': True}
 
 class SetupTests(unittest.TestCase):
     def test_requires_complete_spoken_confirmation(self):
@@ -43,8 +45,8 @@ class SetupTests(unittest.TestCase):
 
     def test_local_page_and_socket_boundary(self):
         async def check():
-            with patch.object(setup.subprocess, 'Popen') as process:
-                process.return_value.wait.return_value = 0
+            with patch.object(setup.asyncio, 'create_subprocess_exec', new_callable=AsyncMock) as process:
+                process.return_value = N(terminate=lambda: None, wait=AsyncMock(return_value=0))
                 server = asyncio.create_task(setup.main())
                 try:
                     await asyncio.sleep(.1)
@@ -82,7 +84,7 @@ class SetupTests(unittest.TestCase):
                 return (b'\0' * (size * 2), False)
             def write(self, data): self.last_audio = data
         class Socket:
-            messages = []
+            messages: ClassVar[list] = []
             async def send(self, data): self.messages.append(json.loads(data))
             async def wait_closed(self): await asyncio.Future()
         class Live:

@@ -18,10 +18,11 @@ import tempfile
 import threading
 import time
 from abc import ABC, abstractmethod
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any
 
 from .paths import get_config_dir
 from .registry import FactStoreRegistry
@@ -106,8 +107,7 @@ def _cross_process_lock(lock_path: Path) -> Iterator[None]:
     failing fast, since callers want to wait their turn, not error out.
     """
     lock_path.parent.mkdir(parents=True, exist_ok=True)
-    f = open(lock_path, "a+b")
-    try:
+    with open(lock_path, "a+b") as f:
         if sys.platform == "win32":
             # msvcrt locks a byte range; the file needs at least one byte
             # for the region at offset 0 to be lockable.
@@ -125,8 +125,6 @@ def _cross_process_lock(lock_path: Path) -> Iterator[None]:
                 _unlock_windows(f)
             else:
                 fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-    finally:
-        f.close()
 
 
 @dataclass(slots=True)
@@ -154,9 +152,7 @@ class Fact:
         """Whether this fact is currently active and within its valid time window."""
         if self.status != "active":
             return False
-        if self.valid_to is not None and self.valid_to <= time.time():
-            return False
-        return True
+        return self.valid_to is None or self.valid_to > time.time()
 
     @property
     def trusted_for_recall(self) -> bool:

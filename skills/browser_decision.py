@@ -49,7 +49,7 @@ class BrowserDecisionLoop:
         return snapshot
 
     async def _choose(self, goal: str, elements: list[dict[str, str]], can_type: bool,
-                      headings: list[str], history: list[dict]):
+                      headings: list[str], history: list[dict[str, Any]]) -> tuple[str, dict[str, str] | None, float]:
         clickable = [item for item in elements if item['role'].casefold() in
                      {'button', 'link', 'menuitem', 'tab', 'checkbox', 'radio'}]
         editable = [item for item in elements if item['role'].casefold() in
@@ -84,7 +84,10 @@ class BrowserDecisionLoop:
                 model=self.model, input=payload, questions=questions)
         answers = getattr(response, 'answers', {}) or {}
         answer = answers.get('operation')
-        operation = getattr(answer, 'choice', None)
+        choice = getattr(answer, 'choice', None)
+        if not isinstance(choice, str):
+            raise GuiControlError('Gemini returned an invalid browser operation')
+        operation = choice
         if operation not in operations:
             raise GuiControlError('Gemini returned an invalid browser operation')
         confidence = float(getattr(answer, 'confidence', 0.0) or 0.0)
@@ -108,8 +111,7 @@ class BrowserDecisionLoop:
                   text: str = '', max_steps: int = 8, expected_heading: str = '') -> dict:
         if not goal.strip() or not 1 <= max_steps <= 20 or len(text) > 4000:
             raise GuiControlError('Use a goal, 1-20 steps, and at most 4000 text characters')
-        expected_heading = ' '.join(expected_heading.split()).casefold()
-        history = []
+        history: list[dict[str, Any]] = []
         for step in range(1, max_steps + 1 + bool(expected_heading)):
             snapshot = await self._observe(target_id, tab_id)
             elements = _elements(snapshot)
@@ -125,7 +127,8 @@ class BrowserDecisionLoop:
                         'steps': history, 'fingerprint': fingerprint}
             headings = [item['name'][:200] for item in content if isinstance(item, dict)
                         and item.get('role') == 'heading' and isinstance(item.get('name'), str)]
-            if expected_heading and any(' '.join(heading.split()).casefold() == expected_heading
+            if expected_heading and any(' '.join(heading.split()).casefold() ==
+                                        ' '.join(expected_heading.split()).casefold()
                                         for heading in headings):
                 return {'status': 'completed', 'verified': True, 'steps': history, 'headings': headings}
             if step > max_steps:
@@ -137,6 +140,8 @@ class BrowserDecisionLoop:
             if operation == 'done':
                 history.append(entry)
                 return {'status': 'stopped_unverified', 'steps': history, 'headings': headings}
+            if selected is None:
+                raise GuiControlError('Gemini selected an unavailable browser target')
             entry.update({'role': selected['role'], 'name': selected['name']})
             if operation == 'type':
                 await self.gui.browser_type(target_id, tab_id, selected['ref'], text, replace=True)

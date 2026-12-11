@@ -1,11 +1,12 @@
-from unittest.mock import AsyncMock
-from types import SimpleNamespace
 import sys
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
-from harness.hermes_bridge import HermesBridge, HermesBridgeError
 from harness._hermes_gateway_worker import operate
+from harness.hermes_bridge import HermesBridge, HermesBridgeError
+
 try:
     from tests.test_orchestration.test_hermes_bridge import fake_gateway
 except ImportError:

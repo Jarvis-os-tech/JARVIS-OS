@@ -1,10 +1,8 @@
 """Maintenance Agent — detects broken integrations, repairs them, reverifies, and maintains version history."""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
-
-from .base import BaseAgent, AgentContext
-from ..tasks.contracts import Task, TaskResult, TaskStatus, PermissionScope
+from ..tasks.contracts import Task, TaskResult, TaskStatus
+from .base import BaseAgent
 
 
 class MaintenanceAgent(BaseAgent):
@@ -61,7 +59,7 @@ class MaintenanceAgent(BaseAgent):
         
         return TaskResult(
             task_id=task.id,
-            status=TaskStatus.COMMPLETED,
+            status=TaskStatus.COMPLETED,
             data={
                 "broken_count": len(broken),
                 "degraded_count": len(degraded),

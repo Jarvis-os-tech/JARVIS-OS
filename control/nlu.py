@@ -3,14 +3,15 @@
 Provides phonetic normalization, multilingual (Hindi/Hinglish/Indian English) understanding,
 intent classification, entity extraction, and semantic tool gating for JARVIS.
 """
-from .command_values import mask_protected
 import enum
 import json
 import logging
 import re
-from pathlib import Path
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from pathlib import Path
+from typing import Any, ClassVar
+
+from .command_values import mask_protected
 
 log = logging.getLogger(__name__)
 
@@ -67,14 +68,14 @@ class NLUResult:
     confidence: float
     entities: dict[str, Any] = field(default_factory=dict)
     is_conversational_inquiry: bool = False
-    suggested_action: Optional[str] = None
+    suggested_action: str | None = None
 
 
 class NLUEngine:
     """Sovereign NLP/NLU Engine for speech normalization, intent extraction, and tool gating."""
 
     # Common ASR phonetic mishearings and phonetic corrections
-    PHONETIC_REPLACEMENTS = [
+    PHONETIC_REPLACEMENTS: ClassVar[list[tuple[str, str]]] = [
         (r'\b(gervais|jarviss|jervis|jarves|java|charvis|jarvi)\b', 'Jarvis'),
         (r'\b(showingspot|show in spot|showing spot)\b', 'hotspot'),
         (r'\b(reserva|reservas)\b', 'reservations'),
@@ -90,7 +91,7 @@ class NLUEngine:
     ]
 
     # Multilingual / Hinglish conversational inquiry patterns
-    HINGLISH_INQUIRY_PATTERNS = [
+    HINGLISH_INQUIRY_PATTERNS: ClassVar[list[str]] = [
         r'\b(hum kya kare|kya kare|kya karu|main kya karu)\b',
         r'\b(kaise kare|kaise hoga|kaise set kare|kaise change kare)\b',
         r'\b(kya chal raha|kya haal|kya scene)\b',
@@ -99,21 +100,21 @@ class NLUEngine:
     ]
 
     # Hinglish control commands
-    HINGLISH_CONTROL_PATTERNS = [
+    HINGLISH_CONTROL_PATTERNS: ClassVar[list[tuple[str, str]]] = [
         (r'\b(awaaz badhao|volume badhao|sound badhao|awaaz tez karo)\b', 'volume_up'),
         (r'\b(awaaz kam karo|volume kam karo|sound kam karo|dheeme karo)\b', 'volume_down'),
         (r'\b(gaana chalao|song play karo|play karo)\b', 'media_play'),
     ]
 
     # Explicit phone pairing triggers (must be explicit intent, not just mentioning "connection")
-    PAIRING_TRIGGERS = [
+    PAIRING_TRIGGERS: ClassVar[list[str]] = [
         r'\b(pair (my |the )?phone|open (the )?qr( code)?|show (the )?qr( code)?|connect phone via qr|pairing qr|pairing widget)\b',
         r'\b(start pairing|scan qr|display qr)\b',
     ]
 
 
     # System control triggers
-    SYSTEM_CONTROL_TRIGGERS = {
+    SYSTEM_CONTROL_TRIGGERS: ClassVar[dict[str, str]] = {
         'volume_up': r'\b(volume up|increase volume|raise volume|louder|turn it up)\b',
         'volume_down': r'\b(volume down|decrease volume|lower volume|quieter|turn it down)\b',
         'mute': r'\b(mute volume|mute sound|mute audio|silence audio)\b',
@@ -126,7 +127,7 @@ class NLUEngine:
     }
 
     # Extended system control triggers — WiFi, Bluetooth, screenshots, processes
-    EXTENSION_TRIGGERS = {
+    EXTENSION_TRIGGERS: ClassVar[dict[str, str]] = {
         'wifi_scan': r'\b(scan (for )?wifi|wifi scan|search (for )?wifi|available (wifi|networks)|nearby (wifi|networks))\b',
         'wifi_connect': r'\b(connect (to )?wifi|join (the )?wifi|wifi connect)\b',
         'wifi_disconnect': r'\b(disconnect (from )?wifi|wifi disconnect|leave wifi)\b',
@@ -147,7 +148,7 @@ class NLUEngine:
     }
 
     # Conversational statement / troubleshooting / status check patterns
-    CONVERSATIONAL_INQUIRY_PATTERNS = [
+    CONVERSATIONAL_INQUIRY_PATTERNS: ClassVar[list[str]] = [
         r'^(why|how|what|when|where|who|is|are|can you explain|tell me|could you)\b',
         r'\b(not working|showing|unavailable|failed|error|reason why|problem|issue|troubleshoot|help me with)\b',
         r'\b(what should (i|we) do|how do (i|we))\b',
@@ -621,13 +622,12 @@ class NLUEngine:
                 if target_platform in ('google', 'google workspace', 'workspace', 'google calendar', 'gcal', 'calendar', 'google drive', 'gdrive', 'drive', 'google sheets', 'gsheets', 'sheets', 'google docs', 'gdocs', 'docs', 'gmail', 'mail'):
                     return False, "For Google Workspace authorization, invoke native 'google_authorize' instead of Composio tools."
 
-            if tool_name == 'github_authorize':
-                if not any(w in lower_user for w in ('github', 'git', 'repo', 'code')):
-                    return False, "The user did not request GitHub authorization."
+            if tool_name == 'github_authorize' and not any(w in lower_user for w in ('github', 'git', 'repo', 'code')):
+                return False, "The user did not request GitHub authorization."
 
-            if tool_name == 'google_authorize':
-                if not any(w in lower_user for w in ('google', 'workspace', 'gmail', 'calendar', 'drive', 'docs', 'sheets')):
-                    return False, "The user did not request Google Workspace authorization."
+            if tool_name == 'google_authorize' and not any(w in lower_user for w in ('google', 'workspace', 'gmail', 'calendar', 'drive', 'docs', 'sheets')):
+                return False, "The user did not request Google Workspace authorization."
+
 
             return True, ""
 
@@ -655,35 +655,35 @@ class NLUEngine:
         # Redirect open_website when user explicitly requested to connect/authorize a platform
         is_open_app_intent = bool(re.search(r'\b(open|launch|start|run|go\s*to|visit|browse|show|view)\b', lower_user))
         is_explicit_auth_intent = bool(re.search(r'\b(authori[zs]\w*|auth\b|oauth|login\s*page|sign\s*in\s*page|auth\s*page|authorization\s*page|connect\s+(to\s+)?(my\s+)?(account|platform|service))\b', lower_user) or lower_user.strip().startswith('connect to ') or 'connect to' in lower_user)
-        if has_auth_word and (detected_platform or any(w in lower_user for w in ('platform', 'service', 'account', 'authorization page', 'login page'))):
-            if tool_name in ('open_website', 'open_application', 'launch_app', 'open_page', 'browser_task'):
-                if not (is_open_app_intent and not is_explicit_auth_intent):
-                    target = detected_platform or 'the platform'
-                    log.info('NLU Gate redirected %s to platform integration: "%s"', tool_name, user_text)
-                    if target in ('github', 'gh', 'git') or 'github' in lower_user:
-                        return False, f"The user wants to connect to or authorize GitHub. Do NOT invoke {tool_name}. Invoke native 'github_authorize' instead, which opens the OAuth page."
-                    if target in ('google', 'google workspace', 'google calendar', 'gcal', 'calendar', 'google drive', 'gdrive', 'drive', 'google sheets', 'gsheets', 'sheets', 'google docs', 'gdocs', 'docs', 'gmail', 'mail') or 'google' in lower_user:
-                        return False, f"The user wants to connect to or authorize Google Workspace. Do NOT invoke {tool_name}. Invoke native 'google_authorize' instead, which opens the OAuth page."
-                    return False, (
-                        f"The user wants to connect to or authorize {target}. "
-                        f"Do NOT invoke {tool_name}. "
-                        f"Invoke 'connect_platform' (or 'open_platform_authorization') with platform='{target}' instead, "
-                        "which generates the direct OAuth link and opens the authorization page."
-                    )
+        if (has_auth_word and
+                (detected_platform or any(w in lower_user for w in ('platform', 'service', 'account', 'authorization page', 'login page'))) and
+                tool_name in ('open_website', 'open_application', 'launch_app', 'open_page', 'browser_task') and
+                not (is_open_app_intent and not is_explicit_auth_intent)):
+            target = detected_platform or 'the platform'
+            log.info('NLU Gate redirected %s to platform integration: "%s"', tool_name, user_text)
+            if target in ('github', 'gh', 'git') or 'github' in lower_user:
+                return False, f"The user wants to connect to or authorize GitHub. Do NOT invoke {tool_name}. Invoke native 'github_authorize' instead, which opens the OAuth page."
+            if target in ('google', 'google workspace', 'google calendar', 'gcal', 'calendar', 'google drive', 'gdrive', 'drive', 'google sheets', 'gsheets', 'sheets', 'google docs', 'gdocs', 'docs', 'gmail', 'mail') or 'google' in lower_user:
+                return False, f"The user wants to connect to or authorize Google Workspace. Do NOT invoke {tool_name}. Invoke native 'google_authorize' instead, which opens the OAuth page."
+            return False, (
+                f"The user wants to connect to or authorize {target}. "
+                f"Do NOT invoke {tool_name}. "
+                f"Invoke 'connect_platform' (or 'open_platform_authorization') with platform='{target}' instead, "
+                "which generates the direct OAuth link and opens the authorization page."
+            )
 
         analysis = cls.analyze(user_text)
 
         # Guard 1: Block phone_pair if user did NOT explicitly request pairing or QR display
-        if tool_name == 'phone_pair':
-            if analysis.category != IntentCategory.PHONE_PAIRING:
-                log.info('NLU Gate blocked %s: user intent is %s ("%s")',
-                         tool_name, analysis.category.value, user_text)
-                return False, (
-                    f"The user did NOT command to open or scan the pairing QR code. "
-                    f"Their statement was: '{user_text}'. "
-                    f"Please answer their inquiry or troubleshoot their connection status conversationally "
-                    f"without opening the pairing widget."
-                )
+        if tool_name == 'phone_pair' and analysis.category != IntentCategory.PHONE_PAIRING:
+            log.info('NLU Gate blocked %s: user intent is %s ("%s")',
+                     tool_name, analysis.category.value, user_text)
+            return False, (
+                f"The user did NOT command to open or scan the pairing QR code. "
+                f"Their statement was: '{user_text}'. "
+                f"Please answer their inquiry or troubleshoot their connection status conversationally "
+                f"without opening the pairing widget."
+            )
 
         # Guard 2: Block media or contact tools when asking conversational questions (e.g. "Hum kya kare ringtone")
         if analysis.is_conversational_inquiry and analysis.category == IntentCategory.CONVERSATIONAL:
@@ -722,7 +722,7 @@ class NLUEngine:
         if not heard_phrase or not heard_phrase.strip():
             return ConfirmationDecision.AMBIGUOUS
 
-        from .config import DEFAULT_CONFIRM_WORDS, DEFAULT_CANCEL_WORDS
+        from .config import DEFAULT_CANCEL_WORDS, DEFAULT_CONFIRM_WORDS
 
         # 1. Phonetic normalization & whitespace stripping
         normalized = cls.normalize_text(heard_phrase)

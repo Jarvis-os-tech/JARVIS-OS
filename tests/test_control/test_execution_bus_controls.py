@@ -41,8 +41,8 @@ async def test_unified_skills_prefers_desktop_and_keeps_legacy_executable(monkey
             assert control.executor.pending_approval() is None
 
         # execute_domain_tool / direct DesktopSkills bypass attempt with confirm=True is also blocked
-        from skills.system_power import POWER_MANAGER
         from skills.errors import SkillError
+        from skills.system_power import POWER_MANAGER
         POWER_MANAGER.clear_pending()
         with patch.object(desktop, "_run", side_effect=AssertionError("must never lock")):
             for dom in ("core", "desktop"):
@@ -129,7 +129,8 @@ def test_executor_clipboard_cliphist_history_and_paste_item(monkeypatch):
     monkeypatch.setattr("control.tools.shutil.which", lambda cmd: f"/usr/bin/{cmd}" if cmd in ("cliphist", "wl-copy", "wl-paste") else None)
     clipboard_bytes = {"buf": b""}
 
-    def fake_run(argv, capture_output=False, text=False, input=None, stdout=None, stderr=None, timeout=None, env=None):
+    def fake_run(argv, capture_output=False, text=False, input=None, stdout=None, stderr=None, timeout=None, env=None, check=False):
+        assert check is False
         prog = argv[0]
         if prog == "cliphist" and argv[1] == "list":
             return subprocess.CompletedProcess(argv, 0, "42\talpha line\n43\tbeta line\n", "")
@@ -178,7 +179,8 @@ def test_executor_type_text_wayland_electron_and_tmux_verification(monkeypatch):
 
     captures = iter(["$ ", "$ pwd"])
 
-    def fake_run(argv, capture_output=False, text=False, timeout=None, env=None):
+    def fake_run(argv, capture_output=False, text=False, timeout=None, env=None, check=False):
+        assert check is False
         if argv[1] == "list-panes":
             return subprocess.CompletedProcess(argv, 0, "1\t%1\t1\n", "")
         if argv[1] == "capture-pane":

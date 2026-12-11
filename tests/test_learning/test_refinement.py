@@ -5,8 +5,12 @@ import pytest
 
 from learning.bundles import BundleRegistry, HarnessBundle
 from learning.research import seed_bundle
-from learning.research_runtime import CallBudget, ScriptedBackend
-from learning.research_runtime import GeminiBackend, research_rollout
+from learning.research_runtime import (
+    CallBudget,
+    GeminiBackend,
+    ScriptedBackend,
+    research_rollout,
+)
 
 pytest.importorskip('harness2', reason='Install optional requirements-harness2.txt for upstream integration tests')
 from learning.refinement import (
@@ -46,10 +50,8 @@ def test_real_upstream_loop_isolated_compared_and_never_activated(tmp_path):
 
 
 def test_lease_and_budget_fail_closed(tmp_path):
-    with refinement_lease(tmp_path):
-        with pytest.raises(ValueError, match='lease'):
-            with refinement_lease(tmp_path):
-                pass
+    with refinement_lease(tmp_path), pytest.raises(ValueError, match='lease'), refinement_lease(tmp_path):
+        pass
     with refinement_lease(tmp_path):
         pass
     budget = CallBudget(calls=1)
@@ -133,9 +135,10 @@ def test_upstream_tree_gate_rejects_executable_additions(tmp_path):
 
 
 def test_cloud_transport_disables_retry_and_records_usage(monkeypatch):
+    from types import SimpleNamespace
+
     from google import genai
     from google.genai import types
-    from types import SimpleNamespace
     requests = []
 
     class Client:

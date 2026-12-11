@@ -5,17 +5,17 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-from pathlib import Path
 import signal
 import sys
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from harness.agent_orchestrator import AGENTS, AgentOrchestrator
-from harness.evolution import EvolutionManager, EvolutionError
+from harness.evolution import EvolutionError, EvolutionManager
+from kernel.config import load_config
 from kernel.proactive.control import AutonomyControl
 from memory.paths import get_config_dir
-from kernel.config import load_config
 
 
 async def run(args):

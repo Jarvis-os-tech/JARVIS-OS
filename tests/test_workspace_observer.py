@@ -1,18 +1,17 @@
 import json
 import multiprocessing
 import os
-from pathlib import Path
 import select
 import socket
 import subprocess
 import sys
 import time
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from kernel import workspace_observer as observer
-
 
 WINDOW = b'{"address":"0x1","pid":12,"class":"foot","workspace":{"id":1}}'
 
@@ -63,9 +62,9 @@ def test_tmux_success_and_active_shell_metadata():
             patch.object(observer.os, 'readlink', return_value='/work/project'):
         result = observer.snapshot(commands=commands)
     assert result['selection']['text'] == 'selected'
-    assert result['terminal'] == dict(status='available', pane_id='%3', text='build failed',
-                                      command='make', exit_status=2, command_status='completed',
-                                      shell_pid=50, shell_identity='start', cwd='/work/project', recent_commands=[])
+    assert result['terminal'] == {'status': 'available', 'pane_id': '%3', 'text': 'build failed',
+                                      'command': 'make', 'exit_status': 2, 'command_status': 'completed',
+                                      'shell_pid': 50, 'shell_identity': 'start', 'cwd': '/work/project', 'recent_commands': []}
     assert result['workspace'] == 1
     assert result['active_window'] == dict(address='0x1', pid=12, identity='start', **{'class': 'foot'})
 
@@ -109,10 +108,10 @@ def test_command_events_bind_peer_shell_and_pane():
 def test_non_tmux_lifecycle_history_is_bounded_and_window_specific():
     commands = {}
     with patch.object(observer, 'process', side_effect=lambda pid: (50, 'peer') if pid == 51 else (12, 'shell')):
-        assert observer.accept_event(dict(shell_pid=50, pane_id='', lifecycle='ready'), 51, commands)
+        assert observer.accept_event({'shell_pid': 50, 'pane_id': '', 'lifecycle': 'ready'}, 51, commands)
         for index in range(14):
-            assert observer.accept_event(dict(shell_pid=50, pane_id='', lifecycle='start', command=f'command{index}'), 51, commands)
-            assert observer.accept_event(dict(shell_pid=50, pane_id='', lifecycle='completed', exit_status=index), 51, commands)
+            assert observer.accept_event({'shell_pid': 50, 'pane_id': '', 'lifecycle': 'start', 'command': f'command{index}'}, 51, commands)
+            assert observer.accept_event({'shell_pid': 50, 'pane_id': '', 'lifecycle': 'completed', 'exit_status': index}, 51, commands)
     assert len(commands[50]['recent_commands']) == 10
     assert commands[50]['recent_commands'][0]['command'] == 'command4'
     assert commands[50]['recent_commands'][-1]['exit_status'] == 13
@@ -129,8 +128,8 @@ def test_normal_terminal_uses_real_process_ancestry_and_current_directory():
     pid = os.getpid()
     identity = observer.process(pid)[1]
     window = json.dumps(dict(address='0xabc', pid=os.getppid(), workspace={'id': 2}, **{'class': 'foot'})).encode()
-    commands = {pid: dict(identity=identity, pane_id='', command='pwd', lifecycle='completed',
-                          exit_status=0, recent_commands=[{'command': 'pwd', 'exit_status': 0}])}
+    commands = {pid: {'identity': identity, 'pane_id': '', 'command': 'pwd', 'lifecycle': 'completed',
+                          'exit_status': 0, 'recent_commands': [{'command': 'pwd', 'exit_status': 0}]}}
     with patch.object(observer, 'bounded', side_effect=[b'false', window, None, None, window, b'false']):
         result = observer.snapshot(commands=commands)
     assert result['terminal']['status'] == 'metadata_only'
@@ -278,8 +277,9 @@ source {str(hook)!r}
 [[ $(trap -p DEBUG) == "$before" && $PROMPT_COMMAND == ': original' ]]
 '''
     result = subprocess.run(['bash', '--noprofile', '--norc', '-ic', script],
+                            check=False,
                             env=dict(os.environ, JARVIS_AWARENESS_PYTHON=sys.executable),
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=2)
+                            capture_output=True, timeout=2)
     assert result.returncode == 0
 
 
@@ -297,6 +297,7 @@ source {str(hook)!r}
    $(trap -p DEBUG) == "$before" ]]
 '''
     result = subprocess.run(['bash', '--noprofile', '--norc', '-ic', script],
+                            check=False,
                             env=dict(os.environ, JARVIS_AWARENESS_PYTHON=sys.executable),
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=2)
+                            capture_output=True, timeout=2)
     assert result.returncode == 0

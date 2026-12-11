@@ -1,11 +1,12 @@
+#!/usr/bin/env python3
 """Private, expiring pairing-window acknowledgements; contains no API keys."""
 import json
 import os
-from pathlib import Path
 import re
 import secrets
 import tempfile
 import time
+from pathlib import Path
 
 
 def directory():

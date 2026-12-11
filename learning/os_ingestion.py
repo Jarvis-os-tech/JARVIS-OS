@@ -1,20 +1,26 @@
 """Read one healer occurrence without repairs, incident mutations or raw-trace export."""
 import argparse
-from contextlib import closing
-from datetime import UTC, datetime
 import fcntl
 import json
 import os
-from pathlib import Path
 import re
 import sqlite3
 import stat
 import sys
 import time
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
 
 from .bundles import private_directory
-from .os_contracts import canonical, check_change_paths, digest, parse_incident, _hash, _matches
-
+from .os_contracts import (
+    _hash,
+    _matches,
+    canonical,
+    check_change_paths,
+    digest,
+    parse_incident,
+)
 
 MAX_RECORDS = 100
 MAX_STATE_BYTES = 100 * 1024 * 1024
@@ -43,9 +49,8 @@ def read_healer_incident(db, *, row_id, source_instance, baseline_sha256, now):
         raise ValueError('Source exceeds size limit')
     for suffix in ('-wal', '-shm'):
         sidecar = Path(str(db) + suffix)
-        if sidecar.exists() or sidecar.is_symlink():
-            if _regular(sidecar).st_size > MAX_SOURCE_BYTES:
-                raise ValueError('Source sidecar exceeds size limit')
+        if (sidecar.exists() or sidecar.is_symlink()) and _regular(sidecar).st_size > MAX_SOURCE_BYTES:
+            raise ValueError('Source sidecar exceeds size limit')
     deadline = time.monotonic() + 2
     with closing(sqlite3.connect(db.as_uri() + '?mode=ro', uri=True, timeout=2)) as connection:
         connection.execute('PRAGMA query_only=ON')
@@ -72,7 +77,7 @@ def read_healer_incident(db, *, row_id, source_instance, baseline_sha256, now):
             raise ValueError('Unsupported incident domain or identity')
         created = row[2]
         _matches(created, r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)')
-        observed = datetime.fromisoformat(created.replace('Z', '+00:00')).isoformat().replace('+00:00', 'Z')
+        observed = datetime.fromisoformat(created).isoformat().replace('+00:00', 'Z')
         incident = parse_incident(canonical({
             'schema_version': 1, 'producer': 'healer-metadata',
             'source_incident_id': digest({'source_instance': source_instance, 'row_id': row_id}),

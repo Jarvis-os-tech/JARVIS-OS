@@ -1,17 +1,20 @@
-"""Memory configuration and validation."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields
 import json
 import logging
-import math
 import os
-from pathlib import Path
 import tomllib
-from typing import Any, Mapping
+from collections.abc import Mapping
+from dataclasses import dataclass, field, fields
+from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 log = logging.getLogger(__name__)
+
+class MemoryTypeError(TypeError, ValueError):
+    """Type validation error compatible with the existing ValueError contract."""
+
 
 
 @dataclass
@@ -64,7 +67,7 @@ class MemoryConfig:
             "semantic_url",
         ):
             if not isinstance(getattr(self, name), str):
-                raise ValueError(f"memory.{name} must be a string")
+                raise MemoryTypeError(f"memory.{name} must be a string")
         if self.semantic_provider not in ("gemini", "ollama"):
             raise ValueError("memory.semantic_provider must be gemini or ollama")
         if self.obsidian_layout not in ('legacy', 'organized', 'sovereign'):
@@ -128,7 +131,7 @@ def load_config(path: Path | str | None = None) -> Config:
             if p.suffix in (".toml", ""):
                 try:
                     data = tomllib.loads(content)
-                except Exception as e:
+                except tomllib.TOMLDecodeError:
                     data = json.loads(content)
             else:
                 data = json.loads(content)

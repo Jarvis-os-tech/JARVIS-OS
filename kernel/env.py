@@ -6,9 +6,8 @@ and user configuration paths, establishing canonical fallbacks and aliases.
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import re
-import shlex
+from pathlib import Path
 
 _PLACEHOLDER_PATTERN = re.compile(r"^(?:PASTE_|YOUR_|REPLACE_|TODO|<|\{)", re.IGNORECASE)
 
@@ -90,9 +89,9 @@ def load_jarvis_env(override_existing: bool = False) -> dict[str, str]:
     if env_file:
         loaded_vars = parse_env_file(env_file)
         for k, v in loaded_vars.items():
-            if override_existing or k not in os.environ or is_placeholder(os.environ.get(k)):
-                if not is_placeholder(v):
-                    os.environ[k] = v
+            if ((override_existing or k not in os.environ or is_placeholder(os.environ.get(k)))
+                    and not is_placeholder(v)):
+                os.environ[k] = v
 
     # Ensure Gemini Aliases & numbered rotation fallback
     gemini_key = os.environ.get("GEMINI_API_KEY")

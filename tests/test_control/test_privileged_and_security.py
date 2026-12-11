@@ -3,26 +3,25 @@ and full-range system tools.
 """
 import subprocess
 import pytest
-from unittest.mock import patch, MagicMock
-from control.security import (
-    is_protected_package,
-    check_package_removal,
-    validate_package_removal,
-    ProtectedPackageError,
-    CORE_PROTECTED_PACKAGES
-)
+
+from control.config import Config
 from control.package_manager import uninstall_package
 from control.privileged import (
     build_btrfs_snapshot_command,
-    run_privileged_action,
+    execute_general_command,
     execute_manage_packages,
     execute_manage_system_service,
     execute_modify_system_config,
-    execute_general_command
+    run_privileged_action,
+)
+from control.security import (
+    CORE_PROTECTED_PACKAGES,
+    ProtectedPackageError,
+    check_package_removal,
+    is_protected_package,
+    validate_package_removal,
 )
 from control.skills import ControlSkills, UnifiedSkills
-from control.config import Config
-
 
 # --- 1. Denylist Protection Tests ---
 
@@ -233,7 +232,7 @@ def test_execute_manage_system_service_user_scope(mock_run):
     mock_run.return_value = MagicMock(returncode=0, stdout="active", stderr="")
     res = execute_manage_system_service("jarvis-voice", "status", scope="user")
     assert res["ok"] is True
-    mock_run.assert_called_with(["systemctl", "--user", "status", "jarvis-voice.service"], capture_output=True, text=True, timeout=30)
+    mock_run.assert_called_with(["systemctl", "--user", "status", "jarvis-voice.service"], capture_output=True, text=True, timeout=30, check=False)
 
 
 @patch("control.privileged.run_privileged_action")
@@ -348,7 +347,7 @@ def test_execute_manage_packages_install_flag_filtering_and_yay_fallback():
     # When pacman fails with 'target not found', fallback to unprivileged yay with SUDO_ASKPASS
     with patch("control.privileged.run_privileged_action") as mock_pacman, \
          patch("control.privileged.subprocess.run") as mock_yay, \
-         patch("control.privileged.set_voice_listening_paused") as mock_pause:
+         patch("control.privileged.set_voice_listening_paused"):
         
         mock_pacman.return_value = {"ok": False, "output": "error: target not found: custom-aur-pkg", "code": 1}
         mock_yay.return_value = MagicMock(returncode=0, stdout="Installed from AUR", stderr="")
@@ -391,7 +390,7 @@ def test_jarvis_askpass_graceful_exit_without_display():
     askpass_path = Path(__file__).parent.parent.parent / "bin" / "jarvis-askpass"
     # Execute with stripped DISPLAY and WAYLAND_DISPLAY
     env = {"PATH": "/usr/bin:/bin"}
-    proc = subprocess.run([sys.executable, str(askpass_path)], env=env, capture_output=True, text=True)
+    proc = subprocess.run([sys.executable, str(askpass_path)], check=False, env=env, capture_output=True, text=True)
     assert proc.returncode == 1
     assert "failed initializing display dialog" in proc.stderr
 
@@ -399,6 +398,7 @@ def test_jarvis_askpass_graceful_exit_without_display():
 def test_askpass_bash_syntax_and_clean_privileged_resolution():
     import subprocess
     from pathlib import Path
+
     from control import privileged
 
     repo_root = Path(__file__).parent.parent.parent
@@ -407,6 +407,7 @@ def test_askpass_bash_syntax_and_clean_privileged_resolution():
 
     bash_check = subprocess.run(
         ["bash", "-n", str(askpass), str(jarvis_askpass)],
+        check=False,
         capture_output=True,
         text=True,
     )
@@ -420,6 +421,7 @@ def test_askpass_bash_syntax_and_clean_privileged_resolution():
 def test_askpass_unreachable_display_fails_fast_without_hanging():
     import os
     from pathlib import Path
+
     from control import askpass_dialog
 
     askpass_path = Path(__file__).parent.parent.parent / "bin" / "askpass"
@@ -429,6 +431,7 @@ def test_askpass_unreachable_display_fails_fast_without_hanging():
     }
     proc = subprocess.run(
         [str(askpass_path)],
+        check=False,
         env=env,
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -496,6 +499,7 @@ def test_nonprivileged_shell_disables_setuid_privilege_escalation():
         run.assert_called_once_with(
             ["/usr/bin/setpriv", "--no-new-privs", "--", "bash", "-c", "printf ok"],
             capture_output=True, text=True, timeout=120,
+            check=False,
         )
 
 

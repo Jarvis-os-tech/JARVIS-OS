@@ -2,15 +2,13 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
 import json
-from itertools import islice
 import os
-from pathlib import Path
 import re
 import shutil
-from typing import Any
-
+from datetime import UTC, datetime
+from itertools import islice
+from pathlib import Path
 
 SECTIONS = ('overview', 'cpu', 'memory', 'disks', 'battery', 'temperatures',
             'hardware', 'os', 'network', 'displays', 'audio', 'services',
@@ -72,8 +70,9 @@ class SystemInformation:
         return await self.command_runner(list(argv))
 
     async def get_system_information(self, section='overview', detail=None, limit=10):
-        stamp = lambda: datetime.now(timezone.utc).isoformat()
-        result = dict(section=section, observed_at=stamp(), status='error', sources=[], data=None, errors=[])
+        stamp = lambda: datetime.now(UTC).isoformat()
+        result = {'section': section, 'observed_at': stamp(), 'status': 'error',
+                  'sources': [], 'data': None, 'errors': []}
         if not isinstance(section, str) or section not in SECTIONS:
             result['errors'] = ['Unsupported section. Choose: ' + ', '.join(SECTIONS)]
             return result
@@ -123,8 +122,7 @@ class SystemInformation:
                 result.update(data=data, sources=sources, status='ok')
                 if section == 'battery' and any(b.get('unavailable_fields') for b in data['batteries']):
                     result['status'] = 'partial'
-        except (OSError, ValueError, RuntimeError, KeyError, IndexError, TypeError,
-                ZeroDivisionError, asyncio.TimeoutError) as error:
+        except (TimeoutError, OSError, ValueError, RuntimeError, KeyError, IndexError, TypeError, ZeroDivisionError) as error:
             result['status'] = 'unavailable'
             result['errors'] = [str(error)[:400]]
         result['observed_at'] = stamp()

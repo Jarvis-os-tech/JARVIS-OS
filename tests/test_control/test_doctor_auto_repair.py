@@ -3,15 +3,10 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import socket
 import sqlite3
-import stat
-import subprocess
-import tempfile
+from pathlib import Path
 from unittest.mock import MagicMock, patch
-
-import pytest
 
 from control import __main__ as cli
 from control import diagnostics
@@ -34,22 +29,21 @@ def test_dead_socket_detection_and_repair(tmp_path, monkeypatch):
     broken_link.symlink_to(tmp_path / "nonexistent.sock")
     assert broken_link.is_symlink()
 
-    with patch("os.getuid", return_value=1000):
-        with patch.object(diagnostics, "Path", side_effect=lambda p: Path(str(p).replace("/run/user/1000", str(tmp_path / "run_user")))):
-            # Check-only mode
-            issues, repairs = diagnostics.check_and_fix_dead_sockets(fix=False)
-            paths = [iss["path"] for iss in issues]
-            assert str(dead_sock) in paths
-            assert str(broken_link) in paths
-            assert len(repairs) == 0
-            assert dead_sock.exists()
+    with patch("os.getuid", return_value=1000), patch.object(diagnostics, "Path", side_effect=lambda p: Path(str(p).replace("/run/user/1000", str(tmp_path / "run_user")))):
+        # Check-only mode
+        issues, repairs = diagnostics.check_and_fix_dead_sockets(fix=False)
+        paths = [iss["path"] for iss in issues]
+        assert str(dead_sock) in paths
+        assert str(broken_link) in paths
+        assert len(repairs) == 0
+        assert dead_sock.exists()
 
-            # Fix mode
-            issues, repairs = diagnostics.check_and_fix_dead_sockets(fix=True)
-            assert not dead_sock.exists()
-            assert not broken_link.exists()
-            assert any("Removed dead UNIX socket" in r for r in repairs)
-            assert any("Removed broken socket symlink" in r for r in repairs)
+        # Fix mode
+        issues, repairs = diagnostics.check_and_fix_dead_sockets(fix=True)
+        assert not dead_sock.exists()
+        assert not broken_link.exists()
+        assert any("Removed dead UNIX socket" in r for r in repairs)
+        assert any("Removed broken socket symlink" in r for r in repairs)
 
 
 def test_stale_lock_detection_and_repair(tmp_path):
@@ -75,9 +69,7 @@ def test_audio_unmute_repair():
         cmd_str = " ".join(cmd)
         mock_res = MagicMock()
         mock_res.returncode = 0
-        if "get-source-mute" in cmd_str:
-            mock_res.stdout = "Mute: yes\n"
-        elif "get-sink-mute" in cmd_str:
+        if "get-source-mute" in cmd_str or "get-sink-mute" in cmd_str:
             mock_res.stdout = "Mute: yes\n"
         elif "get-default-source" in cmd_str:
             mock_res.stdout = "alsa_output.pci.monitor\n"
@@ -87,15 +79,14 @@ def test_audio_unmute_repair():
             mock_res.stdout = ""
         return mock_res
 
-    with patch("shutil.which", return_value="/usr/bin/pactl"):
-        with patch("subprocess.run", side_effect=fake_subprocess_run) as mock_run:
-            issues, repairs = diagnostics.check_and_fix_audio(fix=True)
-            assert any("mic_muted" == iss["type"] for iss in issues)
-            assert any("speaker_muted" == iss["type"] for iss in issues)
-            assert any("source_is_monitor" == iss["type"] for iss in issues)
-            assert any("Unmuted default microphone input" in r for r in repairs)
-            assert any("Unmuted default speaker output" in r for r in repairs)
-            assert any("Switched default audio source" in r for r in repairs)
+    with patch("shutil.which", return_value="/usr/bin/pactl"), patch("subprocess.run", side_effect=fake_subprocess_run):
+        issues, repairs = diagnostics.check_and_fix_audio(fix=True)
+        assert any("mic_muted" == iss["type"] for iss in issues)
+        assert any("speaker_muted" == iss["type"] for iss in issues)
+        assert any("source_is_monitor" == iss["type"] for iss in issues)
+        assert any("Unmuted default microphone input" in r for r in repairs)
+        assert any("Unmuted default speaker output" in r for r in repairs)
+        assert any("Switched default audio source" in r for r in repairs)
 
 
 def test_secrets_and_env_permissions_repair(tmp_path):
@@ -108,7 +99,7 @@ def test_secrets_and_env_permissions_repair(tmp_path):
     fake_home.mkdir()
 
     with patch("control.diagnostics.Path.home", return_value=fake_home):
-        issues, repairs = diagnostics.check_and_fix_secrets_and_env(tmp_path, fix=True)
+        _issues, repairs = diagnostics.check_and_fix_secrets_and_env(tmp_path, fix=True)
         # Check hardened permission
         assert project_env.stat().st_mode & 0o777 == 0o600
         # Check synced file
@@ -134,7 +125,7 @@ def test_database_integrity_and_wal_maintenance(tmp_path):
     db_file.chmod(0o644)
     assert db_file.stat().st_mode & 0o777 == 0o644
 
-    issues, repairs = diagnostics.check_and_fix_databases(tmp_path, fix=True)
+    _issues, repairs = diagnostics.check_and_fix_databases(tmp_path, fix=True)
     assert db_file.stat().st_mode & 0o777 == 0o600
     assert any("Secured database permissions (0600)" in r for r in repairs)
     assert any("Flushed WAL journal & vacuumed database" in r for r in repairs)
@@ -163,16 +154,14 @@ def test_systemd_services_sync_and_enable(tmp_path):
             mock_res.stdout = ""
         return mock_res
 
-    with patch("shutil.which", return_value="/usr/bin/systemctl"):
-        with patch("subprocess.run", side_effect=fake_subprocess_run):
-            with patch("control.diagnostics.Path.home", return_value=fake_home):
-                issues, repairs = diagnostics.check_and_fix_systemd_services(tmp_path, fix=True)
-                assert (user_systemd / "jarvis-voice.service").exists()
-                assert (user_systemd / "jarvis-memory-sync.timer").exists()
-                assert any("Synchronized and reloaded" in r for r in repairs)
-                assert any("Enabled systemd service for boot auto-start" in r for r in repairs)
-                assert any("daemon-reload" in c for c in calls)
-                assert any("enable jarvis-voice.service" in c for c in calls)
+    with patch("shutil.which", return_value="/usr/bin/systemctl"), patch("subprocess.run", side_effect=fake_subprocess_run), patch("control.diagnostics.Path.home", return_value=fake_home):
+        _issues, repairs = diagnostics.check_and_fix_systemd_services(tmp_path, fix=True)
+        assert (user_systemd / "jarvis-voice.service").exists()
+        assert (user_systemd / "jarvis-memory-sync.timer").exists()
+        assert any("Synchronized and reloaded" in r for r in repairs)
+        assert any("Enabled systemd service for boot auto-start" in r for r in repairs)
+        assert any("daemon-reload" in c for c in calls)
+        assert any("enable jarvis-voice.service" in c for c in calls)
 
 
 def test_doctor_cli_flags(tmp_path, monkeypatch, capsys):

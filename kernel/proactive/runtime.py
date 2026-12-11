@@ -1,22 +1,23 @@
 """Integration runtime joining events, policy, planning, controls and agents."""
 from __future__ import annotations
+
 import asyncio
-from dataclasses import asdict
-from datetime import datetime, timezone
-from pathlib import Path
-import time
 import hashlib
+import time
+from dataclasses import asdict
+from datetime import UTC, datetime
+from pathlib import Path
 
 from kernel.workers import BoundedWorker
 
+from .calendar import calendar_agenda
 from .control import AutonomyControl
 from .events import EventBus, EventStatus
 from .ledger import ActivityLedger, ActivityStatus
+from .monitor import ProactiveMonitor
 from .planner import AutonomousPlanner
 from .policy import Action, ActionEffect, ProactivePolicy
-from .monitor import ProactiveMonitor
 from .verification import validate_checks, verify_files
-from .calendar import calendar_agenda
 
 
 class ProactiveRuntime:
@@ -109,7 +110,7 @@ class ProactiveRuntime:
         if not self.control.get_state().can_run:
             return agenda
         for item in reminders:
-            instant = datetime.fromisoformat(item['start']).astimezone(timezone.utc).isoformat()
+            instant = datetime.fromisoformat(item['start']).astimezone(UTC).isoformat()
             identity = '\x1f'.join((calendar_id, item['id'], instant))
             event_id = 'calendar:' + hashlib.sha256(identity.encode()).hexdigest()[:32]
             if self.bus.get(event_id):
@@ -189,7 +190,7 @@ class ProactiveRuntime:
             activity = None
             try:
                 if event.type == 'calendar_reminder':
-                    expired = datetime.fromisoformat(event.payload['expires_at']) <= datetime.now(timezone.utc)
+                    expired = datetime.fromisoformat(event.payload['expires_at']) <= datetime.now(UTC)
                     upcoming_event = None if expired else event.payload['event']
                     await self.call(self.ledger.append, 'calendar_reminder',
                                     'Expired calendar reminder' if expired else 'Upcoming calendar event',
@@ -251,7 +252,7 @@ class ProactiveRuntime:
                 await self.call(self.bus.transition, event.id, EventStatus.COMPLETED)
                 results.append({'event_id': event.id, 'activity_id': activity.id,
                                 'status': 'delegated', 'jobs': list(record['jobs'])})
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # Persist any dispatch failure as a failed event.
                 if record is not None:
                     record['dispatch_error'] = type(error).__name__
                     await self.call(self.ledger.save_execution, activity.id, record)
@@ -259,7 +260,7 @@ class ProactiveRuntime:
                     for job_id in record['jobs']:
                         try:
                             await self.orchestrator.cancel(job_id)
-                        except Exception as e:
+                        except Exception:  # noqa: BLE001  # Continue cancelling all launched jobs after a plugin failure.
                             record.setdefault('cancellation_errors', []).append(job_id)
                     await self.call(self.ledger.save_execution, activity.id, record)
                 await self.call(self.bus.transition, event.id, EventStatus.FAILED, error=type(error).__name__)

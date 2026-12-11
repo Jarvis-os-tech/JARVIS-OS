@@ -6,9 +6,9 @@ import base64
 import json
 import math
 import os
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 
 from .local_speech import normalize
 
@@ -49,8 +49,8 @@ def schemas(apps):
 
 
 def _numbers(text):
-    ones = dict(zip('zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(), range(20)))
-    tens = dict(zip('twenty thirty forty fifty sixty seventy eighty ninety'.split(), range(20, 100, 10)))
+    ones = dict(zip(['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'], range(20)))
+    tens = dict(zip(['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'], range(20, 100, 10)))
     tokens = re.findall(r'\d+|[a-z]+', text)
     values = {int(token) for token in tokens if token.isdigit()}
     i = 0
@@ -146,59 +146,52 @@ def validate_prediction(result, text, apps, minimum_confidence=.8):
         if (set(args) == {'workspace'} and type(value) is int and 1 <= value <= 10
                 and value in _numbers(text) and 'workspace' in text):
             return 'system_control', {'action': 'workspace_switch', 'workspace': str(value)}
-    if name == 'workspace_back' and not args:
-        if 'workspace' in text and re.search(r'\b(back|previous|prev|last)\b', text):
-            return 'system_control', {'action': 'workspace_back'}
+    if (name == 'workspace_back' and not args and 'workspace' in text
+            and re.search(r'\b(back|previous|prev|last)\b', text)):
+        return 'system_control', {'action': 'workspace_back'}
     if name == 'move_window_to_workspace':
         value = args.get('workspace')
         if (set(args) == {'workspace'} and type(value) is int and 1 <= value <= 10
                 and value in _numbers(text) and 'workspace' in text
                 and re.search(r'\b(move|send|put)\b', text)):
             return 'move_window_to_workspace', {'workspace': value}
-    if name == 'close_window' and not args:
-        if (re.search(r'\bclose\b', text)
-                and re.search(r'\b(window|this|that|it|active|current)\b', text)):
-            return 'system_control', {'action': 'window_close'}
-    if name == 'fullscreen_window' and not args:
-        if re.search(r'\b(fullscreen|full screen|maximize)\b', text):
-            return 'system_control', {'action': 'window_fullscreen'}
-    if name == 'minimize_window' and not args:
-        if re.search(r'\b(minimize|minimise)\b', text):
-            return 'system_control', {'action': 'window_minimize'}
+    if (name == 'close_window' and not args and re.search(r'\bclose\b', text)
+            and re.search(r'\b(window|this|that|it|active|current)\b', text)):
+        return 'system_control', {'action': 'window_close'}
+    if name == 'fullscreen_window' and not args and re.search(r'\b(fullscreen|full screen|maximize)\b', text):
+        return 'system_control', {'action': 'window_fullscreen'}
+    if name == 'minimize_window' and not args and re.search(r'\b(minimize|minimise)\b', text):
+        return 'system_control', {'action': 'window_minimize'}
     if name == 'focus_window' and set(args) == {'target'} and isinstance(args['target'], str):
         target = normalize(args['target'])
         if (target and target not in ('this', 'that', 'it', 'workspace', 'standby', 'audio', 'speakers')
                 and re.search(r'\b(focus|switch|bring|activate|window)\b', text)
                 and re.search(r'\b' + re.escape(target) + r'\b', text)):
             return 'system_control', {'action': 'window_focus', 'target': args['target'].strip()}
-    if name == 'take_screenshot' and set(args) == {'region'} and args['region'] in ('full', 'active'):
-        if re.search(r'\b(screenshot|capture)\b', text):
-            if args['region'] == 'active' and re.search(r'\b(window|active|this|current)\b', text):
-                return 'take_screenshot', {'region': 'active'}
-            if args['region'] == 'full' and (not re.search(r'\b(window|active)\b', text) or 'full' in text):
-                return 'take_screenshot', {'region': 'full'}
-    if name == 'lock_screen' and not args:
-        if re.search(r'\block\b', text) and re.search(r'\b(screen|pc|computer|session)\b', text):
-            return 'lock_screen', {}
+    if (name == 'take_screenshot' and set(args) == {'region'} and args['region'] in ('full', 'active')
+            and re.search(r'\b(screenshot|capture)\b', text)):
+        if args['region'] == 'active' and re.search(r'\b(window|active|this|current)\b', text):
+            return 'take_screenshot', {'region': 'active'}
+        if args['region'] == 'full' and (not re.search(r'\b(window|active)\b', text) or 'full' in text):
+            return 'take_screenshot', {'region': 'full'}
+    if (name == 'lock_screen' and not args and re.search(r'\block\b', text)
+            and re.search(r'\b(screen|pc|computer|session)\b', text)):
+        return 'lock_screen', {}
     if name == 'media_play' and not args and not _numbers(text):
         stripped = re.sub(r'^(?:hey )?jarvis |^(?:can|could|would|will) you |^please | please$', '', text).strip()
         allowed_words = {'play', 'resume', 'the', 'my', 'music', 'media', 'playback', 'audio', 'song', 'track', 'video'}
         tokens = stripped.split()
         if tokens and re.search(r'\b(play|resume)\b', stripped) and set(tokens) <= allowed_words:
             return 'system_control', {'action': 'media_play'}
-    if name == 'media_pause' and not args:
-        if re.search(r'\bpause\b', text):
-            return 'system_control', {'action': 'media_pause'}
-    if name == 'media_next' and not args:
-        if re.search(r'\b(next|skip)\b', text) and (
-            re.search(r'\b(track|song|music|media|audio|video|this)\b', text) or text in ('next', 'skip')
-        ):
-            return 'system_control', {'action': 'media_next'}
-    if name == 'media_previous' and not args:
-        if re.search(r'\b(previous|prev|last|back)\b', text) and re.search(
-            r'\b(track|song|music|media|audio|video)\b', text
-        ):
-            return 'system_control', {'action': 'media_previous'}
+    if name == 'media_pause' and not args and re.search(r'\bpause\b', text):
+        return 'system_control', {'action': 'media_pause'}
+    if (name == 'media_next' and not args and re.search(r'\b(next|skip)\b', text)
+            and (re.search(r'\b(track|song|music|media|audio|video|this)\b', text) or text in ('next', 'skip'))):
+        return 'system_control', {'action': 'media_next'}
+    if (name == 'media_previous' and not args
+            and re.search(r'\b(previous|prev|last|back)\b', text)
+            and re.search(r'\b(track|song|music|media|audio|video)\b', text)):
+        return 'system_control', {'action': 'media_previous'}
     if (name == 'switch_audio_device' and set(args) == {'device', 'kind'}
             and args['kind'] in ('output', 'input') and isinstance(args['device'], str)):
         dev = normalize(args['device'])
@@ -251,7 +244,7 @@ class NeedleRouter:
         except asyncio.CancelledError:
             await self.close()
             raise
-        except Exception as error:
+        except (OSError, TimeoutError, ValueError, TypeError, RuntimeError) as error:
             await self.close()
             self.error = type(error).__name__
 
@@ -271,7 +264,7 @@ class NeedleRouter:
             except asyncio.CancelledError:
                 await self.close()
                 raise
-            except Exception as error:
+            except (OSError, TimeoutError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as error:
                 await self.close()
                 self.error = type(error).__name__
                 return None
@@ -290,7 +283,7 @@ class NeedleRouter:
             except asyncio.CancelledError:
                 await self.close()
                 raise
-            except Exception as error:
+            except (OSError, TimeoutError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as error:
                 await self.close()
                 self.error = type(error).__name__
                 return None

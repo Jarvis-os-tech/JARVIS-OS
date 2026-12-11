@@ -1,10 +1,8 @@
 """Execution Agent — executes verified integrations with pagination, caching, and structured data."""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
-
-from .base import BaseAgent, AgentContext
-from ..tasks.contracts import Task, TaskResult, TaskStatus, PermissionScope
+from ..tasks.contracts import PermissionScope, Task, TaskResult, TaskStatus
+from .base import BaseAgent
 
 
 class ExecutionAgent(BaseAgent):

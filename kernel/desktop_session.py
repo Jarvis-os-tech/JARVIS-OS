@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import shlex
 import stat
 import sys
 import time
 from collections.abc import Mapping
+from pathlib import Path
 
 
 def _is_socket(path: Path) -> bool:

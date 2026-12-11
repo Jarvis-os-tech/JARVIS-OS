@@ -13,11 +13,10 @@ Verifies:
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 import subprocess
-import tempfile
 import zipfile
-import xml.etree.ElementTree as ET
+from pathlib import Path
+
 import pytest
 
 import filesystem as fs
@@ -26,7 +25,7 @@ from skills import DesktopSkills
 
 def _create_minimal_pdf(text: str) -> bytes:
     escaped = text.replace('(', '\\(').replace(')', '\\)')
-    stream_content = f"BT\n/F1 18 Tf\n50 700 Td\n({escaped}) Tj\nET\n".encode("utf-8")
+    stream_content = f"BT\n/F1 18 Tf\n50 700 Td\n({escaped}) Tj\nET\n".encode()
     stream_len = len(stream_content)
     pdf = (
         b"%PDF-1.4\n"
@@ -234,10 +233,15 @@ async def test_skills_read_file_multimodal(tmp_path: Path):
 
     # 3. Video read via skills
     v_path = tmp_path / "clip.mp4"
-    subprocess.run([
+    command = [
         'ffmpeg', '-y', '-f', 'lavfi', '-i', 'testsrc=duration=1:size=160x120:rate=10',
         '-c:v', 'libx264', str(v_path)
-    ], capture_output=True, check=True)
+    ]
+    process = await asyncio.create_subprocess_exec(
+        *command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    stdout, stderr = await process.communicate()
+    if process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, command, stdout, stderr)
     res_video = await skills.execute("read_file", {"path": str(v_path)})
     assert res_video["type"] == "video"
     assert "160x120" in res_video["content"]

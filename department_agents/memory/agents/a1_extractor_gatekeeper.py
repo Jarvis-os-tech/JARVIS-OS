@@ -3,11 +3,11 @@ The Write Path airlock: sanitizes secrets, filters small talk, assigns importanc
 tags provenance and TTL, and traps tool failures into episodic_traces.
 """
 
-from hashlib import sha256
 import re
 import time
-from typing import Any, Dict, List, Optional
 import uuid
+from hashlib import sha256
+from typing import Any
 
 from .base_memory_agent import BaseMemoryAgent, MemoryCandidate
 
@@ -44,9 +44,9 @@ class ExtractorGatekeeperAgent(BaseMemoryAgent):
         self,
         user_text: str,
         assistant_text: str = "",
-        tool_events: Optional[List[Dict[str, Any]]] = None,
+        tool_events: list[dict[str, Any]] | None = None,
         session_id: str = "default_session",
-    ) -> Optional[MemoryCandidate]:
+    ) -> MemoryCandidate | None:
         """Analyze a conversational exchange or tool execution turn."""
         clean_user = self.mask_secrets(user_text.strip())
         clean_assistant = self.mask_secrets(assistant_text.strip())
@@ -95,7 +95,7 @@ class ExtractorGatekeeperAgent(BaseMemoryAgent):
 
     def _trap_tool_failures(
         self,
-        tool_events: List[Dict[str, Any]],
+        tool_events: list[dict[str, Any]],
         trigger_prompt: str,
         session_id: str,
     ) -> None:
@@ -129,9 +129,7 @@ class ExtractorGatekeeperAgent(BaseMemoryAgent):
             "good", "morning", "afternoon", "evening", "night", "test", "123"
         }
         words = re.findall(r"\b[a-zA-Z0-9]+\b", text.lower())
-        if words and all(w in noise_words for w in words):
-            return True
-        return False
+        return bool(words and all(w in noise_words for w in words))
 
     def _score_importance(self, text: str, is_explicit: bool) -> float:
         """Compute signal score between 0.0 and 1.0."""
@@ -155,7 +153,7 @@ class ExtractorGatekeeperAgent(BaseMemoryAgent):
             return "episodic", "episode"
         return "working", "task"
 
-    def _calculate_ttl(self, text: str) -> Optional[int]:
+    def _calculate_ttl(self, text: str) -> int | None:
         """Assign expiry timestamp if ephemeral trigger detected."""
         if any(p.search(text) for p in EPHEMERAL_TRIGGERS):
             return int(time.time()) + self.cfg.ephemeral_default_ttl_seconds

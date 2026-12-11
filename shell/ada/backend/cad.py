@@ -1,20 +1,19 @@
 """Durable, revision-linked design → review → build → inspect → review jobs."""
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import threading
-from uuid import uuid4
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 
+from .cad_model import request_context, request_error, request_model, timeout_seconds
 from .cad_runtime import availability, run_worker
 from .cad_schema import Design, Program, Review
-from .cad_model import request_model, request_context, request_error, timeout_seconds
 from .cad_trace import Trace, stop_calls
 from .config import api_key
 from .image_generation import find_plan
@@ -348,7 +347,7 @@ def build_parts(project_id, job_id, directory, design, selected_model, cancelled
                                                   'message': p.purpose} for p in design.parts])
         for index, part in enumerate(design.parts):
             feedback, program = None, None
-            def part_phase(message, part_state, detail=''):
+            def part_phase(message, part_state, detail='', part=part):
                 if not progress(project_id, job_id, 'building', message, part_id=part.id,
                                 part_state=part_state, detail=detail):
                     raise WorkspaceError('CAD generation was cancelled.')
@@ -445,7 +444,7 @@ def run(project_id, job_id, directory, reference, selected_model):
         if cancelled():
             return
         publish(project_id, job_id, output, design, program, review, final, geometry, reference, selected_model)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - Model, geometry, and storage failures must become a visible failed CAD job.
         message = request_error(error)
         if not cancelled():
             with store.lock:

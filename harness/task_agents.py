@@ -11,17 +11,22 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import time
 import uuid
+from pathlib import Path
 
+from harness.task_names import task_name
+from kernel.proactive.verification import (
+    capture_workspace,
+    completion_evidence,
+    verification_notice,
+    verify_workspace_changes,
+)
+from kernel.secret_env import sanitized_subprocess_env
 from learning.bundles import private_directory
 from learning.evidence import sanitize
-from kernel.secret_env import sanitized_subprocess_env
-from kernel.proactive.verification import capture_workspace, verify_workspace_changes, completion_evidence, verification_notice
-from harness.task_names import task_name
 
 JOB_ID = re.compile(r'task-[0-9a-f]{12}')
 TERMINAL = {'completed', 'failed', 'cancelled', 'timed_out', 'interrupted'}
@@ -218,7 +223,7 @@ class TaskAgents:
         try:
             result = await asyncio.wait_for(self.bridge.cancel(job['session_id']), 40)
             return result.get('acknowledged') is True
-        except Exception as e:
+        except Exception:  # noqa: BLE001 - cancellation acknowledgement fails closed on unknown bridge errors.
             return False
 
     async def _run(self, key):
@@ -260,7 +265,7 @@ class TaskAgents:
                 timeout_seconds=job['timeout_seconds']), job['timeout_seconds'] + 45)
             output = result.get('output', '')
             if not isinstance(output, str):
-                raise ValueError('Hermes output is not text')
+                raise TypeError('Hermes output is not text')
             if result.get('status') not in {'completed', 'success'} or not output.strip():
                 raise ValueError('Hermes did not report a completed response')
             cleaned = sanitize(output)
@@ -292,7 +297,7 @@ class TaskAgents:
             job.update(state='timed_out', execution='cancel_acknowledged' if acknowledged else 'unknown',
                        cancellation_acknowledged=acknowledged,
                        summary='Task deadline reached; no completed response was verified.')
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - serialize all gateway failures without resubmission.
             acknowledged = await self._cancel_remote(job)
             job.update(state='failed', execution=('not_started' if job['execution'] == 'not_started'
                        else 'cancel_acknowledged' if acknowledged else 'unknown'),

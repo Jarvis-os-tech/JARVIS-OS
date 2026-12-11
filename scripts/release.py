@@ -87,7 +87,7 @@ def main() -> int:
             print(f"Pruned {len(pruned)} old releases: {', '.join(pruned) if pruned else 'None'}")
             return 0
 
-    except Exception as e:
+    except (OSError, RuntimeError, ValueError, TypeError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
 

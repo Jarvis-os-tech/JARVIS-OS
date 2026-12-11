@@ -3,30 +3,29 @@ Coordinates the 12 specialized agents into collaborative pipelines, maintains sh
 and generates structured Review Packages for Jarvis to deliver to the user.
 """
 
-from dataclasses import dataclass, field
-from datetime import datetime
 import json
 import logging
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
-from .config import config, LinkedInConfig
-from .tools import linkedin_tools, LinkedInTools, ToolExecutionResult
 from .agents import (
-    AGENT_REGISTRY,
-    ProfileOptimizerAgent,
     ContentPlannerAgent,
-    PostWriterAgent,
-    ReplyHandlerAgent,
-    RepurposerAgent,
-    ThreadMonitorAgent,
-    EngagerAnalyticsAgent,
+    ContentSchedulerAgent,
     EmployeeAdvocacyAgent,
+    EngagerAnalyticsAgent,
     HookExtractorAgent,
     HumanizerAgent,
     InterviewerAgent,
-    ContentSchedulerAgent,
+    PostWriterAgent,
+    ProfileOptimizerAgent,
+    ReplyHandlerAgent,
+    RepurposerAgent,
+    ThreadMonitorAgent,
 )
+from .config import LinkedInConfig, config
+from .tools import LinkedInTools, linkedin_tools
 
 logger = logging.getLogger("departments.linkedin.department")
 
@@ -49,7 +48,7 @@ class ReviewPackage:
 class LinkedInDepartment:
     """Department Lead orchestrating all 12 LinkedIn specialist agents."""
 
-    def __init__(self, cfg: Optional[LinkedInConfig] = None, tools: Optional[LinkedInTools] = None):
+    def __init__(self, cfg: LinkedInConfig | None = None, tools: LinkedInTools | None = None):
         self.cfg = cfg or config
         self.tools = tools or linkedin_tools
 
@@ -74,7 +73,7 @@ class LinkedInDepartment:
         formula_code: str = "F7",
         pillar: str = "Authority & Build Logs",
         cta_type: str = "Specific question",
-        scheduled_slot: Optional[str] = None,
+        scheduled_slot: str | None = None,
     ) -> ReviewPackage:
         """Core Pipeline: A3 (Draft) -> A10 (Humanize) -> A12 (Stage Review Card).
         Returns a ReviewPackage for Jarvis to present to the user.
@@ -179,10 +178,10 @@ class LinkedInDepartment:
         for file in sorted(self.cfg.review_queue_dir.glob("*.json")):
             try:
                 data = json.loads(file.read_text(encoding="utf-8"))
-                if data.get("status") == "PENDING_JARVIS_USER_REVIEW":
+                if isinstance(data, dict) and data.get("status") == "PENDING_JARVIS_USER_REVIEW":
                     pending.append(data)
-            except Exception as e:
-                pass
+            except (OSError, ValueError) as error:
+                logger.debug("Skipping invalid LinkedIn review file %s: %s", file, error)
         return pending
 
     def sync_live_profile(self) -> dict[str, Any]:

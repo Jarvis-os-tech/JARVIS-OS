@@ -7,7 +7,20 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Optional
+
+
+async def _run_command(command: list[str], *, capture_output: bool = False) -> subprocess.CompletedProcess:
+    process = await asyncio.create_subprocess_exec(
+        *command,
+        stdout=asyncio.subprocess.PIPE if capture_output else None,
+        stderr=asyncio.subprocess.PIPE if capture_output else None,
+    )
+    stdout, stderr = await process.communicate()
+    return subprocess.CompletedProcess(
+        command, process.returncode,
+        stdout.decode() if stdout is not None else None,
+        stderr.decode() if stderr is not None else None,
+    )
 
 
 def default_socket_path() -> Path:
@@ -19,7 +32,7 @@ def default_socket_path() -> Path:
     return control_sock
 
 
-def configure_hypr_autostart(enable: bool, autostart_path: Optional[Path] = None) -> bool:
+def configure_hypr_autostart(enable: bool, autostart_path: Path | None = None) -> bool:
     """Enable or disable JARVIS service autostart in ~/.config/hypr/autostart.lua."""
     if autostart_path is None:
         autostart_path = Path.home() / ".config" / "hypr" / "autostart.lua"
@@ -74,7 +87,7 @@ async def send_command(socket_path: Path, cmd_payload: dict) -> dict:
         await writer.wait_closed()
 
 
-async def subscribe_stream(socket_path: Path, max_events: Optional[int] = None) -> int:
+async def subscribe_stream(socket_path: Path, max_events: int | None = None) -> int:
     if not socket_path.exists():
         sys.stderr.write(f"Error: JARVIS daemon not running (socket {socket_path} does not exist)\n")
         return 1
@@ -192,7 +205,7 @@ async def run_async(argv: list[str]) -> int:
         else:
             cmd = ["systemctl", "--user", first] + rest
 
-        proc = subprocess.run(cmd)
+        proc = await _run_command(cmd)
         return proc.returncode
 
     if args.subcommand == "heal":
@@ -220,11 +233,10 @@ async def run_async(argv: list[str]) -> int:
     if args.subcommand in ("start", "stop", "restart", "enable", "disable"):
         action = args.subcommand
         if action == "enable":
-            subprocess.run(["systemctl", "--user", "enable", "jarvis-voice.service"], capture_output=True)
-            proc = subprocess.run(
+            await _run_command(["systemctl", "--user", "enable", "jarvis-voice.service"], capture_output=True)
+            proc = await _run_command(
                 ["systemctl", "--user", "start", "jarvis-voice.service"],
                 capture_output=True,
-                text=True,
             )
             configure_hypr_autostart(enable=True)
             if proc.returncode != 0:
@@ -233,20 +245,18 @@ async def run_async(argv: list[str]) -> int:
             print("JARVIS service enabled and started (autostart configured).")
             return 0
         elif action == "disable":
-            proc = subprocess.run(
+            proc = await _run_command(
                 ["systemctl", "--user", "stop", "jarvis-voice.service"],
                 capture_output=True,
-                text=True,
             )
-            subprocess.run(["systemctl", "--user", "disable", "jarvis-voice.service"], capture_output=True)
+            await _run_command(["systemctl", "--user", "disable", "jarvis-voice.service"], capture_output=True)
             configure_hypr_autostart(enable=False)
             print("JARVIS service disabled and stopped (autostart removed).")
             return 0
         else:
-            proc = subprocess.run(
+            proc = await _run_command(
                 ["systemctl", "--user", action, "jarvis-voice.service"],
                 capture_output=True,
-                text=True,
             )
             if proc.returncode != 0:
                 sys.stderr.write(f"Failed to {action} jarvis-voice.service: {proc.stderr}\n")
@@ -257,13 +267,13 @@ async def run_async(argv: list[str]) -> int:
 
     if args.subcommand == "mode":
         try:
-            from scripts.jarvis_mode import switch_mode, sync_branch, current_mode
+            from scripts.jarvis_mode import current_mode, switch_mode, sync_branch
         except ImportError:
             try:
-                from jarvis_mode import switch_mode, sync_branch, current_mode
+                from jarvis_mode import current_mode, switch_mode, sync_branch
             except ImportError:
                 sys.path.insert(0, str(Path(__file__).resolve().parent))
-                from jarvis_mode import switch_mode, sync_branch, current_mode
+                from jarvis_mode import current_mode, switch_mode, sync_branch
 
         try:
             if args.mode == "promote":
@@ -311,7 +321,7 @@ async def run_async(argv: list[str]) -> int:
     except (FileNotFoundError, ConnectionError) as exc:
         sys.stderr.write(f"Error: JARVIS daemon not running ({exc})\n")
         return 1
-    except Exception as exc:
+    except (OSError, ValueError, TypeError) as exc:
         sys.stderr.write(f"Error communicating with daemon: {exc}\n")
         return 1
 

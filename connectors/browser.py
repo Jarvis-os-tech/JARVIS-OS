@@ -32,5 +32,5 @@ def open_url(url: str) -> bool:
             continue
     try:
         return bool(webbrowser.open(url))
-    except (webbrowser.Error, OSError, Exception):
+    except (webbrowser.Error, OSError):
         return False

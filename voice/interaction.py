@@ -1,7 +1,6 @@
 """Small, conservative rules for occasional listening backchannels."""
 import re
 
-
 _REJECT = re.compile(
     r"\b(?:can you|could you|would you|please|"
     r"tell me|show me|find|search|open|set|turn|change|don't|dont|do not|not|never|avoid)\b",

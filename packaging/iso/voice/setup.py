@@ -3,13 +3,12 @@ import asyncio
 import contextlib
 import json
 import os
-from pathlib import Path
 import re
-import subprocess
+from pathlib import Path
 
+import sounddevice as sd
 from google import genai
 from google.genai import types
-import sounddevice as sd
 from websockets.asyncio.server import serve
 
 BASE = Path(__file__).resolve().parent
@@ -72,8 +71,8 @@ async def conversation(ws, key):
               'speech_config': {'voice_config': {'prebuilt_voice_config': {'voice_name': 'Charon'}}},
               'input_audio_transcription': {}, 'output_audio_transcription': {},
               'tools': [TOOL]}
-    async with genai.Client(api_key=key, http_options={'api_version': 'v1beta'}).aio as client:
-        async with client.live.connect(model='gemini-3.8-live', config=config) as live:
+    async with genai.Client(api_key=key, http_options={'api_version': 'v1beta'}).aio as client, \
+            client.live.connect(model='gemini-3.8-live', config=config) as live:
             # A connected Live session, not a key-shaped string, unlocks setup.
             private_write(SETTINGS / 'env', 'GEMINI_API_KEY=' + key + '\n')
             await status('think', 'Connected. Starting your voice introduction…')
@@ -163,7 +162,7 @@ async def main():
                 raise ValueError('Invalid key format')
             if await conversation(ws, key):
                 finished.set()
-        except Exception as e:
+        except Exception:  # noqa: BLE001 - Provider and device errors may contain credentials; the setup UI emits only a generic safe error.
             # Provider exceptions can contain credentials; never send or log them.
             with contextlib.suppress(Exception):
                 await ws.send(json.dumps({'state': 'error', 'text':
@@ -188,15 +187,16 @@ async def main():
     async with serve(handler, '127.0.0.1', 8878, origins=[ORIGIN],
                      process_request=request, max_size=4096):
         env = {**os.environ, 'LD_LIBRARY_PATH': str(BASE / 'browser-libs')}
-        browser = subprocess.Popen([str(BASE / 'chromium/chromium'), '--ozone-platform=wayland',
+        browser = await asyncio.create_subprocess_exec(
+            str(BASE / 'chromium/chromium'), '--ozone-platform=wayland',
             '--user-data-dir=' + str(SETTINGS / 'setup-browser'), '--no-first-run',
-            '--password-store=basic', '--autoplay-policy=no-user-gesture-required', '--kiosk', ORIGIN], env=env)
+            '--password-store=basic', '--autoplay-policy=no-user-gesture-required', '--kiosk', ORIGIN, env=env)
         try:
             await finished.wait()
-            subprocess.Popen(['qs', '-p', str(BASE / 'Desktop.qml')])
+            await asyncio.create_subprocess_exec('qs', '-p', str(BASE / 'Desktop.qml'))
         finally:
             browser.terminate()
-            await asyncio.to_thread(browser.wait)
+            await browser.wait()
     os.execv(str(BASE / 'onboard'), [str(BASE / 'onboard')])
 
 

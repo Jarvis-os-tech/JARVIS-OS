@@ -164,7 +164,7 @@ class StandbyTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(detector.process(window))
 
     async def test_standby_announces_before_entering_standby(self):
-        from voice.daemon import LiveVoice, EnterStandby
+        from voice.daemon import EnterStandby, LiveVoice
         from voice.playback import Playback
 
         player = Playback('default')

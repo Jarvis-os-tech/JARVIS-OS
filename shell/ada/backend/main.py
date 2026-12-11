@@ -12,15 +12,30 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .config import ROOT, VOICES, InstructionsUpdate, Settings, VoiceSelection, api_key, preferences_configured, read_default_instructions, read_settings, reset_instructions, save_instructions, save_settings, save_voice
-from .config import AudioPreferencesUpdate, save_audio_preferences
-from .live import LiveBridge
-from .project_routes import router as project_router
-from .projects import store
+from .config import (
+    ROOT,
+    VOICES,
+    AudioPreferencesUpdate,
+    InstructionsUpdate,
+    Settings,
+    VoiceSelection,
+    api_key,
+    preferences_configured,
+    read_default_instructions,
+    read_settings,
+    reset_instructions,
+    save_audio_preferences,
+    save_instructions,
+    save_settings,
+    save_voice,
+)
+from .gesture_routes import router as gesture_router
 from .inventory import get_inventory
 from .inventory_routes import router as inventory_router
-from .gesture_routes import router as gesture_router
+from .live import LiveBridge
 from .printing.routes import router as printing_router
+from .project_routes import router as project_router
+from .projects import store
 
 
 @asynccontextmanager

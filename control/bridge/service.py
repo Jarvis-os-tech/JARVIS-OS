@@ -7,14 +7,16 @@ bounded OS event metadata through private awareness snapshots.
 from __future__ import annotations
 
 import asyncio
-from collections import deque
 import json
 import logging
-import os
 import signal
 import socket
 import time
+from collections import deque
 from typing import Any
+
+from kernel import jarvis_dev
+from kernel.awareness import source_health, write_snapshot
 
 from .constants import (
     EVENT_DEVICE_DISPLAY_CHANGED,
@@ -39,8 +41,6 @@ from .dbus_listener import DBusEventListener
 from .device_watcher import DeviceWatcher
 from .fs_watcher import FsWatcher
 from .journal_streamer import JournalStreamer
-from kernel import jarvis_dev
-from kernel.awareness import write_snapshot, source_health
 
 log = logging.getLogger("jarvis.bridge.service")
 
@@ -66,9 +66,9 @@ def speak_alert(text: str, priority: str = "normal", dedup_key: str | None = Non
             s.sendall(payload.encode("utf-8"))
             try:
                 _ = s.recv(1024)
-            except socket.timeout:
+            except TimeoutError:
                 pass
-    except Exception as err:
+    except OSError as err:
         log.debug("Speech socket delivery failed: %s", err)
 
 

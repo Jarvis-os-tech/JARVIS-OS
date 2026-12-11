@@ -10,13 +10,13 @@ Verifies:
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
-import tempfile
 import zipfile
+from pathlib import Path
+
 import pytest
 
-from voice.daemon import LiveVoice
 from tests.test_multimodal_filesystem import _create_minimal_pdf
+from voice.daemon import LiveVoice
 
 
 class InputCaptured(Exception):
@@ -187,10 +187,15 @@ async def test_daemon_video_attachment(daemon, tmp_path: Path):
     session = MockSession()
     import subprocess
     v_file = tmp_path / "test_clip.mp4"
-    subprocess.run([
+    command = [
         'ffmpeg', '-y', '-f', 'lavfi', '-i', 'testsrc=duration=1:size=160x120:rate=10',
         '-c:v', 'libx264', str(v_file)
-    ], capture_output=True, check=True)
+    ]
+    process = await asyncio.create_subprocess_exec(
+        *command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    stdout, stderr = await process.communicate()
+    if process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, command, stdout, stderr)
     video_bytes = v_file.read_bytes()
 
     daemon._input_queue.put_nowait({

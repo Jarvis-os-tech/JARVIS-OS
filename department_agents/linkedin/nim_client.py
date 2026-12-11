@@ -3,14 +3,13 @@ Wraps the OpenAI-compatible chat completions endpoint with automatic model fallb
 reasoning token extraction, and retry resilience.
 """
 
-from dataclasses import dataclass, field
-import json
 import logging
 import time
-from typing import Any, Optional
+from dataclasses import dataclass, field
+
 import requests
 
-from .config import config, LinkedInConfig
+from .config import LinkedInConfig, config
 
 logger = logging.getLogger("departments.linkedin.nim")
 
@@ -18,20 +17,20 @@ logger = logging.getLogger("departments.linkedin.nim")
 @dataclass
 class NIMResponse:
     content: str
-    reasoning: Optional[str] = None
+    reasoning: str | None = None
     model: str = ""
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
     raw: dict = field(default_factory=dict)
     success: bool = True
-    error: Optional[str] = None
+    error: str | None = None
 
 
 class NIMClient:
     """Synchronous client for NVIDIA NIM API."""
 
-    def __init__(self, cfg: Optional[LinkedInConfig] = None):
+    def __init__(self, cfg: LinkedInConfig | None = None):
         self.cfg = cfg or config
 
     def _get_headers(self) -> dict[str, str]:
@@ -48,11 +47,11 @@ class NIMClient:
     def generate(
         self,
         messages: list[dict[str, str]],
-        model: Optional[str] = None,
+        model: str | None = None,
         temperature: float = 0.7,
         max_tokens: int = 2048,
         top_p: float = 0.95,
-        system_prompt: Optional[str] = None,
+        system_prompt: str | None = None,
     ) -> NIMResponse:
         """Generate a chat completion using NVIDIA NIM with automatic model fallback."""
         target_model = model or self.cfg.model_primary
@@ -125,7 +124,7 @@ class NIMClient:
                     time.sleep(1.0 * attempt)
 
                 except requests.RequestException as e:
-                    last_error = f"RequestException ({current_model}): {str(e)}"
+                    last_error = f"RequestException ({current_model}): {e!s}"
                     logger.warning("NIM call attempt %d error: %s", attempt, last_error)
                     time.sleep(1.5 * attempt)
 

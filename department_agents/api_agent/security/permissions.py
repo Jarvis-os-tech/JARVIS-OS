@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, ClassVar
 from urllib.parse import urlparse
 
 from ..tasks.contracts import PermissionScope
@@ -36,7 +36,7 @@ class PermissionRule:
     resource_pattern: str  # Glob pattern or exact match
     action: Action
     allowed: bool = True
-    conditions: Dict[str, Any] = field(default_factory=dict)
+    conditions: dict[str, Any] = field(default_factory=dict)
     reason: str = ""
     
     def matches(self, resource_type: ResourceType, resource: str, action: Action) -> bool:
@@ -72,7 +72,7 @@ class PermissionManager:
     """
     
     # Default deny-all rules, then explicit allows
-    DEFAULT_RULES: List[PermissionRule] = [
+    DEFAULT_RULES: ClassVar[list[PermissionRule]] = [
         # Public read operations allowed
         PermissionRule(ResourceType.API_OPERATION, "*", Action.READ, allowed=True, 
                        reason="Public API reads allowed"),
@@ -119,7 +119,7 @@ class PermissionManager:
     ]
     
     # Allowed domains for SSRF protection
-    ALLOWED_DOMAINS: Set[str] = {
+    ALLOWED_DOMAINS: ClassVar[set[str]] = {
         "api.github.com",
         "api.twitter.com",
         "api.linkedin.com",
@@ -131,7 +131,7 @@ class PermissionManager:
     }
     
     # Blocked domains (always denied)
-    BLOCKED_DOMAINS: Set[str] = {
+    BLOCKED_DOMAINS: ClassVar[set[str]] = {
         "localhost",
         "127.0.0.1",
         "0.0.0.0",
@@ -140,7 +140,7 @@ class PermissionManager:
     }
     
     # Private IP ranges (blocked for SSRF)
-    PRIVATE_IP_RANGES = [
+    PRIVATE_IP_RANGES: ClassVar[list[str]] = [
         "10.",
         "172.16.", "172.17.", "172.18.", "172.19.", "172.20.", "172.21.", "172.22.", "172.23.",
         "172.24.", "172.25.", "172.26.", "172.27.", "172.28.", "172.29.", "172.30.", "172.31.",
@@ -152,14 +152,14 @@ class PermissionManager:
         "fe80:",  # Link-local
     ]
     
-    def __init__(self, custom_rules: List[PermissionRule] = None):
+    def __init__(self, custom_rules: list[PermissionRule] | None = None):
         self.rules = self.DEFAULT_RULES.copy()
         if custom_rules:
             self.rules.extend(custom_rules)
         
         # Rate limiting
-        self._rate_limits: Dict[str, List[float]] = {}  # key -> timestamps
-        self._rate_limit_config: Dict[str, tuple[int, int]] = {}  # key -> (max_requests, window_seconds)
+        self._rate_limits: dict[str, list[float]] = {}  # key -> timestamps
+        self._rate_limit_config: dict[str, tuple[int, int]] = {}  # key -> (max_requests, window_seconds)
     
     def add_rule(self, rule: PermissionRule):
         """Add a custom permission rule (evaluated before defaults)."""
@@ -196,7 +196,7 @@ class PermissionManager:
         resource_type: ResourceType,
         resource: str,
         action: Action,
-        context: Dict[str, Any] = None
+        context: dict[str, Any] | None = None
     ) -> tuple[bool, str]:
         """Check if access is allowed. Returns (allowed, reason)."""
         context = context or {}
@@ -215,7 +215,7 @@ class PermissionManager:
         # Default deny
         return False, "No matching rule: default deny"
     
-    def _check_conditions(self, conditions: Dict[str, Any], context: Dict[str, Any]) -> bool:
+    def _check_conditions(self, conditions: dict[str, Any], context: dict[str, Any]) -> bool:
         """Check rule conditions against context."""
         for key, expected in conditions.items():
             actual = context.get(key)
@@ -227,7 +227,7 @@ class PermissionManager:
         """Validate URL for SSRF protection. Returns (allowed, reason)."""
         try:
             parsed = urlparse(url)
-        except Exception as e:
+        except ValueError as e:
             return False, f"Invalid URL: {e}"
         
         # Must be HTTPS
@@ -253,7 +253,7 @@ class PermissionManager:
         self,
         site: str,
         operation: str,
-        args: Dict[str, Any],
+        args: dict[str, Any],
         permission_scope: PermissionScope
     ) -> tuple[bool, str]:
         """Validate an API operation request."""
@@ -292,7 +292,7 @@ class PermissionManager:
         
         return True, "Operation validated"
     
-    def _validate_inputs(self, inputs: Dict[str, Any]) -> bool:
+    def _validate_inputs(self, inputs: dict[str, Any]) -> bool:
         """Validate inputs for prompt injection and other attacks."""
         dangerous_patterns = [
             r"ignore\s+(previous|above|all)\s+instructions",
@@ -338,10 +338,8 @@ class PermissionManager:
                 }
             elif isinstance(value, list):
                 return [redact(v) for v in value]
-            elif isinstance(value, str):
-                # Redact potential tokens in strings (Bearer tokens, API keys)
-                if re.match(r"^(sk-|pk-|Bearer\s+|eyJ)", value):
-                    return "[REDACTED]"
+            if isinstance(value, str) and re.match(r"^(sk-|pk-|Bearer\s+|eyJ)", value):
+                return "[REDACTED]"
             return value
         
         return redact(data)
@@ -361,7 +359,7 @@ class PermissionManager:
         
         return True
     
-    def validate_spec(self, spec: Dict[str, Any]) -> tuple[bool, str]:
+    def validate_spec(self, spec: dict[str, Any]) -> tuple[bool, str]:
         """Validate an API Anything spec for safety."""
         # Check for dangerous patterns in spec
         spec_str = str(spec)

@@ -8,8 +8,7 @@ import sys
 from pathlib import Path
 
 from .bridge import MemoryBridge
-from .config import Config, load_config
-from .paths import DEFAULT_CONFIG_DIR
+from .config import load_config
 
 
 def cmd_stats(bridge: MemoryBridge, args: argparse.Namespace) -> int:
@@ -95,7 +94,7 @@ def cmd_store(bridge: MemoryBridge, args: argparse.Namespace) -> int:
     else:
         status = res.get("status", "saved")
         if res.get("quarantined"):
-            print(f"Warning: memory input was quarantined (untrusted/injection detected).")
+            print("Warning: memory input was quarantined (untrusted/injection detected).")
         else:
             print(f"Memory recorded [{status}]: {text}")
     return 0

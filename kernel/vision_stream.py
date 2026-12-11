@@ -36,7 +36,7 @@ async def stream_video(voice, session, *, budget, renew_exception):
                     continue
                 try:
                     await session.send_realtime_input(video=types.Blob(data=frame, mime_type='image/jpeg'))
-                except (asyncio.TimeoutError, TimeoutError):
+                except TimeoutError:
                     log.warning('Realtime video send timed out; frame dropped')
         except VideoFrameDropped:
             # An unsent optional frame is not a cancelled websocket write.
@@ -45,5 +45,5 @@ async def stream_video(voice, session, *, budget, renew_exception):
             raise renew_exception('realtime video send timed out or was interrupted; renewal required') from error
         except asyncio.CancelledError:
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # A failed optional provider frame must not stop the stream.
             log.warning('Realtime video unavailable: %s', type(error).__name__)

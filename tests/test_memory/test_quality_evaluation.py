@@ -2,14 +2,20 @@
 import copy
 import json
 import math
-from pathlib import Path
 import socket
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
-from memory.evaluation import compare_baseline, evaluate, grade, load_suite, reciprocal_rank_fusion
+from memory.evaluation import (
+    compare_baseline,
+    evaluate,
+    grade,
+    load_suite,
+    reciprocal_rank_fusion,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 SUITE = ROOT / 'tests/fixtures/memory_quality/cases.json'
@@ -125,7 +131,8 @@ def test_cli_strict_mode_writes_failed_evidence_and_leaves_user_state_untouched(
     env = dict(os.environ, HOME=str(tmp_path), XDG_STATE_HOME=str(tmp_path),
                JARVIS_MEMORY_PATH=str(tmp_path), PYTHONDONTWRITEBYTECODE='1')
     result = subprocess.run([sys.executable, str(ROOT / 'scripts/evaluate_memory.py'), '--strict',
-                             '--suite', str(seeded_suite), '--report', str(report)], env=env, capture_output=True, text=True, timeout=30)
+                             '--suite', str(seeded_suite), '--report', str(report)], check=False,
+                                                                                     env=env, capture_output=True, text=True, timeout=30)
     assert result.returncode == 1, result.stderr
     assert not json.loads(report.read_text())['quality_passed']
     assert sentinel.read_text() == 'Synthetic existing state, do not modify'

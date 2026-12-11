@@ -8,11 +8,15 @@ import re
 import time
 
 import httpx
+
 from harness.tool_tiers import (
-    CORE_TOOLS, META_TOOLS, domain_for_tool, intent_domains, collision_safe_tools,
+    CORE_TOOLS,
+    META_TOOLS,
+    collision_safe_tools,
+    domain_for_tool,
+    intent_domains,
     routed_arguments_match,
 )
-
 
 log = logging.getLogger(__name__)
 
@@ -76,9 +80,7 @@ def is_local_tool(name: str) -> bool:
     """Return True if the tool operates on the local machine/OS."""
     if not name or name in REMOTE_TOOL_NAMES:
         return False
-    if any(name.startswith(prefix) for prefix in REMOTE_TOOL_PREFIXES):
-        return False
-    return True
+    return not any(name.startswith(prefix) for prefix in REMOTE_TOOL_PREFIXES)
 
 
 def partition_declarations_for_router(declarations: list[dict]) -> tuple[list[dict], list[dict]]:

@@ -38,12 +38,11 @@ class SystemExtensionsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_audio_failed_or_mismatching_readback_not_success(self):
         for readback in [(1, "", "no server"), (0, "old", "")]:
-            with self.subTest(readback=readback):
-                with patch.object(ext, "_run", new_callable=AsyncMock) as run:
-                    run.side_effect = [(0, '[{"name":"microphone"}]', ""), (0, "old", ""), (0, "", ""), readback]
-                    result = await ext.system_control_extension("audio_input", "set_default", "microphone")
-                    self.assertNotEqual(result["status"], "success")
-                    self.assertFalse(result["verified"])
+            with self.subTest(readback=readback), patch.object(ext, "_run", new_callable=AsyncMock) as run:
+                run.side_effect = [(0, '[{"name":"microphone"}]', ""), (0, "old", ""), (0, "", ""), readback]
+                result = await ext.system_control_extension("audio_input", "set_default", "microphone")
+                self.assertNotEqual(result["status"], "success")
+                self.assertFalse(result["verified"])
 
     async def test_malformed_device_json_not_success(self):
         with patch.object(ext, "_run", new_callable=AsyncMock, return_value=(0, "{}", "")):

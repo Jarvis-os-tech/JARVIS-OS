@@ -1,6 +1,7 @@
 """Small voice-facing learning queries; no model-accessible lesson publication."""
-from .experience import ExperienceLibrary, PROJECT
 import os
+
+from .experience import PROJECT, ExperienceLibrary
 
 
 class LearningService:

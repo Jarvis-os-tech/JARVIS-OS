@@ -1,67 +1,77 @@
 """API Anything Department — API Agent Department for JARVIS OS."""
-from .department import APIAgentDepartment
-from .orchestrator import APIAnythingOrchestrator
 from .agents import (
-    DiscoveryAgent,
-    LearningAgent,
-    ExecutionAgent,
-    VerificationAgent,
-    MaintenanceAgent,
-    MonitoringAgent,
-    # Backward compatibility
-    AGENTS,
     AGENT_BY_TOOL,
     AGENT_NAMES,
+    # Backward compatibility
+    AGENTS,
+    DiscoveryAgent,
     Dispatch,
+    ExecutionAgent,
+    LearningAgent,
+    MaintenanceAgent,
+    MonitoringAgent,
+    VerificationAgent,
 )
+from .department import APIAgentDepartment
 from .engine.api_anything_adapter import APIAnythingAdapter, ServiceConfig
+from .memory.shared_memory import MemoryManager, SharedMemory
+from .orchestrator import APIAnythingOrchestrator
 from .registry.api_registry import APIRegistry, IntegrationRecord
-from .memory.shared_memory import SharedMemory, MemoryManager
-from .security.permissions import PermissionManager, PermissionRule, ResourceType, Action
+from .security.permissions import (
+    Action,
+    PermissionManager,
+    PermissionRule,
+    ResourceType,
+)
 from .tasks.contracts import (
-    Task, TaskResult, TaskStatus, DepartmentTask,
-    PermissionScope, ProgressEvent, MonitoringEvent
+    DepartmentTask,
+    MonitoringEvent,
+    PermissionScope,
+    ProgressEvent,
+    Task,
+    TaskResult,
+    TaskStatus,
 )
 from .tasks.scheduler import TaskScheduler
 
 __all__ = [
-    # Department interface (backward compatible)
-    "APIAgentDepartment",
-    # New orchestrator
-    "APIAnythingOrchestrator",
-    # Specialist agents
-    "DiscoveryAgent",
-    "LearningAgent",
-    "ExecutionAgent",
-    "VerificationAgent",
-    "MaintenanceAgent",
-    "MonitoringAgent",
     # Backward compatibility
     "AGENTS",
     "AGENT_BY_TOOL",
     "AGENT_NAMES",
-    "Dispatch",
+    # Department interface (backward compatible)
+    "APIAgentDepartment",
     # Engine
     "APIAnythingAdapter",
-    "ServiceConfig",
+    # New orchestrator
+    "APIAnythingOrchestrator",
     # Registry
     "APIRegistry",
+    "Action",
+    "DepartmentTask",
+    # Specialist agents
+    "DiscoveryAgent",
+    "Dispatch",
+    "ExecutionAgent",
     "IntegrationRecord",
-    # Memory
-    "SharedMemory",
+    "LearningAgent",
+    "MaintenanceAgent",
     "MemoryManager",
+    "MonitoringAgent",
+    "MonitoringEvent",
     # Security
     "PermissionManager",
     "PermissionRule",
+    "PermissionScope",
+    "ProgressEvent",
     "ResourceType",
-    "Action",
+    "ServiceConfig",
+    # Memory
+    "SharedMemory",
     # Tasks
     "Task",
     "TaskResult",
-    "TaskStatus",
-    "DepartmentTask",
-    "PermissionScope",
-    "ProgressEvent",
-    "MonitoringEvent",
     "TaskScheduler",
+    "TaskStatus",
+    "VerificationAgent",
 ]

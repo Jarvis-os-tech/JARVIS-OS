@@ -1,7 +1,7 @@
 import time
 from unittest.mock import MagicMock
-import pytest
-from skills.system_power import SystemPowerManager, CONFIRMATION_TIMEOUT_SECONDS
+
+from skills.system_power import SystemPowerManager
 
 
 def test_power_manager_shutdown_requires_confirmation():

@@ -1,8 +1,8 @@
 """Network API bindings - NetworkManager via nmcli and DBus."""
 
 from __future__ import annotations
+
 import asyncio
-import json
 from dataclasses import dataclass
 from typing import Any
 
@@ -69,8 +69,8 @@ class NetworkManager:
     async def _run_show(self, *args: str) -> list[dict]:
         """Run nmcli device show and parse key:value output."""
         output = await self._run("device", "show", *args)
-        result = []
-        current = {}
+        result: list[dict[str, str]] = []
+        current: dict[str, str] = {}
         for line in output.strip().split("\n"):
             line = line.strip()
             if not line:

@@ -1,11 +1,13 @@
 """Voice configuration and credential loading."""
-from dataclasses import dataclass, field
 import os
-from pathlib import Path
 import stat
 import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
 
-from memory.config import MemoryConfig, load_config as load_memory_config
+from memory.config import MemoryConfig
+from memory.config import load_config as load_memory_config
+
 from .local_speech import LocalSpeechConfig
 
 CONFIG_HOME = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config'))
@@ -58,7 +60,7 @@ def load_env(api_key_env="GEMINI_API_KEY"):
     if not os.environ.get('GROQ_API_KEY'):
         for suffix in ('_1', '_2', '_3'):
             alt = f"GROQ_API_KEY{suffix}"
-            if alt in os.environ and os.environ[alt]:
+            if os.environ.get(alt):
                 os.environ['GROQ_API_KEY'] = os.environ[alt]
                 break
 
@@ -79,7 +81,7 @@ class StandbyConfig:
 
     def validate(self):
         if not isinstance(self.enabled, bool):
-            raise ValueError('standby.enabled must be a boolean')
+            raise TypeError('standby.enabled must be a boolean')
         for name in ('threshold', 'vad_threshold'):
             val = getattr(self, name)
             if not isinstance(val, (int, float)) or isinstance(val, bool) or not (0.0 <= float(val) <= 1.0):
@@ -116,11 +118,11 @@ class FillerConfig:
 
     def validate(self):
         if not isinstance(self.enable_local_fillers, bool):
-            raise ValueError('fillers.enable_local_fillers must be a boolean')
+            raise TypeError('fillers.enable_local_fillers must be a boolean')
         if not isinstance(self.filler_audio_dir, str):
-            raise ValueError('fillers.filler_audio_dir must be a string')
+            raise TypeError('fillers.filler_audio_dir must be a string')
         if not isinstance(self.phrases, list):
-            raise ValueError('fillers.phrases must be a list of phrase mappings')
+            raise TypeError('fillers.phrases must be a list of phrase mappings')
         self.mixing.validate()
         return self
 
@@ -133,7 +135,7 @@ class DecisionConfig:
 
     def validate(self):
         if not isinstance(self.enabled, bool):
-            raise ValueError('decision.enabled must be a boolean')
+            raise TypeError('decision.enabled must be a boolean')
         if not isinstance(self.model, str) or not self.model.strip():
             raise ValueError('decision.model must be a nonempty string')
         if not isinstance(self.timeout_seconds, (int, float)) or isinstance(self.timeout_seconds, bool) or self.timeout_seconds <= 0:
@@ -179,7 +181,7 @@ class Config:
                 raise ValueError(f'{name} must be a boolean')
         for name in ('model', 'voice', 'device', 'output_device', 'api_key_env', 'language'):
             if not isinstance(getattr(self, name), str):
-                raise ValueError(f'{name} must be a string')
+                raise TypeError(f'{name} must be a string')
         if not isinstance(self.language_codes, list) or not all(isinstance(c, str) and c.strip() for c in self.language_codes):
             raise ValueError('language_codes must be a list of string language codes')
         for name in ('barge_in_min_rms', 'barge_in_echo_threshold', 'barge_in_vad_threshold'):
@@ -242,7 +244,7 @@ def control_config(voice_config: Config):
     from control.vision import settings as vision_settings
 
     if not isinstance(voice_config.control, dict):
-        raise ValueError('control must be a table')
+        raise TypeError('control must be a table')
     config = from_mapping(voice_config.control, **{
         name: getattr(voice_config, name)
         for name in ('allow_shell', 'dry_run', 'tasks_enabled', 'vision_enabled')

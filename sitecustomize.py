@@ -11,11 +11,11 @@ Enables seamless transition between legacy package names and normalized pillars:
 - departments -> department_agents
 - widget_engine -> widgets
 """
-import sys
 import importlib
 import importlib.abc
 import importlib.machinery
 import importlib.util
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent

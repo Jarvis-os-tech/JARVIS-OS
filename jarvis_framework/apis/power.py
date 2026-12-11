@@ -3,8 +3,10 @@ Power and session management API bindings - systemd, loginctl, UPower.
 """
 
 from __future__ import annotations
+
 import asyncio
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 
@@ -95,7 +97,6 @@ class PowerManager:
             # Get current session
             output = await self._run("loginctl", "session-status", "--no-legend")
             # Parse current session from output
-            pass
         output = await self._run("loginctl", "show-session", session_id or "", "-p", "Id,User,Seat,Type,Class,Active,State,IdleHint,IdleSinceHint")
         # Parse key=value output
         data = dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
@@ -164,13 +165,11 @@ class PowerManager:
         for path in glob.glob("/sys/class/backlight/*"):
             name = path.split("/")[-1]
             try:
-                with open(f"{path}/brightness") as f:
-                    current = int(f.read().strip())
-                with open(f"{path}/max_brightness") as f:
-                    max_b = int(f.read().strip())
+                current = int(await asyncio.to_thread(Path(f"{path}/brightness").read_text))
+                max_b = int(await asyncio.to_thread(Path(f"{path}/max_brightness").read_text))
                 result[name] = {"current": current, "max": max_b, "percent": round(current / max_b * 100)}
-            except Exception:
-                pass
+            except (OSError, ValueError):
+                continue
         return result
 
     async def set_brightness(self, device: str, percent: int) -> str:
@@ -178,9 +177,6 @@ class PowerManager:
         import glob
         for path in glob.glob("/sys/class/backlight/*"):
             if path.split("/")[-1] == device:
-                with open(f"{path}/max_brightness") as f:
-                    max_b = int(f.read().strip())
-                value = int(max_b * percent / 100)
                 proc = await asyncio.create_subprocess_exec(
                     "brightnessctl", "--device", device, "set", f"{percent}%",
                     stdout=asyncio.subprocess.PIPE,
@@ -202,13 +198,11 @@ class PowerManager:
         for path in glob.glob("/sys/class/thermal/thermal_zone*"):
             name = path.split("/")[-1]
             try:
-                with open(f"{path}/type") as f:
-                    t = f.read().strip()
-                with open(f"{path}/temp") as f:
-                    temp = int(f.read().strip()) / 1000
+                t = (await asyncio.to_thread(Path(f"{path}/type").read_text)).strip()
+                temp = int(await asyncio.to_thread(Path(f"{path}/temp").read_text)) / 1000
                 result[name] = {"type": t, "temp_c": temp}
-            except Exception:
-                pass
+            except (OSError, ValueError):
+                continue
         return result
 
 

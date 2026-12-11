@@ -16,30 +16,28 @@ import asyncio
 import json
 import os
 from pathlib import Path
+
 import pytest
 
 import filesystem as fs
+import task_runner
 from filesystem import (
     FileOperationError,
-    make_directory,
-    write_text,
     append_text,
+    copy_path,
+    delete_path,
+    inspect_path,
+    make_directory,
+    move_path,
     read_text,
     replace_text,
-    inspect_path,
-    search_files,
     search_file_content,
-    copy_path,
-    move_path,
+    search_files,
     trash_path,
-    delete_path,
-    CRITICAL_PATHS,
+    write_text,
 )
-import task_runner
-from filesystem.task_runner import TaskRunner, TaskPlanError
+from filesystem.task_runner import TaskPlanError, TaskRunner
 from skills.skills import DesktopSkills
-from skills.errors import SkillError
-
 
 # =====================================================================
 # 1. Direct Filesystem Tests
@@ -119,7 +117,7 @@ def test_append_text(tmp_path: Path):
     res_app = append_text(str(file_path), "Line 2\n")
     assert res_app["status"] == "appended"
     assert res_app["verified"] is True
-    assert res_app["bytes_appended"] == len("Line 2\n".encode("utf-8"))
+    assert res_app["bytes_appended"] == len(b"Line 2\n")
 
     readback = read_text(str(file_path))["content"]
     assert readback == "Line 1\nLine 2\n"

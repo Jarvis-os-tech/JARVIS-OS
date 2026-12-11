@@ -7,14 +7,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
-import re
-import shutil
 import subprocess
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
-from dbus_fast import BusType, Variant
+from dbus_fast import BusType
 from dbus_fast.aio import MessageBus
+from dbus_fast.errors import DBusError
 
 log = logging.getLogger("jarvis.bridge.network")
 
@@ -53,19 +51,19 @@ NM_DEVICE_TYPE_WIFI = 2
 NM_DEVICE_TYPE_ETHERNET = 1
 
 
-def _run_cli(cmd: List[str], timeout: float = 10.0) -> Tuple[int, str, str]:
+def _run_cli(cmd: list[str], timeout: float = 10.0) -> tuple[int, str, str]:
     """Execute command safely without shell expansion."""
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
         return res.returncode, res.stdout.strip(), res.stderr.strip()
-    except Exception as exc:
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
         return 1, "", str(exc)
 
 
 class NetworkController:
     """Reactive NetworkManager controller using native DBus with verified state checks."""
 
-    def __init__(self, bus: Optional[MessageBus] = None):
+    def __init__(self, bus: MessageBus | None = None):
         self._bus = bus
         self._owns_bus = False
 
@@ -81,7 +79,7 @@ class NetworkController:
             self._bus = None
             self._owns_bus = False
 
-    async def get_status(self) -> Dict[str, Any]:
+    async def get_status(self) -> dict[str, Any]:
         """Return comprehensive verified network status."""
         try:
             bus = await self._ensure_bus()
@@ -89,26 +87,26 @@ class NetworkController:
             nm_obj = bus.get_proxy_object(NM_BUS_NAME, NM_OBJ_PATH, intro)
             props = nm_obj.get_interface(DBUS_PROPS_IFACE)
 
-            raw_state = (await props.call_get(NM_IFACE, "State")).value
-            raw_conn = (await props.call_get(NM_IFACE, "Connectivity")).value
-            primary_path = (await props.call_get(NM_IFACE, "PrimaryConnection")).value
+            raw_state = (await props.call_get(NM_IFACE, "State")).value  # type: ignore[attr-defined]
+            raw_conn = (await props.call_get(NM_IFACE, "Connectivity")).value  # type: ignore[attr-defined]
+            _ = (await props.call_get(NM_IFACE, "PrimaryConnection")).value  # type: ignore[attr-defined]
 
             state_str = NM_STATE_MAP.get(raw_state, "unknown")
             conn_str = NM_CONNECTIVITY_MAP.get(raw_conn, "unknown")
             is_connected = raw_state in (50, 60, 70)
 
-            wifi_info: Optional[Dict[str, Any]] = None
-            devices = await nm_obj.get_interface(NM_IFACE).call_get_all_devices()
+            wifi_info: dict[str, Any] | None = None
+            devices = await nm_obj.get_interface(NM_IFACE).call_get_all_devices()  # type: ignore[attr-defined]
 
             for dev_path in devices:
                 dev_intro = await bus.introspect(NM_BUS_NAME, dev_path)
                 dev_obj = bus.get_proxy_object(NM_BUS_NAME, dev_path, dev_intro)
                 dev_props = dev_obj.get_interface(DBUS_PROPS_IFACE)
-                dev_type = (await dev_props.call_get(NM_DEVICE_IFACE, "DeviceType")).value
+                dev_type = (await dev_props.call_get(NM_DEVICE_IFACE, "DeviceType")).value  # type: ignore[attr-defined]
 
                 if dev_type == NM_DEVICE_TYPE_WIFI:
-                    iface_name = (await dev_props.call_get(NM_DEVICE_IFACE, "Interface")).value
-                    active_ap = (await dev_props.call_get(NM_WIRELESS_IFACE, "ActiveAccessPoint")).value
+                    iface_name = (await dev_props.call_get(NM_DEVICE_IFACE, "Interface")).value  # type: ignore[attr-defined]
+                    active_ap = (await dev_props.call_get(NM_WIRELESS_IFACE, "ActiveAccessPoint")).value  # type: ignore[attr-defined]
                     wifi_connected = active_ap != "/" and active_ap != ""
                     ssid = "Disconnected"
                     strength = 0
@@ -119,11 +117,11 @@ class NetworkController:
                             ap_intro = await bus.introspect(NM_BUS_NAME, active_ap)
                             ap_obj = bus.get_proxy_object(NM_BUS_NAME, active_ap, ap_intro)
                             ap_props = ap_obj.get_interface(DBUS_PROPS_IFACE)
-                            ssid_raw = (await ap_props.call_get(NM_AP_IFACE, "Ssid")).value
+                            ssid_raw = (await ap_props.call_get(NM_AP_IFACE, "Ssid")).value  # type: ignore[attr-defined]
                             ssid = bytes(ssid_raw).decode("utf-8", errors="replace")
-                            strength = int((await ap_props.call_get(NM_AP_IFACE, "Strength")).value)
-                            frequency = int((await ap_props.call_get(NM_AP_IFACE, "Frequency")).value)
-                        except Exception as e:
+                            strength = int((await ap_props.call_get(NM_AP_IFACE, "Strength")).value)  # type: ignore[attr-defined]
+                            frequency = int((await ap_props.call_get(NM_AP_IFACE, "Frequency")).value)  # type: ignore[attr-defined]
+                        except (DBusError, OSError, TypeError, ValueError) as e:
                             log.debug("Failed reading active AP: %s", e)
 
                     wifi_info = {
@@ -146,11 +144,11 @@ class NetworkController:
                 "ip_addresses": ip_addrs,
                 "wifi": wifi_info,
             }
-        except Exception as err:
+        except (DBusError, OSError, TimeoutError, RuntimeError, TypeError, ValueError) as err:
             log.warning("DBus get_status failed (%s), falling back to CLI", err)
             return self._cli_status()
 
-    def _get_local_ips(self) -> List[str]:
+    def _get_local_ips(self) -> list[str]:
         code, out, _ = _run_cli(["ip", "-br", "-4", "addr", "show", "scope", "global"])
         if code != 0:
             return []
@@ -161,7 +159,7 @@ class NetworkController:
                 ips.append(parts[2].split("/")[0])
         return ips
 
-    def _cli_status(self) -> Dict[str, Any]:
+    def _cli_status(self) -> dict[str, Any]:
         """Fallback status via nmcli."""
         code, out, _ = _run_cli(["nmcli", "-t", "-f", "STATE,CONNECTIVITY,WIFI", "general", "status"])
         if code != 0:
@@ -196,20 +194,20 @@ class NetworkController:
             "wifi": wifi_info,
         }
 
-    async def scan_wifi(self, rescan: bool = True) -> List[Dict[str, Any]]:
+    async def scan_wifi(self, rescan: bool = True) -> list[dict[str, Any]]:
         """Scan for available WiFi networks and return sorted unique access points."""
         try:
             bus = await self._ensure_bus()
             intro = await bus.introspect(NM_BUS_NAME, NM_OBJ_PATH)
             nm_obj = bus.get_proxy_object(NM_BUS_NAME, NM_OBJ_PATH, intro)
-            devices = await nm_obj.get_interface(NM_IFACE).call_get_all_devices()
+            devices = await nm_obj.get_interface(NM_IFACE).call_get_all_devices()  # type: ignore[attr-defined]
 
             wifi_dev_obj = None
             for dev_path in devices:
                 dev_intro = await bus.introspect(NM_BUS_NAME, dev_path)
                 dev_obj = bus.get_proxy_object(NM_BUS_NAME, dev_path, dev_intro)
                 dev_props = dev_obj.get_interface(DBUS_PROPS_IFACE)
-                dev_type = (await dev_props.call_get(NM_DEVICE_IFACE, "DeviceType")).value
+                dev_type = (await dev_props.call_get(NM_DEVICE_IFACE, "DeviceType")).value  # type: ignore[attr-defined]
                 if dev_type == NM_DEVICE_TYPE_WIFI:
                     wifi_dev_obj = dev_obj
                     break
@@ -221,28 +219,28 @@ class NetworkController:
 
             if rescan:
                 try:
-                    await wifi_iface.call_request_scan({})
+                    await wifi_iface.call_request_scan({})  # type: ignore[attr-defined]
                     await asyncio.sleep(1.0)
-                except Exception as e:
+                except (DBusError, OSError, TimeoutError, RuntimeError) as e:
                     log.debug("RequestScan skipped or rate-limited: %s", e)
 
-            aps = await wifi_iface.call_get_access_points()
-            results_by_ssid: Dict[str, Dict[str, Any]] = {}
+            aps = await wifi_iface.call_get_access_points()  # type: ignore[attr-defined]
+            results_by_ssid: dict[str, dict[str, Any]] = {}
 
             for ap_path in aps:
                 try:
                     ap_intro = await bus.introspect(NM_BUS_NAME, ap_path)
                     ap_obj = bus.get_proxy_object(NM_BUS_NAME, ap_path, ap_intro)
                     ap_props = ap_obj.get_interface(DBUS_PROPS_IFACE)
-                    ssid_raw = (await ap_props.call_get(NM_AP_IFACE, "Ssid")).value
+                    ssid_raw = (await ap_props.call_get(NM_AP_IFACE, "Ssid")).value  # type: ignore[attr-defined]
                     ssid = bytes(ssid_raw).decode("utf-8", errors="replace").strip()
                     if not ssid:
                         continue
-                    strength = int((await ap_props.call_get(NM_AP_IFACE, "Strength")).value)
-                    frequency = int((await ap_props.call_get(NM_AP_IFACE, "Frequency")).value)
-                    flags = int((await ap_props.call_get(NM_AP_IFACE, "Flags")).value)
-                    wpa_flags = int((await ap_props.call_get(NM_AP_IFACE, "WpaFlags")).value)
-                    rsn_flags = int((await ap_props.call_get(NM_AP_IFACE, "RsnFlags")).value)
+                    strength = int((await ap_props.call_get(NM_AP_IFACE, "Strength")).value)  # type: ignore[attr-defined]
+                    frequency = int((await ap_props.call_get(NM_AP_IFACE, "Frequency")).value)  # type: ignore[attr-defined]
+                    flags = int((await ap_props.call_get(NM_AP_IFACE, "Flags")).value)  # type: ignore[attr-defined]
+                    wpa_flags = int((await ap_props.call_get(NM_AP_IFACE, "WpaFlags")).value)  # type: ignore[attr-defined]
+                    rsn_flags = int((await ap_props.call_get(NM_AP_IFACE, "RsnFlags")).value)  # type: ignore[attr-defined]
 
                     security = "Open"
                     if rsn_flags > 0:
@@ -261,21 +259,21 @@ class NetworkController:
                             "band": "5GHz" if frequency > 4000 else "2.4GHz",
                             "security": security,
                         }
-                except Exception as e:
-                    continue
+                except (DBusError, OSError, AttributeError, TypeError, ValueError):
+                    log.debug("Skipping malformed or unavailable NetworkManager access point %s", ap_path)
 
             sorted_aps = sorted(results_by_ssid.values(), key=lambda x: x["signal_percent"], reverse=True)
             return sorted_aps
-        except Exception as err:
+        except (DBusError, OSError, TimeoutError, RuntimeError, TypeError, ValueError) as err:
             log.warning("DBus scan_wifi failed (%s), falling back to nmcli", err)
             return self._cli_scan()
 
-    def _cli_scan(self) -> List[Dict[str, Any]]:
+    def _cli_scan(self) -> list[dict[str, Any]]:
         """Fallback WiFi scan via nmcli."""
         code, out, _ = _run_cli(["nmcli", "-t", "-f", "SSID,SIGNAL,FREQ,SECURITY", "dev", "wifi", "list", "--rescan", "yes"])
         if code != 0:
             return []
-        results: Dict[str, Dict[str, Any]] = {}
+        results: dict[str, dict[str, Any]] = {}
         for line in out.splitlines():
             parts = line.split(":")
             if len(parts) >= 4 and parts[0]:
@@ -294,7 +292,7 @@ class NetworkController:
                     }
         return sorted(results.values(), key=lambda x: x["signal_percent"], reverse=True)
 
-    async def connect_wifi(self, ssid: str, password: Optional[str] = None) -> Dict[str, Any]:
+    async def connect_wifi(self, ssid: str, password: str | None = None) -> dict[str, Any]:
         """Connect to specified WiFi network with verification."""
         if not ssid or not ssid.strip():
             return {"ok": False, "error": "SSID cannot be empty"}
@@ -324,7 +322,7 @@ class NetworkController:
             return {"ok": False, "error": err or out or f"Failed connecting to '{target_ssid}'"}
         return {"ok": False, "error": f"Connected to network, but active SSID shows '{connected_ssid}'"}
 
-    async def disconnect_wifi(self) -> Dict[str, Any]:
+    async def disconnect_wifi(self) -> dict[str, Any]:
         """Disconnect active WiFi interface."""
         status = await self.get_status()
         wifi = status.get("wifi")
@@ -332,7 +330,7 @@ class NetworkController:
             return {"ok": True, "message": "WiFi is already disconnected."}
 
         iface = wifi.get("interface", "wlo1")
-        code, out, err = _run_cli(["nmcli", "dev", "disconnect", iface], timeout=8.0)
+        _, _, err = _run_cli(["nmcli", "dev", "disconnect", iface], timeout=8.0)
         await asyncio.sleep(0.5)
 
         # Verify
@@ -342,16 +340,16 @@ class NetworkController:
             return {"ok": True, "message": f"Disconnected WiFi on interface {iface}."}
         return {"ok": False, "error": err or "WiFi failed to disconnect"}
 
-    async def forget_wifi(self, ssid: str) -> Dict[str, Any]:
+    async def forget_wifi(self, ssid: str) -> dict[str, Any]:
         """Remove saved WiFi connection profile."""
         if not ssid or not ssid.strip():
             return {"ok": False, "error": "SSID cannot be empty"}
-        code, out, err = _run_cli(["nmcli", "connection", "delete", "id", ssid.strip()], timeout=5.0)
+        code, _, err = _run_cli(["nmcli", "connection", "delete", "id", ssid.strip()], timeout=5.0)
         if code == 0:
             return {"ok": True, "message": f"Removed saved connection for '{ssid.strip()}'."}
         return {"ok": False, "error": err or f"No saved connection found for '{ssid.strip()}'"}
 
-    async def list_saved_wifi(self) -> List[Dict[str, Any]]:
+    async def list_saved_wifi(self) -> list[dict[str, Any]]:
         """List all saved WiFi connection profiles."""
         code, out, _ = _run_cli(["nmcli", "-t", "-f", "NAME,UUID,TYPE,TIMESTAMP", "connection", "show"])
         if code != 0:
@@ -368,7 +366,7 @@ class NetworkController:
                 })
         return saved
 
-    async def list_vpns(self) -> List[Dict[str, Any]]:
+    async def list_vpns(self) -> list[dict[str, Any]]:
         """List configured VPN and WireGuard connections."""
         code, out, _ = _run_cli(["nmcli", "-t", "-f", "NAME,UUID,TYPE,DEVICE", "connection", "show"])
         if code != 0:
@@ -386,7 +384,7 @@ class NetworkController:
                 })
         return vpns
 
-    async def connect_vpn(self, name: str) -> Dict[str, Any]:
+    async def connect_vpn(self, name: str) -> dict[str, Any]:
         """Activate named VPN profile."""
         if not name or not name.strip():
             return {"ok": False, "error": "VPN name cannot be empty"}
@@ -396,7 +394,7 @@ class NetworkController:
             return {"ok": True, "message": f"VPN '{target}' activated successfully."}
         return {"ok": False, "error": err or out or f"Failed activating VPN '{target}'"}
 
-    async def disconnect_vpn(self, name: str) -> Dict[str, Any]:
+    async def disconnect_vpn(self, name: str) -> dict[str, Any]:
         """Deactivate named VPN profile."""
         if not name or not name.strip():
             return {"ok": False, "error": "VPN name cannot be empty"}

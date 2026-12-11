@@ -1,8 +1,8 @@
 """Tests for Agent-Reach Universal MCP Server."""
 import json
-from pathlib import Path
 import subprocess
-import sys
+from pathlib import Path
+
 import pytest
 
 MCP_BIN = Path.home() / ".local/bin/agent-reach-mcp"
@@ -26,7 +26,7 @@ def test_mcp_initialize():
             "clientInfo": {"name": "test", "version": "1.0"}
         }
     }
-    stdout, stderr = proc.communicate(input=json.dumps(req) + "\n", timeout=5)
+    stdout, _stderr = proc.communicate(input=json.dumps(req) + "\n", timeout=5)
     assert proc.returncode == 0
     resp = json.loads(stdout.strip())
     assert resp["id"] == 1
@@ -42,7 +42,7 @@ def test_mcp_tools_list():
         text=True
     )
     req = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
-    stdout, stderr = proc.communicate(input=json.dumps(req) + "\n", timeout=5)
+    stdout, _stderr = proc.communicate(input=json.dumps(req) + "\n", timeout=5)
     assert proc.returncode == 0
     resp = json.loads(stdout.strip())
     assert resp["id"] == 2
