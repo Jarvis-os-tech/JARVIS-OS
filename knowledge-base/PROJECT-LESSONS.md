@@ -901,3 +901,11 @@ Outcome:
 Lesson: A green worktree does not establish that its fixes are in the pushed commit. Tie hosted failures to the exact commit SHA, commit only the required source and regression changes, then verify CI on the new SHA. When duplicate script names are symlinks, change the tracked target rather than a duplicate copy.
 
 Sources: `.github/workflows/ci.yml`, `control/skills.py`, `scripts/mode.py`, `scripts/pair.py` (`scripts/jarvis_pair.py` symlink), `tests/test_control/test_privileged_and_security.py`, `tests/test_ipc.py`, and `widgets/backend.py`.
+
+## 2026-12-11 — Run Qt QML checks offscreen
+
+Outcome: `qt6-base` and `qt6-declarative` were already installed; `qmltestrunner` and `qmllint` live in `/usr/lib/qt6/bin`. No package installation was needed. The QML suite runs with `PATH=/usr/lib/qt6/bin:$PATH QT_QPA_PLATFORM=offscreen qmltestrunner -input tests`; `qmllint -E` reads `QML_IMPORT_PATH=/usr/lib/qt6/qml`.
+
+Lesson: Keep QML assertions aligned with public component properties and canonical QColor output. Stale property assertions and case-sensitive hex strings fail even when the visual component contract is valid.
+
+Sources: `shell/ArcReactorCore.qml`, `tests/widget_canvas/tst_hud_model.qml`, `tests/orbit/tst_surface.qml`, `/usr/lib/qt6/bin/qmltestrunner`, and `/usr/lib/qt6/bin/qmllint`.

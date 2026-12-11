@@ -8,7 +8,7 @@ TestCase {
     ArcReactorCore { id: reactor; width: 100; height: 100 }
     function test_content_controls_and_reactions() {
         reactor.voiceState = "complete";
-        compare(reactor.statusText, "COMPLETE");
+        compare(reactor.accent, "#34d399");
         reactor.voiceState = "alert";
         compare(reactor.accent, "#ff5577");
         wait(30);

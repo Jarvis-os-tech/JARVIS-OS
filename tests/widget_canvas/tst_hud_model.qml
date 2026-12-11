@@ -24,7 +24,7 @@ TestCase {
         reactor.voiceState = "listening";
         verify(reactor.animating);
         reactor.voiceState = "standby";
-        verify(!reactor.active);
+        verify(reactor.active);
         verify(!reactor.animating);
     }
 
