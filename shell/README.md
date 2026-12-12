@@ -1,12 +1,9 @@
 # JARVIS desktop
 
-The installed `jarvis-shell.service` starts `shell/launch.sh`. This entry uses
-the same HUD as the standalone preview and shows it when Omarchy's selected theme is
-JARVIS. It reads the live voice state and microphone level from the existing JARVIS
-runtime file. Switch to the JARVIS theme to use the live desktop. The workspace widget controller
-routes `present`, widget management, and task batches to this HUD when JARVIS is
-selected. Use the same widget ID to update a form without losing its edited fields.
-Form buttons send the user's selected state to the existing voice session.
+Jarvis Live Shell runs inside an existing Omarchy/Hyprland login. It uses the
+current Omarchy bar and the same compositor and session identity. The Jarvis
+canvas draws the black desktop without changing the user's theme or wallpaper
+configuration. The live widget backend uses the active Jarvis runtime record.
 
 ## Standalone preview
 
@@ -36,8 +33,25 @@ On a clean preview, `python -m widgets.test_emit demo` sends six temporary cards
 
 The Omarchy preview exercises the widget stage without taking ownership of the existing desktop. The managed voice release needs the updated widget controller and tool manifest for spoken app-stage and widget commands. Automatic app promotion from a widget, native system controls, approvals, and session installation are separate integration milestones.
 
-## Packaged standalone session
+## Install into Omarchy
 
-Run `packaging/build-jarvis-de` from the checkout to build an Arch package. The
-builder uses a temporary staging directory and puts the package in
-`packaging/dist/`, or in the directory set by `JARVIS_PACKAGE_OUT`. Install the resulting package on Arch Linux with `sudo pacman -U <package-file>`, then choose **JARVIS Desktop** on the display manager’s session screen. The session uses the installed Omarchy compositor configuration, top bar, Dynamic Island and JARVIS HUD. Its source theme assets, shell layout, and login hook are in `config/omarchy`. The setup command installs missing per-user links and uses existing settings on configured systems.
+Build the Arch package with `packaging/build-jarvis-de`, then install it using
+`sudo pacman -U <package-file>`. While logged into Omarchy, run:
+
+```bash
+jarvis-de --install-hook
+jarvis-de
+jarvis-de --check
+```
+
+The first command opts this user into starting Jarvis at normal Omarchy login.
+It is safe to repeat and will not replace an unrelated or older-checkout hook.
+The package no longer installs a Wayland session entry; upgrading with pacman
+removes the old package-owned entry. If an older hook points to another checkout,
+inspect the link and back it up outside the hooks directory before replacing it.
+Do not delete hand-written hooks, Omarchy settings or saved widget state.
+
+To roll back, remove only the hook symlink installed by `--install-hook` (or put
+the verified previous hook back), then log out and back into Omarchy. This does
+not change the selected theme or wallpaper. Keep the development preview closed
+when testing the installed shell.

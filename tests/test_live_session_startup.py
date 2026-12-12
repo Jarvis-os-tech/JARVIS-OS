@@ -9,14 +9,6 @@ from widgets import backend
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _stub_omarchy_shell(binary):
-    log = binary / "omarchy.log"
-    command = binary / "omarchy-shell"
-    command.write_text('#!/usr/bin/env bash\nprintf "%s|%s\\n" "${OMARCHY_SHELL_IPC_TIMEOUT:-}" "$*" >>"$OMARCHY_LOG"\n')
-    command.chmod(0o755)
-    return log
-
-
 def _create_live_authority(tmp_path, *, include_marker=True, marker_data=None):
     runtime = tmp_path / "runtime"
     runtime.mkdir(mode=0o700)
@@ -25,14 +17,11 @@ def _create_live_authority(tmp_path, *, include_marker=True, marker_data=None):
     state = runtime / "jarvis"
     state.mkdir(mode=0o700)
     launcher_pid = os.getpid()
-    (state / "live-intent").write_text(f"{launcher_pid}\n")
-    (state / "live-intent").chmod(0o600)
     data = {
         "entry": str(ROOT / "shell.qml"),
         "wayland_display": "wayland-test",
         "signature": "test-session",
         "owner_pid": launcher_pid,
-        "launcher_pid": launcher_pid,
         "token": f"test-session:{launcher_pid}",
     }
     if marker_data:
@@ -53,10 +42,6 @@ def test_live_setup_launches_only_canonical_desktop_idempotently(tmp_path):
     wayland_socket = socket.socket(socket.AF_UNIX)
     wayland_socket.bind(str(socket_path))
     runtime_state = runtime / "jarvis"
-    runtime_state.mkdir(mode=0o700)
-    intent = runtime_state / "live-intent"
-    intent.write_text(f"{os.getpid()}\n")
-    intent.chmod(0o600)
     binary = tmp_path / "bin"
     binary.mkdir(parents=True)
     log = tmp_path / "qs.log"
@@ -126,18 +111,12 @@ else:
     records = [json.loads(line) for line in marker_log.read_text().splitlines()]
     assert all(record["entry"] == str(ROOT / "shell.qml") for record in records)
     assert all(record["wayland_display"] == "wayland-test" for record in records)
-    assert all(record["launcher_pid"] == os.getpid() for record in records)
+    assert all(record["owner_pid"] != os.getpid() for record in records)
     assert not (runtime_state / "live-shell.json").exists()
     assert (runtime_state / "live-shell.lock").stat().st_mode & 0o777 == 0o600
     assert (state / "jarvis/widget-session").is_dir()
-    assert (tmp_path / "hyprctl.log").read_text().splitlines() == [
-        "keyword misc:background_color rgb(000000)",
-        "keyword misc:background_color rgb(000000)",
-    ]
-    assert (tmp_path / "omarchy.log").read_text().splitlines() == [
-        "30s|background setSuspended true",
-        "30s|background setSuspended true",
-    ]
+    assert not (tmp_path / "hyprctl.log").exists()
+    assert not (tmp_path / "omarchy.log").exists()
     assert not (tmp_path / "config").exists()
     wayland_socket.close()
 
@@ -186,7 +165,7 @@ def test_live_backend_uses_private_marker_and_exact_display(monkeypatch, tmp_pat
             return subprocess.CompletedProcess(command, 0, json.dumps([{"config_path": str(entry)}]), "")
         return subprocess.CompletedProcess(command, 0, '{"ok":true}', "")
 
-    monkeypatch.setattr(backend.shutil, "which", lambda _: None)
+    monkeypatch.setattr(backend.shutil, "which", lambda *args, **kwargs: None)
     monkeypatch.setattr(backend.subprocess, "run", run)
     assert backend.shell_call("status") == {"ok": True}
     assert calls[0][0] == ["qs", "list", "--all", "--json"]
@@ -200,7 +179,6 @@ def test_live_backend_uses_private_marker_and_exact_display(monkeypatch, tmp_pat
 
 def test_live_backend_rejects_missing_malformed_and_stale_authority(monkeypatch, tmp_path):
     cases = (
-        ("intent-only", False, None),
         ("malformed", True, "not-json"),
     )
     for name, include_marker, marker_content in cases:
@@ -246,7 +224,7 @@ def test_ordinary_session_keeps_legacy_widget_route(monkeypatch, tmp_path):
     with monkeypatch.context() as m:
         m.setattr(backend, "theme_hud_entry", lambda: None)
         m.setattr(backend, "running_standalone_entry", lambda: None)
-        m.setattr(backend.shutil, "which", lambda name: name)
+        m.setattr(backend.shutil, "which", lambda name, **kwargs: name)
         m.setattr(backend.subprocess, "run", lambda command, **kwargs:
                   subprocess.CompletedProcess(command, 0, '{"ok":true}', ""))
         assert backend.shell_call("status") == {"ok": True}
@@ -278,7 +256,7 @@ def test_generic_widget_cannot_claim_authoritative_task_id():
 
 
 
-def test_post_boot_hook_is_marker_gated_async_and_supervised(tmp_path):
+def test_post_boot_hook_reuses_session_async_and_supervised(tmp_path):
     binary = tmp_path / "bin"
     binary.mkdir()
     calls = tmp_path / "systemd-run.log"
@@ -297,10 +275,10 @@ def test_post_boot_hook_is_marker_gated_async_and_supervised(tmp_path):
     env.pop("JARVIS_LIVE_SHELL", None)
     hook = str(ROOT / "config/omarchy/hooks/post-boot.d/20-jarvis-shell")
 
-    subprocess.run([hook], env=env, check=True, capture_output=True, text=True)
+    subprocess.run([hook], env=dict(env, HYPRLAND_INSTANCE_SIGNATURE=""), check=True, capture_output=True, text=True)
     assert not calls.exists()
     for _ in range(2):
-        subprocess.run([hook], env=dict(env, JARVIS_LIVE_SHELL="1"), check=True, capture_output=True, text=True)
+        subprocess.run([hook], env=dict(env, XDG_SESSION_DESKTOP="Omarchy"), check=True, capture_output=True, text=True)
 
     args, = calls.read_text().splitlines()
     assert "--no-block" in args
@@ -308,6 +286,8 @@ def test_post_boot_hook_is_marker_gated_async_and_supervised(tmp_path):
     assert "--property=Restart=on-failure" in args
     assert "--property=StartLimitBurst=3" in args
     assert "--setenv=WAYLAND_DISPLAY=wayland-test" in args
+    assert "--setenv=XDG_SESSION_DESKTOP=Omarchy" in args
+    assert "--property=PartOf=graphical-session.target" in args
     assert str(ROOT / "bin/live-setup") in args
     assert f"--setenv=OMARCHY_PATH={tmp_path / 'omarchy'}" in args
 
@@ -321,132 +301,50 @@ def test_quickshell_discovery_uses_compatible_list_flags(monkeypatch):
             {"config_path": str(ROOT / "shell.qml")},
         ]), "")
 
-    monkeypatch.setattr(backend.shutil, "which", lambda _: None)
+    monkeypatch.setattr(backend.shutil, "which", lambda *args, **kwargs: None)
     monkeypatch.setattr(backend.subprocess, "run", run)
     assert backend.running_standalone_entry() == ROOT / "shell.qml"
     assert calls == [["qs", "list", "--all", "--json"]]
 
 
-def test_session_entry_exports_canonical_live_contract(tmp_path):
+def test_cli_without_compositor_does_not_start_another_session(tmp_path):
     binary = tmp_path / "bin"
     binary.mkdir()
-    omarchy_log = _stub_omarchy_shell(binary)
-    log = tmp_path / "start-env"
-    start = binary / "start-hyprland"
-    start.write_text("""#!/usr/bin/env bash
-intent="$XDG_RUNTIME_DIR/jarvis/live-intent"
-[[ -f "$intent" && ! -L "$intent" && "$(stat -c %a "$intent")" == 600 ]] || exit 11
-printf "%s|%s|%s\\n" "$JARVIS_LIVE_SHELL" "$JARVIS_DE_HUD_ENTRY" "$XDG_SESSION_DESKTOP" >"$START_LOG"
-""")
-    start.chmod(0o755)
+    sentinel = binary / "start-hyprland"
+    sentinel.write_text('#!/usr/bin/env bash\ntouch "$START_LOG"\n')
+    sentinel.chmod(0o755)
+    start_log = tmp_path / "starts"
     config = tmp_path / "config"
-    hook_link = config / "omarchy/hooks/post-boot.d/20-jarvis-shell"
-    runtime = tmp_path / "runtime"
-    runtime.mkdir(mode=0o700)
     env = dict(os.environ, HOME=str(tmp_path / "home"), XDG_CONFIG_HOME=str(config),
-               XDG_STATE_HOME=str(tmp_path / "state"), XDG_RUNTIME_DIR=str(runtime),
-               PATH=f"{binary}:{os.environ['PATH']}", START_LOG=str(log), OMARCHY_LOG=str(omarchy_log))
+               PATH=f"{binary}:{os.environ['PATH']}", START_LOG=str(start_log))
     env.pop("HYPRLAND_INSTANCE_SIGNATURE", None)
-    env.pop("JARVIS_LIVE_SHELL", None)
-
-    subprocess.run([str(ROOT / "bin/de")], env=env, check=True, capture_output=True, text=True)
-
-    assert log.read_text().strip() == f"1|{ROOT}/shell.qml|JARVIS-DE"
-    assert hook_link.is_symlink()
-    assert hook_link.resolve() == ROOT / "config/omarchy/hooks/post-boot.d/20-jarvis-shell"
-    assert not (runtime / "jarvis/live-intent").exists()
-    assert omarchy_log.read_text().strip() == "30s|background setSuspended false"
-
-
-def test_session_entry_preserves_conflicting_user_hook_and_fails_closed(tmp_path):
-    binary = tmp_path / "bin"
-    binary.mkdir()
-    log = tmp_path / "start-env"
-    start = binary / "start-hyprland"
-    start.write_text('#!/usr/bin/env bash\necho started >"$START_LOG"\n')
-    start.chmod(0o755)
-    config = tmp_path / "config"
-    hook = config / "omarchy/hooks/post-boot.d/20-jarvis-shell"
-    hook.parent.mkdir(parents=True)
-    hook.write_text("user-owned hook\n")
-    env = dict(os.environ, HOME=str(tmp_path / "home"), XDG_CONFIG_HOME=str(config),
-               XDG_STATE_HOME=str(tmp_path / "state"), PATH=f"{binary}:{os.environ['PATH']}", START_LOG=str(log))
-    env.pop("HYPRLAND_INSTANCE_SIGNATURE", None)
-    env.pop("JARVIS_LIVE_SHELL", None)
+    env.pop("WAYLAND_DISPLAY", None)
 
     result = subprocess.run([str(ROOT / "bin/de")], env=env, capture_output=True, text=True, check=False)
 
     assert result.returncode != 0
-    assert "owned by another hook" in result.stderr
-    assert hook.read_text() == "user-owned hook\n"
-    assert not hook.is_symlink()
-    assert not log.exists()
+    assert "existing Omarchy/Hyprland session" in result.stderr
+    assert not start_log.exists()
+    assert not config.exists()
 
 
-def test_session_entry_migrates_verified_jarvis_hook_link(tmp_path):
-    binary = tmp_path / "bin"
-    binary.mkdir()
-    omarchy_log = _stub_omarchy_shell(binary)
-    log = tmp_path / "start-env"
-    start = binary / "start-hyprland"
-    start.write_text('#!/usr/bin/env bash\necho started >"$START_LOG"\n')
-    start.chmod(0o755)
+def test_install_hook_is_idempotent_and_preserves_user_hook(tmp_path):
     config = tmp_path / "config"
     hook = config / "omarchy/hooks/post-boot.d/20-jarvis-shell"
-    hook.parent.mkdir(parents=True)
-    old_repo_hook = tmp_path / "old-checkout/config/omarchy/hooks/post-boot.d/20-jarvis-shell"
-    old_repo_hook.parent.mkdir(parents=True)
-    old_repo_hook.write_text('#!/usr/bin/env bash\nexec "$HOME/.local/bin/jarvis-de"\n')
-    hook.symlink_to(old_repo_hook)
-    runtime = tmp_path / "runtime"
-    runtime.mkdir(mode=0o700)
-    env = dict(os.environ, HOME=str(tmp_path / "home"), XDG_CONFIG_HOME=str(config),
-               XDG_STATE_HOME=str(tmp_path / "state"), XDG_RUNTIME_DIR=str(runtime),
-               PATH=f"{binary}:{os.environ['PATH']}", START_LOG=str(log), OMARCHY_LOG=str(omarchy_log))
-    env.pop("HYPRLAND_INSTANCE_SIGNATURE", None)
-    env.pop("JARVIS_LIVE_SHELL", None)
-
-    subprocess.run([str(ROOT / "bin/de")], env=env, check=True, capture_output=True, text=True)
-
-    assert hook.is_symlink()
+    env = dict(os.environ, HOME=str(tmp_path / "home"), XDG_CONFIG_HOME=str(config))
+    args = [str(ROOT / "bin/de"), "--install-hook"]
+    for _ in range(2):
+        subprocess.run(args, env=env, check=True, capture_output=True, text=True)
     assert hook.resolve() == ROOT / "config/omarchy/hooks/post-boot.d/20-jarvis-shell"
-    assert log.read_text().strip() == "started"
-    assert omarchy_log.read_text().strip() == "30s|background setSuspended false"
+    hook.unlink()
+    hook.write_text("user-owned hook\n")
 
-def test_session_entry_serializes_concurrent_startups(tmp_path):
-    binary = tmp_path / "bin"
-    binary.mkdir()
-    omarchy_log = _stub_omarchy_shell(binary)
-    start_log = tmp_path / "starts"
-    hook = tmp_path / "config/omarchy/hooks/post-boot.d/20-jarvis-shell"
-    hook.parent.mkdir(parents=True)
-    hook.symlink_to(ROOT / "config/omarchy/hooks/post-boot.d/20-jarvis-shell")
-    start = binary / "start-hyprland"
-    start.write_text('#!/usr/bin/env bash\necho started >>"$START_LOG"\nsleep 1\n')
-    start.chmod(0o755)
-    runtime = tmp_path / "runtime"
-    runtime.mkdir(mode=0o700)
-    env = dict(os.environ, HOME=str(tmp_path / "home"), XDG_CONFIG_HOME=str(tmp_path / "config"),
-               XDG_RUNTIME_DIR=str(runtime), PATH=f"{binary}:{os.environ['PATH']}",
-               START_LOG=str(start_log), OMARCHY_LOG=str(omarchy_log))
-    env.pop("HYPRLAND_INSTANCE_SIGNATURE", None)
-    env.pop("JARVIS_LIVE_SHELL", None)
+    result = subprocess.run(args, env=env, capture_output=True, text=True, check=False)
 
-    processes = [subprocess.Popen([str(ROOT / "bin/de")], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-                 for _ in range(2)]
-    results = [process.communicate(timeout=5) + (process.returncode,) for process in processes]
+    assert result.returncode != 0
+    assert hook.read_text() == "user-owned hook\n"
 
-    assert sum(code == 0 for _, _, code in results) == 1
-    assert start_log.read_text().splitlines() == ["started"]
-    assert not (runtime / "jarvis/live-intent").exists()
 
-def test_unmarked_running_omarchy_does_not_start_live_shell(tmp_path):
-    env = dict(os.environ, HOME=str(tmp_path / "home"), XDG_CONFIG_HOME=str(tmp_path / "config"),
-               XDG_STATE_HOME=str(tmp_path / "state"), HYPRLAND_INSTANCE_SIGNATURE="omarchy-session",
-               XDG_SESSION_DESKTOP="Omarchy")
-    env.pop("JARVIS_LIVE_SHELL", None)
-    env.pop("JARVIS_DE_HUD_ENTRY", None)
-
-    subprocess.run([str(ROOT / "bin/de")], env=env, check=True, capture_output=True, text=True)
-
-    assert not (tmp_path / "config").exists()
+def test_package_does_not_register_a_second_login():
+    assert "wayland-sessions" not in (ROOT / "packaging/PKGBUILD").read_text()
+    assert not (ROOT / "packaging/jarvis-de.desktop").exists()

@@ -15,26 +15,21 @@ display="${WAYLAND_DISPLAY:-}"
 }
 [[ -n "$display" ]] || { echo 'The live shell requires WAYLAND_DISPLAY' >&2; exit 1; }
 if [[ "$display" == /* ]]; then socket="$display"; else socket="$runtime_dir/$display"; fi
-[[ -S "$socket" && ! -L "$socket" ]] || { echo 'WAYLAND_DISPLAY does not identify a Wayland socket' >&2; exit 1; }
+[[ -S "$socket" && ! -L "$socket" && -O "$socket" ]] || { echo 'WAYLAND_DISPLAY does not identify a Wayland socket' >&2; exit 1; }
+# Retain Omarchy helper discovery for the island and native notifications.
 if [[ -z "${OMARCHY_PATH:-}" || ! -f "$OMARCHY_PATH/shell/shell.qml" ]]; then
-    omarchy_candidates=()
-    if omarchy_command="$(command -v omarchy-shell)"; then
-        omarchy_root="$(dirname -- "$(dirname -- "$(readlink -f -- "$omarchy_command")")")"
-        omarchy_candidates+=("$omarchy_root")
+    candidates=(/usr/share/omarchy "$HOME/.local/share/omarchy")
+    if command_path="$(command -v omarchy-shell)"; then
+        candidates=("$(dirname -- "$(dirname -- "$(readlink -f -- "$command_path")")")" "${candidates[@]}")
     fi
-    omarchy_candidates+=(/usr/share/omarchy "$HOME/.local/share/omarchy")
-    OMARCHY_PATH=""
-    for candidate in "${omarchy_candidates[@]}"; do
-        if [[ -f "$candidate/shell/shell.qml" ]]; then OMARCHY_PATH="$candidate"; break; fi
+    unset OMARCHY_PATH
+    for candidate in "${candidates[@]}"; do
+        if [[ -f "$candidate/shell/shell.qml" ]]; then
+            export OMARCHY_PATH="$candidate"
+            break
+        fi
     done
 fi
-[[ -n "${OMARCHY_PATH:-}" && -f "$OMARCHY_PATH/shell/shell.qml" ]] || {
-    echo 'Could not resolve the Omarchy shell for session-scoped background suspension' >&2
-    exit 1
-}
-export OMARCHY_PATH
-hyprctl keyword misc:background_color 'rgb(000000)' >/dev/null
-OMARCHY_SHELL_IPC_TIMEOUT=30s omarchy-shell background setSuspended true >/dev/null
 unset JARVIS_PRIMARY_OUTPUT
 if primary="$(hyprctl monitors -j 2>/dev/null | jq -r '([.[] | select(.focused)][0].name // .[0].name // empty)' 2>/dev/null)" && [[ -n "$primary" ]]; then
     export JARVIS_PRIMARY_OUTPUT="$primary"
@@ -55,17 +50,6 @@ if [[ ! -e "$lock_file" ]]; then : >"$lock_file"; fi
 }
 exec {lock_fd}>>"$lock_file"
 flock -n "$lock_fd" || { echo 'A live shell supervisor is already active' >&2; exit 1; }
-intent="$state_dir/live-intent"
-[[ -f "$intent" && ! -L "$intent" && "$(stat -c %u -- "$intent")" == "$(id -u)" &&
-   "$(stat -c %a -- "$intent")" == 600 ]] || {
-    echo 'Live session intent marker is unavailable or unsafe' >&2
-    exit 1
-}
-launcher_pid="$(<"$intent")"
-[[ "$launcher_pid" =~ ^[0-9]+$ ]] && kill -0 "$launcher_pid" 2>/dev/null || {
-    echo 'Live session intent marker is stale' >&2
-    exit 1
-}
 marker="$state_dir/live-shell.json"
 [[ ! -L "$marker" && ( ! -e "$marker" || -f "$marker" ) ]] || { echo 'Live shell marker is unsafe' >&2; exit 1; }
 if [[ -e "$marker" ]]; then
@@ -79,8 +63,8 @@ token="$HYPRLAND_INSTANCE_SIGNATURE:$owner_pid"
 temporary="$(mktemp "$state_dir/.live-shell.XXXXXX")"
 jq -cn --arg entry "$entry" --arg wayland_display "$display" \
     --arg signature "$HYPRLAND_INSTANCE_SIGNATURE" --arg token "$token" \
-    --argjson owner_pid "$owner_pid" --argjson launcher_pid "$launcher_pid" \
-    '{entry:$entry,wayland_display:$wayland_display,signature:$signature,owner_pid:$owner_pid,launcher_pid:$launcher_pid,token:$token}' >"$temporary"
+    --argjson owner_pid "$owner_pid" \
+    '{entry:$entry,wayland_display:$wayland_display,signature:$signature,owner_pid:$owner_pid,token:$token}' >"$temporary"
 mv -fT -- "$temporary" "$marker"
 cleanup() {
     if [[ -f "$marker" && ! -L "$marker" ]] &&

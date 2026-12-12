@@ -271,8 +271,7 @@ def live_session_authority():
     runtime = Path(runtime_value)
     state_dir = runtime / "jarvis"
     marker = state_dir / "live-shell.json"
-    intent = state_dir / "live-intent"
-    if not marker.exists() and not marker.is_symlink() and not intent.exists() and not intent.is_symlink():
+    if not marker.exists() and not marker.is_symlink():
         if os.environ.get("JARVIS_LIVE_SHELL") == "1":
             raise RuntimeError("The live shell runtime authority is unavailable")
         return None
@@ -286,30 +285,22 @@ def live_session_authority():
                 stat.S_IMODE(state_info.st_mode) != 0o700):
             raise RuntimeError("Live shell runtime authority is not private and user-owned")
 
-        intent_info = intent.lstat()
-        if (stat.S_ISLNK(intent_info.st_mode) or not stat.S_ISREG(intent_info.st_mode) or
-                intent_info.st_uid != os.getuid() or stat.S_IMODE(intent_info.st_mode) != 0o600 or
-                intent_info.st_size > 32):
-            raise RuntimeError("Live session intent marker is unsafe")
-        launcher_pid = int(intent.read_text().strip())
-        if launcher_pid <= 0:
-            raise RuntimeError("Live session intent marker is malformed")
-        os.kill(launcher_pid, 0)
-
         marker_info = marker.lstat()
         if (stat.S_ISLNK(marker_info.st_mode) or not stat.S_ISREG(marker_info.st_mode) or
                 marker_info.st_uid != os.getuid() or stat.S_IMODE(marker_info.st_mode) != 0o600 or
                 marker_info.st_size > 4096):
             raise RuntimeError("Live shell marker is unsafe")
         data = json.loads(marker.read_text())
-        required = {"entry", "wayland_display", "signature", "owner_pid", "launcher_pid", "token"}
+        required = {"entry", "wayland_display", "signature", "owner_pid", "token"}
         if not isinstance(data, dict) or set(data) != required:
             raise RuntimeError("Live shell marker is malformed")
         if (type(data["owner_pid"]) is not int or data["owner_pid"] <= 0 or
-                type(data["launcher_pid"]) is not int or data["launcher_pid"] != launcher_pid or
                 not isinstance(data["signature"], str) or not data["signature"] or
                 data["token"] != f'{data["signature"]}:{data["owner_pid"]}'):
             raise RuntimeError("Live shell marker is stale or mismatched")
+        caller_signature = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+        if caller_signature and caller_signature != data["signature"]:
+            raise RuntimeError("The live shell compositor does not match this session")
         os.kill(data["owner_pid"], 0)
         roots = {Path(__file__).resolve().parents[1], Path("/usr/lib/jarvis-de")}
         entry = Path(data["entry"]) if isinstance(data["entry"], str) else None
