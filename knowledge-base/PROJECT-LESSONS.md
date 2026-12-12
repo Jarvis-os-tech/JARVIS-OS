@@ -969,3 +969,9 @@ Outcome: Matching card palettes do not prevent overlays from obscuring each othe
 Verification: The live Wayland shell created a widget and received a real D-Bus notification; an on-screen capture showed their shared chamfered surface and exposed the overlap. The follow-up placement check uses a free-corner candidate and runs against the active shell.
 
 Sources: `shell/NotificationCenter.qml`, `shell/HudPreview.qml`, `shell/WidgetCanvas.qml`, `tests/widget_canvas/tst_hud_model.qml`.
+
+## 2026-12-12 — Make clean-worktree checks independent of personal configuration
+
+A new worktree does not include ignored credentials. Stubbing the Composio session alone did not exercise SDK discovery: both ambiguous and unrelated tool cases returned before the mocked search. Select the SDK path in the test fixture and retain the search-only assertion. Never copy a developer's environment file into a branch to make tests pass.
+
+Sources: `connectors/composio.py` (`execute_platform_action`), `tests/test_ground_truth_contracts.py` and the isolated foundation integration run.

@@ -51,7 +51,9 @@ def file_hash(path: Path) -> str:
 
 def _inventory(cmd: list[str], **kwargs) -> dict:
     try:
-        result = run(cmd, check=False, **kwargs)
+        result = run(cmd, check=False, timeout=5, **kwargs)
+    except subprocess.TimeoutExpired:
+        return {"available": False, "error": "Inventory command timed out"}
     except OSError as error:
         return {"available": False, "error": str(error)}
     return {"available": result.returncode == 0, "returncode": result.returncode,
@@ -234,6 +236,13 @@ def _safe_name(name):
     return name
 
 
+def _manifest_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate manifest key")
+    return result
+
+
 def _validate_manifest(manifest):
     if not isinstance(manifest, dict) or manifest.get("version") != 1:
         raise ValueError("Missing or unsupported manifest")
@@ -298,7 +307,7 @@ def verify_restoration(backup_path: Path, test_dir: Path) -> bool:
             if "manifest.json" not in members:
                 raise ValueError("Missing manifest")
             with tar.extractfile(members["manifest.json"]) as stream:
-                files = _validate_manifest(json.load(stream))
+                files = _validate_manifest(json.load(stream, object_pairs_hook=_manifest_object))
             if set(members) != set(files) | {"manifest.json"}:
                 raise ValueError("Missing or unexpected archive members")
             for name, entry in files.items():

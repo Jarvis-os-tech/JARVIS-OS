@@ -78,6 +78,7 @@ def test_composio_sdk_failure_survives_connector_wrapper(monkeypatch, response):
 
 @pytest.mark.parametrize('candidates', [['SLACK_SEND_MESSAGE'], ['GITHUB_LIST_ISSUES', 'GITHUB_DELETE_ISSUE']])
 def test_platform_discovery_never_executes_an_unrelated_or_ambiguous_tool(monkeypatch, candidates):
+    monkeypatch.setenv('COMPOSIO_API_KEY', 'test-only')
     execute = Mock(return_value=NS(data={'results':[{'primary_tool_slugs':candidates}]}))
     monkeypatch.setattr(composio, 'resolve_platform', lambda *_, **__: 'github')
     monkeypatch.setattr(composio, 'get_connection_status', lambda *_, **__: {'connected':True})

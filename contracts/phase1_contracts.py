@@ -6,6 +6,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +68,40 @@ def read_only_step(tool: str, arguments: dict) -> bool:
     return tool in {"get_desktop_context", "list_windows", "list_workspaces", "memory_status"} and arguments == {}
 
 
+def _usable_evidence(records: dict) -> set[str]:
+    evidence = {row["id"]: row for section in ("observations", "claims") for row in records[section]}
+    graph = TopologicalSorter()
+    for key, row in evidence.items():
+        if row.get("epistemic_status") == "verified":
+            raise ValueError("Agent-supplied claims cannot assign verified authority")
+        graph.add(key, *row.get("evidence_refs", ()))
+        replacement = row.get("superseded_by")
+        if replacement is not None:
+            if replacement not in evidence or "epistemic_status" not in evidence[replacement]:
+                raise ValueError("Superseding claim is absent")
+            graph.add(key, replacement)
+
+    # Validate the whole graph, but only require usable support for mandatory paths.
+    usable = set()
+    try:
+        for key in graph.static_order():
+            if key not in evidence:
+                raise ValueError("Evidence reference is absent")
+            row = evidence[key]
+            refs = row.get("evidence_refs", ())
+            if "availability" in row:
+                if row["availability"] != "available":
+                    continue
+            elif (not refs or row.get("superseded_by") is not None
+                  or row["epistemic_status"] not in ("supported", "inferred")):
+                continue
+            if usable.issuperset(refs):
+                usable.add(key)
+    except CycleError:
+        raise ValueError("Cyclic evidence references") from None
+    return usable
+
+
 def admit_task_plan(value: dict, *, expected_scope: str, now: float | None = None) -> dict:
     """Validate a scoped envelope before the existing task runner admits it."""
     now = time.time() if now is None else now
@@ -112,17 +147,9 @@ def admit_task_plan(value: dict, *, expected_scope: str, now: float | None = Non
                 raise ValueError("Observation is from the future")
             if row.get("expiry") is not None and row["expiry"] <= now:
                 raise ValueError("Task evidence has expired")
-    evidence = {row["id"] for section in ("observations", "claims") for row in records[section]}
-    if not set(task["required_evidence"]) <= evidence:
-        raise ValueError("Required evidence is missing")
-    for section in ("observations", "claims"):
-        for row in records[section]:
-            if not set(row.get("evidence_refs", [])) <= evidence - {row["id"]}:
-                raise ValueError("Evidence reference is absent or self-referential")
-            if row.get("epistemic_status") == "verified":
-                raise ValueError("Agent-supplied claims cannot assign verified authority")
-            if row.get("superseded_by") is not None and row["superseded_by"] not in evidence - {row["id"]}:
-                raise ValueError("Superseding claim is absent")
+    usable = _usable_evidence(records)
+    if not usable.issuperset(task["required_evidence"]):
+        raise ValueError("Required evidence is missing or unusable")
     for gap in records["gaps"]:
         if not set(gap["claim_ids"]) <= {row["id"] for row in records["claims"]}:
             raise ValueError("Gap references absent claims")
@@ -130,7 +157,7 @@ def admit_task_plan(value: dict, *, expected_scope: str, now: float | None = Non
             raise ValueError("Required knowledge gap blocks admission")
     intents = {row["id"]: row for row in records["intents"]}
     for intent in intents.values():
-        if (not set(intent["preconditions"]) <= evidence
+        if (not usable.issuperset(intent["preconditions"])
                 or not read_only_step(intent["operation"], intent["normalized_arguments"])
                 or intent.get("approval_ref") is not None
                 or intent.get("expires_at") is not None and intent["expires_at"] <= now):
