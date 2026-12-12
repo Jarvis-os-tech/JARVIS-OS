@@ -33,6 +33,7 @@ async def test_echo_cancellation_lifecycle_mocked(source_muted):
             ("list", "short", "sources"): f"1\t{echo.source}\tmodule-echo-cancel\ts16le 1ch 48000Hz\tIDLE",
             ('--format=json', 'list', 'sources'): json.dumps([{'name': 'alsa_mic', 'mute': source_muted}]),
             ('set-source-mute', echo.source, '1' if source_muted else '0'): '',
+            ('set-source-volume', echo.source, '100%'): '',
         }[args]
 
         mock_process = AsyncMock()

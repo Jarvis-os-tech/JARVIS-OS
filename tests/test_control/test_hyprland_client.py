@@ -54,6 +54,72 @@ async def test_hyprland_client_real_dispatch_commands():
 
 
 @pytest.mark.asyncio
+async def test_window_dispatch_preserves_one_targeted_lua_argument(monkeypatch):
+    client = HyprlandClient(instance_signature="test")
+    proc = AsyncMock(returncode=0)
+    proc.communicate.return_value = (b"ok\n", b"")
+    spawn = AsyncMock(return_value=proc)
+    monkeypatch.setattr("asyncio.create_subprocess_exec", spawn)
+
+    assert await client.close_window("0xABC") == "ok"
+    assert await client.move_window("address:0xabc", -30, 0) == "ok"
+    assert await client.resize_window("0xabc", 800, 600) == "ok"
+    assert await client.move_to_workspace("0xabc", "3") == "ok"
+    assert await client.move_to_workspace("0xabc", "special:scratchpad") == "ok"
+    assert await client.toggle_fullscreen("address:0xabc") == "ok"
+    assert await client.pin_window("0xabc") == "ok"
+
+    target = 'window = assert(hl.get_window("address:0xabc"), "window not found")'
+    expected = [
+        f"hl.dsp.window.close({{ {target} }})",
+        f"hl.dsp.window.move({{ x = -30, y = 0, relative = false, {target} }})",
+        f"hl.dsp.window.resize({{ x = 800, y = 600, relative = false, {target} }})",
+        f'hl.dsp.window.move({{ workspace = "3", follow = false, {target} }})',
+        f'hl.dsp.window.move({{ workspace = "special:scratchpad", follow = false, {target} }})',
+        f'hl.dsp.window.fullscreen({{ mode = "fullscreen", action = "toggle", {target} }})',
+        f'hl.dsp.window.pin({{ action = "enable", {target} }})',
+    ]
+    assert [call.args for call in spawn.await_args_list] == [
+        ("hyprctl", "dispatch", lua) for lua in expected
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method, args", [
+    ("close_window", ("",)),
+    ("close_window", ("address:0x000",)),
+    ("toggle_fullscreen", ("activewindow",)),
+    ("pin_window", ('0x123"), hl.dsp.window.close()',)),
+    ("move_window", ("address:address:0xabc", 10, 20)),
+    ("move_window", ("0xabc", "0, window = nil", 20)),
+    ("resize_window", ("0xabc", 0, 600)),
+    ("resize_window", ("0xabc", 800, True)),
+    ("move_to_workspace", ("0xabc", "0")),
+    ("move_to_workspace", ("0xabc", '3", window = "activewindow')),
+])
+async def test_invalid_window_dispatch_never_runs(method, args):
+    client = HyprlandClient(instance_signature="test")
+    client._send_command = AsyncMock()
+    with pytest.raises(ValueError):
+        await getattr(client, method)(*args)
+    client._send_command.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code, reply", [(0, b"warning: window not found"), (7, b"error: window not found")])
+async def test_missing_window_fails_without_focused_retry(monkeypatch, code, reply):
+    client = HyprlandClient(instance_signature="test")
+    proc = AsyncMock(returncode=code)
+    proc.communicate.return_value = (reply, b"")
+    spawn = AsyncMock(return_value=proc)
+    monkeypatch.setattr("asyncio.create_subprocess_exec", spawn)
+
+    with pytest.raises(RuntimeError, match="window not found"):
+        await client.toggle_fullscreen("0xabc")
+    spawn.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_hyprland_client_get_monitors_and_queries():
     import json
 

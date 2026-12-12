@@ -55,7 +55,7 @@ async def test_unified_skills_prefers_desktop_and_keeps_legacy_executable(monkey
             with pytest.raises(SkillError):
                 await desktop.execute("lock_screen", {"confirm": True})
             held_direct = await desktop._adapter_lock_screen(confirm=True)
-            assert held_direct["status"] == "needs_confirmation"
+            assert held_direct["status"] == "error"
             POWER_MANAGER.clear_pending()
 
         # Legacy ControlSkills alias launch_app remains executable even though excluded from live_declarations
@@ -64,19 +64,67 @@ async def test_unified_skills_prefers_desktop_and_keeps_legacy_executable(monkey
         res = await unified.execute("launch_app", {"app": "nonexistent.desktop"})
         assert isinstance(res, str)
 
-        # Confirmation bridges both ControlSkills.executor.pending and POWER_MANAGER
+        # A model's unbound confirmation cannot select another approval domain.
         from skills.system_power import POWER_MANAGER
         with patch("widgets.backend.shell_call", return_value={"ok": True}):
-            POWER_MANAGER.request_action("lock", confirm=False)
+            held = POWER_MANAGER.request_action("lock", confirm=False)
             try:
-                with patch.object(desktop, "execute", return_value={"status": "executing", "action": "lock"}) as mock_exec:
+                with patch.object(desktop, "execute") as mock_exec:
                     conf = await unified.execute("confirm_system_action", {"heard_phrase": "yes"})
-                    assert json.loads(conf)["status"] == "executing"
-                    mock_exec.assert_called_once_with("confirm_system_action", {"heard_phrase": "yes"})
+                    assert "original approval receipt" in conf
+                    assert POWER_MANAGER.get_pending()["approval_id"] == held["approval_id"]
+                    mock_exec.assert_not_called()
             finally:
                 POWER_MANAGER.clear_pending()
     finally:
         await unified.close_agent_jobs()
+
+
+@pytest.mark.asyncio
+async def test_unified_control_confirmation_checks_phrase_and_snapshotted_approval(monkeypatch):
+    from control.nlu import ConfirmationDecision, NLUEngine
+
+    control = ControlSkills(Config())
+    unified = UnifiedSkills(control_skills=control)
+    calls = []
+    monkeypatch.setattr(
+        control.executor, "_tool_test_request",
+        lambda **args: calls.append(args) or Result(True, "executed"),
+        raising=False,
+    )
+    try:
+        control.executor.hold_for_confirmation("test_request", {"value": "original"})
+        original = control.executor.pending_approval()
+
+        ambiguous = await unified.confirm_approval("maybe", original["id"])
+        assert "did not clearly confirm or cancel" in ambiguous
+        assert control.executor.pending_approval() == original
+        assert calls == []
+
+        def replace_pending(cls, heard_phrase, **kwargs):
+            assert heard_phrase == "yes"
+            control.executor.pending = ("test_request", {"value": "replacement"})
+            return ConfirmationDecision.AFFIRMED
+
+        monkeypatch.setattr(NLUEngine, "evaluate_confirmation", classmethod(replace_pending))
+        stale = await unified.confirm_approval("yes", original["id"])
+        replacement = control.executor.pending_approval()
+
+        assert "no longer pending" in stale
+        assert replacement["id"] != original["id"]
+        assert calls == []
+        captured_id = replacement["id"]
+        control.executor.pending = ("test_request", {"value": "newer replacement"})
+        newer = control.executor.pending_approval()
+        stale_receipt = await unified.confirm_approval("yes", captured_id)
+
+        assert "no longer pending" in stale_receipt
+        assert control.executor.pending_approval() == newer
+        assert calls == []
+    finally:
+        await unified.close_agent_jobs()
+
+
 
 
 def test_control_system_control_directional_window_actions():

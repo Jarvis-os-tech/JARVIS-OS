@@ -69,8 +69,10 @@ async def test_model_delivery_preserves_existing_control_and_hermes_notices():
 
 def test_reprepare_replaces_an_existing_reasoning_prompt(tmp_path, monkeypatch):
     repo = Path(__file__).resolve().parents[1]
-    home = tmp_path / 'home'
-    runtime = home / '.local/share/jarvis-runtime'
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path / 'data'))
+    monkeypatch.setenv('JARVIS_INSTALL_HOME', str(tmp_path / 'install'))
+    runtime = tmp_path / 'install/.local/share/jarvis-runtime'
     parent = runtime / 'releases/base'
     source = tmp_path / 'source'
     for relative in ('voice/persona.py', 'voice/daemon.py', 'kernel/harness_config.py',
@@ -101,7 +103,6 @@ def test_reprepare_replaces_an_existing_reasoning_prompt(tmp_path, monkeypatch):
         "            'When the user clearly asks for conversational silence legacy override. '\n            'For switching between production mode")
     harness.write_text(body)
     monkeypatch.setattr(deploy, 'SOURCE', source)
-    monkeypatch.setattr(Path, 'home', lambda: home)
     monkeypatch.setattr(deploy.subprocess, 'run', Mock())
     candidate, _ = deploy.prepare(tmp_path)
     body = (candidate / 'harness/model_routes.py').read_text()
@@ -118,8 +119,10 @@ def test_reprepare_replaces_an_existing_reasoning_prompt(tmp_path, monkeypatch):
 
 
 def test_update_during_copy_cannot_replace_a_newer_release(tmp_path, monkeypatch):
-    home = tmp_path / 'home'
-    runtime = home / '.local/share/jarvis-runtime'
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    monkeypatch.setenv('JARVIS_INSTALL_HOME', '')
+    monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path / 'data'))
+    runtime = tmp_path / 'data/jarvis-runtime'
     old, newer = runtime / 'releases/old', runtime / 'releases/newer'
     old.mkdir(parents=True); newer.mkdir()
     for release in (old, newer): (release / 'release.json').write_text('{}')
@@ -131,7 +134,6 @@ def test_update_during_copy_cannot_replace_a_newer_release(tmp_path, monkeypatch
         result = original_copy(src, dest, **kwargs)
         (runtime / 'current').unlink(); (runtime / 'current').symlink_to(newer)
         return result
-    monkeypatch.setattr(Path, 'home', lambda: home)
     monkeypatch.setattr(deploy.shutil, 'copytree', concurrent_update)
     restart = Mock()
     monkeypatch.setattr(ReleaseManager, '_restart_services', restart)

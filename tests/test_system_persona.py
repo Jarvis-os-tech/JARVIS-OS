@@ -16,8 +16,10 @@ def test_widget_and_reasoning_routes_are_available_only_when_attached():
     basic = build_instruction(['set_volume'])
     assert 'GENERATED WIDGETS ARE PART OF THE OS' not in basic
     assert 'DEEP ANALYSIS ROUTE' not in basic
-    richer = build_instruction(['show_widget', 'widget_schema', 'start_model_processing'])
+    richer = build_instruction(['show_widget', 'start_model_processing'])
     assert 'GENERATED WIDGETS ARE PART OF THE OS' in richer
+    assert 'use the declared show_widget tool' in richer
+    assert 'discover the desktop domain' in richer
     assert 'route=reasoning' in richer
     discovered = build_instruction(['discover_domain_tools', 'execute_domain_tool'])
     assert 'through execute_domain_tool' in discovered

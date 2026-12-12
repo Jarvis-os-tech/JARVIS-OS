@@ -68,6 +68,7 @@ ACTIVE_SCAN_DIRS = (
 )
 
 IGNORED_WALK_DIRS = frozenset({".venv", ".git", "__pycache__", ".pytest_cache", "node_modules", "dist"})
+_SCRATCH_PREFIXES = (".release-test-home.", ".p0-check.", ".reliability-final.", ".review-orchestration.")
 
 REPO_SUBSYSTEM_PREFIXES = (
     "voice/",
@@ -253,6 +254,11 @@ def run_repo_python(
     )
 
 
+def _source_dirs(names: list[str], at_root: bool) -> list[str]:
+    return sorted(name for name in names if name not in IGNORED_WALK_DIRS
+                  and not (at_root and (name == ".ci-verify" or name.startswith(_SCRATCH_PREFIXES))))
+
+
 def _iter_repo_files(repo_root: Path, dirs: tuple[str, ...] | None = None) -> list[Path]:
     files: list[Path] = []
     roots = [repo_root / d for d in dirs] if dirs is not None else [repo_root]
@@ -263,8 +269,8 @@ def _iter_repo_files(repo_root: Path, dirs: tuple[str, ...] | None = None) -> li
             files.append(base)
             continue
         for dirpath, dirnames, filenames in os.walk(base):
-            dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_WALK_DIRS)
             cur = Path(dirpath)
+            dirnames[:] = _source_dirs(dirnames, cur == repo_root)
             for name in sorted(filenames):
                 p = cur / name
                 if p.is_file() and not p.is_symlink():
@@ -952,11 +958,11 @@ def validate_configs_and_toml(repo_root: Path) -> ValidationResult:
 # ---------------------------------------------------------------------------
 
 def validate_no_broken_symlinks(repo_root: Path) -> ValidationResult:
-    """Verify zero dangling symlinks exist anywhere inside repo_root (excluding .venv/.git)."""
+    """Check repository symlinks without descending into generated environments."""
     errors: list[str] = []
     for dirpath, dirnames, filenames in os.walk(repo_root):
-        dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_WALK_DIRS)
         cur = Path(dirpath)
+        dirnames[:] = _source_dirs(dirnames, cur == repo_root)
         for name in sorted(filenames + dirnames):
             p = cur / name
             if p.is_symlink() and not p.exists():

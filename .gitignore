@@ -31,3 +31,16 @@ graphify-out/
 
 
 /packaging/dist/
+
+# Local verification worktrees, screenshots and reports
+/.ci-verify/
+/.p0-check.*/
+/.release-test-home.*/
+/.reliability-final.*/
+/.review-orchestration.*/
+/.orbit-*.png
+/behavior-gate.json
+/memory-quality.json
+/final-status.txt
+/final.txt
+/ponytail_done.txt

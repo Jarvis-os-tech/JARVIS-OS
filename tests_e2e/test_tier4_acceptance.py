@@ -65,6 +65,7 @@ def test_t4_s2_department_agents_and_iso_voice_test_suites(
             "no:cacheprovider",
             "-q",
             "--tb=short",
+            "department_agents/api_agent/tests/test_integration.py",
             "department_agents/linkedin/tests/test_department.py",
             "department_agents/memory/tests/test_memory_department.py",
             "packaging/iso/voice/test_setup.py",
@@ -82,7 +83,7 @@ def test_t4_s2_department_agents_and_iso_voice_test_suites(
 def test_t4_s3_behavior_gate_and_memory_quality_evaluation(
     repo_root: Path, tmp_path: Path
 ) -> None:
-    """Scenario 3: Behavior gate (17 contracts) and memory evaluation baseline pass with zero regressions."""
+    """Scenario 3: All behavior contracts and the strict memory baseline pass with zero regressions."""
     from scripts.behavior_gate import load_contract
 
     expected_contracts = load_contract(repo_root / "tests/behavior/contracts.json")
@@ -109,6 +110,7 @@ def test_t4_s3_behavior_gate_and_memory_quality_evaluation(
         [
             sys.executable,
             "scripts/evaluate_memory.py",
+            "--strict",
             "--baseline",
             "tests/fixtures/memory_quality/baseline.json",
             "--report",

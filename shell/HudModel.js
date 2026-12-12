@@ -126,19 +126,43 @@ function liveWidgetWidth(width, centerSize, desired) {
     return Math.min(desired, Math.max(0, (width - centerSize) / 2 - 32));
 }
 
-function liveReactorPlacement(width, height) {
-    const size = Math.floor(Math.min(width * 0.63, height * 0.60, 440));
-    return {corner: "", size, x: (width - size) / 2, y: (height - size) / 2};
+function notificationPlacement(width, height, panelWidth, panelHeight, occupied) {
+    const inset = 16;
+    const right = Math.max(inset, width - panelWidth - inset);
+    const bottom = Math.max(inset, height - panelHeight - inset);
+    const corners = [
+        {x: right, y: inset},
+        {x: inset, y: inset},
+        {x: right, y: bottom},
+        {x: inset, y: bottom}
+    ];
+    const free = corners.find(candidate => !(occupied || []).some(rect =>
+        candidate.x < rect.x + rect.width && candidate.x + panelWidth > rect.x &&
+        candidate.y < rect.y + rect.height && candidate.y + panelHeight > rect.y));
+    // shortcut: falls back to top-right when every corner is occupied; upgrade to edge scanning for full-screen cards.
+    return free || corners[0];
 }
 
-function reactorPlacement(width, height, occupied, previous) {
+function cornerSize(width, height) {
+    const large = Math.floor(Math.min(width * 0.63, height * 0.60, 440));
+    return Math.max(0, Math.floor(Math.min(large * 0.27, 120, width - 40, height - 40)));
+}
+
+function liveReactorPlacement(width, height, occupied, previous) {
+    // Free corner preferred (no overlap, no reserved space). When every corner
+    // is covered (e.g. maximized app), fall back to the small bottom-right
+    // corner orbit instead of disappearing completely.
+    return reactorPlacement(width, height, occupied || [], previous || "", true);
+}
+
+function reactorPlacement(width, height, occupied, previous, keepVisible) {
     const large = Math.floor(Math.min(width * 0.63, height * 0.60, 440));
     if (!occupied.length) {
         return {corner: "", size: large, x: (width - large) / 2, y: (height - large) / 2};
     }
 
     const margin = 20;
-    const size = Math.max(0, Math.floor(Math.min(large * 0.36, width - margin * 2, height - margin * 2)));
+    const size = cornerSize(width, height);
     const corners = [
         {corner: "bottom-right", size, x: width - size - margin, y: height - size - margin},
         {corner: "bottom-left", size, x: margin, y: height - size - margin},
@@ -149,5 +173,5 @@ function reactorPlacement(width, height, occupied, previous) {
         candidate.x < rect.x + rect.width + 8 && candidate.x + size + 8 > rect.x &&
         candidate.y < rect.y + rect.height + 8 && candidate.y + size + 8 > rect.y));
     return free.find(candidate => candidate.corner === previous) || free[0] ||
-        {corner: "", size: 0, x: width / 2, y: height / 2};
+        (keepVisible ? corners[0] : {corner: "", size: 0, x: width / 2, y: height / 2});
 }

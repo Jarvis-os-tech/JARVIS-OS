@@ -441,6 +441,17 @@ def test_evaluate_confirmation_contextual():
     assert decision_declined == ConfirmationDecision.DECLINED
 
 
+def test_evaluate_confirmation_rejects_reordered_target_arguments():
+    decision = NLUEngine.evaluate_confirmation(
+        "cp /tmp/destination /tmp/source",
+        held_action="run_shell cp /tmp/source /tmp/destination",
+    )
+    assert decision == ConfirmationDecision.AMBIGUOUS
+    assert NLUEngine.evaluate_confirmation(
+        "reboot now", held_action="omarchy reboot",
+    ) == ConfirmationDecision.AFFIRMED
+
+
 @pytest.mark.parametrize("text", [
     "Zara open terminal",
     "Kya aap please open browser",

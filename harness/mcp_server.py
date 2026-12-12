@@ -102,7 +102,7 @@ class OrchestratorMCP:
                 watcher.add_done_callback(self.native_watchers.discard)
                 continue
             if job['state'] not in TERMINAL | {'interrupted'}:
-                job.update(state='interrupted', execution='unknown',
+                job.update(state='interrupted', execution='unknown', reconciliation_required=True,
                            summary='Bridge restarted; inspect prior effects. Work was not replayed.')
                 self._save(job)
         self.db.commit()
@@ -291,10 +291,17 @@ class OrchestratorMCP:
             result = self.orchestrator.status(worker_id)['job']
             evidence = await verify_workspace_changes(result['workspace'], baseline)
             job = self._get(identity)
-            job.update(state=result['state'], execution='response_received',
-                       exit_code=result['exit_code'], output=sanitize(result['output'])['data'],
+            uncertain = evidence.get('status') == 'unverified' or result['state'] != 'completed'
+            state = ('interrupted' if evidence.get('status') == 'unverified' and result['state'] == 'completed'
+                     else 'failed' if evidence.get('status') == 'failed' and result['state'] == 'completed'
+                     else result['state'])
+            job.update(state=state, execution='unknown' if uncertain else 'response_received',
+                       reconciliation_required=uncertain, exit_code=result['exit_code'],
+                       output=sanitize(result['output'])['data'],
                        output_truncated=result['output_truncated'], verification=evidence,
-                       summary='Worker returned; inspect output and verification scope. Functional success is not established.')
+                       summary='Worker outcome or independent verification is inconclusive; inspect possible effects before retrying.'
+                       if uncertain else
+                       'Worker returned; inspect output and verification scope. Functional success is not established.')
             if result.get('auto_healed'):
                 job['auto_healed'] = True
             if result.get('initial_agent') and result.get('agent') != result.get('initial_agent'):
@@ -304,7 +311,8 @@ class OrchestratorMCP:
             self._save(job)
         except Exception as error:  # noqa: BLE001 - record unknown worker outcomes rather than replay.
             job = self._get(identity)
-            job.update(state='interrupted', execution='unknown', summary='Result could not be recorded: ' + type(error).__name__)
+            job.update(state='interrupted', execution='unknown', reconciliation_required=True,
+                       summary='Result could not be recorded: ' + type(error).__name__)
             self._save(job)
 
     async def call(self, name, args):

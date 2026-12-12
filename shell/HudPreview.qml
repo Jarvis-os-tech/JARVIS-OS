@@ -378,6 +378,7 @@ ShellRoot {
                 if (existing) workspaceState = Workspaces.dismiss(workspaceState, existing)
                 if (existing && existing.task) taskState = Tasks.hide(taskState, id)
                 commit(Widgets.manage(sourceWidgets, id, "dismiss"))
+                if (lastWidgetId === id) lastWidgetId = ""
                 saveSession()
                 break
             case "restore_widget":
@@ -450,6 +451,7 @@ ShellRoot {
     NotificationCenter {
         id: notifications
         active: root.standaloneMode
+        occupiedBounds: widgetCanvas.occupiedBounds
     }
 
     function paletteResult(result) {
@@ -847,8 +849,24 @@ ShellRoot {
 
     // Live shell CoreCanvas - always visible when JARVIS_LIVE_SHELL=1
     CoreCanvas {
+        screen: root.primaryScreen
+        orbitVisible: root.voiceSnapshot.orbit_visible !== false
         visible: root.liveMode
-        trackWindows: false
+        showReactor: false
+        trackWindows: true
+        hudRects: widgetCanvas.occupiedBounds
+        liveMode: true
+        voiceState: root.voiceState
+        voiceMuted: root.voiceMuted
+        voiceEnergy: root.voiceEnergy
+    }
+    CoreCanvas {
+        screen: root.primaryScreen
+        orbitVisible: root.voiceSnapshot.orbit_visible !== false
+        visible: root.liveMode
+        reactorOverlay: true
+        trackWindows: true
+        hudRects: widgetCanvas.occupiedBounds
         liveMode: true
         voiceState: root.voiceState
         voiceMuted: root.voiceMuted
@@ -874,12 +892,32 @@ ShellRoot {
             screen: modelData
             visible: root.desktopVisible
             liveMode: true
-            showReactor: modelData === Quickshell.screens[0]
+            trackWindows: true
+            hudRects: widgetCanvas.screen === screen ? widgetCanvas.occupiedBounds : []
+            showReactor: false
             voiceState: root.voiceState
             voiceMuted: root.voiceMuted
             voiceEnergy: root.voiceEnergy
         }
     }
+
+    Variants {
+        model: root.standaloneMode ? Quickshell.screens : []
+        CoreCanvas {
+            required property var modelData
+            screen: modelData
+            visible: root.desktopVisible
+            reactorOverlay: true
+            trackWindows: true
+            hudRects: widgetCanvas.screen === screen ? widgetCanvas.occupiedBounds : []
+            liveMode: true
+            showReactor: !root.liveMode && modelData === Quickshell.screens[0]
+            voiceState: root.voiceState
+            voiceMuted: root.voiceMuted
+            voiceEnergy: root.voiceEnergy
+        }
+    }
+
 
 
     LazyLoader {

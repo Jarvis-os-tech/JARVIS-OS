@@ -624,8 +624,15 @@ async def test_tool_call_id_deduplicates_control_effect():
     event = SimpleNamespace(function_calls=[SimpleNamespace(id='one-effect', name='test_action', args={})])
     await voice.handle_tools(event, session)
     await voice.handle_tools(event, session)
-    skills.execute.assert_awaited_once()
+    assert skills.execute.await_count == 1
     assert session.send_tool_response.await_count == 2
+    assert session.send_tool_response.await_args.kwargs['function_responses'][0].response['cached'] is True
+    new_intent = SimpleNamespace(function_calls=[
+        SimpleNamespace(id='new-intent', name='test_action', args={'target': 'different'})
+    ])
+    await voice.handle_tools(new_intent, session)
+    assert skills.execute.await_count == 2
+    assert session.send_tool_response.await_count == 3
 
 
 @pytest.mark.asyncio
@@ -679,21 +686,80 @@ async def test_voice_can_answer_another_turn_while_linkedin_draft_runs(monkeypat
         await skills.close_agent_jobs()
 
 
+@pytest.mark.parametrize("name", ["confirm_last", "confirm_system_action"])
 @pytest.mark.asyncio
-async def test_spoken_confirmation_needs_real_new_turn():
+async def test_spoken_confirmation_needs_matching_transcript_and_new_turn(name):
     from voice.daemon import LiveVoice
     from voice.playback import Playback
-    skills = SimpleNamespace(declarations=[{'name': 'confirm_last'}], execute=AsyncMock(return_value='done'))
+
+    executor = SimpleNamespace(pending=("held", {}))
+    control = SimpleNamespace(executor=executor)
+    skills = SimpleNamespace(
+        declarations=[{'name': name}],
+        control=control,
+        execute=AsyncMock(return_value='unexpected'),
+        confirm_approval=AsyncMock(return_value='done'),
+    )
     voice = LiveVoice(Playback('default'), skills=skills)
     voice._reply_authorized = True
+    voice._confirmation_approval_id = "captured-approval"
     session = SimpleNamespace(send_tool_response=AsyncMock())
     voice._user_text = 'confirm'
     voice._confirmation_gate_turn = voice.gate.accepted_turns
-    await voice.handle_tools(SimpleNamespace(function_calls=[SimpleNamespace(id='blocked', name='confirm_last', args={'heard_phrase': 'confirm'})]), session)
+
+    await voice.handle_tools(SimpleNamespace(function_calls=[
+        SimpleNamespace(id='same-turn', name=name, args={'heard_phrase': 'confirm'})
+    ]), session)
+    skills.confirm_approval.assert_not_awaited()
     skills.execute.assert_not_awaited()
+
     voice.gate.accepted_turns += 1
-    await voice.handle_tools(SimpleNamespace(function_calls=[SimpleNamespace(id='new-turn', name='confirm_last', args={'heard_phrase': 'confirm'})]), session)
-    skills.execute.assert_awaited_once()
+    await voice.handle_tools(SimpleNamespace(function_calls=[
+        SimpleNamespace(id='new-turn', name=name, args={'heard_phrase': 'confirm'})
+    ]), session)
+    skills.confirm_approval.assert_awaited_once_with('confirm', 'captured-approval')
+    skills.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_confirmation_dispatch_uses_bounded_tool_runner(monkeypatch):
+    from voice.daemon import LiveVoice
+    from voice.playback import Playback
+
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def blocked_confirmation(*_):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    skills = SimpleNamespace(
+        declarations=[{'name': 'confirm_last'}],
+        confirm_approval=AsyncMock(side_effect=blocked_confirmation),
+    )
+    voice = LiveVoice(Playback('default'), skills=skills)
+    voice._reply_authorized = True
+    voice._confirmation_approval_id = 'original-receipt'
+    voice._confirmation_gate_turn = 0
+    voice.gate.accepted_turns = 1
+    voice._user_text = 'yes'
+    monkeypatch.setattr('voice.daemon.tool_timeout', lambda *_: 0.01)
+    session = SimpleNamespace(send_tool_response=AsyncMock())
+
+    await voice.handle_tools(SimpleNamespace(function_calls=[
+        SimpleNamespace(id='bounded-confirm', name='confirm_last', args={'heard_phrase': 'yes'})
+    ]), session)
+
+    response = session.send_tool_response.call_args.kwargs['function_responses'][0].response
+    assert await started.wait()
+    await asyncio.sleep(0)
+    assert cancelled.is_set()
+    assert response['status'] == 'unknown'
+    assert voice._tools_in_flight == 0
+    assert voice._current_tool_task is None
 
 
 def test_omarchy_routing_only_when_attached():
@@ -1274,12 +1340,18 @@ async def test_local_needs_confirmation_suppresses_local_tts_when_cloud_speaks()
         synthesize=AsyncMock(return_value=b'\x01\x00' * 100),
     )
     voice._recover_empty_reply = AsyncMock(return_value=True)
+    skills.control = SimpleNamespace(executor=SimpleNamespace(
+        pending_approval=MagicMock(side_effect=AssertionError("must not borrow another approval")),
+    ))
+    voice._confirmation_approval_id = "unrelated-approval"
 
     token = (voice.gate.accepted_turns, voice.player.generation)
     handled = await voice._try_local_command(b'\x01\x00' * 100, token)
     assert handled is True
     skills.execute.assert_awaited_once_with('lock_screen', {})
     assert voice.last_local_outcome == 'needs_confirmation'
+    assert voice._confirmation_approval_id is None
+    skills.control.executor.pending_approval.assert_not_called()
     voice._recover_empty_reply.assert_awaited_once()
     # Cloud spoken confirmation was requested, so local TTS must not play concurrently.
     voice.local_router.synthesize.assert_not_awaited()
@@ -1293,3 +1365,140 @@ async def test_local_needs_confirmation_suppresses_local_tts_when_cloud_speaks()
     assert handled_offline is True
     voice.local_router.synthesize.assert_awaited_once()
 
+
+
+@pytest.mark.asyncio
+async def test_unbound_tool_hold_cannot_borrow_control_approval():
+    from voice.daemon import LiveVoice
+    from voice.playback import Playback
+
+    executor = SimpleNamespace(
+        pending_approval=MagicMock(side_effect=AssertionError("must not borrow another approval")),
+    )
+    skills = SimpleNamespace(
+        declarations=[{"name": "test_hold"}, {"name": "confirm_last"}],
+        control=SimpleNamespace(executor=executor),
+        execute_with_approval=AsyncMock(return_value=('{"status":"needs_confirmation"}', None)),
+        execute=AsyncMock(),
+        confirm_approval=AsyncMock(),
+    )
+    voice = LiveVoice(Playback("default"), skills=skills)
+    voice._reply_authorized = True
+    voice._confirmation_approval_id = "unrelated-control-approval"
+    session = SimpleNamespace(send_tool_response=AsyncMock())
+    await voice.handle_tools(SimpleNamespace(function_calls=[
+        SimpleNamespace(id="unbound", name="test_hold", args={}),
+    ]), session)
+    assert voice._confirmation_approval_id is None
+    executor.pending_approval.assert_not_called()
+    voice.gate.accepted_turns += 1
+    voice._user_text = "confirm"
+    await voice.handle_tools(SimpleNamespace(function_calls=[
+        SimpleNamespace(id="reject-unbound", name="confirm_last", args={"heard_phrase": "confirm"}),
+    ]), session)
+    assert session.send_tool_response.await_args.kwargs["function_responses"][0].response["status"] == "failed"
+    skills.confirm_approval.assert_not_awaited()
+    skills.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("detached", [False, True])
+async def test_stale_approval_completion_retains_receipt_without_rebinding(detached):
+    from kernel.background_tasks import BackgroundTaskManager
+    from voice.daemon import LiveVoice
+    from voice.playback import Playback
+
+    started = asyncio.Event()
+    release = asyncio.Event()
+    interrupt = asyncio.Event()
+
+    async def execute(name, args):
+        if args["draft"] == "old":
+            started.set()
+            await release.wait()
+            return "ERROR: This action needs spoken confirmation.", "old-receipt"
+        return "ERROR: This action needs spoken confirmation.", "new-receipt"
+
+    skills = SimpleNamespace(
+        declarations=[{"name": "test_publish"}],
+        execute_with_approval=execute,
+    )
+    voice = LiveVoice(Playback("default"), skills=skills)
+    voice.background_manager = BackgroundTaskManager()
+    voice._wait_for_user_speech_interruption = interrupt.wait
+    voice._reply_authorized = True
+    session = SimpleNamespace(send_tool_response=AsyncMock())
+    old_call = asyncio.create_task(voice.handle_tools(SimpleNamespace(function_calls=[
+        SimpleNamespace(id="old", name="test_publish", args={"draft": "old"}),
+    ]), session))
+    try:
+        await asyncio.wait_for(started.wait(), 1)
+        if detached:
+            interrupt.set()
+            await asyncio.wait_for(old_call, 1)
+            started_response = session.send_tool_response.await_args.kwargs["function_responses"][0].response
+            task_id = started_response["result"]["task_id"]
+            interrupt.clear()
+        voice.gate.accepted_turns += 1
+        await voice.handle_tools(SimpleNamespace(function_calls=[
+            SimpleNamespace(id="new", name="test_publish", args={"draft": "new"}),
+        ]), session)
+        assert voice._confirmation_approval_id == "new-receipt"
+        latest_gate = voice._confirmation_gate_turn
+        release.set()
+        if detached:
+            background = voice.background_manager._tasks[task_id]
+            await asyncio.wait_for(background._asyncio_task, 1)
+            await asyncio.sleep(0)
+            assert background.result["approval_id"] == "old-receipt"
+            assert background.status == "needs_confirmation"
+            assert background.arguments == {"draft": "old"}
+        else:
+            await asyncio.wait_for(old_call, 1)
+            old_response = session.send_tool_response.await_args.kwargs["function_responses"][0].response
+            assert old_response["result"]["approval_id"] == "old-receipt"
+        assert voice._confirmation_approval_id == "new-receipt"
+        assert voice._confirmation_gate_turn == latest_gate
+    finally:
+        release.set()
+        await old_call
+
+
+@pytest.mark.asyncio
+async def test_confirmation_does_not_block_voice_loop_on_executor_lock():
+    from control.config import Config
+    from control.skills import ControlSkills, UnifiedSkills
+    from control.tools import Result
+    from voice.daemon import LiveVoice
+    from voice.playback import Playback
+
+    control = ControlSkills(Config())
+    control.executor._tool_test_hold = MagicMock(return_value=Result(True, "executed"))
+    _, approval_id = control.executor.hold_for_confirmation_with_id("test_hold", {})
+    started = threading.Event()
+    release = threading.Event()
+
+    def busy_handler():
+        with control.executor._lock:
+            started.set()
+            release.wait(1)
+
+    worker = asyncio.create_task(asyncio.to_thread(busy_handler))
+    voice = LiveVoice(Playback("default"), skills=UnifiedSkills(control_skills=control))
+    voice._reply_authorized = True
+    voice._user_text = "confirm"
+    voice._confirmation_approval_id = approval_id
+    session = SimpleNamespace(send_tool_response=AsyncMock())
+    try:
+        assert await asyncio.to_thread(started.wait, 1)
+        confirmation = asyncio.create_task(voice.handle_tools(SimpleNamespace(function_calls=[
+            SimpleNamespace(id="busy-confirm", name="confirm_last", args={"heard_phrase": "confirm"}),
+        ]), session))
+        await asyncio.wait_for(confirmation, 0.3)
+        assert not worker.done()
+        control.executor._tool_test_hold.assert_not_called()
+        assert session.send_tool_response.await_args.kwargs["function_responses"][0].response["status"] == "failed"
+    finally:
+        release.set()
+        await worker
+        await control.close()

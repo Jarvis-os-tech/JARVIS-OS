@@ -168,6 +168,7 @@ class AgentOrchestrator:
         self.teams = {}
         self.team_workers = {}
         self._graphs = {}
+        self._team_deadlines = {}
         self._specialist_registry = get_specialist_registry()
         self._closed = False
         self._stopped = False
@@ -400,6 +401,7 @@ class AgentOrchestrator:
         active = [job for job in self.jobs.values() if job['state'] not in TERMINAL]
         if len(active) >= 4:
             raise OrchestrationError('four agents are already active; wait or cancel a job')
+        self._check_workspace_available(root)
 
         if len(self.jobs) >= 50:
             oldest = next(key for key, job in self.jobs.items() if job['state'] in TERMINAL)
@@ -476,7 +478,7 @@ class AgentOrchestrator:
                 logging.getLogger(__name__).debug("Checkpoint save failed: %s", error)
 
         try:
-            while True:
+            while job['state'] != 'cleanup_failed':
                 current_agent = job['agent']
                 attempted_agents.add(current_agent)
                 process = None
@@ -503,17 +505,12 @@ class AgentOrchestrator:
                     arguments = (job['agent'], self.executables[job['agent']], current_prompt)
                     command = (command_for(*arguments, model=task_model)
                                if self._command_builder is command_for else self._command_builder(*arguments))
-                    process = await asyncio.create_subprocess_exec(
-                        *command,
-                        cwd=job['workspace'], stdin=asyncio.subprocess.DEVNULL,
-                        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                        start_new_session=True, env=sanitized_subprocess_env(PATH=installed_path()))
-                    self.processes[job_id] = process
+                    process = await self._spawn_worker(job, command)
+                    if job['cancel_requested']:
+                        break
                     job['state'] = 'running'
                     self._persist_job_update(job_id)
                     await save_checkpoint('running')
-                    if job['cancel_requested']:
-                        await self._stop_process(process)
                     readers = [asyncio.create_task(self._read(job, stream))
                                for stream in (process.stdout, process.stderr)]
                     try:
@@ -563,8 +560,6 @@ class AgentOrchestrator:
                                     )
                                     self._append(job, msg)
                                     job['agent'] = fallback
-                                    await self._stop_process(process)
-                                    self.processes.pop(job_id, None)
                                     await save_checkpoint('failover', result={'fallback': fallback})
                                     continue
                             job['state'] = 'cancelled' if job['cancel_requested'] else 'failed'
@@ -583,20 +578,16 @@ class AgentOrchestrator:
                         self._append(job, f"\n[Error] {e}\n")
                         await save_checkpoint('failed', result={'error': str(e)})
                         break
-                    finally:
-                        for r in readers:
-                            if not r.done():
-                                r.cancel()
-                        await asyncio.gather(*readers, return_exceptions=True)
-                        self.processes.pop(job_id, None)
-                        self._append(job, f"\n[State] {job['state']}\n")
-                except Exception:  # noqa: BLE001 - contain unexpected adapter errors during job cleanup.
+                except (OSError, RuntimeError, ValueError, TypeError, KeyError) as error:
+                    job['state'] = 'failed'
+                    self._append(job, f"\n[Error] {error}\n")
                     break
+                finally:
+                    await self._retire_worker(job, process, readers)
         finally:
-            if job.get('cancel_requested'):
+            if job.get('cancel_requested') and job['state'] != 'cleanup_failed':
                 job['state'] = 'cancelled'
             job['updated_at'] = now()
-            self.processes.pop(job_id, None)
             self._append(job, f"\n[State] {job['state']}\n")
             self._persist_job_update(job_id)
             await save_checkpoint(job['state'])
@@ -647,7 +638,10 @@ class AgentOrchestrator:
             raise OrchestrationError('workspace does not exist') from None
         if not root.is_dir() or root == Path('/'):
             raise OrchestrationError('workspace must be a specific existing directory')
-        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int) or not 10 <= timeout_seconds <= 7200:
+        internal_budget = _team_id in self._team_deadlines
+        if (isinstance(timeout_seconds, bool)
+                or not isinstance(timeout_seconds, (int, float) if internal_budget else int)
+                or not (0 < timeout_seconds <= 7200 if internal_budget else 10 <= timeout_seconds <= 7200)):
             raise OrchestrationError('timeout must be from 10 to 7200 seconds')
         active = [job for job in self.jobs.values() if job['state'] not in TERMINAL]
         if len(active) >= 4:
@@ -690,6 +684,41 @@ class AgentOrchestrator:
             self._append(job, decoder.decode(chunk))
         self._append(job, decoder.decode(b'', final=True))
 
+    async def _spawn_worker(self, job, command):
+        # Cancellation may land after fork but before the child handle is returned.
+        spawn = asyncio.create_task(asyncio.create_subprocess_exec(
+            *command, cwd=job['workspace'], stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            start_new_session=True, env=sanitized_subprocess_env(PATH=installed_path())))
+        while not spawn.done():
+            try:
+                await asyncio.shield(spawn)
+            except asyncio.CancelledError:
+                job['cancel_requested'] = True
+        process = spawn.result()
+        self.processes[job['id']] = process
+        return process
+
+    async def _retire_worker(self, job, process, readers):
+        try:
+            await self._stop_process(process)
+        except asyncio.CancelledError:
+            # _stop_process propagates cancellation only after confirmed retirement.
+            job['cancel_requested'] = True
+        except (OSError, OrchestrationError) as error:
+            job['state'] = 'cleanup_failed'
+            self._append(job, f'\nProcess cleanup could not be confirmed: {error}\n')
+            return
+        finally:
+            for reader in readers:
+                if not reader.done():
+                    reader.cancel()
+            if readers:
+                await asyncio.gather(*readers, return_exceptions=True)
+            if process is not None:
+                job['exit_code'] = process.returncode
+        self.processes.pop(job['id'], None)
+
     async def _stop_process(self, process):
         if process is None:
             return
@@ -697,9 +726,13 @@ class AgentOrchestrator:
         try:
             os.killpg(process.pid, signal.SIGTERM)
         except ProcessLookupError:
-            return
+            pass
+        cancelled = False
         try:
             await asyncio.wait_for(process.wait(), 2)
+        except asyncio.CancelledError:
+            # Cancellation shortens the grace period, never skips the hard kill.
+            cancelled = True
         except TimeoutError:
             pass
         # The leader can exit while a helper ignores TERM and still holds pipes.
@@ -707,15 +740,24 @@ class AgentOrchestrator:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-        await process.wait()
+        try:
+            await asyncio.wait_for(process.wait(), 2)
+        except asyncio.CancelledError:
+            raise OrchestrationError('Process retirement interrupted before confirmation') from None
+        if cancelled:
+            raise asyncio.CancelledError
 
     async def _run(self, job_id, prompt, timeout_seconds):
         job = self.jobs[job_id]
         attempted_agents = set()
         original_prompt = prompt
+        deadline = min(
+            time.monotonic() + timeout_seconds,
+            self._team_deadlines.get(job.get('team_id'), float('inf')),
+        )
 
         try:
-            while True:
+            while job['state'] != 'cleanup_failed':
                 current_agent = job['agent']
                 attempted_agents.add(current_agent)
                 process = None
@@ -724,6 +766,9 @@ class AgentOrchestrator:
                     if job['cancel_requested']:
                         job['state'] = 'cancelled'
                         return
+                    if time.monotonic() >= deadline:
+                        job['state'] = 'timed_out'
+                        return
                     # Preserve injected builders used by tests and integrations; the
                     # production command path receives the Harness² context.
                     current_prompt = self._prepare_prompt(job, original_prompt)
@@ -731,21 +776,17 @@ class AgentOrchestrator:
                     # Existing injected builders use the original three-argument contract.
                     command = (command_for(*arguments, model=job.get('model'))
                                if self._command_builder is command_for else self._command_builder(*arguments))
-                    process = await asyncio.create_subprocess_exec(
-                        *command,
-                        cwd=job['workspace'], stdin=asyncio.subprocess.DEVNULL,
-                        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                        start_new_session=True, env=sanitized_subprocess_env(PATH=installed_path()))
-                    self.processes[job_id] = process
+                    process = await self._spawn_worker(job, command)
+                    if job['cancel_requested']:
+                        break
                     job['state'] = 'running'
                     self._persist_job_update(job_id)
-                    if job['cancel_requested']:
-                        await self._stop_process(process)
                     readers = [asyncio.create_task(self._read(job, stream))
                                for stream in (process.stdout, process.stderr)]
                     try:
-                        await asyncio.wait_for(process.wait(), timeout_seconds)
-                        await asyncio.wait_for(asyncio.gather(*readers), 3)
+                        await asyncio.wait_for(process.wait(), max(0, deadline - time.monotonic()))
+                        await asyncio.wait_for(
+                            asyncio.gather(*readers), min(3, max(0, deadline - time.monotonic())))
                         if job['cancel_requested']:
                             job['state'] = 'cancelled'
                             break
@@ -822,17 +863,9 @@ class AgentOrchestrator:
                     self._append(job, f'\nLaunch failed: {type(error).__name__}: {error}\n')
                     break
                 finally:
-                    await self._stop_process(process)
-                    for reader in readers:
-                        if not reader.done():
-                            reader.cancel()
-                    if readers:
-                        await asyncio.gather(*readers, return_exceptions=True)
-                    if process is not None:
-                        job['exit_code'] = process.returncode
-                    self.processes.pop(job_id, None)
+                    await self._retire_worker(job, process, readers)
         finally:
-            if job.get('cancel_requested'):
+            if job.get('cancel_requested') and job['state'] != 'cleanup_failed':
                 job['state'] = 'cancelled'
             job['updated_at'] = now()
             self._persist_job_update(job_id)
@@ -969,9 +1002,10 @@ class AgentOrchestrator:
             fallback_agents = a.get('fallback_agents')
             if fallback_agents is not None and not isinstance(fallback_agents, list):
                 raise OrchestrationError('fallback_agents must be a list')
-            assignment_timeout = a.get('timeout_seconds', timeout_seconds // len(assignments))
+            assignment_timeout = a.get('timeout_seconds', timeout_seconds)
             if isinstance(assignment_timeout, bool) or not isinstance(assignment_timeout, int) or not 10 <= assignment_timeout <= 7200:
                 raise OrchestrationError('assignment timeout must be from 10 to 7200 seconds')
+            validate_model(a.get('model', model))
             norm.append({'agent': agent, 'prompt': prompt.strip(), 'role': role, 'task_type': task_type,
                          'fallback_agents': fallback_agents, 'timeout_seconds': assignment_timeout,
                          'model': a.get('model', model),
@@ -999,14 +1033,43 @@ class AgentOrchestrator:
         self.team_workers[team_id].add_done_callback(lambda done, key=team_id: self.team_workers.pop(key, None))
         return self.team_status(team_id)
 
-    async def _run_team(self, team_id, timeout_seconds):
+    async def _cancel_team_jobs(self, team):
+        """Interrupt only this team's workers, retaining reservations if cleanup stalls."""
+        workers = {}
+        for job_id in team['jobs']:
+            job = self.jobs[job_id]
+            worker = self.workers.get(job_id)
+            if job['state'] not in TERMINAL or (worker is not None and not worker.done()):
+                job['cancel_requested'] = True
+                if worker is not None and not worker.done():
+                    worker.cancel()
+                    workers[worker] = job_id
+        if workers:
+            done, pending = await asyncio.wait(workers, timeout=6)
+            for worker in done:
+                job = self.jobs[workers[worker]]
+                if job['state'] not in TERMINAL and job['state'] != 'cleanup_failed':
+                    job['state'] = 'cancelled' if worker.cancelled() else 'cleanup_failed'
+                self._persist_job_update(workers[worker])
+                if not worker.cancelled():
+                    worker.exception()
+            for worker in pending:
+                job = self.jobs[workers[worker]]
+                job['state'] = 'cleanup_failed'
+                self._persist_job_update(workers[worker])
+        return all(self.jobs[job_id]['state'] in TERMINAL for job_id in team['jobs'])
+
+    async def _run_team(self, team_id, timeout_seconds, *, deadline=None):
         team = self.teams[team_id]
+        deadline = time.monotonic() + timeout_seconds if deadline is None else deadline
+        self._team_deadlines[team_id] = deadline
         team['state'] = 'running'
         self._persist_team_update(team_id)
 
         if team.get('strategy') == 'parallel':
             try:
                 in_flight: list[asyncio.Task] = []
+                deadline_expired = False
                 for assignment in team['assignments']:
                     if team['cancel_requested'] or self._closed or self._stopped:
                         break
@@ -1014,39 +1077,62 @@ class AgentOrchestrator:
                         active_team_tasks = [w for w in in_flight if not w.done()]
                         if not active_team_tasks:
                             break
-                        await asyncio.wait(active_team_tasks, return_when=asyncio.FIRST_COMPLETED)
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            deadline_expired = True
+                            break
+                        done, _ = await asyncio.wait(
+                            active_team_tasks, timeout=remaining,
+                            return_when=asyncio.FIRST_COMPLETED)
+                        if not done:
+                            deadline_expired = True
+                            break
                         in_flight = [w for w in in_flight if not w.done()]
+                    if deadline_expired:
+                        break
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        deadline_expired = True
+                        break
                     job_result = self._delegate_team_assignment(
                         assignment, assignment['prompt'], team['workspace'],
-                        assignment.get('timeout_seconds', timeout_seconds), team_id=team_id)
+                        min(assignment['timeout_seconds'], remaining), team_id=team_id)
                     jid = job_result['job']['id']
                     team['jobs'].append(jid)
                     worker = self.workers.get(jid)
                     if worker is not None:
                         in_flight.append(worker)
-                team['current_index'] = len(team['assignments'])
+                team['current_index'] = len(team['jobs'])
                 workers = [self.workers[jid] for jid in team['jobs'] if jid in self.workers]
                 if workers:
-                    await asyncio.gather(*workers, return_exceptions=True)
-                if team['cancel_requested'] or self._closed or self._stopped:
+                    _, pending = await asyncio.wait(
+                        workers, timeout=max(0, deadline - time.monotonic()))
+                    if pending:
+                        deadline_expired = True
+                        await self._cancel_team_jobs(team)
+                if any(self.jobs[jid]['state'] == 'cleanup_failed' for jid in team['jobs']):
+                    team.update(state='cleanup_failed', failure_state='timed_out' if deadline_expired else 'failed')
+                elif team['cancel_requested'] or self._closed or self._stopped:
                     team['state'] = 'cancelled'
-                elif any(self.jobs[jid]['state'] != 'completed' for jid in team['jobs'] if jid in self.jobs):
+                elif deadline_expired or time.monotonic() >= deadline or any(
+                        self.jobs[jid]['state'] == 'timed_out' for jid in team['jobs']):
+                    team['state'] = 'timed_out'
+                elif any(self.jobs[jid]['state'] != 'completed' for jid in team['jobs']):
                     team['state'] = 'failed'
                 else:
                     team['state'] = 'completed'
+                self._graphs[team_id].state = team['state']
+                team['state_graph'] = self._graphs[team_id].to_dict()
             except asyncio.CancelledError:
-                for jid in list(team['jobs']):
-                    if jid in self.jobs and self.jobs[jid]['state'] not in TERMINAL:
-                        await self.cancel(jid)
-                team['state'] = 'cancelled'
+                cleaned = await self._cancel_team_jobs(team)
+                team['state'] = 'cancelled' if cleaned else 'cleanup_failed'
                 raise
             except Exception as error:  # noqa: BLE001 - cancel team work after any child failure.
-                for jid in list(team['jobs']):
-                    if jid in self.jobs and self.jobs[jid]['state'] not in TERMINAL:
-                        await self.cancel(jid)
-                team['state'] = 'failed'
+                cleaned = await self._cancel_team_jobs(team)
+                team['state'] = 'failed' if cleaned else 'cleanup_failed'
                 team['error'] = str(error)[:500]
             finally:
+                self._team_deadlines.pop(team_id, None)
                 team['updated_at'] = now()
                 self._persist_team_update(team_id)
                 if self.events.full():
@@ -1077,6 +1163,13 @@ class AgentOrchestrator:
                     team['state_graph'] = state_graph.to_dict()
                     return
 
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    team['state'] = 'timed_out'
+                    state_graph.state = 'timed_out'
+                    team['state_graph'] = state_graph.to_dict()
+                    return
+
                 assignment = team['assignments'][index]
                 team['current_assignment'] = index
                 team['current_index'] = index
@@ -1097,7 +1190,8 @@ class AgentOrchestrator:
                     last_failure_output=last_err
                 )
 
-                stage_timeout = assignment.get('timeout_seconds', timeout_seconds)
+                stage_timeout = min(
+                    assignment.get('timeout_seconds', timeout_seconds), remaining)
                 result = self._delegate_team_assignment(
                     assignment, context, team['workspace'], stage_timeout, team_id=team_id)
                 job_id = result['job']['id']
@@ -1106,6 +1200,16 @@ class AgentOrchestrator:
                 self._persist_team_update(team_id)
                 worker = self.workers.get(job_id)
                 if worker:
+                    _, pending = await asyncio.wait(
+                        [worker], timeout=max(0, deadline - time.monotonic()))
+                    if pending:
+                        cleaned = await self._cancel_team_jobs(team)
+                        team['state'] = 'timed_out' if cleaned else 'cleanup_failed'
+                        if not cleaned:
+                            team['failure_state'] = 'timed_out'
+                        state_graph.state = team['state']
+                        team['state_graph'] = state_graph.to_dict()
+                        return
                     await worker
                 if team['cancel_requested'] or self._closed or self._stopped:
                     team['state'] = 'cancelled'
@@ -1124,8 +1228,18 @@ class AgentOrchestrator:
                     error=job_res.get('error')
                 )
                 team['state_graph'] = state_graph.to_dict()
+                if job_res['state'] == 'timed_out' or time.monotonic() >= deadline:
+                    team['state'] = 'timed_out'
+                    state_graph.state = 'timed_out'
+                    team['state_graph'] = state_graph.to_dict()
+                    return
 
-                edge_action = state_graph.evaluate_edge(index, job_res['state'])
+
+                edge_action = (
+                    EdgeAction.FAIL
+                    if job_res['state'] != 'completed' and job_res.get('failover_history')
+                    else state_graph.evaluate_edge(index, job_res['state'])
+                )
                 if edge_action == EdgeAction.COMPLETE:
                     team['state'] = 'completed'
                     state_graph.state = 'completed'
@@ -1148,8 +1262,9 @@ class AgentOrchestrator:
             team['state_graph'] = state_graph.to_dict()
             team['verification'] = 'Agent stages finished; inspect QA and review evidence before claiming success.'
         except asyncio.CancelledError:
-            team['state'] = 'cancelled'
-            state_graph.state = 'cancelled'
+            cleaned = await self._cancel_team_jobs(team)
+            team['state'] = 'cancelled' if cleaned else 'cleanup_failed'
+            state_graph.state = team['state']
             team['state_graph'] = state_graph.to_dict()
             raise
         except Exception as error:  # noqa: BLE001 - retain terminal team failure for agent errors.
@@ -1158,6 +1273,7 @@ class AgentOrchestrator:
             team['error'] = str(error)[:500]
             team['state_graph'] = state_graph.to_dict()
         finally:
+            self._team_deadlines.pop(team_id, None)
             team['current_assignment'] = None
             team['updated_at'] = now()
             self._persist_team_update(team_id)
@@ -1181,14 +1297,14 @@ class AgentOrchestrator:
         if team['state'] in TERMINAL and (worker is None or worker.done()):
             return self.team_status(team_id)
         team['cancel_requested'] = True
-        for job_id in team['jobs']:
-            if self.jobs[job_id]['state'] not in TERMINAL:
-                await self.cancel(job_id)
         if worker and not worker.done():
             if team['state'] not in TERMINAL:
                 worker.cancel()
             await asyncio.gather(worker, return_exceptions=True)
-        team['state'] = 'cancelled'
+        else:
+            await self._cancel_team_jobs(team)
+        if team['state'] != 'cleanup_failed':
+            team['state'] = 'cancelled'
         team['updated_at'] = now()
         self._persist_team_update(team_id)
         return self.team_status(team_id)
@@ -1233,7 +1349,7 @@ class AgentOrchestrator:
             worker = self.workers.get(job_id)
             if worker:
                 await worker
-            if job['state'] not in TERMINAL:
+            if job['state'] not in TERMINAL and job['state'] != 'cleanup_failed':
                 job['state'] = 'cancelled'
                 job['updated_at'] = now()
             self._persist_job_update(job_id)

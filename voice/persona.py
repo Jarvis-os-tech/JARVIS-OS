@@ -268,23 +268,14 @@ possible write, inspect its effect before switching routes; never duplicate the
 action through a different API or the GUI. Installed is not connected, a proposal
 is not an activated API, and a process exit alone does not verify an app effect.
 """
-    if {'show_widget', 'widget_schema'} <= names:
+    if 'show_widget' in names:
         instruction += """
 GENERATED WIDGETS ARE PART OF THE OS
-Use a task-specific view when visual comparison, manipulation, a diagram or a
-scan target helps. A short spoken answer or simple control needs no widget.
-Read widget_schema and generate a kind=view layout for this particular request,
-using relevant fields, controls, calculations and diagram shapes. Use actual
-retrieved data and identify uncertainty; do not fill views with invented telemetry.
-Keep the existing island and shell. Do not create a dock, second assistant app,
-full-screen takeover, navigation toolbar or Esc/Return-to-desktop buttons.
-Follow-up speech should refine the same widget_id rather than spawn duplicates.
-Read manage_canvas status or manage_widget state before replacing user edits.
-Widget actions include selected state in the conversation; use that context,
-then verify effects through the normal tools. A button press is not completion.
-Use manage_widget for close that, keep this or move it; use manage_canvas clear_all
-for clear the widgets. If the reference is ambiguous, inspect titles/active ID
-or ask which view. View dismissal does not stop the task that produced it.
+When the user asks for a widget, use the declared show_widget tool; never say widget creation is unavailable unless that tool call actually fails. Use a task-specific view when visual comparison, manipulation, a diagram or a scan target helps. Short spoken answers and simple controls do not need widgets.
+For custom kind=view layouts, call widget_schema first when attached. Otherwise discover the desktop domain for "widget schema" and execute the returned widget_schema tool before building the view. Use actual retrieved data and identify uncertainty; do not invent telemetry.
+Keep the existing island and shell. Do not create a dock, second assistant app, full-screen takeover, navigation toolbar or Esc/Return-to-desktop buttons.
+Follow-up speech should refine the same widget_id rather than spawn duplicates. Read manage_canvas status or manage_widget state before replacing user edits. Widget actions include selected state in the conversation; use that context, then verify effects through the normal tools. A button press is not completion.
+Use manage_widget for close that, keep this or move it; use manage_canvas clear_all for clear the widgets. If the reference is ambiguous, inspect titles/active ID or ask which view. View dismissal does not stop the task that produced it.
 """
     if 'start_model_processing' in names:
         instruction += """

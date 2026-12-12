@@ -33,12 +33,6 @@ fi
     exit 1
 }
 export OMARCHY_PATH
-hyprctl keyword misc:background_color 'rgb(000000)' >/dev/null
-OMARCHY_SHELL_IPC_TIMEOUT=30s omarchy-shell background setSuspended true >/dev/null
-unset JARVIS_PRIMARY_OUTPUT
-if primary="$(hyprctl monitors -j 2>/dev/null | jq -r '([.[] | select(.focused)][0].name // .[0].name // empty)' 2>/dev/null)" && [[ -n "$primary" ]]; then
-    export JARVIS_PRIMARY_OUTPUT="$primary"
-fi
 umask 077
 state_dir="$runtime_dir/jarvis"
 if [[ ! -e "$state_dir" && ! -L "$state_dir" ]]; then mkdir -m 700 -- "$state_dir"; fi
@@ -90,4 +84,10 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 0' HUP INT TERM
+hyprctl keyword misc:background_color 'rgb(000000)' >/dev/null
+OMARCHY_SHELL_IPC_TIMEOUT=30s omarchy-shell background setSuspended true >/dev/null
+unset JARVIS_PRIMARY_OUTPUT
+if primary="$(hyprctl monitors -j 2>/dev/null | jq -r '([.[] | select(.focused)][0].name // .[0].name // empty)' 2>/dev/null)" && [[ -n "$primary" ]]; then
+    export JARVIS_PRIMARY_OUTPUT="$primary"
+fi
 "$root/shell/launch.sh" "$@"

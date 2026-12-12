@@ -870,6 +870,10 @@ Lesson: Type-only cleanups still need runtime tests: missing imports can leave M
 
 Sources: `control/bridge/network_control.py`, `control/bridge/bluetooth_control.py`, `skills/skills.py`, `skills/browser_decision.py`, `control/`, `skills/`, `memory/`, `kernel/`, `voice/`, and the corresponding tests, `scripts/behavior_gate.py`, and `scripts/evaluate_memory.py`.
 
+## 2026-12-11 — Reconcile hosted CI with the pushed commit
+Hosted CI for `aa213ae` reported Ruff failures and a Python 3.13 collection failure from a missing `patch` import. Focused corrections were committed as `b46b1f1`; workflow-equivalent Ruff, MyPy, behavior-gate, core-suite, voice, and memory checks passed locally on Python 3.12 and 3.13.
+Lesson: A green worktree does not establish that its fixes are in the pushed commit. Tie failures to the exact SHA, commit required changes, and verify CI on the new SHA. When duplicate script names are symlinks, edit the tracked target.
+Sources: `.github/workflows/ci.yml`, `control/skills.py`, `scripts/mode.py`, `scripts/pair.py` (`scripts/jarvis_pair.py` symlink), `tests/test_control/test_privileged_and_security.py`, `tests/test_ipc.py`, and `widgets/backend.py`.
 ## 2026-12-11 — Quickshell runtime assets need session-user read access
 
 Outcome:
@@ -892,15 +896,6 @@ Verification: 281 focused tests passed; the behavior gate passed 224 tests; stri
 Sources: `voice/config.py`, `control/skills.py`, `voice/ipc.py`, `kernel/ipc.py`, `scripts/ctl.py`, `tests/test_config.py`, `tests/test_control/test_privileged_and_security.py`, `tests/test_ipc.py`, `scripts/behavior_gate.py`, and `scripts/evaluate_memory.py`.
 
 Final follow-up: subscriber half-close also aborts pending output before unregistering; otherwise buffered graceful close can retain a socket that shutdown no longer tracks. The real-socket regression now covers both overflow and half-close. After this fix, 282 focused tests and all 224 behavior-gate tests passed; strict synthetic memory quality checks passed again. Sources: `voice/ipc.py:_handle_client` and `tests/test_ipc.py:test_slow_socket_subscriber_releases_buffer_without_reading`.
-## 2026-12-11 — Reconcile hosted CI with the pushed commit
-
-Outcome:
-- Hosted CI for `aa213ae` reported Ruff failures and a Python 3.13 test-collection failure from a missing `patch` import. The focused corrections were committed as `b46b1f1`.
-- Workflow-equivalent checks passed locally on Python 3.12 and 3.13: Ruff, MyPy, behavior gate, core suites, voice tests, and memory quality evaluation.
-
-Lesson: A green worktree does not establish that its fixes are in the pushed commit. Tie hosted failures to the exact commit SHA, commit only the required source and regression changes, then verify CI on the new SHA. When duplicate script names are symlinks, change the tracked target rather than a duplicate copy.
-
-Sources: `.github/workflows/ci.yml`, `control/skills.py`, `scripts/mode.py`, `scripts/pair.py` (`scripts/jarvis_pair.py` symlink), `tests/test_control/test_privileged_and_security.py`, `tests/test_ipc.py`, and `widgets/backend.py`.
 
 ## 2026-12-11 — Run Qt QML checks offscreen
 
@@ -909,3 +904,68 @@ Outcome: `qt6-base` and `qt6-declarative` were already installed; `qmltestrunner
 Lesson: Keep QML assertions aligned with public component properties and canonical QColor output. Stale property assertions and case-sensitive hex strings fail even when the visual component contract is valid.
 
 Sources: `shell/ArcReactorCore.qml`, `tests/widget_canvas/tst_hud_model.qml`, `tests/orbit/tst_surface.qml`, `/usr/lib/qt6/bin/qmltestrunner`, and `/usr/lib/qt6/bin/qmllint`.
+
+## 2026-12-12 — Keep the live orbit visible above applications
+
+Outcome: Live shell occupancy was already used to choose an orbit position, but its background-layer surface remained behind maximized windows. Split the live background and transparent orbit overlay: the black base stays at the bottom, while the masked orb uses the overlay layer and docks to an available bottom corner when widgets or application windows occupy the screen.
+
+Verification: The offscreen QML placement test passed all 13 cases. The restarted live shell loaded the change, and a temporary native widget plus screenshot showed the orbit in the lower-right over a maximized browser; the temporary widget was removed. The unchanged status bar remained visible.
+
+Sources: `shell/CoreCanvas.qml`, `shell/HudPreview.qml`, `shell/HudModel.js`, `tests/widget_canvas/tst_hud_model.qml`, and the live shell status/screenshot.
+
+## 2026-12-12 — Behavioral reliability requires receipts and observable effects
+
+Outcome: Incoming corrections fence undispatched actions; duplicate tool deliveries reuse the protocol response without repeating effects. Confirmation carries the original immutable receipt, including explicit inspection of detached tasks through the live domain-tool route. Shared deadlines stop only owned work, and uncertain process cleanup retains its workspace reservation. Failed acceptance checks remain failed; uncertain execution remains unknown until independent reconciliation.
+
+Lesson: Test the real input and live-tool boundaries, not only internal flags. A second cancellation can interrupt process retirement, a successful exit can leave the required artifact absent, and a queued result can contain an approval receipt without presenting it to the user. Keep each uncertainty explicit rather than silently retrying or reporting success.
+
+Verification: The isolated behavior gate passed 251 cases; synthetic memory evaluation passed recall, forbidden-memory, false-recall, and lifecycle checks. Domain reviewers approved the source changes; separate runtime/integration review remains a release prerequisite. No live desktop, microphone, provider session, deployment, or schema migration was exercised.
+
+Sources: `voice/daemon.py`, `control/skills.py`, `control/nlu.py`, `skills/system_power.py`, `harness/agent_orchestrator.py`, `harness/state_graph.py`, `harness/durable_hermes.py`, `kernel/proactive/verification.py`, `tests/behavior/test_reliability_turns.py`, `tests/behavior/test_reliability_approvals.py`, `tests/behavior/test_reliability_events.py`, `tests/test_orchestration/test_team_deadline.py`, `tests/test_proactive/test_workspace_verification.py`, `scripts/behavior_gate.py`, and `scripts/evaluate_memory.py`.
+## 2026-12-12 — Keep live orbit visible when a window fills the screen
+
+Outcome: When app windows cover every candidate corner, normal HUD placement hides the reactor. Live mode now keeps it at the bottom-right fallback, while other modes retain the hide-if-no-space behavior. Explicitly bind live surfaces to the selected monitor so Hyprland window geometry participates in placement.
+
+Verification: All 13 HUD model QML tests passed. With no widgets and a maximized Chrome window open, the restarted shell placed the orbit at bottom-right; the existing top status bar remained visible.
+
+Sources: `shell/HudModel.js`, `shell/CoreCanvas.qml`, `shell/HudPreview.qml`, `tests/widget_canvas/tst_hud_model.qml`, and `.orbit-app-verify.png` (temporary screenshot, removed after verification).
+
+## 2026-12-12 — Orbit corner must not reserve space or overlap apps
+
+Outcome: Supersedes the previous bottom-right overlay fallback. Live orbit now uses a small corner panel (zone 0) placed only in a genuinely free corner from Hyprland window rects; maximized apps that cover every corner hide it instead of overlapping content or taking a reserved black band. Dragging sets a manual position until occupancy flips; the old click-to-toggle-listen action was removed. Voice: only phrases containing "orbit" + disappear/appear toggle `orbit_visible` (bare "disappear"/"appear" are ignored), flowing daemon → state.json → shell; an explicit appear overrides a covered screen by docking bottom-right manually. The running voice service executes an installed release snapshot, so patches were applied to both the repo and the release copy.
+
+Verification: 13/13 HUD QML tests and 55/55 local-speech tests pass (including orbit command and handler cases). Live shell shows reserved bottom = 0, maximized apps run full-height, single orbit instance (standalone Variants reactor gated off in live mode). Spoken end-to-end test and physical drag were not exercised live.
+
+Sources: `shell/CoreCanvas.qml`, `shell/HudModel.js`, `shell/HudPreview.qml`, `voice/local_speech.py`, `voice/daemon.py`, `tests/widget_canvas/tst_hud_model.qml`, `tests/test_local_speech.py`.
+
+Completion (same day): Occupancy filter must compare Hyprland windows by workspace id and monitor name, not object identity — wrapper instances differ per workspace and identity comparison silently yielded an empty occupied list, leaving a centered orbit over maximized Chrome on ws3. Toggle verified live end-to-end on an empty workspace (state.json orbit_visible false → orbit gone, true → back) with the daemon paused to avoid its broadcast overwriting the test state. Full suite: 3112 passed, 20 failed in echo/multimodal/search/department-integration tests (none reference orbit code; those test files are part of the wider uncommitted WIP). Physical drag and a spoken command still not exercised live (no pointer-warp tool available).
+
+Root cause (same day, user-reported "works after code change, then back to normal"): Quickshell's Hyprland toplevels list updates dynamically, but windows opened after shell start report `lastIpcObject` with undefined at/size/mapped (geometry only filled for windows present at startup, or on later geometry events). Occupancy filtering on `!data.at` therefore skipped every newly opened app, leaving the orbit centered over it; mid-session restarts masked this because all windows existed at startup. Two fixes in `shell/CoreCanvas.qml`: (1) a 500 ms tick re-evaluates the occupancy binding (the `toplevels.values` snapshot does not notify), (2) a window on the active workspace/monitor with missing geometry counts as full-screen covered instead of skipped. Verified live without restart: empty workspace → centered orbit; new maximized terminal → orbit hidden; terminal closed → orbit returns. QML 13/13, lint clean.
+
+## 2026-12-12 — Test the actual authorization and worker boundaries
+
+The API permission check is synchronous. Use the real engine and a temporary SQLite store for both allowed and denied tasks: an async mock is truthy even when the intended result is denial. For cancellation, hold process creation open, cancel the job, then release the child handle. Assert retirement and reservation state, not just a cancelled task.
+
+Sources: `department_agents/api_agent/tests/test_integration.py`, `harness/agent_orchestrator.py`, `tests/test_orchestration/test_team_deadline.py`. The isolated closeout run passed 281 focused Python tests and 69 offscreen Qt tests.
+
+## 2026-12-12 — Keep widget creation guidance aligned with live tool tiers
+
+Outcome: The live voice tier exposed `show_widget` but not `widget_schema`, while the generated-widget guidance required both tools and therefore disappeared. Gate the guidance on `show_widget` and discover the schema on demand for custom views. Reuse one `HologramSurface` and palette for widget and notification cards so sections do not change card colors.
+
+Verification: 11 focused Python tests, 14 HUD QML tests, and a 3-case offscreen surface preview passed. `qmllint -E` exited successfully with existing unresolved Quickshell `PanelWindow` warnings; no live desktop session was changed.
+
+Sources: `voice/persona.py`, `tests/test_system_persona.py`, `shell/HologramSurface.qml`, `shell/HologramCard.qml`, `shell/NotificationCenter.qml`, `shell/qmldir`, and `tests/widget_canvas/tst_hud_model.qml`.
+
+Final integration follow-up: Separate reviewers found and resolved two boundary defects: contextual approval preserves action/target order while allowing tool-prefixed assent, and confirmation execution uses the same deadline/interruption runner as other tools. A combined release fixture checks persisted checkpoint restart, one current notice, correction/completion suppression, stale-audio fencing while unrelated work continues, and receipt-only external execution. Final focused checks passed 694 cases (11 subtests); the behavior gate passed 254 contracts; synthetic memory quality passed all four checks.
+
+Integration limit: The follow-up test reopens its persistent store rather than restarting the whole voice daemon; playback and the unrelated task remain deterministic doubles. No live desktop, audio device, provider session, deployment, or external action was run. Source/test work used the shared working tree, not isolated branches/worktrees; independent reviewers approved source and fixture evidence, but this does not establish a clean merge or release.
+
+Sources: `control/nlu.py`, `voice/daemon.py`, `tests/test_nlu.py`, `tests/test_daemon.py`, `tests/behavior/test_reliability_release.py`, `tests/behavior/contracts.json`, and the independent R1–R4 and integration review reports.
+
+## 2026-12-12 — Avoid live widget and notification collisions
+
+Outcome: Matching card palettes do not prevent overlays from obscuring each other. The live JARVIS shell placed its notification over a right-side widget; notifications now choose the first free screen corner using the canvas's active widget bounds. If every corner is occupied, the current fallback is top-right.
+
+Verification: The live Wayland shell created a widget and received a real D-Bus notification; an on-screen capture showed their shared chamfered surface and exposed the overlap. The follow-up placement check uses a free-corner candidate and runs against the active shell.
+
+Sources: `shell/NotificationCenter.qml`, `shell/HudPreview.qml`, `shell/WidgetCanvas.qml`, `tests/widget_canvas/tst_hud_model.qml`.

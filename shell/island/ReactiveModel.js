@@ -5,6 +5,19 @@ function number(value, fallback) {
   return typeof value === "number" && isFinite(value) ? value : fallback
 }
 
+function approvalRequest(text) {
+  var data
+  try { data = JSON.parse(text) } catch (e) { return null }
+  if (!data || data.event !== "approval_request") return null
+
+  function field(value) { return typeof value === "string" ? value.trim() : "" }
+  return {
+    agent: field(data.agent) || field(data.agent_name),
+    tool: field(data.tool),
+    target: field(data.target)
+  }
+}
+
 function state(raw, muted, standby) {
   if (raw === "offline" || raw === "connecting" || raw === "error") return raw
   if (muted) return "muted"

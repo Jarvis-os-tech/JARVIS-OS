@@ -62,6 +62,79 @@ async def test_code_task_waits_for_independent_checks_before_announcing(tmp_path
     finally:
         await agents.close()
 
+@pytest.mark.asyncio
+async def test_inconclusive_postcheck_keeps_possible_effect_unknown(tmp_path, monkeypatch):
+    class EffectBridge(Bridge):
+        async def create_session(self, *, workspace, title=None):
+            self.workspace = Path(workspace)
+            return await super().create_session(workspace=workspace, title=title)
+
+        async def run(self, session_id, prompt, *, timeout_seconds):
+            (self.workspace / 'possible-effect.txt').write_text('written before verifier timeout')
+            return {'status': 'completed', 'output': 'The work is done.'}
+
+    async def inconclusive(*_):
+        return {'status': 'unverified', 'reason': 'TimeoutError', 'functional_verified': False}
+
+    monkeypatch.setattr('harness.task_agents.verify_workspace_changes', inconclusive)
+    agents = TaskAgents(tmp_path, bridge=EffectBridge())
+    try:
+        item = agents.start('Write a report')
+        await asyncio.wait_for(agents.workers[item['id']], 3)
+        result = agents.status(item['id'])
+        assert (Path(result['workspace']) / 'possible-effect.txt').exists()
+        assert result['state'] == 'interrupted'
+        assert result['execution'] == 'unknown'
+        assert result['verification']['reason'] == 'TimeoutError'
+        with pytest.raises(ValueError, match='unknown execution'):
+            agents.start('Retry the report')
+    finally:
+        await agents.close()
+
+@pytest.mark.asyncio
+async def test_provider_writes_then_raises_stays_unknown_after_acknowledged_cancel(tmp_path):
+    class EffectBridge(Bridge):
+        async def create_session(self, *, workspace, title=None):
+            self.workspace = Path(workspace)
+            return await super().create_session(workspace=workspace, title=title)
+
+        async def run(self, session_id, prompt, *, timeout_seconds):
+            self.calls.append(session_id)
+            (self.workspace / 'effect.txt').write_text('written before connection loss')
+            raise OSError('lost response')
+
+    bridge = EffectBridge()
+    agents = TaskAgents(tmp_path, bridge=bridge)
+    try:
+        item = agents.start('Write the result')
+        await asyncio.wait_for(agents.workers[item['id']], 3)
+        assert agents.status(item['id'])['state'] == 'failed'
+        result = await agents.cancel(item['id'])
+        assert (bridge.workspace / 'effect.txt').exists()
+        assert result['execution'] == 'unknown'
+        assert result['reconciliation_required'] is True
+        assert result['cancellation_acknowledged'] is True
+        with pytest.raises(ValueError, match='unknown execution'):
+            agents.start('Write the result')
+        assert len(bridge.calls) == 1
+    finally:
+        await agents.close()
+
+
+@pytest.mark.asyncio
+async def test_invalid_task_history_blocks_submission(tmp_path):
+    (tmp_path / 'task-0123456789ab.json').write_text('{broken')
+    bridge = Bridge()
+    agents = TaskAgents(tmp_path, bridge=bridge)
+    try:
+        with pytest.raises(ValueError, match='history needs inspection'):
+            agents.start('Do not bypass unreadable history')
+        assert not bridge.sessions and not bridge.calls
+    finally:
+        await agents.close()
+
+
+
 
 @pytest.mark.asyncio
 async def test_role_runs_in_new_session_and_followup_reuses_only_explicit_session(tmp_path):
@@ -95,13 +168,17 @@ async def test_role_runs_in_new_session_and_followup_reuses_only_explicit_sessio
 
 
 @pytest.mark.asyncio
-async def test_failed_provider_response_is_never_reported_as_completed(tmp_path):
+async def test_failed_provider_response_is_unknown_and_never_reported_as_completed(tmp_path):
     agents = TaskAgents(tmp_path, bridge=Bridge(failed=True))
     try:
         item = agents.start('Draft a list')
         await asyncio.wait_for(agents.workers[item['id']], 3)
-        assert agents.status(item['id'])['status'] == 'failed'
-        assert not agents.status(item['id'])['output']
+        result = agents.status(item['id'])
+        assert result['status'] == 'failed'
+        assert result['execution'] == 'unknown'
+        assert not result['output']
+        with pytest.raises(ValueError, match='unknown execution'):
+            agents.start('Draft a list again')
         with pytest.raises(ValueError, match='completed task'):
             agents.followup(item['id'], 'Continue')
     finally:
@@ -116,15 +193,17 @@ async def test_cancel_distinguishes_acknowledgement_from_local_wait_stop(tmp_pat
         item = agents.start('Wait')
         await asyncio.wait_for(bridge.entered.wait(), 3)
         result = await agents.cancel(item['id'])
-        assert result['status'] == 'cancelled'
+        assert result['status'] == 'interrupted'
         assert result['execution'] == 'unknown'
         assert result['cancellation_acknowledged'] is False
         with pytest.raises(ValueError, match='unknown execution'):
             agents.start('More work')
         bridge.acknowledged = True
         result = await agents.cancel(item['id'])
-        assert result['execution'] == 'cancel_acknowledged'
+        assert result['execution'] == 'unknown'
         assert result['cancellation_acknowledged'] is True
+        with pytest.raises(ValueError, match='unknown execution'):
+            agents.start('Retry after cancellation')
     finally:
         await agents.close()
 
@@ -245,7 +324,10 @@ async def test_repeated_cancel_does_not_interrupt_remote_acknowledgement(tmp_pat
         release.set()
         results = await asyncio.wait_for(asyncio.gather(first, second), 3)
         assert all(result['cancellation_acknowledged'] for result in results)
-        assert agents.status(item['id'])['state'] == 'cancelled'
+        assert agents.status(item['id'])['state'] == 'interrupted'
+        assert agents.status(item['id'])['execution'] == 'unknown'
+        assert all(result['state'] == 'interrupted' and result['execution'] == 'unknown'
+                   and result['reconciliation_required'] for result in results)
     finally:
         release.set()
         await agents.close()

@@ -26,11 +26,11 @@ class AgentContext:
 
 class BaseAgent(ABC):
     """Base class for all specialist agents in the API Anything Department."""
-    
+
     name: str
     description: str
     tools: frozenset[str]
-    
+
     def __init__(self, context: AgentContext):
         self._context = context
         self._adapter = context.adapter
@@ -38,60 +38,54 @@ class BaseAgent(ABC):
         self._permissions = context.permissions
         self._dispatch = context.dispatch
         self._namespace = context.namespace
-    
+
     @property
     def namespace(self) -> str:
         return self._namespace
-    
+
     @property
     def adapter(self) -> APIAnythingAdapter:
         return self._adapter
-    
+
     @property
     def memory(self) -> SharedMemory:
         return self._memory
-    
+
     @property
     def permissions(self) -> PermissionManager:
         return self._permissions
-    
+
     async def dispatch(self, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Dispatch a tool call through the department's dispatch mechanism."""
         return await self._dispatch(tool, arguments)
-    
+
     async def execute_task(self, task: Task) -> TaskResult:
         """Execute a task assigned to this agent."""
         # Check permissions
-        if self._permissions.can_execute(self.name, task):
+        if not self._permissions.can_execute(self.name, task):
             return TaskResult(
                 task_id=task.id,
                 status=TaskStatus.FAILED,
                 error=f"Permission denied for agent {self.name}",
             )
-        
-        # Store task in memory
-        await self._memory.write(f"{self._namespace}/tasks/{task.id}", task.to_dict())
-        
+
+        await self.memory.write_task(task.id, self.permissions.redact_secrets(task.to_dict()))
+
         try:
             result = await self._execute(task)
-            
-            # Store result
-            await self._memory.write(f"{self._namespace}/results/{task.id}", result.to_dict())
-            return result
-            
         except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError) as e:
-            error_result = TaskResult(
+            result = TaskResult(
                 task_id=task.id,
                 status=TaskStatus.FAILED,
                 error=str(e),
             )
-            await self._memory.write(f"{self._namespace}/results/{task.id}", error_result.to_dict())
-            return error_result
-    
+        await self.memory.write_result(task.id, self.permissions.redact_secrets(result.to_dict()))
+        return result
+
     @abstractmethod
     async def _execute(self, task: Task) -> TaskResult:
         """Execute the task. Implemented by each specialist."""
-    
+
     def can_handle(self, tool: str) -> bool:
         """Check if this agent can handle a tool."""
         return tool in self.tools

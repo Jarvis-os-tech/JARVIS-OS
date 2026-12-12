@@ -143,51 +143,19 @@ Item {
     if (!weatherProc.running) weatherProc.running = true;
   }
 
-  // ── Coding Agent Fleet & Tool Approvals ──────────────────────────────────────
-  property string agentName: "Antigravity"
-  property string stateName: voiceState !== "idle" ? voiceState : (hasPendingApproval ? "approval" : "idle")
-  property string taskTitle: "JARVIS OS Integration"
-  property string statusText: jarvisActivity
-  property int addedLines: 120
-  property int removedLines: 14
-
-  property bool hasPendingApproval: false
-  property string pendingToolName: ""
-  property string pendingToolTarget: ""
-  property string pendingRequestId: ""
-
-  readonly property string home: Quickshell.env("HOME") || ""
-  readonly property string hookFile: home + "/.local/state/jarvis/agent_hook.json"
-
-  function allowPending() {
-    hasPendingApproval = false;
-    statusText = "Executing approved tool...";
-  }
-
-  function denyPending() {
-    hasPendingApproval = false;
-    statusText = "Tool execution rejected";
-  }
+  // The agent hook is a notification, not a decision channel.
+  property var pendingApproval: null
+  readonly property bool hasPendingApproval: pendingApproval !== null
 
   FileView {
     id: hookWatcher
-    path: root.hookFile
+    path: Quickshell.env("HOME") + "/.local/state/jarvis/agent_hook.json"
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
     Component.onCompleted: reload()
-    onLoaded: {
-      try {
-        var data = JSON.parse(text());
-        if (data.event === "approval_request") {
-          root.hasPendingApproval = true;
-          root.pendingToolName = data.tool || "Bash Command";
-          root.pendingToolTarget = data.target || "";
-        } else if (data.event === "idle") {
-          root.hasPendingApproval = false;
-        }
-      } catch(e) {}
-    }
+    onLoaded: root.pendingApproval = Reactive.approvalRequest(text())
+    onLoadFailed: root.pendingApproval = null
   }
 
   // Local, measured telemetry. Unknown readings stay unknown.

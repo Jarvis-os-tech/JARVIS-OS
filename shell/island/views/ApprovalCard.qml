@@ -1,14 +1,17 @@
 import QtQuick
 import QtQuick.Layouts
-import qs.Commons
-import ".."
+import QtQuick.Controls
 
 // Dedicated Approval Card for agent tool permissions.
 Item {
   id: view
 
   property var island: null
-  readonly property var bridge: island ? island.bridge : null
+  property var bridge: island ? island.bridge : null
+  readonly property var request: bridge ? bridge.pendingApproval : null
+  readonly property color surface: island ? island.surface : "#000000"
+  readonly property color warning: island ? island.orangeColor : "#f59e0b"
+  visible: request !== null
 
   Rectangle {
     anchors.fill: parent
@@ -28,28 +31,20 @@ Item {
           text: "󰀪"
           font.family: island ? island.fontFamily : "sans-serif"
           font.pixelSize: island ? island.f(18) : 18
-          color: island ? island.orangeColor : "#f59e0b"
+          color: view.warning
         }
 
         Text {
-          text: (bridge ? bridge.agentName : "Agent") + " requests permission"
+          objectName: "approval-heading"
+          Layout.fillWidth: true
+          text: view.request && view.request.agent ? view.request.agent + " requests permission" : "Permission request"
+          elide: Text.ElideRight
           textFormat: Text.PlainText
           renderType: Text.NativeRendering
           font.family: island ? island.textFamily : "sans-serif"
           font.pixelSize: island ? island.f(13) : 13
           font.weight: Font.Bold
           color: island ? island.fg : "#f8fafc"
-        }
-
-        Item { Layout.fillWidth: true }
-
-        Text {
-          text: "Action required"
-          textFormat: Text.PlainText
-          renderType: Text.NativeRendering
-          font.family: island ? island.textFamily : "sans-serif"
-          font.pixelSize: island ? island.f(11) : 11
-          color: island ? island.orangeColor : "#f59e0b"
         }
       }
 
@@ -58,11 +53,10 @@ Item {
         Layout.fillWidth: true
         Layout.preferredHeight: island ? island.s(38) : 38
         radius: island ? island.s(6) : 6
-        color: Util.alpha(island ? island.surface : "#000000", 0.7)
-        border.color: Util.alpha(island ? island.orangeColor : "#f59e0b", 0.4)
-        border.width: 1
+        color: Qt.rgba(view.surface.r, view.surface.g, view.surface.b, 0.7)
+        border.color: Qt.rgba(view.warning.r, view.warning.g, view.warning.b, 0.4)
 
-        Row {
+        RowLayout {
           anchors.fill: parent
           anchors.margins: island ? island.s(8) : 8
           spacing: island ? island.s(8) : 8
@@ -72,74 +66,42 @@ Item {
             font.family: island ? island.fontFamily : "sans-serif"
             font.pixelSize: island ? island.f(13) : 13
             color: island ? island.fgDim : "#94a3b8"
-            anchors.verticalCenter: parent.verticalCenter
           }
 
           Text {
-            text: bridge && bridge.pendingToolTarget ? bridge.pendingToolTarget : "run_command: build and verify"
+            objectName: "approval-details"
+            Layout.fillWidth: true
+            text: view.request ? [view.request.tool, view.request.target].filter(Boolean).join(": ") || "Details unavailable" : ""
             textFormat: Text.PlainText
             renderType: Text.NativeRendering
             font.family: island ? island.fontFamily : "monospace"
             font.pixelSize: island ? island.f(11) : 11
             color: island ? island.fg : "#cbd5e1"
             elide: Text.ElideRight
-            anchors.verticalCenter: parent.verticalCenter
           }
         }
       }
 
-      // Allow / Deny buttons
+      // Dismissing the notice cannot approve or reject the request.
       RowLayout {
         Layout.fillWidth: true
         spacing: island ? island.s(8) : 8
 
-        Rectangle {
+        Text {
           Layout.fillWidth: true
-          Layout.preferredHeight: island ? island.s(30) : 30
-          radius: island ? island.s(6) : 6
-          color: allowMouse.containsMouse ? "#10b981" : "#059669"
-
-          Row {
-            anchors.centerIn: parent
-            spacing: 4
-            Text { text: "󰄬"; font.pixelSize: 12; color: "#ffffff"; anchors.verticalCenter: parent.verticalCenter }
-            Text { text: "Allow"; font.pixelSize: 11; font.weight: Font.Bold; color: "#ffffff"; anchors.verticalCenter: parent.verticalCenter }
-          }
-
-          MouseArea {
-            id: allowMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: {
-              if (bridge) bridge.allowPending()
-              if (island) island.collapse()
-            }
-          }
+          text: "Approve or deny in the requesting app."
+          font.family: island ? island.textFamily : "sans-serif"
+          font.pixelSize: island ? island.f(11) : 11
+          color: island ? island.fg : "#f8fafc"
+          wrapMode: Text.WordWrap
         }
 
-        Rectangle {
-          Layout.fillWidth: true
-          Layout.preferredHeight: island ? island.s(30) : 30
-          radius: island ? island.s(6) : 6
-          color: denyMouse.containsMouse ? "#ef4444" : "#dc2626"
-
-          Row {
-            anchors.centerIn: parent
-            spacing: 4
-            Text { text: "󰅖"; font.pixelSize: 12; color: "#ffffff"; anchors.verticalCenter: parent.verticalCenter }
-            Text { text: "Deny"; font.pixelSize: 11; font.weight: Font.Bold; color: "#ffffff"; anchors.verticalCenter: parent.verticalCenter }
-          }
-
-          MouseArea {
-            id: denyMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: {
-              if (bridge) bridge.denyPending()
-              if (island) island.collapse()
-            }
+        Button {
+          objectName: "dismiss-approval"
+          text: "Dismiss"
+          onClicked: {
+            view.bridge.pendingApproval = null
+            if (island) island.collapse()
           }
         }
       }

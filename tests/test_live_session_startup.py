@@ -139,6 +139,14 @@ else:
         "30s|background setSuspended true",
     ]
     assert not (tmp_path / "config").exists()
+
+    intent.unlink()
+    for name in ("hyprctl.log", "omarchy.log"):
+        (tmp_path / name).unlink()
+    rejected = subprocess.run([str(ROOT / "bin/live-setup")], check=False, env=env, capture_output=True, text=True)
+    assert rejected.returncode != 0 and "intent marker" in rejected.stderr
+    assert not (tmp_path / "hyprctl.log").exists()
+    assert not (tmp_path / "omarchy.log").exists()
     wayland_socket.close()
 
 
@@ -186,7 +194,7 @@ def test_live_backend_uses_private_marker_and_exact_display(monkeypatch, tmp_pat
             return subprocess.CompletedProcess(command, 0, json.dumps([{"config_path": str(entry)}]), "")
         return subprocess.CompletedProcess(command, 0, '{"ok":true}', "")
 
-    monkeypatch.setattr(backend.shutil, "which", lambda _: None)
+    monkeypatch.setattr(backend.shutil, "which", lambda _, path=None: None)
     monkeypatch.setattr(backend.subprocess, "run", run)
     assert backend.shell_call("status") == {"ok": True}
     assert calls[0][0] == ["qs", "list", "--all", "--json"]
@@ -246,7 +254,7 @@ def test_ordinary_session_keeps_legacy_widget_route(monkeypatch, tmp_path):
     with monkeypatch.context() as m:
         m.setattr(backend, "theme_hud_entry", lambda: None)
         m.setattr(backend, "running_standalone_entry", lambda: None)
-        m.setattr(backend.shutil, "which", lambda name: name)
+        m.setattr(backend.shutil, "which", lambda name, path=None: name)
         m.setattr(backend.subprocess, "run", lambda command, **kwargs:
                   subprocess.CompletedProcess(command, 0, '{"ok":true}', ""))
         assert backend.shell_call("status") == {"ok": True}

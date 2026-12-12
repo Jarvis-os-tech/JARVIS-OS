@@ -95,7 +95,9 @@ class TeamStateGraph:
                 return EdgeAction.COMPLETE
             return EdgeAction.PROCEED
 
-        # The step did not complete successfully
+        # Unknown, rejected, cancelled, and timed-out outcomes are not safe to replay.
+        if job_state != "failed":
+            return EdgeAction.FAIL
         current_retries = self.retry_counts.get(index, 0)
         if current_retries < self.max_retries_per_stage:
             self.retry_counts[index] = current_retries + 1

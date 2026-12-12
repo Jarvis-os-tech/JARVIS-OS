@@ -10,9 +10,15 @@ import argparse
 import json
 import os
 import shutil
+import sys
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from harness.integration_paths import locations
 
 HISTORY = (
     'memories', 'sessions', '.hermes_history', 'MEMORY.md', 'USER.md',
@@ -84,7 +90,7 @@ def configured(current, repo, python, memory_database=None):
             disabled.append(name)
     servers['jarvis_orchestrator'] = {
         'command': str(python), 'args': ['-I', str(repo / 'scripts/hermes-jarvis-mcp.py'),
-            '--state-dir', str(repo / '.jarvis-orchestration'),
+            '--state-dir', str(locations()['workers_root']),
             '--workspace-root', str(repo)],
         'enabled': True, 'timeout': 120, 'connect_timeout': 30,
         'env': {'JARVIS_BRIDGE_PROTOCOL':'3'},

@@ -2642,84 +2642,29 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
     # ── New system control adapters ───────────────────────────────────
 
     async def _adapter_lock_screen(self, confirm=False):
-        """Lock the current session via loginctl with mandatory prior-turn confirmation."""
+        """Preview a lock request; model booleans cannot approve it."""
         from skills.system_power import POWER_MANAGER
-        pending = POWER_MANAGER.get_pending()
-        has_pending = bool(pending and pending.get("action") in ("lock", "lock_screen", "screen_lock"))
-        if not (confirm and has_pending):
-            return POWER_MANAGER.request_action("lock_screen", confirm=False)
-        POWER_MANAGER.clear_pending()
-        await self._run(self._command('loginctl'), 'lock-session')
-        return {'status': 'locked', 'action': 'lock_screen', 'confirmed': True}
+        return await asyncio.to_thread(POWER_MANAGER.request_action, "lock_screen", confirm=confirm)
 
     async def _adapter_shutdown_system(self, confirm=False):
-        """Shut down the computer with mandatory prior-turn confirmation."""
+        """Preview a shutdown request; model booleans cannot approve it."""
         from skills.system_power import POWER_MANAGER
-        pending = POWER_MANAGER.get_pending()
-        has_pending = bool(pending and pending.get("action") in ("shutdown", "poweroff", "power_off"))
-        if not (confirm and has_pending):
-            return POWER_MANAGER.request_action("shutdown", confirm=False)
-        POWER_MANAGER.clear_pending()
-        asyncio.create_task(self._deferred_power_command(self._command('systemctl'), 'poweroff', delay=2.0))
-        return {
-            'status': 'executing',
-            'action': 'shutdown',
-            'confirmed': True,
-            'message': 'Shutting down system in two seconds. Goodbye.',
-        }
+        return await asyncio.to_thread(POWER_MANAGER.request_action, "shutdown", confirm=confirm)
 
     async def _adapter_restart_system(self, confirm=False):
-        """Restart the computer with mandatory prior-turn confirmation."""
+        """Preview a restart request; model booleans cannot approve it."""
         from skills.system_power import POWER_MANAGER
-        pending = POWER_MANAGER.get_pending()
-        has_pending = bool(pending and pending.get("action") in ("restart", "reboot"))
-        if not (confirm and has_pending):
-            return POWER_MANAGER.request_action("restart", confirm=False)
-        POWER_MANAGER.clear_pending()
-        asyncio.create_task(self._deferred_power_command(self._command('systemctl'), 'reboot', delay=2.0))
-        return {
-            'status': 'executing',
-            'action': 'restart',
-            'confirmed': True,
-            'message': 'Restarting system in two seconds.',
-        }
+        return await asyncio.to_thread(POWER_MANAGER.request_action, "restart", confirm=confirm)
 
-    async def _adapter_confirm_system_action(self, heard_phrase="yes"):
-        """Confirm the pending power/session action."""
-        from skills.system_power import CONFIRM_PHRASES, POWER_MANAGER
-        pending = POWER_MANAGER.get_pending()
-        if not pending:
-            return {'status': 'error', 'message': 'No system action is currently waiting for confirmation.'}
-        cleaned = str(heard_phrase).lower().strip().strip("!.,?\"'")
-        words = set(cleaned.split())
-        if not (words & CONFIRM_PHRASES or cleaned in CONFIRM_PHRASES):
-            return {
-                'status': 'error',
-                'message': f"'{heard_phrase}' is not a recognized confirmation. Say confirm to proceed, or cancel to abort.",
-                'pending_action': pending['action'],
-            }
-        action = pending['action']
-        if action in ('shutdown', 'poweroff'):
-            return await self._adapter_shutdown_system(confirm=True)
-        if action in ('restart', 'reboot'):
-            return await self._adapter_restart_system(confirm=True)
-        if action in ('lock', 'lock_screen'):
-            return await self._adapter_lock_screen(confirm=True)
-        POWER_MANAGER.clear_pending()
-        return {'status': 'error', 'message': f"Unknown pending action: {action}"}
+    async def _adapter_confirm_system_action(self, heard_phrase=""):
+        """Model confirmation without a captured receipt must fail closed."""
+        return {'status': 'error', 'message': 'Confirmation requires the original approval receipt.'}
 
     async def _adapter_cancel_system_action(self):
         """Cancel the pending power/session action."""
         from skills.system_power import POWER_MANAGER
         return POWER_MANAGER.cancel_action()
 
-    async def _deferred_power_command(self, cmd: str, arg: str, delay: float = 2.0) -> None:
-        """Wait for spoken turn confirmation to complete, then execute power command."""
-        await asyncio.sleep(delay)
-        try:
-            await self._run(cmd, arg)
-        except Exception as error:  # noqa: BLE001 -- detached confirmed-command failures are logged
-            log.warning("Deferred power command %s %s failed: %s", cmd, arg, error)
 
     async def _adapter_take_screenshot(self, region='full'):
         """Capture a screenshot using grim."""
@@ -2883,22 +2828,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
 
     async def _adapter_control_power(self, action, confirm=False):
         """Manage system power profile and sleep states."""
-        norm = str(action).strip().lower().replace('_', '-')
-        if confirm and norm in ('shutdown', 'poweroff', 'restart', 'reboot', 'lock', 'lock-screen'):
-            from skills.system_power import POWER_MANAGER
-            pending = POWER_MANAGER.get_pending()
-            if norm in ('lock', 'lock-screen'):
-                expected = ('lock', 'lock_screen', 'screen_lock')
-            elif norm in ('shutdown', 'poweroff'):
-                expected = ('shutdown', 'poweroff', 'power_off')
-            else:
-                expected = ('restart', 'reboot')
-            allow_confirm = bool(pending and pending.get('action') in expected)
-            res = await system_control.control_power(action, confirm=allow_confirm)
-        elif confirm:
-            res = await system_control.control_power(action, confirm=True)
-        else:
-            res = await system_control.control_power(action)
+        res = await system_control.control_power(action, confirm=confirm)
         if res.get('status') == 'error':
             raise SkillError(res.get('message', 'failed to control power'))
         return res

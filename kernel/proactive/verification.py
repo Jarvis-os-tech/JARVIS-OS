@@ -231,8 +231,12 @@ async def capture_workspace(workspace, *, previous=None):
     """Capture independent dirty-file bytes before launch or after process exit."""
     try:
         async with asyncio.timeout(12):
-            code, status, _ = await _git(workspace, 'status', '--porcelain=v1', '-z',
-                                         '--untracked-files=all', '--ignore-submodules=all')
+            # A nested scratch directory must not inherit its parent's Git worktree.
+            if (Path(workspace) / '.git').exists():
+                code, status, _ = await _git(workspace, 'status', '--porcelain=v1', '-z',
+                                             '--untracked-files=all', '--ignore-submodules=all')
+            else:
+                code, status = 1, b''
             tracked, head = set(), None
             if code == 0:
                 paths = _paths_from_status(status)
@@ -377,7 +381,8 @@ async def verify_workspace_changes(workspace, baseline):
                     'scope': 'Stable SHA-256 file bytes and structural syntax checks only',
                     'functional_verified': False}
     except (OSError, ValueError, TimeoutError) as error:
-        return {'status': 'failed', 'reason': type(error).__name__, 'functional_verified': False}
+        # A verifier failure cannot establish either success or a bad outcome.
+        return {'status': 'unverified', 'reason': type(error).__name__, 'functional_verified': False}
 
 
 def completion_evidence(verification):

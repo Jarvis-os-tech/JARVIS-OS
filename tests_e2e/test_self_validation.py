@@ -721,6 +721,23 @@ def test_self_negative_f8_systemd_g0pi_and_space_leak_caught(tmp_path: Path) -> 
     assert not validate_no_path_leaks(bad_root).ok
 
 
+def test_source_checks_distinguish_generated_roots_from_nested_sources(tmp_path: Path) -> None:
+    for name in (".release-test-home.abc", ".ci-verify"):
+        scratch = tmp_path / name
+        scratch.mkdir()
+        (scratch / "dependency.py").write_text("invalid python!")
+        (scratch / "link").symlink_to("missing")
+    validate_python_ast(tmp_path).assert_ok()
+    validate_no_broken_symlinks(tmp_path).assert_ok()
+
+    source = tmp_path / "skills" / ".release-test-home.abc"
+    source.mkdir(parents=True)
+    (source / "bad.py").write_text("invalid python!")
+    (source / "link").symlink_to("missing")
+    assert not validate_python_ast(tmp_path).ok
+    assert not validate_no_broken_symlinks(tmp_path).ok
+
+
 def test_self_negative_f9_broken_symlink_cse_os_and_stray_flag_caught(tmp_path: Path) -> None:
     pos = _build_synthetic_repo(tmp_path / "pos")
     bad = _clone_repo(pos, tmp_path / "bad_hygiene")

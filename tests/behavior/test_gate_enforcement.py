@@ -99,7 +99,7 @@ def test_real_pytest_runs_cannot_silently_weaken_gate(tmp_path, body, passed):
         'import pytest\nfrom scripts.behavior_gate import BehaviorResults\n'
         'cases = [{"id":"EXAMPLE-1", "expectation":"example", '
         '"tests":["test_example.py::test_example"]}]\n'
-        f'raise SystemExit(pytest.main(["-q", "test_example.py"], '
+        f'raise SystemExit(pytest.main(["-q", "-c", "/dev/null", "--rootdir=.", "test_example.py"], '
         f'plugins=[BehaviorResults(cases, {str(report)!r})]))\n'
     )
     env = dict(os.environ, PYTHONPATH=str(ROOT), PYTEST_DISABLE_PLUGIN_AUTOLOAD='1')

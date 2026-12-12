@@ -6,6 +6,7 @@ import re
 import shlex
 import shutil
 import stat
+import time
 import tempfile
 from pathlib import Path
 
@@ -246,9 +247,9 @@ class DesktopAgentOrchestrator(AgentOrchestrator):
     async def _cleanup_tmux(self, kind, target):
         """Best-effort cleanup for a pane/session owned by this orchestrator."""
         try:
-            await self._tmux('kill-' + kind, '-t', target)
+            await asyncio.wait_for(self._tmux('kill-' + kind, '-t', target), timeout=5)
             return True
-        except OrchestrationError:
+        except (OrchestrationError, TimeoutError):
             return False
 
     def _emit_team_event(self, team_id):
@@ -268,8 +269,11 @@ class DesktopAgentOrchestrator(AgentOrchestrator):
         try:
             out, err = await process.communicate()
         except asyncio.CancelledError:
-            # Let an in-flight tmux mutation finish before session cleanup;
-            # otherwise new-session can complete after kill-session runs.
+            if process.returncode is None:
+                try:
+                    process.kill()
+                except ProcessLookupError:
+                    pass
             await process.communicate()
             raise
         if process.returncode:
@@ -354,40 +358,56 @@ class DesktopAgentOrchestrator(AgentOrchestrator):
         return result
 
     async def _run_team(self, team_id, timeout_seconds):
+        deadline = time.monotonic() + timeout_seconds
         team = self.teams[team_id]
-        if team['cancel_requested'] or self._stopped or not all(a.get('visible') for a in team['assignments']):
-            return await super()._run_team(team_id, timeout_seconds)
+        if team['cancel_requested'] or self._closed or self._stopped or not all(a.get('visible') for a in team['assignments']):
+            return await super()._run_team(team_id, timeout_seconds, deadline=deadline)
         session = 'jarvis-' + team_id
         team['tmux_session'] = session
         session_created = False
         session_setup_started = False
         delegated = False
+
+        def remaining_setup_budget():
+            if team['cancel_requested'] or self._closed or self._stopped:
+                raise asyncio.CancelledError
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('Team deadline reached during desktop setup')
+            return remaining
+
+        async def setup_tmux(*args):
+            remaining = remaining_setup_budget()
+            return await asyncio.wait_for(self._tmux(*args), timeout=remaining)
+
         try:
             placeholder = shlex.join(['tmux', '-L', 'jarvis-desktop', 'wait-for', session + '-idle'])
             session_setup_started = True
-            first = (await self._tmux('new-session', '-d', '-P', '-F', '#{pane_id}',
+            session_created = True  # A cancelled new-session may already have reached the server.
+            first = (await setup_tmux('new-session', '-d', '-P', '-F', '#{pane_id}',
                 '-s', session, '-c', team['workspace'], '-x', '180', '-y', '50', placeholder)).strip()
-            session_created = True
             panes = [first]
-            await self._tmux('set-option', '-t', session, 'remain-on-exit', 'on')
-            await self._tmux('set-option', '-t', session, 'pane-border-status', 'top')
-            await self._tmux('set-option', '-t', session, 'pane-border-format', '#{@jarvis_role}')
+            await setup_tmux('set-option', '-t', session, 'remain-on-exit', 'on')
+            await setup_tmux('set-option', '-t', session, 'pane-border-status', 'top')
+            await setup_tmux('set-option', '-t', session, 'pane-border-format', '#{@jarvis_role}')
             for _ in team['assignments'][1:]:
-                panes.append((await self._tmux('split-window', '-d', '-P', '-F', '#{pane_id}',
+                panes.append((await setup_tmux('split-window', '-d', '-P', '-F', '#{pane_id}',
                     '-t', session, '-c', team['workspace'], placeholder)).strip())
-                await self._tmux('select-layout', '-t', session, 'tiled')
+                await setup_tmux('select-layout', '-t', session, 'tiled')
             for index, (assignment, pane) in enumerate(zip(team['assignments'], panes)):
                 assignment['_pane'] = pane
-                await self._tmux('select-pane', '-t', pane, '-T', f'{index + 1}: {assignment["agent"]}')
-                await self._tmux('set-option', '-p', '-t', pane, '@jarvis_role',
+                await setup_tmux('select-pane', '-t', pane, '-T', f'{index + 1}: {assignment["agent"]}')
+                await setup_tmux('set-option', '-p', '-t', pane, '@jarvis_role',
                                  f'{index + 1}: {assignment["agent"]}')
-            await self._tmux('select-pane', '-t', panes[0])
+            await setup_tmux('select-pane', '-t', panes[0])
             team['tmux_session'] = session
-            await asyncio.create_subprocess_exec(
+            remaining = remaining_setup_budget()
+            await asyncio.wait_for(asyncio.create_subprocess_exec(
                 'xdg-terminal-exec', 'tmux', '-L', 'jarvis-desktop', 'attach-session', '-t', session,
-                cwd=team['workspace'], start_new_session=True, env=sanitized_subprocess_env(PATH=installed_path()))
+                cwd=team['workspace'], start_new_session=True, env=sanitized_subprocess_env(PATH=installed_path())),
+                timeout=remaining)
             delegated = True
-            await super()._run_team(team_id, timeout_seconds)
+            await super()._run_team(team_id, timeout_seconds, deadline=deadline)
         except asyncio.CancelledError:
             if session_setup_started:
                 team['state'] = 'cleaning_up'
@@ -399,6 +419,9 @@ class DesktopAgentOrchestrator(AgentOrchestrator):
                 team['state'] = 'cancelled'
             team.update(current_assignment=None, updated_at=now())
             raise
+        except TimeoutError:
+            team.update(state='timed_out', error='Team deadline reached during desktop setup',
+                        current_assignment=None, updated_at=now())
         except Exception as error:  # noqa: BLE001 - preserve reservation cleanup on unexpected session errors.
             if session_setup_started:
                 team['state'] = 'cleaning_up'
@@ -413,11 +436,19 @@ class DesktopAgentOrchestrator(AgentOrchestrator):
             if session_created and team['state'] in ('failed', 'cancelled', 'timed_out', 'cleanup_failed'):
                 if await self._cleanup_tmux('session', session):
                     session_created = False
-                    if team['state'] == 'cleanup_failed':
-                        team['state'] = team.pop('failure_state')
+                    if team['state'] == 'cleanup_failed' and not any(
+                            self.jobs[jid]['state'] == 'cleanup_failed' for jid in team['jobs']):
+                        team['state'] = team.pop('failure_state', 'failed')
                 else:
                     team.setdefault('failure_state', team['state'])
                     team['state'] = 'cleanup_failed'
+            if any(self.jobs[jid]['state'] == 'cleanup_failed' for jid in team['jobs']):
+                team.setdefault('failure_state', team['state'])
+                team['state'] = 'cleanup_failed'
+            graph = self._graphs[team_id]
+            graph.state = team['state']
+            team['state_graph'] = graph.to_dict()
+            self._persist_team_update(team_id)
             if not delegated:
                 self._emit_team_event(team_id)
 
@@ -525,6 +556,11 @@ class DesktopAgentOrchestrator(AgentOrchestrator):
                 job['state'] = 'cancelled'
                 await self._tmux('kill-session', '-t', session)
                 job['terminal_state'] = 'closed'
+        except asyncio.CancelledError:
+            cleaned = await self._cleanup_tmux('session', session)
+            job['state'] = 'cancelled' if cleaned else 'cleanup_failed'
+            job['terminal_state'] = 'closed' if cleaned else 'open'
+            raise
         except Exception as error:  # noqa: BLE001 - terminate failed visible sessions conservatively.
             job['state'] = 'failed'
             self._append(job, f'\nVisible launch failed: {error}\n')
@@ -548,6 +584,8 @@ class DesktopAgentOrchestrator(AgentOrchestrator):
         completion = None
         seed_task = None
         pane_alive = False
+        deadline = min(time.monotonic() + timeout_seconds,
+                       self._team_deadlines.get(job.get('team_id'), float('inf')))
         try:
             if job.get('batch'):
                 command = visible_batch_command(job['agent'], self.executables[job['agent']],
@@ -562,15 +600,17 @@ class DesktopAgentOrchestrator(AgentOrchestrator):
                     # actual composer appears instead of assuming startup worked.
                     command = command[:-2]
                     seed_task = task
+            if time.monotonic() >= deadline:
+                job['state'] = 'timed_out'
+                return
+            pane_alive = True  # respawn-pane can take effect before its client is cancelled.
             await self._tmux('respawn-pane', '-k', '-t', pane, '-c', job['workspace'],
                 'exec env TERM=tmux-256color COLORTERM=truecolor ' + shlex.join(command))
-            pane_alive = True
             await self._tmux('select-pane', '-Z', '-t', pane)
             if (await self._tmux('display-message', '-p', '-t', pane, '#{window_zoomed_flag}')).strip() == '0':
                 await self._tmux('resize-pane', '-Z', '-t', pane)
             job['state'] = 'running'
             job['terminal_state'] = 'open'
-            deadline = asyncio.get_running_loop().time() + timeout_seconds
             while True:
                 output = await self._tmux('capture-pane', '-p', '-t', pane, '-S', '-2000')
                 job['output'] = ''
@@ -590,7 +630,7 @@ class DesktopAgentOrchestrator(AgentOrchestrator):
                     job['exit_code'] = int(dead.split()[1])
                     job['state'] = 'completed' if completion is None and job['exit_code'] == 0 else 'failed'
                     break
-                if job['cancel_requested'] or asyncio.get_running_loop().time() >= deadline:
+                if job['cancel_requested'] or time.monotonic() >= deadline:
                     job['state'] = 'cancelled' if job['cancel_requested'] else 'timed_out'
                     await self._tmux('kill-pane', '-t', pane)
                     pane_alive = False
@@ -598,9 +638,9 @@ class DesktopAgentOrchestrator(AgentOrchestrator):
                     break
                 await asyncio.sleep(.5)
         except asyncio.CancelledError:
-            if pane_alive:
-                await self._cleanup_tmux('pane', pane)
-            job['state'] = 'cancelled'
+            cleaned = not pane_alive or await self._cleanup_tmux('pane', pane)
+            job['state'] = 'cancelled' if cleaned else 'cleanup_failed'
+            job['terminal_state'] = 'closed' if cleaned else 'open'
             raise
         except Exception as error:  # noqa: BLE001 - retain pane reservation until cleanup is confirmed.
             self._append(job, f'\nPane execution failed: {error}\n')

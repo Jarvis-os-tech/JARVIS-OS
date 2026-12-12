@@ -18,6 +18,9 @@ class AccessLevel(str, Enum):
     FULL = "full"  # read, write, delete
 
 
+_ACCESS_RANK = {level: rank for rank, level in enumerate(AccessLevel)}
+
+
 @dataclass
 class MemoryEntry:
     """A single memory entry."""
@@ -187,7 +190,7 @@ class MemoryManager:
             return True
         if pattern.endswith("/**"):
             prefix = pattern[:-3]
-            return namespace.startswith(prefix)
+            return namespace == prefix or namespace.startswith(prefix + "/")
         return pattern == namespace
     
     def _check_permission(self, agent_id: str, namespace: str, required: AccessLevel) -> tuple[bool, str]:
@@ -203,10 +206,10 @@ class MemoryManager:
         # Check explicit permissions
         max_level = AccessLevel.NONE
         for pattern, level in identity.permissions.items():
-            if self._match_namespace(pattern, namespace) and level.value > max_level.value:
+            if self._match_namespace(pattern, namespace) and _ACCESS_RANK[level] > _ACCESS_RANK[max_level]:
                 max_level = level
         
-        granted = max_level.value >= required.value
+        granted = _ACCESS_RANK[max_level] >= _ACCESS_RANK[required]
         reason = f"Agent {agent_id} has {max_level.value} on {namespace}, required {required.value}"
         return granted, reason
     

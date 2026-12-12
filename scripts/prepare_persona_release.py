@@ -15,6 +15,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1]
+if not __package__:
+    sys.path.insert(0, str(SOURCE))
+
+from scripts.mode import get_production_root
 
 
 def read_source(rel: str) -> str:
@@ -65,7 +69,7 @@ def refresh_worker_instruction(body, source):
 
 
 def prepare(destination):
-    runtime = Path.home() / '.local/share/jarvis-runtime'
+    runtime = get_production_root().parent
     parent = (runtime / 'current').resolve(strict=True)
     if not parent.is_relative_to(runtime / 'releases'):
         raise ValueError('Current runtime is not a managed release')
@@ -196,13 +200,12 @@ print('Persona, reasoning tools and Live setup validated')
 def activate(staged):
     staged = Path(staged).resolve(strict=True)
     metadata = json.loads((staged / 'release.json').read_text())['persona_extension']
-    runtime = Path.home() / '.local/share/jarvis-runtime'
+    runtime = get_production_root().parent
     if (runtime / 'current').resolve() != Path(metadata['parent']):
         raise ValueError('Active release changed; prepare again')
     for name, digest in metadata['sha256'].items():
         if hashlib.sha256((staged / name).read_bytes()).hexdigest() != digest:
             raise ValueError('Staged source changed: ' + name)
-    sys.path.insert(0, str(SOURCE))
     from harness.release_manager import ReleaseManager
     name = datetime.now(UTC).strftime('%Y%m%dT%H%M%S%fZ') + '-system-persona'
     target = ReleaseManager(root_dir=runtime).install_prepared_release(

@@ -67,6 +67,7 @@ class TaskAgents:
                     raise ValueError('Invalid task journal')
                 if job['state'] not in TERMINAL:
                     job = {**job, 'state': 'interrupted', 'execution': 'unknown',
+                           'reconciliation_required': True,
                            'summary': 'Previous client stopped; Hermes execution has not been verified.'}
                 self.jobs[job['id']] = job
             except (OSError, ValueError, TypeError):
@@ -130,7 +131,7 @@ class TaskAgents:
         if self.warnings:
             raise ValueError('Task history needs inspection before starting background work')
         if any(job.get('execution') == 'unknown' for job in self.jobs.values()):
-            raise ValueError('A prior task has unknown execution; cancel it and inspect Hermes before starting more work')
+            raise ValueError('A prior task has unknown execution; inspect or reconcile Hermes before starting more work')
         active = [job for job in self.jobs.values() if job['state'] not in TERMINAL]
         if len(active) >= 3:
             raise ValueError('Three task agents are active; wait or cancel one')
@@ -228,7 +229,6 @@ class TaskAgents:
 
     async def _run(self, key):
         job = self.jobs[key]
-        response_received = False
         try:
             job.update(state='running', execution='not_started', updated_at=time.time())
             self._save(job)
@@ -269,40 +269,43 @@ class TaskAgents:
             if result.get('status') not in {'completed', 'success'} or not output.strip():
                 raise ValueError('Hermes did not report a completed response')
             cleaned = sanitize(output)
-            response_received = True
             job.update(state='running', execution='verifying', output=cleaned['data'],
                        output_truncated=cleaned['truncated'], output_redacted=cleaned['redacted'],
                        summary='Hermes returned a response. Claimed actions remain unverified.')
             outcome = await verify_workspace_changes(job['workspace'], baseline)
             job.update(completion_evidence(outcome))
-            job.update(state='completed' if outcome['status'] in ('passed', 'not_applicable') else 'failed',
-                       execution='response_received')
-            if job['verified']:
-                job['summary'] = 'Hermes returned a response; changed file bytes and syntax checks passed. Functional behavior remains unverified.'
-            elif job['state'] == 'failed':
-                job['summary'] = 'Hermes returned a response but independent workspace checks did not pass.'
-        except asyncio.CancelledError:
-            if response_received:
-                job.update(state='cancelled', execution='response_received', verified=False,
-                           cancellation_acknowledged=None,
-                           summary='Response received; local verification was cancelled. Claimed effects remain unverified.')
+            if outcome['status'] == 'unverified':
+                job.update(state='interrupted', execution='unknown', reconciliation_required=True,
+                           summary='Hermes returned a response, but independent verification is inconclusive. Inspect effects before retrying.')
             else:
-                acknowledged = await self._cancel_remote(job)
-                job.update(state='cancelled', execution='cancel_acknowledged' if acknowledged else 'unknown',
-                           cancellation_acknowledged=acknowledged,
-                           summary='Task cancellation acknowledged by Hermes.' if acknowledged else
-                           'Local waiting stopped; remote Hermes execution is unknown. Inspect Hermes before retrying.')
+                job.update(state='completed' if outcome['status'] in ('passed', 'not_applicable') else 'failed',
+                           execution='response_received')
+                if job['verified']:
+                    job['summary'] = 'Hermes returned a response; changed file bytes and syntax checks passed. Functional behavior remains unverified.'
+                elif job['state'] == 'failed':
+                    job['summary'] = 'Hermes returned a response but independent workspace checks did not pass.'
+        except asyncio.CancelledError:
+            acknowledged = await self._cancel_remote(job)
+            uncertain = job['execution'] != 'not_started'
+            job.update(state='cancelled', execution='unknown' if uncertain else 'not_started',
+                       reconciliation_required=uncertain, cancellation_acknowledged=acknowledged,
+                       summary='Task cancellation acknowledged.' if acknowledged and not uncertain else
+                       'Execution stopped or local waiting ended; inspect possible effects before retrying.')
         except TimeoutError:
             acknowledged = await self._cancel_remote(job)
-            job.update(state='timed_out', execution='cancel_acknowledged' if acknowledged else 'unknown',
-                       cancellation_acknowledged=acknowledged,
-                       summary='Task deadline reached; no completed response was verified.')
+            uncertain = job['execution'] != 'not_started'
+            job.update(state='timed_out', execution='unknown' if uncertain else 'not_started',
+                       reconciliation_required=uncertain, cancellation_acknowledged=acknowledged,
+                       summary='Task deadline reached; inspect possible effects before retrying.' if uncertain else
+                       'Task deadline reached before remote execution started.')
         except Exception as error:  # noqa: BLE001 - serialize all gateway failures without resubmission.
             acknowledged = await self._cancel_remote(job)
-            job.update(state='failed', execution=('not_started' if job['execution'] == 'not_started'
-                       else 'cancel_acknowledged' if acknowledged else 'unknown'),
+            uncertain = job['execution'] != 'not_started'
+            job.update(state='failed', execution='unknown' if uncertain else 'not_started',
+                       reconciliation_required=uncertain, cancellation_acknowledged=acknowledged,
                        error_type=type(error).__name__,
-                       summary='Hermes task failed; inspect the gateway before retrying.')
+                       summary='Hermes task failed; inspect possible effects before retrying.' if uncertain else
+                       'Hermes task failed before remote execution started.')
         finally:
             job['updated_at'] = time.time()
             self._save(job)
@@ -329,12 +332,26 @@ class TaskAgents:
                 self._cancel_signalled.add(job_id)
                 worker.cancel()
             await asyncio.shield(worker)
+            acknowledged = await self._cancel_remote(job)
+            if job.get('reconciliation_required'):
+                job.update(state='interrupted', execution='unknown', cancellation_acknowledged=acknowledged,
+                           summary='Remote cancellation checked; possible effects still require inspection before retrying.')
+            else:
+                job.update(state='cancelled', execution='cancel_acknowledged' if acknowledged else 'unknown',
+                           cancellation_acknowledged=acknowledged,
+                           summary='Hermes cancellation acknowledged.' if acknowledged else
+                           'Remote execution remains unknown; inspect Hermes before retrying.')
+            self._save(job)
         elif job.get('execution') == 'unknown':
             acknowledged = await self._cancel_remote(job)
-            job.update(state='cancelled', execution='cancel_acknowledged' if acknowledged else 'unknown',
-                       cancellation_acknowledged=acknowledged,
-                       summary='Hermes cancellation acknowledged.' if acknowledged else
-                       'Remote execution remains unknown; inspect Hermes before retrying.')
+            if job.get('reconciliation_required'):
+                job.update(state='interrupted', execution='unknown', cancellation_acknowledged=acknowledged,
+                           summary='Remote cancellation checked; possible effects still require inspection before retrying.')
+            else:
+                job.update(state='cancelled', execution='cancel_acknowledged' if acknowledged else 'unknown',
+                           cancellation_acknowledged=acknowledged,
+                           summary='Hermes cancellation acknowledged.' if acknowledged else
+                           'Remote execution remains unknown; inspect Hermes before retrying.')
             self._save(job)
         return self.status(job_id)
 
