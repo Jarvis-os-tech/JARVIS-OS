@@ -47,6 +47,12 @@ for binary in /usr/bin/{pacman,mount}; do cp "$binary" "$r/usr/bin/"; done
 for binary in "$r/bin/busybox" "$r/usr/bin/"*; do
     while read -r lib; do cp -L "$lib" "$r/usr/lib/${lib##*/}"; done < <(ldd "$binary" | awk '/=> \// {print $3} /^[[:space:]]*\// {print $1}')
 done
+printf 'Set a password for the local VM user jarvis (minimum 12 characters): ' >/dev/tty
+IFS= read -rs preview_password </dev/tty
+printf '\n' >/dev/tty
+(( ${#preview_password} >= 12 )) || { echo 'Preview password is too short.' >&2; exit 1; }
+printf '%s\n' "$preview_password" | openssl passwd -6 -stdin >"$r/preview-password.hash"
+unset preview_password
 cp "$here/install-init" "$r/init"
 (cd "$r" && find . -print0 | cpio --null -o -H newc --owner=0:0 2>/dev/null | gzip -1 >"$stage/init.gz")
 size="$(du -sm "$stage/payload" | cut -f1)"

@@ -1,15 +1,11 @@
 [Unit]
-Description=JARVIS OS Full Holographic Desktop Shell & HUD
-After=graphical-session.target pipewire.service
+Description=Start Jarvis in the existing desktop session (compatibility)
+After=graphical-session.target
 PartOf=graphical-session.target
 
 [Service]
-Type=simple
-ExecStart=%h/.local/bin/jarvis-shell
-Restart=always
-RestartSec=3
-Environment=QT_QPA_PLATFORM=wayland
-Environment=XDG_RUNTIME_DIR=%t
+Type=oneshot
+ExecStart=%h/.local/bin/jarvis-de
 
 [Install]
 Alias=jarvis-shell.service

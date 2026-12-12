@@ -1,19 +1,18 @@
 # Maintainer: g0pi <jarvis-os@archlinux.local>
 pkgname=jarvis-desktop-environment
 pkgver=1.0.0
-pkgrel=12
-pkgdesc="JARVIS voice-first desktop session for Hyprland"
+pkgrel=13
+pkgdesc="JARVIS voice-first live shell for the existing Omarchy desktop"
 arch=('x86_64')
 license=('MIT' 'Apache-2.0' 'CC-BY-4.0')
 depends=('omarchy' 'hyprland' 'hyprlock' 'quickshell' 'python' 'pipewire' 'pipewire-pulse' 'wireplumber'
          'brightnessctl' 'networkmanager' 'xdg-terminal-exec' 'foot'
-         'xdg-desktop-portal-hyprland' 'xorg-xwayland' 'polkit' 'socat')
-source=('jarvis-de-session.tar.gz' 'jarvis-de' 'jarvis-de.desktop')
-sha256sums=('SKIP' 'SKIP' 'SKIP')
+         'xdg-desktop-portal-hyprland' 'xorg-xwayland' 'polkit' 'socat' 'jq')
+source=('jarvis-de-session.tar.gz' 'jarvis-de')
+sha256sums=('SKIP' 'SKIP')
 
 package() {
     install -Dm755 "$srcdir/jarvis-de" "$pkgdir/usr/bin/jarvis-de"
-    install -Dm644 "$srcdir/jarvis-de.desktop"         "$pkgdir/usr/share/wayland-sessions/jarvis-de.desktop"
 
     local root="$pkgdir/usr/lib/jarvis-de"
     install -Dm644 "$srcdir/session/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

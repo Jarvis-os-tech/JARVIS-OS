@@ -16,7 +16,7 @@ def test_workspace_uses_legacy_view_only_on_omarchy_fallback():
     with patch.object(backend, "theme_hud_entry", return_value=None) as theme, \
             patch.object(backend, "running_standalone_entry", return_value=None), \
             patch.object(backend, "session_dir"), \
-            patch.object(backend.shutil, "which", side_effect=lambda name: name), \
+            patch.object(backend.shutil, "which", side_effect=lambda name, **kwargs: name), \
             patch.object(backend.subprocess, "run", return_value=subprocess.CompletedProcess(
                 [], 0, '{"ok":true}', ""
             )) as run:
