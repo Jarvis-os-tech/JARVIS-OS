@@ -26,9 +26,7 @@ FocusScope {
     readonly property bool telemetryCard: widget.kind === "system_telemetry"
     readonly property SystemTelemetry telemetry: nativeLoader.item as SystemTelemetry
     readonly property bool pinned: widget.pinned === true
-    readonly property color sectionAccent: widget.section === "brief" ? "#E7C67E" : widget.section === "ideas" ? "#CB9AF4" : "#82FFF3"
-    readonly property color sectionFill: widget.section === "brief" ? "#F0252219" : widget.section === "ideas" ? "#F020162B" : "#F0052023"
-    readonly property color edgeColor: interacting || pinned ? sectionAccent : Qt.darker(sectionAccent, 1.7)
+    readonly property color edgeColor: interacting || pinned ? surface.accent : Qt.darker(surface.accent, 1.7)
     readonly property int revealTime: Style.duration(reducedMotion ? 0 : 220)
     property real revealProgress: 0
 
@@ -61,25 +59,10 @@ FocusScope {
     Accessible.role: Accessible.Pane
     Accessible.name: card.widget.title || "JARVIS widget"
 
-    Canvas {
+    HologramSurface {
         id: surface
         anchors.fill: parent
-        onWidthChanged: requestPaint()
-        onHeightChanged: requestPaint()
-        Connections { target: card; function onEdgeColorChanged() { surface.requestPaint() } }
-        onPaint: {
-            const c = getContext("2d"); c.reset();
-            const cut = 16, w = width - 1, h = height - 1;
-            c.beginPath(); c.moveTo(cut, 1); c.lineTo(w-cut, 1);
-            c.lineTo(w, cut); c.lineTo(w, h-cut); c.lineTo(w-cut, h);
-            c.lineTo(cut, h); c.lineTo(1, h-cut); c.lineTo(1, cut); c.closePath();
-            const fill = c.createLinearGradient(0, 0, w, h);
-            fill.addColorStop(0, card.sectionFill); fill.addColorStop(1, "#F5020C10");
-            c.fillStyle = fill; c.fill(); c.strokeStyle = card.edgeColor; c.lineWidth = 1; c.stroke();
-            const edge = c.createLinearGradient(cut, 0, w-cut, 0);
-            edge.addColorStop(0, "transparent"); edge.addColorStop(0.5, card.sectionAccent); edge.addColorStop(1, "transparent");
-            c.fillStyle = edge; c.fillRect(cut, 1, w-2*cut, 2);
-        }
+        edgeColor: card.edgeColor
     }
     // Keep controls available to keyboard users without a permanent title bar.
     Row {
@@ -119,7 +102,7 @@ FocusScope {
             card.moved(current.x - previous.x, current.y - previous.y)
             previous = current
         }
-        Text { anchors.centerIn: parent; text: "⠿"; color: card.sectionAccent; opacity: card.interacting ? 0.8 : 0.3 }
+        Text { anchors.centerIn: parent; text: "⠿"; color: surface.accent; opacity: card.interacting ? 0.8 : 0.3 }
     }
     MouseArea {
         anchors.right: parent.right; anchors.bottom: parent.bottom

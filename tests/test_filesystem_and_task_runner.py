@@ -16,6 +16,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -366,6 +367,114 @@ async def test_task_runner_plan_validation():
     await runner.close()
     await unavailable_runner.close()
     await strict_runner.close()
+
+
+@pytest.fixture
+def timed_contract(monkeypatch):
+    clock = Mock()
+    clock.time.return_value = 100
+    clock.monotonic.return_value = 10
+    monkeypatch.setattr('contracts.phase1_contracts.time', clock)
+    monkeypatch.setattr('filesystem.task_runner.time', clock)
+    return clock, {
+        'task': {'id': 't', 'user_goal': 'Check metadata', 'approved_scope': 'user',
+                 'dependencies': [], 'deadline': 160, 'required_evidence': ['c'],
+                 'budgets': {'retrieval_calls': 2, 'time_seconds': 30, 'model_calls': 0},
+                 'acceptance_predicates': ['Report metadata']},
+        'steps': [{'tool': 'memory_status', 'args': {}}],
+        'observations': [{'id': 'o', 'source': 'memory', 'schema_version': 1, 'scope': 'user',
+                          'observed_at': 99, 'availability': 'available', 'sensitivity': 'internal',
+                          'expiry': None}],
+        'claims': [{'id': 'c', 'claim_type': 'observation', 'scope': 'user', 'source': 'memory',
+                    'evidence_refs': ['o'], 'observed_at': 99, 'epistemic_status': 'supported',
+                    'sensitivity': 'internal', 'revision': 1, 'text': 'Memory sampled'}],
+        'intents': [{'id': 'i', 'task_id': 't', 'operation': 'memory_status',
+                     'normalized_arguments': {}, 'target': 'memory', 'preconditions': ['c'],
+                     'expected_postconditions': ['Read metadata'], 'recovery_limitations': 'Read-only',
+                     'expires_at': None}],
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('section,field', [
+    ('observations', 'expiry'), ('claims', 'expiry'), ('intents', 'expires_at'),
+])
+async def test_queued_contract_rejects_expired_records(timed_contract, section, field):
+    clock, contract = timed_contract
+    contract[section][0][field] = 105
+    execute = AsyncMock(return_value={'status': 'done'})
+    runner = TaskRunner(execute, lambda *_: True)
+    job = runner.start('Read metadata', json.dumps(contract))
+    clock.time.return_value = 105
+    await runner._workers[job['id']]
+    assert runner.status(job['id'])['status'] == 'failed'
+    execute.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_contract_expires_during_second_step_validation(timed_contract):
+    clock, contract = timed_contract
+    contract['intents'][0]['expires_at'] = 105
+    contract['steps'].append({'tool': 'list_windows', 'args': {}})
+    execute = AsyncMock(return_value={'status': 'done'})
+
+    def validate(tool, args):
+        if tool == 'list_windows' and execute.await_count:
+            clock.time.return_value = 105
+        return True
+
+    runner = TaskRunner(execute, validate)
+    job = runner.start('Read metadata', json.dumps(contract))
+    await runner._workers[job['id']]
+    event = runner.events.get_nowait()
+    assert (event['status'], event['completed_steps']) == ('failed', 1)
+    execute.assert_awaited_once_with('memory_status', {})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('limit', ['deadline', 'budget', 'evidence'])
+async def test_contract_discards_late_read(timed_contract, limit):
+    clock, contract = timed_contract
+    if limit == 'evidence':
+        contract['claims'][0]['expiry'] = 105
+
+    async def execute(tool, args):
+        if limit == 'budget':
+            clock.monotonic.return_value = 40
+        else:
+            clock.time.return_value = 105 if limit == 'evidence' else 160
+        return {'status': 'done'}
+
+    runner = TaskRunner(execute, lambda *_: True)
+    job = runner.start('Read metadata', json.dumps(contract))
+    await runner._workers[job['id']]
+    status = runner.status(job['id'])
+    assert (status['status'], status['completed_steps']) == ('failed', 0)
+    assert 'result' not in status['steps'][0]
+
+
+@pytest.mark.asyncio
+async def test_contract_discards_read_suppressing_intent_timeout(timed_contract):
+    _, contract = timed_contract
+    contract['intents'][0]['expires_at'] = 100.01
+    cancelled = asyncio.Event()
+
+    async def execute(tool, args):
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            return {'status': 'done'}
+
+    runner = TaskRunner(execute, lambda *_: True)
+    try:
+        job = runner.start('Read metadata', json.dumps(contract))
+        event = await asyncio.wait_for(runner.events.get(), timeout=1)
+        assert cancelled.is_set()
+        assert (event['status'], event['completed_steps']) == ('failed', 0)
+        assert 'result' not in runner.status(job['id'])['steps'][0]
+    finally:
+        await runner.close()
 
 
 @pytest.mark.asyncio

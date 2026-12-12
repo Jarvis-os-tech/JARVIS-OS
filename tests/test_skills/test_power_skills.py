@@ -1,101 +1,99 @@
-import unittest
-from unittest.mock import AsyncMock, patch
+import json
+from unittest.mock import AsyncMock, Mock
 
-from skills import DesktopSkills, SkillError
+import pytest
+
+from control.config import Config
+from control.skills import ControlSkills, UnifiedSkills
+from control.tools import Result
+from skills import DesktopSkills, SkillError, system_control
 from skills.system_power import POWER_MANAGER
 
 
-class PowerSkillsIntegrationTests(unittest.IsolatedAsyncioTestCase):
-    async def asyncSetUp(self):
+@pytest.fixture
+def power_skills(monkeypatch):
+    monkeypatch.setattr(POWER_MANAGER, "_show_confirmation_widget", lambda *args: None)
+    monkeypatch.setattr(POWER_MANAGER, "_dismiss_confirmation_widget", lambda *args: None)
+    POWER_MANAGER.clear_pending()
+    dispatch = Mock(side_effect=lambda action, cmd, delay=2:
+                    {"status": "locked" if action == "lock_screen" else "executing",
+                     "action": action, "confirmed": True})
+    monkeypatch.setattr(POWER_MANAGER, "_execute_action", dispatch)
+    desktop = DesktopSkills()
+    desktop._run = AsyncMock(side_effect=AssertionError("power adapters must use the receipt gate"))
+    yield desktop, dispatch
+    POWER_MANAGER.clear_pending()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool,action", [
+    ("shutdown_system", "shutdown"), ("restart_system", "restart"), ("lock_screen", "lock_screen"),
+])
+async def test_desktop_power_requires_originating_receipt(power_skills, tool, action):
+    desktop, dispatch = power_skills
+    skills = UnifiedSkills(desktop_skills=desktop)
+    try:
+        result, receipt = await skills.execute_with_approval(tool, {})
+        assert json.loads(result)["status"] == "needs_confirmation"
+        assert receipt.startswith("power:")
+        assert POWER_MANAGER.get_pending()["action"] == action
+        for args in ({}, {"heard_phrase": "yes"}):
+            unbound = await desktop.execute("confirm_system_action", args)
+            assert unbound["status"] == "error"
+        dispatch.assert_not_called()
+        confirmed = json.loads(await skills.confirm_approval("yes", receipt))
+        assert confirmed["action"] == action and confirmed["confirmed"]
+        dispatch.assert_called_once()
+        assert POWER_MANAGER.get_pending() is None
+        assert json.loads(await skills.confirm_approval("yes", receipt))["status"] == "error"
+        assert dispatch.call_count == 1
+    finally:
+        await skills.close_agent_jobs()
+
+
+@pytest.mark.asyncio
+async def test_desktop_model_booleans_and_power_aliases_cannot_bypass_receipt(power_skills):
+    desktop, dispatch = power_skills
+    held = await desktop.execute("lock_screen", {})
+    try:
+        with pytest.raises(SkillError):
+            await desktop.execute("lock_screen", {"confirm": True})
+        assert (await desktop._adapter_lock_screen(confirm=True))["status"] == "error"
+        with pytest.raises(SkillError):
+            await desktop._adapter_control_power("lock", confirm=True)
+        for operation in (
+            system_control.lock_screen(confirm=True),
+            system_control.shutdown_system(confirm=True),
+            system_control.restart_system(confirm=True),
+            system_control.control_power("confirm"),
+            system_control.confirm_system_action(),
+        ):
+            assert (await operation)["status"] == "error"
+        assert POWER_MANAGER.get_pending()["approval_id"] == held["approval_id"]
+        dispatch.assert_not_called()
+    finally:
+        await desktop.close_agent_jobs()
+
+
+@pytest.mark.asyncio
+async def test_confirmation_never_falls_back_to_other_domain(power_skills, monkeypatch):
+    desktop, dispatch = power_skills
+    control = ControlSkills(Config())
+    skills = UnifiedSkills(control_skills=control, desktop_skills=desktop)
+    control_dispatch = Mock(return_value=Result(True, "executed"))
+    monkeypatch.setattr(control.executor, "_tool_test_request", control_dispatch, raising=False)
+    try:
+        _, control_id = control.executor.hold_for_confirmation_with_id("test_request", {})
+        held = await desktop.execute("lock_screen", {})
+        power_id = held["approval_id"]
+        control.executor.drop_pending()
+        assert "no longer pending" in await skills.confirm_approval("yes", control_id)
+        assert POWER_MANAGER.get_pending()["approval_id"] == power_id
+        _, replacement_id = control.executor.hold_for_confirmation_with_id("test_request", {})
         POWER_MANAGER.clear_pending()
-        self.skills = DesktopSkills()
-        self.skills._run = AsyncMock(return_value="")
-
-    async def asyncTearDown(self):
-        POWER_MANAGER.clear_pending()
-
-    async def test_shutdown_sequence_requires_confirmation(self):
-        # 1. Unconfirmed shutdown request returns needs_confirmation
-        res = await self.skills.execute("shutdown_system", {})
-        self.assertEqual(res["status"], "needs_confirmation")
-        self.assertEqual(res["action"], "shutdown")
-        self.assertIn("shut down", res["prompt"])
-        self.skills._run.assert_not_called()
-
-        # Pending state is active
-        self.assertIsNotNone(POWER_MANAGER.get_pending())
-        self.assertEqual(POWER_MANAGER.get_pending()["action"], "shutdown")
-
-        # 2. Confirm the pending shutdown
-        with patch.object(self.skills, "_deferred_power_command", new=AsyncMock()) as mock_defer:
-            confirm_res = await self.skills.execute("confirm_system_action", {"heard_phrase": "yes, confirm"})
-            self.assertEqual(confirm_res["status"], "executing")
-            self.assertEqual(confirm_res["action"], "shutdown")
-            mock_defer.assert_called_once()
-            args, _ = mock_defer.call_args
-            self.assertIn("systemctl", args[0])
-            self.assertEqual(args[1], "poweroff")
-
-        # Pending state is cleared after confirmation
-        self.assertIsNone(POWER_MANAGER.get_pending())
-
-    async def test_restart_sequence_requires_confirmation(self):
-        # 1. Unconfirmed restart request returns needs_confirmation
-        res = await self.skills.execute("restart_system", {})
-        self.assertEqual(res["status"], "needs_confirmation")
-        self.assertEqual(res["action"], "restart")
-        self.assertIn("restart", res["prompt"])
-        self.skills._run.assert_not_called()
-
-        # 2. Confirm the pending restart
-        with patch.object(self.skills, "_deferred_power_command", new=AsyncMock()) as mock_defer:
-            confirm_res = await self.skills.execute("confirm_system_action", {"heard_phrase": "proceed"})
-            self.assertEqual(confirm_res["status"], "executing")
-            self.assertEqual(confirm_res["action"], "restart")
-            mock_defer.assert_called_once()
-            args, _ = mock_defer.call_args
-            self.assertIn("systemctl", args[0])
-            self.assertEqual(args[1], "reboot")
-
-        self.assertIsNone(POWER_MANAGER.get_pending())
-
-    async def test_lock_screen_sequence(self):
-        # 1. Unconfirmed lock screen returns needs_confirmation
-        res = await self.skills.execute("lock_screen", {})
-        self.assertEqual(res["status"], "needs_confirmation")
-        self.assertEqual(res["action"], "lock_screen")
-        self.skills._run.assert_not_called()
-
-        # 2. Confirm the lock screen
-        confirm_res = await self.skills.execute("confirm_system_action", {"heard_phrase": "do it"})
-        self.assertEqual(confirm_res["status"], "locked")
-        self.skills._run.assert_awaited_once_with(self.skills._commands["loginctl"], "lock-session")
-        self.assertIsNone(POWER_MANAGER.get_pending())
-
-    async def test_confirm_true_cannot_bypass_pending_confirmation(self):
-        with self.assertRaises(SkillError):
-            await self.skills.execute("lock_screen", {"confirm": True})
-        self.skills._run.assert_not_called()
-
-        # Direct adapter call with confirm=True still requires prior pending request
-        direct = await self.skills._adapter_lock_screen(confirm=True)
-        self.assertEqual(direct["status"], "needs_confirmation")
-        self.skills._run.assert_not_called()
-
-    async def test_cancellation_sequence(self):
-        await self.skills.execute("shutdown_system", {})
-        self.assertIsNotNone(POWER_MANAGER.get_pending())
-
-        cancel_res = await self.skills.execute("cancel_system_action", {})
-        self.assertEqual(cancel_res["status"], "cancelled")
-        self.assertEqual(cancel_res["action"], "shutdown")
-        self.assertIsNone(POWER_MANAGER.get_pending())
-        self.skills._run.assert_not_called()
-
-    async def test_unrecognized_confirmation_leaves_pending(self):
-        await self.skills.execute("restart_system", {})
-        res = await self.skills.execute("confirm_system_action", {"heard_phrase": "what time is it"})
-        self.assertEqual(res["status"], "error")
-        self.assertIn("not a recognized confirmation", res["message"])
-        self.assertIsNotNone(POWER_MANAGER.get_pending())
-        self.skills._run.assert_not_called()
+        assert json.loads(await skills.confirm_approval("yes", power_id))["status"] == "error"
+        assert control.executor.pending_approval()["id"] == replacement_id
+        dispatch.assert_not_called()
+        control_dispatch.assert_not_called()
+    finally:
+        await skills.close_agent_jobs()

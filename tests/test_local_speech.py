@@ -1,6 +1,6 @@
 import asyncio
 from types import SimpleNamespace as NS
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -19,6 +19,10 @@ from voice.speech import GateFrame
     ('Open Firefox', ('launch_app', {'app': 'firefox'})),
     ('stop talking', ('stop', {})),
     ('go to standby', ('enter_standby', {})),
+    ('orbit disappear', ('orbit_visibility', {'visible': False})),
+    ('orbit appear', ('orbit_visibility', {'visible': True})),
+    ('disappear', None),
+    ('appear', None),
     ('close window', ('system_control', {'action': 'window_close'})),
     ('close this window', ('system_control', {'action': 'window_close'})),
     ('fullscreen', ('system_control', {'action': 'window_fullscreen'})),
@@ -164,6 +168,21 @@ async def test_failed_action_is_consumed_without_cloud_retry():
     assert await voice._try_local_command(bytes(640), (0, 0))
     assert voice.last_local_outcome == 'failed'
     voice.skills.execute.assert_awaited_once()
+
+@pytest.mark.asyncio
+async def test_orbit_visibility_command_toggles_broadcast_state():
+    voice = instance('orbit disappear')
+    voice.broadcast = Mock()
+    assert await voice._try_local_command(bytes(640), (0, 0))
+    assert voice.orbit_visible is False
+    assert voice.broadcast.call_args.args[0]['orbit_visible'] is False
+    voice.skills.execute.assert_not_awaited()
+
+    voice = instance('orbit appear')
+    voice.broadcast = Mock()
+    assert await voice._try_local_command(bytes(640), (0, 0))
+    assert voice.orbit_visible is True
+    assert voice.broadcast.call_args.args[0]['orbit_visible'] is True
 
 
 # Verify that when tools are disabled in configuration, local offline commands are bypassed

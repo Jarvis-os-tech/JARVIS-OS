@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Services.Notifications
 import "../widgets" as Widgets
+import "HudModel.js" as Hud
 
 Scope {
     id: center
@@ -14,6 +15,7 @@ Scope {
     property bool historyOpen: false
     property var recent: []
     property var banner: null
+    property var occupiedBounds: []
     readonly property int count: recent.length
 
     function receive(notification) {
@@ -37,6 +39,10 @@ Scope {
     function toggleHistory() {
         if (active) historyOpen = !historyOpen
     }
+    readonly property var position: Hud.notificationPlacement(
+        panel.screen ? panel.screen.width : 360,
+        panel.screen ? panel.screen.height : 720,
+        panel.implicitWidth, panel.implicitHeight, center.occupiedBounds)
 
     LazyLoader {
         active: center.active
@@ -57,8 +63,8 @@ Scope {
     PanelWindow {
         id: panel
         visible: center.active && (center.historyOpen || !!center.banner)
-        anchors { top: true; right: true }
-        margins { top: 16; right: 16 }
+        anchors { top: true; left: true }
+        margins { top: center.position.y; left: center.position.x }
         implicitWidth: Math.max(1, Math.min(360, screen ? screen.width - 32 : 360))
         implicitHeight: center.historyOpen ? Math.min(460, screen ? screen.height - 32 : 460)
             : Math.min(230, notificationContent.implicitHeight + 20)
@@ -68,11 +74,8 @@ Scope {
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
         color: "transparent"
 
-        Rectangle {
+        HologramSurface {
             anchors.fill: parent
-            color: "#F20A1722"
-            border.color: "#4C90A0"
-            radius: 10
         }
 
         ScrollView {

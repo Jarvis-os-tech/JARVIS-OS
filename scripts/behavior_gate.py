@@ -165,7 +165,10 @@ def main(argv=None):
                    if key in {"PATH", "LANG", "LC_ALL", "SYSTEMROOT", "VIRTUAL_ENV"}}
             env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / "config"),
                        XDG_DATA_HOME=str(home / "data"), XDG_CACHE_HOME=str(home / "cache"),
+                       XDG_STATE_HOME=str(home / "state"), TMPDIR=str(home),
                        XDG_RUNTIME_DIR=str(home), PYTHONPATH=str(ROOT),
+                       ALSA_CONFIG_PATH="/dev/null", PULSE_SERVER=f"unix:{home}/no-pulse",
+                       JACK_NO_START_SERVER="1",
                        PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", OMP_NUM_THREADS="1")
             temporary_report = home / "result.json"
             command = [sys.executable, "-m", "pytest", "-q", "-o", "addopts=--import-mode=importlib",

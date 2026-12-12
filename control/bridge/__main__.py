@@ -7,13 +7,15 @@ import json
 import logging
 import sys
 
+from dbus_fast.errors import DBusError
+
 from .bluetooth_control import BluetoothController
 from .device_watcher import DeviceWatcher
 from .network_control import NetworkController
 from .service import run_daemon
 
 
-async def _cli_status() -> None:
+async def _cli_status() -> int:
     net = NetworkController()
     bt = BluetoothController()
     udev_watcher = DeviceWatcher()
@@ -26,29 +28,36 @@ async def _cli_status() -> None:
     await bt.close()
 
     print("=== Network Status ===")
-    print(f"  Connected:    {net_status.get('connected')}")
-    print(f"  State:        {net_status.get('state')}")
-    print(f"  Connectivity: {net_status.get('connectivity')}")
-    print(f"  IP Addresses: {', '.join(net_status.get('ip_addresses', []))}")
-    wifi = net_status.get("wifi")
-    if wifi:
-        print(f"  WiFi SSID:    {wifi.get('ssid')} ({wifi.get('signal_percent')}% signal on {wifi.get('interface')})")
+    if not net_status["ok"]:
+        print(f"  Unavailable: {net_status['error']}")
+    else:
+        print(f"  Connected:    {net_status['connected']}")
+        print(f"  State:        {net_status['state']}")
+        print(f"  Connectivity: {net_status['connectivity']}")
+        print(f"  IP Addresses: {', '.join(net_status['ip_addresses'])}")
+        wifi = net_status["wifi"]
+        if wifi:
+            print(f"  WiFi SSID:    {wifi.get('ssid')} ({wifi.get('signal_percent')}% signal on {wifi.get('interface')})")
 
     print("\n=== Bluetooth Status ===")
-    print(f"  Adapter:      {bt_status.get('adapter')}")
-    print(f"  Powered:      {bt_status.get('powered')}")
-    print(f"  Discovering:  {bt_status.get('discovering')}")
-    devs = bt_status.get("devices", [])
-    print(f"  Known Devices ({len(devs)}):")
-    for d in devs:
-        conn = "Connected" if d.get("connected") else "Disconnected"
-        paired = "Paired" if d.get("paired") else "Unpaired"
-        print(f"    - {d.get('name')} [{d.get('address')}] ({conn}, {paired})")
+    if not bt_status["ok"]:
+        print(f"  Unavailable: {bt_status['error']}")
+    else:
+        print(f"  Adapter:      {bt_status['adapter']}")
+        print(f"  Powered:      {bt_status['powered']}")
+        print(f"  Discovering:  {bt_status['discovering']}")
+        devs = bt_status["devices"]
+        print(f"  Known Devices ({len(devs)}):")
+        for d in devs:
+            conn = "Connected" if d.get("connected") else "Disconnected"
+            paired = "Paired" if d.get("paired") else "Unpaired"
+            print(f"    - {d.get('name')} [{d.get('address')}] ({conn}, {paired})")
 
     print(f"\n=== Removable USB Devices ({len(usb_devs)}) ===")
     for u in usb_devs:
         mount = f"mounted at {u['mount_point']}" if u.get("mounted") else "unmounted"
         print(f"    - {u.get('label')} [{u.get('node')}] ({u.get('fs_type')}, {mount})")
+    return 0 if net_status["ok"] and bt_status["ok"] else 1
 
 
 async def _cli_wifi_scan() -> None:
@@ -64,8 +73,10 @@ async def _cli_wifi_scan() -> None:
 async def _cli_bt_scan(timeout: float = 6.0) -> None:
     bt = BluetoothController()
     print(f"Scanning for Bluetooth devices ({timeout}s)...")
-    devs = await bt.scan_devices(timeout=timeout)
-    await bt.close()
+    try:
+        devs = await bt.scan_devices(timeout=timeout)
+    finally:
+        await bt.close()
     print(f"Found {len(devs)} devices:")
     for d in devs:
         print(f"  {d.get('name', 'Unknown'):<30} [{d.get('address')}]")
@@ -86,11 +97,15 @@ def main() -> int:
         except KeyboardInterrupt:
             return 0
     elif args.command == "status":
-        asyncio.run(_cli_status())
+        return asyncio.run(_cli_status())
     elif args.command == "wifi-scan":
         asyncio.run(_cli_wifi_scan())
     elif args.command == "bt-scan":
-        asyncio.run(_cli_bt_scan())
+        try:
+            asyncio.run(_cli_bt_scan())
+        except (DBusError, OSError, RuntimeError) as error:
+            print(f"Bluetooth scan failed: {error}", file=sys.stderr)
+            return 1
     elif args.command == "usb-list":
         watcher = DeviceWatcher()
         devs = watcher.list_usb_devices()

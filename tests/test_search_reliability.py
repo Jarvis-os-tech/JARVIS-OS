@@ -137,13 +137,13 @@ async def test_request_deadline_includes_all_provider_attempts(monkeypatch, prov
     monkeypatch.setattr(search, 'time', fake_time)
     monkeypatch.setattr(grounding, 'time', fake_time)
     monkeypatch.setattr(desktop_module, 'time', fake_time)
+    wait_for = asyncio.wait_for
     timeouts = []
 
     async def timeout_request(coro, *, timeout):
-        coro.close()
         timeouts.append(timeout)
         clock[0] += timeout
-        raise TimeoutError
+        return await wait_for(coro, timeout=0)
 
     mock_google(monkeypatch, AsyncMock())
     monkeypatch.setattr(asyncio, 'wait_for', timeout_request)

@@ -406,6 +406,7 @@ class LiveVoice:
                     self._reply_notices[notice] = pcm
             except OSError:
                 pass
+        self._confirmation_approval_id = None
         self._confirmation_gate_turn = None
         self._decision_confirmation_turn = None
         self._decision_confirmation_text = ''
@@ -463,6 +464,7 @@ class LiveVoice:
         self._wake_confirmation_in_flight = False
         self._user_text = ''
         self._assistant_text = ''
+        self.orbit_visible = True
         self._capture_queue: asyncio.Queue | None = None
         self.vision_mode = 'off'
         self.vision_mode_event = asyncio.Event()
@@ -554,6 +556,7 @@ class LiveVoice:
             'tool_count': len(getattr(self.skills, 'declarations', ())) if self.skills else 0,
             'voice_tool_count': len(getattr(self.skills, 'live_declarations', getattr(self.skills, 'declarations', ()))) if self.skills else 0,
             'vision_mode': self.vision_mode,
+            'orbit_visible': getattr(self, 'orbit_visible', True),
             'recent_alerts': list(self.recent_os_alerts),
             'latency': {
                 'speech_end_to_first_audio_ms': self.response_first_audio_ms,
@@ -1342,17 +1345,16 @@ class LiveVoice:
 
     def send_text(self, text: str) -> None:
         """Enqueue user text directly to the live voice conversation session."""
-        if self.standby_active or (self.standby and self.standby.active):
-            self.standby.wake()
         if text and text.strip():
-            if getattr(self, '_user_speaking_event', None) is not None:
-                self._user_speaking_event.set()
-            self._input_queue.put_nowait({'text': text.strip(), 'data': b'', 'mime': '', 'name': ''})
+            self.send_input({'text': text})
 
     def send_input(self, item: dict) -> None:
         """Enqueue user text and/or file attachment directly to the live voice conversation session."""
         if self.standby_active or (self.standby and self.standby.active):
             self.standby.wake()
+        if str(item.get('text', '')).strip() or item.get('data') or item.get('name'):
+            self.gate.accepted_turns += 1
+            self._reply_authorized = False
         if getattr(self, '_user_speaking_event', None) is not None:
             self._user_speaking_event.set()
         self._input_queue.put_nowait({
@@ -1497,6 +1499,10 @@ class LiveVoice:
             data = item.get('data') or b''
             mime = (item.get('mime') or '').strip()
             name = (item.get('name') or '').strip()
+            if text or data or name:
+                # Queued inputs need distinct fences even when admitted together.
+                self.gate.accepted_turns += 1
+                self._reply_authorized = False
 
             fetched_contexts = []
             if text:
@@ -2150,6 +2156,7 @@ class LiveVoice:
                 started = time.monotonic()
                 signature = None
                 cached = None
+                captured_approval_id = None
                 try:
                     from control.nlu import NLUEngine
                     arguments = dict(call.args or {}) if call.args is not None and isinstance(call.args, dict) else {}
@@ -2178,12 +2185,13 @@ class LiveVoice:
                         signature = (name, json.dumps(arguments, sort_keys=True))
                         cached = self._tool_results.get(call_id) if call_id else None
                         if cached:
-                            old_signature, old_response = cached
+                            old_signature, response, captured_approval_id = cached
                             if signature != old_signature:
                                 raise ValueError('Tool call ID reused with different arguments; action was not repeated.')
-                            response = dict(old_response, cached=True)
+                            response = dict(response, cached=True)
                         else:
-                            if name == 'confirm_last':
+                            is_confirmation = name in ('confirm_last', 'confirm_system_action')
+                            if is_confirmation:
                                 heard = re.sub(r'[^\w]+', ' ', str(arguments.get('heard_phrase', '')).casefold()).strip()
                                 actual = re.sub(r'[^\w]+', ' ', self._user_text.casefold()).strip()
                                 if not heard or heard != actual or self._confirmation_gate_turn == self.gate.accepted_turns:
@@ -2194,19 +2202,40 @@ class LiveVoice:
                             self._tools_in_flight += 1
                             self._active_tool = name
                             log.info('Executing tool %s', name)
+                            result = None
                             try:
+                                confirm_dispatch = None
+                                approval_id = None
                                 if decision_requires_confirmation:
                                     control = getattr(self.skills, 'control', None)
-                                    hold = getattr(control, 'hold_for_confirmation', None)
+                                    hold = getattr(control, 'hold_for_confirmation_with_id', None)
                                     if not hold or name not in getattr(self.skills, '_control_names', ()):
                                         raise ValueError('Ask the user to repeat the full request before confirmation.')
-                                    result = await hold(name, arguments)
+                                    result, captured_approval_id = await hold(name, arguments)
                                 else:
-                                    self._acknowledge_task_start(name, arguments)
-                                    start_background = getattr(self.skills, 'start_voice_background', None)
-                                    result = await start_background(name, arguments) if start_background else None
+                                    if is_confirmation:
+                                        approval_id = self._confirmation_approval_id
+                                        confirm_dispatch = getattr(self.skills, 'confirm_approval', None)
+                                        if not approval_id or not confirm_dispatch:
+                                            raise ValueError('The original approval receipt is unavailable; do not confirm a different action.')
+                                    else:
+                                        self._acknowledge_task_start(name, arguments)
+                                        start_background = getattr(self.skills, 'start_voice_background', None)
+                                        result = await start_background(name, arguments) if start_background else None
                                     if result is None:
-                                        tool_task = asyncio.create_task(self.skills.execute(name, arguments))
+                                        async def execute_tool(tool_name=name, tool_args=arguments,
+                                                               confirm=confirm_dispatch, receipt=approval_id):
+                                            if confirm:
+                                                return await confirm(str(tool_args.get('heard_phrase', '')), receipt)
+                                            execute_with_approval = getattr(self.skills, 'execute_with_approval', None)
+                                            if execute_with_approval:
+                                                value, approval_id = await execute_with_approval(tool_name, tool_args)
+                                                if approval_id:
+                                                    return {'status': 'needs_confirmation', 'result': value,
+                                                            'approval_id': approval_id}
+                                                return value
+                                            return await self.skills.execute(tool_name, tool_args)
+                                        tool_task = asyncio.create_task(execute_tool())
                                         self._current_tool_task = tool_task
                                         self._user_speaking_event.clear()
                                         speech_waiter = asyncio.create_task(self._wait_for_user_speech_interruption())
@@ -2218,6 +2247,8 @@ class LiveVoice:
                                             )
                                             if tool_task in done:
                                                 result = tool_task.result()
+                                                if isinstance(result, dict):
+                                                    captured_approval_id = result.get('approval_id')
                                             elif speech_waiter in done:
                                                 bg_task = self.background_manager.register_in_flight(name, arguments, tool_task)
                                                 log.info("Detached tool %s to background task %s because user spoke", name, bg_task.id)
@@ -2246,10 +2277,22 @@ class LiveVoice:
                                 if self._barge_pending and not self._tools_in_flight:
                                     self._barge_started_at = self._last_progress = time.monotonic()
                             log.info('Tool %s finished in %.2fs', name, time.monotonic() - started)
+                            status_arguments = arguments if name == 'task_status' else None
+                            if (name == 'execute_domain_tool' and arguments.get('domain') == 'core'
+                                    and arguments.get('tool_name') == 'task_status'):
+                                _, status_arguments = self.skills.desktop.resolve_domain_call(**arguments)
+                            if status_arguments is not None:
+                                held = self.background_manager.status(status_arguments.get('task_id'))
+                                if held and held['status'] == 'needs_confirmation' and isinstance(held['result'], dict):
+                                    # Only an explicit status request presents a detached approval.
+                                    result = held
+                                    captured_approval_id = held['result'].get('approval_id')
                             self.session_context.record_from_tool(name, arguments, result)
                             response = classify_result(result).response(result)
-                            if response['status'] == 'needs_confirmation':
+                            if (response['status'] == 'needs_confirmation'
+                                    and batch_token == (self.gate.accepted_turns, self.player.generation)):
                                 self._confirmation_gate_turn = self.gate.accepted_turns
+                                self._confirmation_approval_id = captured_approval_id
                             if response['ok'] and name == 'enter_standby':
                                 self._drop_response = True
                 except TimeoutError:
@@ -2263,7 +2306,7 @@ class LiveVoice:
                 if response.get('status') in ('failed', 'unknown'):
                     self._turn_rejected_tools += 1
                 if call_id and signature is not None and cached is None:
-                    self._tool_results[call_id] = (signature, response)
+                    self._tool_results[call_id] = (signature, response, captured_approval_id)
                     if len(self._tool_results) > 64:
                         self._tool_results.pop(next(iter(self._tool_results)))
                 self._last_tool = {'name': name, 'ok': response['ok'], 'status': response['status'],
@@ -2452,6 +2495,12 @@ class LiveVoice:
         if name == 'stop':
             self.interrupt()
             return True
+        if name == 'orbit_visibility':
+            self.orbit_visible = bool(arguments.get('visible', True))
+            broadcast = getattr(self, 'broadcast', None)
+            if broadcast:
+                broadcast(self.status())
+            return True
         # If tool execution is globally disabled in config, bypass local execution and route to conversation
         if not getattr(self.config, 'enable_tools', True):
             return False
@@ -2467,7 +2516,15 @@ class LiveVoice:
         self._active_tool = name
         self.local_commands_executed += 1
         # Once admitted, a failed/uncertain action must not be replayed by Gemini.
-        action = asyncio.create_task(self.skills.execute(name, arguments))
+        local_approval_id = None
+        async def execute_local():
+            nonlocal local_approval_id
+            execute_with_approval = getattr(self.skills, 'execute_with_approval', None)
+            if execute_with_approval:
+                result, local_approval_id = await execute_with_approval(name, arguments)
+                return result
+            return await self.skills.execute(name, arguments)
+        action = asyncio.create_task(execute_local())
         spoken_confirm_requested = False
         try:
             try:
@@ -2478,8 +2535,10 @@ class LiveVoice:
             self.session_context.record_from_tool(name, arguments, result)
             outcome = classify_result(result)
             self.last_local_outcome = outcome.status
-            if outcome.status == 'needs_confirmation':
+            if (outcome.status == 'needs_confirmation'
+                    and token == (self.gate.accepted_turns, self.player.generation)):
                 self._confirmation_gate_turn = self.gate.accepted_turns
+                self._confirmation_approval_id = local_approval_id
                 if (self.connected and self._session is not None
                         and token == (self.gate.accepted_turns, self.player.generation)
                         and not self.muted and not self.standby.engaged and not self.gate.active):

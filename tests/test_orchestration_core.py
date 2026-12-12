@@ -417,7 +417,7 @@ async def test_evolution_proposals_have_distinct_cards_and_bounded_shell_calls(m
         calls.append((json.loads(command[-1]), timeout))
         raise subprocess.TimeoutExpired(command[0], timeout)
 
-    monkeypatch.setattr(backend.shutil, 'which', lambda command: '/usr/bin/' + command)
+    monkeypatch.setattr(backend.shutil, 'which', lambda command, path=None: '/usr/bin/' + command)
     monkeypatch.setattr(backend.subprocess, 'run', blocked_shell)
     job_ids = ('a' * 32, 'b' * 32)
     for job_id in job_ids:

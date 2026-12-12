@@ -18,7 +18,7 @@ else
 fi
 cd "$rt"
 pkg_dirs=()
-for d in voice control memory kernel harness shell widgets filesystem skills connectors department_agents learning youtube_brain display_server skill_manifests contracts; do
+for d in voice control memory kernel harness shell widgets filesystem skills connectors department_agents learning youtube_brain mobile jarvis_framework jarvis_plugins skill_manifests contracts; do
     [[ -d "$d" ]] && pkg_dirs+=("$d")
 done
 find "${pkg_dirs[@]}" -type f \( -name '*.py' -o -name '*.pcm' -o -path 'skill_manifests/*.json' -o -path 'contracts/*.json' -o -path '*/assets/acknowledgements.json' \) ! -path '*/data/*' ! -path '*/.*' -print0 | tar --null -T - -cf - | tar -xf - -C "$out/runtime"

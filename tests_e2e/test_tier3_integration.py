@@ -371,7 +371,8 @@ def test_t3_f10_f7_f8_build_jarvis_de_bundles_canonical_shell_widgets_systemd_bi
     """F10 + F7 + F8: build-jarvis-de bundles bin/, systemd/, config/omarchy/, shell/, widgets/ cleanly."""
     run_build_jarvis_de_dry_run(repo_root, tmp_path).assert_ok()
     session = tmp_path / "extracted/session"
-    for rel in ("bin/jarvis-de", "systemd/jarvis-shell.service", "shell/Theme.qml", "widgets/Widgets.qml", "ATTRIBUTION.md"):
+    for rel in ("bin/jarvis-de", "bin/live-setup", "systemd/jarvis-shell.service", "shell.qml",
+                "shell/qmldir", "shell/Desktop.qml", "shell/Theme.qml", "widgets/Widgets.qml", "ATTRIBUTION.md"):
         assert (session / rel).exists(), f"Missing {rel} in staged tarball"
 
 

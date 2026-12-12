@@ -373,23 +373,31 @@ class DynamicManifestTests(unittest.IsolatedAsyncioTestCase):
             skills._commands['notify-send'], '--app-name=Friday', 'Alert', 'Done')
 
     async def test_lock_screen_adapter(self):
+        from control.skills import UnifiedSkills
+        from skills.system_power import POWER_MANAGER
+
         skills = self.make_desktop_skills()
         skills._run = AsyncMock(return_value='')
-        # Unconfirmed request returns needs_confirmation
-        unconfirmed = await skills.execute('lock_screen', {})
-        self.assertEqual(unconfirmed['status'], 'needs_confirmation')
-        self.assertIn('lock the screen', unconfirmed['prompt'])
-        skills._run.assert_not_called()
-
-        # Direct confirm=True cannot bypass the confirmation gate
-        with self.assertRaises(SkillError):
-            await skills.execute('lock_screen', {'confirm': True})
-        skills._run.assert_not_called()
-
-        # Confirmed execution via confirm_system_action locks the session
-        result = await skills.execute('confirm_system_action', {'heard_phrase': 'yes'})
-        self.assertEqual(result['status'], 'locked')
-        skills._run.assert_awaited_once_with(skills._commands['loginctl'], 'lock-session')
+        POWER_MANAGER.clear_pending()
+        try:
+            with patch.object(POWER_MANAGER, '_show_confirmation_widget'), \
+                    patch.object(POWER_MANAGER, '_dismiss_confirmation_widget'), \
+                    patch.object(POWER_MANAGER, '_run_cmd') as run:
+                unconfirmed = await skills.execute('lock_screen', {})
+                self.assertEqual(unconfirmed['status'], 'needs_confirmation')
+                self.assertIn('lock the screen', unconfirmed['prompt'])
+                with self.assertRaises(SkillError):
+                    await skills.execute('lock_screen', {'confirm': True})
+                result = await skills.execute('confirm_system_action', {'heard_phrase': 'yes'})
+                self.assertEqual(result['status'], 'error')
+                run.assert_not_called()
+                unified = UnifiedSkills(desktop_skills=skills)
+                result = json.loads(await unified.confirm_approval('yes', unconfirmed['approval_id']))
+                self.assertEqual(result['status'], 'locked')
+                run.assert_called_once()
+                skills._run.assert_not_called()
+        finally:
+            POWER_MANAGER.clear_pending()
 
     async def test_take_screenshot_adapter(self):
         skills = self.make_desktop_skills()
@@ -426,7 +434,7 @@ class DynamicManifestTests(unittest.IsolatedAsyncioTestCase):
                    new=AsyncMock(return_value=dispatched)) as control:
             result = await skills.execute('system_power', {'action': 'sleep'})
         self.assertEqual(result, dispatched)
-        control.assert_awaited_once_with('sleep')
+        control.assert_awaited_once_with('sleep', confirm=False)
 
         with self.assertRaises(SkillError):
             await skills.execute('system_power', {'action': 'shutdown'})

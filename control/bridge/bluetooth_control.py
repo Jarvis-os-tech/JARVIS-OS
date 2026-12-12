@@ -103,7 +103,7 @@ class BluetoothController:
                     })
 
             if adapter_info is None:
-                return {"ok": False, "error": "No Bluetooth adapter found"}
+                return {"ok": False, "powered": None, "devices": [], "error": "No Bluetooth adapter found"}
 
             return {
                 "ok": True,
@@ -120,7 +120,7 @@ class BluetoothController:
         """Fallback Bluetooth status via bluetoothctl."""
         code, out, _ = _run_cli(["bluetoothctl", "show"])
         if code != 0:
-            return {"ok": False, "error": "bluetoothctl unavailable"}
+            return {"ok": False, "powered": None, "devices": [], "error": "bluetoothctl unavailable"}
         powered = "Powered: yes" in out
         discovering = "Discovering: yes" in out
 
@@ -191,6 +191,8 @@ class BluetoothController:
         """Scan for nearby Bluetooth devices for a bounded duration."""
         # Ensure adapter is powered
         status = await self.get_status()
+        if not status["ok"]:
+            raise RuntimeError(status["error"])
         if not status.get("powered"):
             await self.set_power(True)
             await asyncio.sleep(0.5)

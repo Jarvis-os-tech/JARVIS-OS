@@ -58,6 +58,51 @@ async def test_mcp_idempotency_results_and_restart(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_mcp_inconclusive_verification_blocks_blind_retry(tmp_path, monkeypatch):
+    async def inconclusive(*_):
+        return {'status': 'unverified', 'reason': 'TimeoutError', 'functional_verified': False}
+
+    monkeypatch.setattr('harness.mcp_server.verify_workspace_changes', inconclusive)
+    bridge = OrchestratorMCP(tmp_path / 'state', orchestrator=worker())
+    try:
+        submitted = await bridge.call('jarvis_delegate', {
+            'agent': 'codex', 'prompt': 'Write answer.txt', 'request_key': 'uncertain'})
+        await asyncio.gather(*list(bridge.watchers))
+        result = await bridge.call('jarvis_job_status', {'job_id': submitted['id']})
+        assert result['state'] == 'interrupted'
+        assert result['execution'] == 'unknown'
+        assert result['verification']['reason'] == 'TimeoutError'
+        assert Path(result['workspace'], 'answer.txt').read_text() == '42'
+        with pytest.raises(ValueError, match='Prior execution is unknown'):
+            await bridge.call('jarvis_delegate', {
+                'agent': 'codex', 'prompt': 'Write answer.txt', 'request_key': 'retry'})
+    finally:
+        await bridge.close()
+
+
+@pytest.mark.asyncio
+async def test_success_exit_code_cannot_override_failed_file_verification(tmp_path):
+    import sys
+
+    orchestrator = AgentOrchestrator(
+        executables={'codex': sys.executable},
+        command_builder=lambda *args: [sys.executable, '-c',
+            "from pathlib import Path; Path('broken.py').write_text('def broken(')"])
+    bridge = OrchestratorMCP(tmp_path / 'state', orchestrator=orchestrator)
+    try:
+        submitted = await bridge.call('jarvis_delegate', {
+            'agent': 'codex', 'prompt': 'Write valid code', 'request_key': 'bad-syntax'})
+        await asyncio.gather(*list(bridge.watchers))
+        result = await bridge.call('jarvis_job_status', {'job_id': submitted['id']})
+        assert result['exit_code'] == 0
+        assert result['verification']['status'] == 'failed'
+        assert result['state'] == 'failed'
+        assert result['verified'] is False
+    finally:
+        await bridge.close()
+
+
+@pytest.mark.asyncio
 async def test_mcp_refuses_foreign_workspace_and_competing_owner(tmp_path):
     bridge = OrchestratorMCP(tmp_path / 'state', orchestrator=worker())
     try:

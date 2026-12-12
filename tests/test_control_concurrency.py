@@ -14,12 +14,12 @@ class TestControlConcurrency(unittest.IsolatedAsyncioTestCase):
         skills = ControlSkills(config)
         skills._tool_names = {"any_tool"}
 
-        # Mock executor.call to include a sleep
+        # Mock executor.call_with_approval to include a sleep
         def slow_func(*args, **kwargs):
             time.sleep(0.5)
-            return MagicMock(as_tool_result=lambda: "result")
+            return MagicMock(as_tool_result=lambda: "result"), None
 
-        skills.executor.call = slow_func
+        skills.executor.call_with_approval = slow_func
 
         # Run two calls concurrently
         start = time.perf_counter()
@@ -41,9 +41,9 @@ class TestControlConcurrency(unittest.IsolatedAsyncioTestCase):
 
         def blocking_func(*args, **kwargs):
             time.sleep(1.0)
-            return MagicMock(as_tool_result=lambda: "finished")
+            return MagicMock(as_tool_result=lambda: "finished"), None
 
-        skills.executor.call = blocking_func
+        skills.executor.call_with_approval = blocking_func
 
         # Start call that should timeout
         t1 = asyncio.create_task(skills.execute("any_tool", {}, call_timeout=0.2))
@@ -52,7 +52,7 @@ class TestControlConcurrency(unittest.IsolatedAsyncioTestCase):
         self.assertIn("ERROR: timed out", result)
 
         # Check that a subsequent call still works
-        skills.executor.call = lambda *args, **kwargs: MagicMock(as_tool_result=lambda: "second_call")
+        skills.executor.call_with_approval = lambda *args, **kwargs: (MagicMock(as_tool_result=lambda: "second_call"), None)
         t2 = asyncio.create_task(skills.execute("any_tool", {}))
         result2 = await t2
         self.assertEqual(result2, "second_call")

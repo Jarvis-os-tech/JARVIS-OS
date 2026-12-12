@@ -29,6 +29,19 @@ def _now() -> str:
     return datetime.now().astimezone().isoformat(timespec='seconds')
 
 
+def _contract_deadline(contract: dict) -> float:
+    deadline = contract['task']['deadline']
+    for section, field in (('observations', 'expiry'), ('claims', 'expiry'), ('intents', 'expires_at')):
+        for record in contract.get(section, ()):
+            if record.get(field) is not None:
+                deadline = min(deadline, record[field])
+    return deadline
+
+
+def _contract_time_left(job: dict) -> float:
+    return min(job['contract_deadline'] - time.time(), job['budget_deadline'] - time.monotonic())
+
+
 class TaskRunner:
     def __init__(self, execute, validate, *, scope="user"):
         self._execute = execute
@@ -54,6 +67,7 @@ class TaskRunner:
                 contract = admit_task_plan(plan, expected_scope=self._scope)
             except ValueError as error:
                 raise TaskPlanError(str(error)) from None
+            budget_deadline = time.monotonic() + contract['task']['budgets']['time_seconds']
             plan = contract['steps']
         if not isinstance(plan, list) or not 1 <= len(plan) <= MAX_STEPS:
             raise TaskPlanError(f'task plan must have 1 to {MAX_STEPS} steps')
@@ -79,8 +93,8 @@ class TaskRunner:
                'created_at': _now(), 'updated_at': _now(), 'completed_steps': 0,
                'total_steps': len(steps), 'steps': steps}
         if contract is not None:
-            job['contract'] = contract
-            job['admitted_at'] = time.monotonic()
+            job['contract_deadline'] = _contract_deadline(contract)
+            job['budget_deadline'] = budget_deadline
         self._jobs[task_id] = job
         worker = asyncio.create_task(self._run(task_id))
         self._workers[task_id] = worker
@@ -101,15 +115,18 @@ class TaskRunner:
                 try:
                     if not task_allows_awareness(step['tool'], step['args']):
                         raise TaskPlanError('Workspace contents cannot be read by background tasks')
-                    contract = job.get('contract')
-                    if contract is not None:
-                        task = contract['task']
-                        remaining = min(task['deadline'] - time.time(),
-                                        task['budgets']['time_seconds'] - (time.monotonic() - job['admitted_at']))
-                        if (remaining <= 0 or not read_only_step(step['tool'], step['args'])
+                    if 'contract_deadline' in job:
+                        if (not read_only_step(step['tool'], step['args'])
                                 or not self._validate(step['tool'], step['args'])):
-                            raise TaskPlanError('Contract task expired or its step is no longer permitted')
-                        result = await asyncio.wait_for(self._execute(step['tool'], step['args']), remaining)
+                            raise TaskPlanError('Contract step is no longer permitted')
+                        remaining = _contract_time_left(job)
+                        if remaining <= 0:
+                            raise TaskPlanError('Contract task expired')
+                        async with asyncio.timeout(remaining) as timer:
+                            result = await self._execute(step['tool'], step['args'])
+                        # A read may suppress cancellation or block the loop past its deadline.
+                        if timer.expired() or _contract_time_left(job) <= 0:
+                            raise TaskPlanError('Contract task expired')
                     else:
                         result = await self._execute(step['tool'], step['args'])
                     outcome = classify_result(result)

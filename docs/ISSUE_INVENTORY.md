@@ -4,7 +4,7 @@
 
 ## Scope & Host Integrity Statement
 
-This inventory catalogs every repository issue identified across `/home/gopi/JARVIS-OS` during the multi-milestone stabilization effort (`ISS-01` through `ISS-24` from the baseline audit, plus `ISS-25` through `ISS-30` covering post-M1 test remediation, `F15` `deadcodes/` cleanup, `F16` repository deduplication/cleanup, and post-M2B E2E/environment findings).
+This inventory covers the baseline audit (`ISS-01` through `ISS-24`), stabilization and cleanup (`ISS-25` through `ISS-30`), and findings reproduced during handoff closeout (`ISS-31` through `ISS-33`). The last three IDs describe current findings, not recovered results from the interrupted audit.
 
 - **Host OS Boundary**: All fixes (`M1`, `M2`, `RemTests`, `M2B`, and `M3` Stage 1 `F10`) were implemented strictly within `/home/gopi/JARVIS-OS`, with zero host OS mutations outside `/home/gopi/JARVIS-OS`. Host runtime state integrity was verified before and after remediation via `sha256sum ~/.local/state/jarvis/orchestrator_state.json` = `0ae854cb1fca9b4258262745f47f6606d1fb671980e1f9fd2038d886782b6d82`.
 - **Test Isolation Requirement on Host**: Running `tests/` or `packaging/iso/voice/test_setup.py` on this host requires `PIPEWIRE_REMOTE=/nonexistent PULSE_SERVER=/nonexistent JACK_NO_START_SERVER=1` (or an isolated `XDG_RUNTIME_DIR`) to prevent PortAudio/PipeWire `futex_wait` stalls when `tests/conftest.py:15` or `packaging/iso/voice/setup.py:12` imports `sounddevice`.
@@ -52,6 +52,9 @@ This inventory catalogs every repository issue identified across `/home/gopi/JAR
 | ISS-28 | MEDIUM | M2B (`F16`) | Orchestrator parallel/reap guards & `.jarvis-*` recreation | FIXED & VERIFIED |
 | ISS-29 | LOW | M2B (`F16`) | Trash/prototype/archive/symlink deduplication & cleanup | FIXED & VERIFIED |
 | ISS-30 | MEDIUM | M3-S2 (`F11`) / M5-T2..T4 | E2E `sitecustomize.py`, `JARVIS_INSTALL_HOME`, contract count, root hygiene & roadmap rubric | FIXED & VERIFIED |
+| ISS-31 | HIGH | M5 closeout | API task authorization and shared memory access | FIXED & VERIFIED |
+| ISS-32 | HIGH | M5 closeout | Subprocess cancellation and workspace reservations | VERIFIED IN SHARED WORKTREE |
+| ISS-33 | MEDIUM | M5 closeout | Runtime paths, desktop controls and ISO voice staging | FIXED & VERIFIED |
 
 ---
 
@@ -308,6 +311,29 @@ This inventory catalogs every repository issue identified across `/home/gopi/JAR
   - **Tier 4**: Added `monkeypatch.delenv("JARVIS_INSTALL_HOME", raising=False)` in `tests/test_cli_release_commands.py:34` and `tests/test_mode_switching.py` (lines `34`, `46`) while preserving `JARVIS_INSTALL_HOME` host isolation in `tests_e2e/conftest.py:66`; aligned `tests_e2e/test_tier4_acceptance.py` `test_t4_s3` to verify exact `17`-contract ID equality against `load_contract(repo_root / "tests/behavior/contracts.json")`, `collected_tests`, `source_unchanged`, and `quality_passed is True`, plus `-p no:cacheprovider` in `S1`/`S2` and `jarvis-runtime`/`jarvis-voice` absence in `S4`; removed stray `EXPLORE_summary.md` and hardened `validate_no_stray_root_files` (`tests_e2e/validators.py`, `tests_e2e/test_self_validation.py:725-745`) to reject unexpected root `.md` files and `deadcodes/`/`.agents/teamwork/`; and guarded `filesystem/filesystem.py:120-130` (`path_for`) against doubling nested `HOME` prefixes with a regression test in `tests/test_filesystem_audit_regressions.py:277-283`.
 - **Verification**: `.venv/bin/python tests_e2e/run_e2e.py --tier 4` -> `8 passed` (exit `0`); `.venv/bin/python tests_e2e/run_e2e.py --tier all` -> `148 passed` (`64` T1 + `62` T2 + `14` T3 + `8` T4, exit `0`); `.venv/bin/python tests_e2e/run_e2e.py --self-test` -> `18 passed` (exit `0`); `.venv/bin/python -m pytest -p no:cacheprovider -q` -> `2955 passed, 22 skipped` (exit `0`); `.venv/bin/python scripts/behavior_gate.py --report <tmp_bg.json>` -> `199 passed` across `17` contracts (`source_unchanged: true`, exit `0`); `.venv/bin/python scripts/evaluate_memory.py --strict --baseline tests/fixtures/memory_quality/baseline.json --report <tmp_mem.json>` -> `quality_passed: true` (exit `0`).
 
+### ISS-31: API task authorization and shared memory
+- **Severity**: HIGH
+- **Affected Files**: `department_agents/api_agent/agents/base.py`, `department_agents/api_agent/security/permissions.py`, `department_agents/api_agent/memory/shared_memory.py`, `department_agents/api_agent/orchestrator.py`
+- **Observed Evidence**: The task runner rejected successful permission checks. Async mocks hid the synchronous contract. Comparing access labels as strings misordered read and full access. Malformed batch items could raise before a decision.
+- **Implemented Fix**: Check task and batch permissions before execution, block dependent tasks after a denied prerequisite, redact persisted records and compare explicit access levels within namespace boundaries.
+- **Verification**: `department_agents/api_agent/tests/test_integration.py` exercises real permission decisions, malformed requests and SQLite persistence. Tier 4 now runs this suite.
+
+### ISS-32: Cancellation during worker launch
+- **Severity**: HIGH
+- **Affected Files**: `harness/agent_orchestrator.py` and the team deadline suite in `tests/test_orchestration/`. The fix and `test_team_deadline.py` depend on the shared team changes and must be integrated together.
+- **Observed Evidence**: A cancellation could interrupt process creation before the caller owned the child handle. A later cancellation could also replace an unconfirmed cleanup state with a terminal state.
+- **Implemented Fix**: Collect the child handle even when launch is interrupted. Retire ordinary and specialist workers before retrying, and retain the reservation if cleanup fails.
+- **Verification**: `test_cancel_during_spawn_retires_late_child` covers both worker types. The team deadline suite also covers timeout during termination and unconfirmed retirement.
+
+### ISS-33: Desktop identity, runtime roots and voice staging
+- **Severity**: MEDIUM
+- **Affected Files**: `control/bridge/network_control.py`, `control/bridge/bluetooth_control.py`, `jarvis_framework/apis/hyprland.py`, `shell/island/AgentBridge.qml`, `shell/island/views/ApprovalCard.qml`, `harness/hermes_setup.py`, `scripts/prepare_persona_release.py`, `kernel/config.py`, `packaging/iso/voice/stage`, `packaging/iso/voice/projects`
+- **Observed Evidence**: Window actions could target the wrong client. The Island showed invented agent details and offered decisions without a working approval channel. Setup tools used hardcoded roots. Voice staging omitted mobile and framework modules and selected Python from the host path.
+- **Implemented Fix**: Address the selected window, display only supplied request data and restrict the card to local dismissal. Use the configured state, data and config roots. Stage runtime dependencies and use the bundled interpreter.
+- **Verification**: `tests/test_control/test_hyprland_client.py`, `tests/widget_canvas/tst_island_approval.qml`, `tests/test_orchestration/test_hermes_setup.py`, `tests/test_persona_review_fixes.py`, `tests/test_memory/test_config_discovery.py` and isolated staged imports. No live compositor or ISO boot is implied.
+- **Offline verification**: With system D-Bus and command-line services unavailable, the bridges omitted status fields. They now preserve the failure and return unknown state. Bluetooth scans fail before a power change. `tests/test_os_bridge/` and the three status/scan consumer checks ran without access to the host bus.
+- **Source audit**: `tests_e2e/validators.py` no longer treats separate verification worktrees or transient release-test homes as source. `tests_e2e/test_self_validation.py` confirms matching directories nested inside actual source are still checked.
+
 ---
 
 ## Skipped Tests, Environment Caveats & Deferred Items
@@ -339,18 +365,13 @@ Conditional environment-gated tests that **PASS** in the live-host standalone ru
 - **VM / ISO Build Tools**: Full QEMU KVM/OVMF disk creation (`packaging/vm/build`) and Archiso ISO image builds (`packaging/iso/build`) were not executed (`mkarchiso`, `mksquashfs`, `xorriso`, `grub-mkimage`, `mcopy`, `archinstall`, and `calamares` are absent or unexecuted to preserve host immutability).
 - **Live Desktop / Hardware**: Live Hyprland/Wayland compositor rendering, live `systemd --user` restarts, real `/dev/jarvis` root policy writes, and cloud API calls (`GEMINI_API_KEY`) were isolated/mocked.
 
-### 3. Non-Blocking Deferred Items & Frozen Roadmap Status
-- `jarvis_framework/apis/hyprland.py:296-316`: Six older window dispatchers (`close_window`, `move_window`, `resize_window`, `move_to_workspace`, `toggle_fullscreen`, `pin_window`) still emit `hl.dsp.window.*` strings.
-- `harness/hermes_setup.py:85`: Emits `--state-dir <repo>/.jarvis-orchestration` only if invoked manually with `--apply`.
-- `shell/island/AgentBridge.qml` (lines `147-152`, `162-170`): Retains local fallback state/defaults (`agentName: "Antigravity"`).
-- `scripts/prepare_persona_release.py` (lines `66`, `197`): Resolves `Path.home() / '.local/share/jarvis-runtime'` directly without `JARVIS_INSTALL_HOME` / `XDG_DATA_HOME` override.
-- `kernel/config.py` (lines `10`, `370-371`): Retains `~/.config/jarvis-oma/config.toml` as legacy read-only fallback alongside canonical `~/.config/jarvis/config.toml`.
+### 3. Compatibility & Frozen Roadmap Status
+- The six handoff advisories are covered by ISS-33. `kernel/config.py` still reads legacy `jarvis-oma` configuration with a warning when the canonical file is absent in the selected root. It does not migrate or rewrite user files.
 - `docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md` (reconciled in M5 Tier 2): Architecture/phases/design remain frozen; the `33` M3 `validate_roadmap_rubric` items were resolved (`33 -> 0`) via `tests_e2e/validators.py` parser/table-column alignment and 5 in-place factual line updates (preserving `537` lines).
-- `packaging/iso/voice/stage:21` & `packaging/iso/voice/projects:7` (non-blocking ISO advisories): `packaging/iso/voice/stage:21` omits `mobile/` from `pkg_dirs` while scanning `display_server/` (`.lua`-only), and `packaging/iso/voice/projects:7` calls unpinned `python` via `PATH` instead of `"$base/python/bin/python3"`; tracked for future ISO hardening.
 
 ---
 
-## Verification Ledger
+## Historical Verification Ledger (Post-M2B / Post-F10)
 
 All verification checks below are non-mutating inside `/home/gopi/JARVIS-OS` (using `PIPEWIRE_REMOTE=/nonexistent PULSE_SERVER=/nonexistent JACK_NO_START_SERVER=1 PYTHONDONTWRITEBYTECODE=1` and `-p no:cacheprovider`, with zero `__pycache__`, `.pytest_cache`, or host OS mutations):
 

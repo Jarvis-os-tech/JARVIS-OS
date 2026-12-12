@@ -163,7 +163,10 @@ class NetworkController:
         """Fallback status via nmcli."""
         code, out, _ = _run_cli(["nmcli", "-t", "-f", "STATE,CONNECTIVITY,WIFI", "general", "status"])
         if code != 0:
-            return {"ok": False, "connected": False, "state": "unknown", "error": "nmcli unavailable"}
+            return {
+                "ok": False, "connected": None, "state": "unknown", "connectivity": "unknown",
+                "ip_addresses": [], "wifi": None, "error": "nmcli unavailable",
+            }
         fields = out.split(":") if out else []
         state = fields[0] if len(fields) > 0 else "unknown"
         conn = fields[1] if len(fields) > 1 else "unknown"

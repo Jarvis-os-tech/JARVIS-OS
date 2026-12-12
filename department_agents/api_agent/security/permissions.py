@@ -7,7 +7,7 @@ from enum import Enum
 from typing import Any, ClassVar
 from urllib.parse import urlparse
 
-from ..tasks.contracts import PermissionScope
+from ..tasks.contracts import PermissionScope, Task
 
 
 class ResourceType(str, Enum):
@@ -344,19 +344,50 @@ class PermissionManager:
         
         return redact(data)
     
-    def can_execute(self, agent_name: str, task: Any) -> bool:
-        """Check if an agent can execute a task."""
-        # Base permission - can be extended with agent-specific rules
-        permission_scope = getattr(task, "permission_scope", PermissionScope.PUBLIC_READ)
-        
-        if permission_scope in (PermissionScope.PUBLIC_WRITE, PermissionScope.AUTHENTICATED_WRITE):
-            # Write operations require explicit authorization
-            # Check if agent has write permission
-            return self.can_access(
-                ResourceType.API_OPERATION, "*", Action.WRITE,
-                {"agent": agent_name, "permission_scope": permission_scope.value}
-            )[0]
-        
+    _TASK_ACTIONS: ClassVar[dict[str, tuple[Action, ...]]] = {
+        "discover": (Action.READ,),
+        "list_operations": (Action.READ,),
+        "list_sites": (Action.READ,),
+        "find_best": (Action.READ,),
+        "propose": (Action.PROPOSE,),
+        "learn": (Action.LEARN,),
+        "propose_and_learn": (Action.PROPOSE, Action.LEARN),
+        "repair": (Action.LEARN,),
+        "rollback": (Action.WRITE,),
+        "schedule_check": (Action.MONITOR,),
+        "run_check": (Action.MONITOR,),
+    }
+
+    def can_execute(self, agent_name: str, task: Task) -> bool:
+        """Authorize the task before storing inputs or dispatching any batch member."""
+        scope = task.permission_scope
+        if not isinstance(scope, PermissionScope) or not isinstance(task.type, str) or not isinstance(task.inputs, dict):
+            return False
+        context = {"agent": agent_name, "permission_scope": scope.value}
+        writing = scope in (PermissionScope.PUBLIC_WRITE, PermissionScope.AUTHENTICATED_WRITE)
+        actions = self._TASK_ACTIONS.get(task.type, ())
+        if writing:
+            actions += (Action.WRITE,)
+        if any(not self.can_access(ResourceType.API_OPERATION, "*", action, context)[0] for action in actions):
+            return False
+
+        calls = task.inputs.get("calls") if task.type == "batch_execute" else [task.inputs]
+        if not isinstance(calls, list):
+            return False
+        for call in calls:
+            if not isinstance(call, dict) or (call.get("allow_writes") and not writing):
+                return False
+            site = call.get("site", "")
+            operation = call.get("operation", call.get("op", ""))
+            if not isinstance(site, str) or not isinstance(operation, str):
+                return False
+            if task.type == "batch_execute" and (not site or not operation or call.get("op", operation) != operation):
+                return False
+            if operation:
+                if not self.can_access(ResourceType.API_OPERATION, f"{site}/{operation}", Action.EXECUTE, context)[0]:
+                    return False
+                if not self.validate_api_operation(site, operation, call.get("args", {}), scope)[0]:
+                    return False
         return True
     
     def validate_spec(self, spec: dict[str, Any]) -> tuple[bool, str]:

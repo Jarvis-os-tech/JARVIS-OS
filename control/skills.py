@@ -39,36 +39,50 @@ class ControlSkills:
         self._tool_names = frozenset(tool["name"] for tool in self.declarations)
 
     async def execute(self, name: str, args: dict[str, Any], call_timeout: float | None = None) -> str:
-        """Execute a control or retrieval tool asynchronously."""
+        result, _ = await self.execute_with_approval(name, args, call_timeout)
+        return result
+
+    async def execute_with_approval(
+        self, name: str, args: dict[str, Any], call_timeout: float | None = None,
+    ) -> tuple[str, str | None]:
+        """Execute a tool and retain the identity of any approval it created."""
         try:
             if name not in self._tool_names:
-                return f"ERROR: tool is not enabled: {name}"
-            if name == "confirm_last":
-                heard = str(args.get("heard_phrase", ""))
-                return await self.confirm(heard)
-            elif name == "cancel_last":
+                return f"ERROR: tool is not enabled: {name}", None
+            if name in {"confirm_last", "confirm_system_action"}:
+                return "ERROR: confirmation requires the original approval receipt.", None
+            if name == "cancel_last":
                 try:
-                    return await self._run(self.cancel, timeout=call_timeout)
+                    return await self._run(self.cancel, timeout=call_timeout), None
                 except TimeoutError:
-                    return "ERROR: timed out"
-            else:
-                try:
-                    outcome = await self._run(self.executor.call, name, args, timeout=call_timeout)
-                    return outcome.as_tool_result()
-                except TimeoutError:
-                    return "ERROR: timed out"
+                    return "ERROR: timed out", None
+            try:
+                outcome, approval_id = await self._run(
+                    self.executor.call_with_approval, name, args, timeout=call_timeout,
+                )
+                return outcome.as_tool_result(), approval_id
+            except TimeoutError:
+                return "ERROR: timed out", None
         except asyncio.CancelledError:
             raise
         except (OSError, RuntimeError, TypeError, ValueError) as e:
-            return f"ERROR: {e}"
+            return f"ERROR: {e}", None
 
     async def hold_for_confirmation(self, name: str, args: dict[str, Any]) -> str:
+        result, _ = await self.hold_for_confirmation_with_id(name, args)
+        return result
+
+    async def hold_for_confirmation_with_id(
+        self, name: str, args: dict[str, Any],
+    ) -> tuple[str, str | None]:
         if (name not in self._tool_names or name in {'confirm_last', 'cancel_last',
                                                      'confirm_system_action', 'cancel_system_action'}
                 or 'confirm_last' not in self._tool_names):
-            return "ERROR: Please repeat the full request so it can be transcribed before confirmation."
-        outcome = await self._run(self.executor.hold_for_confirmation, name, args, timeout=5)
-        return outcome.as_tool_result()
+            return "ERROR: Please repeat the full request so it can be transcribed before confirmation.", None
+        outcome, approval_id = await self._run(
+            self.executor.hold_for_confirmation_with_id, name, args, timeout=5,
+        )
+        return outcome.as_tool_result(), approval_id
 
     def _ensure_worker(self, rebuild: bool = False):
         if getattr(self, "_worker", None) is None or rebuild:
@@ -153,11 +167,13 @@ class ControlSkills:
         else:
             self._watch_events.pop(identity, None)
 
-    async def confirm(self, heard_phrase: str) -> str:
-        """Confirm a held action."""
-        approval = self.executor.pending_approval()
-        if not approval:
-            return "ERROR: nothing is waiting for confirmation. Do not call this again."
+    async def confirm(self, heard_phrase: str, approval_id: str | None = None) -> str:
+        """Confirm only the exact receipt captured by the originating request."""
+        if not approval_id:
+            return "ERROR: confirmation requires the original approval receipt."
+        approval = await self._run(self.executor.pending_approval)
+        if not approval or approval["id"] != approval_id:
+            return "ERROR: this approval is no longer pending."
         held = approval["description"]
         confirm_words = getattr(self.config, "confirm_words", None)
         cancel_words = getattr(self.config, "cancel_words", None)
@@ -343,7 +359,22 @@ class UnifiedSkills:
             return await self.desktop._adapter_control_vision_mode(mode, action)
         return {'status': 'unavailable', 'vision_mode': 'off'}
 
+    async def confirm_approval(self, heard_phrase: str, approval_id: str) -> str:
+        if approval_id.startswith('power:'):
+            from skills.system_power import POWER_MANAGER
+            result = await asyncio.to_thread(
+                POWER_MANAGER.confirm_action, heard_phrase, approval_id=approval_id,
+            )
+            return json.dumps(result)
+        if not self.control:
+            return "ERROR: no control approval is available."
+        return await self.control.confirm(heard_phrase, approval_id)
+
     async def execute(self, name: str, args: dict[str, Any]) -> str:
+        result, _ = await self.execute_with_approval(name, args)
+        return result
+
+    async def execute_with_approval(self, name: str, args: dict[str, Any]) -> tuple[str, str | None]:
         if name == 'enter_standby':
             if getattr(self, 'on_standby_request', None) and callable(self.on_standby_request):
                 res = self.on_standby_request()
@@ -355,49 +386,38 @@ class UnifiedSkills:
                         'wake_phrase': 'Hey Jarvis',
                         'message': "I am entering standby mode. Say 'Hey Jarvis' to wake me up.",
                     }
-                return json.dumps(res) if isinstance(res, (dict, list)) else str(res)
+                return (json.dumps(res) if isinstance(res, (dict, list)) else str(res)), None
             if self.desktop and hasattr(self.desktop, 'execute'):
                 try:
                     res = self.desktop.execute(name, args)
                     if asyncio.iscoroutine(res):
                         res = await res
-                    return json.dumps(res) if isinstance(res, (dict, list)) else str(res)
+                    return (json.dumps(res) if isinstance(res, (dict, list)) else str(res)), None
                 except (OSError, RuntimeError, TypeError, ValueError) as err:
-                    return json.dumps({'error': str(err)})
-            return json.dumps({'error': 'standby mode is unavailable'})
+                    return json.dumps({'error': str(err)}), None
+            return json.dumps({'error': 'standby mode is unavailable'}), None
         if name in ('confirm_system_action', 'confirm_last'):
-            control_exec = getattr(self.control, 'executor', None)
-            if self.control and control_exec and control_exec.pending_approval():
-                return await self.control.execute(name, args)
-            from skills.system_power import POWER_MANAGER
-            if self.desktop and POWER_MANAGER.get_pending():
-                heard = str(args.get('heard_phrase', 'yes')) if isinstance(args, dict) else 'yes'
-                res = self.desktop.execute('confirm_system_action', {'heard_phrase': heard})
-                if asyncio.iscoroutine(res):
-                    res = await res
-                return json.dumps(res) if isinstance(res, (dict, list)) else str(res)
-            if name in self._control_names and self.control:
-                return await self.control.execute(name, args)
+            return "ERROR: confirmation requires the original approval receipt.", None
         if name in ('cancel_system_action', 'cancel_last'):
             control_exec = getattr(self.control, 'executor', None)
             if self.control and control_exec and control_exec.pending_approval():
-                return await self.control.execute(name, args)
+                return await self.control.execute_with_approval(name, args)
             from skills.system_power import POWER_MANAGER
             if self.desktop and POWER_MANAGER.get_pending():
                 res = self.desktop.execute('cancel_system_action', {})
                 if asyncio.iscoroutine(res):
                     res = await res
-                return json.dumps(res) if isinstance(res, (dict, list)) else str(res)
+                return (json.dumps(res) if isinstance(res, (dict, list)) else str(res)), None
             if name in self._control_names and self.control:
-                return await self.control.execute(name, args)
+                return await self.control.execute_with_approval(name, args)
         if name in self._memory_names:
-            return await self._memory_skills.execute(name, args)
+            return await self._memory_skills.execute(name, args), None
         desktop_status = (name == 'task_status' and self._desktop_task_status
                           and not re.fullmatch(r'[0-9a-f]{32}', str(args.get('task_id', ''))))
         if name in self._control_names and not desktop_status:
-            return await self.control.execute(name, args)
+            return await self.control.execute_with_approval(name, args)
         if name == 'list_tasks' and 'task_list' in self._control_names and name not in self._desktop_names:
-            return await self.control.execute('task_list', args)
+            return await self.control.execute_with_approval('task_list', args)
         if name in self._desktop_names or desktop_status:
             if name == 'open_website' and isinstance(args, dict) and 'url' in args:
                 raw_url = str(args['url']).strip()
@@ -418,26 +438,30 @@ class UnifiedSkills:
                     and isinstance(res, dict) and isinstance(res.get('tasks'), list)):
                 native = await self.control.execute('task_list', {})
                 if native.startswith('ERROR:'):
-                    return native
+                    return native, None
                 native_list = json.loads(native)
                 res = {**native_list, **res, 'tasks': res['tasks'] + native_list['tasks']}
-            if isinstance(res, (dict, list)):
-                return json.dumps(res)
-            return str(res)
+            return self._desktop_result_with_approval(res)
         if name in ('manage_packages', 'manage_system_service', 'modify_system_config', 'execute_system_command'):
             if self.control:
-                return await self.control.execute(name, args)
+                return await self.control.execute_with_approval(name, args)
             raise ValueError(f"Control skills not available for {name}")
         if self.control:
-            return await self.control.execute(name, args)
+            return await self.control.execute_with_approval(name, args)
         if self.desktop:
             res = self.desktop.execute(name, args)
             if asyncio.iscoroutine(res):
                 res = await res
-            if isinstance(res, (dict, list)):
-                return json.dumps(res)
-            return str(res)
+            return self._desktop_result_with_approval(res)
         raise ValueError(f"Tool is not attached: {name}")
+
+    @staticmethod
+    def _desktop_result_with_approval(result: Any) -> tuple[str, str | None]:
+        approval_id = result.get('approval_id') if isinstance(result, dict) else None
+        if not (isinstance(approval_id, str) and approval_id.startswith('power:')
+                and result.get('status') == 'needs_confirmation'):
+            approval_id = None
+        return (json.dumps(result) if isinstance(result, (dict, list)) else str(result)), approval_id
 
     def memory_context(self) -> str:
         if self._memory_skills and hasattr(self._memory_skills, "memory_context"):

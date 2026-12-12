@@ -133,6 +133,21 @@ async def test_invalid_configuration_syntax_fails_without_project_execution(tmp_
     assert result['syntax'][0]['status'] == 'failed'
 
 
+
+@pytest.mark.asyncio
+async def test_verifier_timeout_leaves_outcome_unknown(tmp_path, monkeypatch):
+    before = await capture_workspace(tmp_path)
+    (tmp_path / 'result.txt').write_text('possible side effect\n')
+
+    async def timeout(*_):
+        raise TimeoutError
+
+    monkeypatch.setattr('kernel.proactive.verification._syntax_smoke', timeout)
+    result = await verify_workspace_changes(tmp_path, before)
+    assert result['status'] == 'unverified'
+    assert result['reason'] == 'TimeoutError'
+    assert not completion_evidence(result)['verified']
+
 @pytest.mark.asyncio
 async def test_cancelled_verifier_command_is_killed_and_reaped(tmp_path):
     original = asyncio.create_subprocess_exec
@@ -167,3 +182,20 @@ def test_verification_environment_and_self_reported_pass_are_not_trusted(monkeyp
     assert 'BASH_ENV' not in environment
     assert environment['PYTEST_DISABLE_PLUGIN_AUTOLOAD'] == '1'
     assert not completion_evidence({'status': 'passed'})['verified']
+
+
+@pytest.mark.asyncio
+async def test_nested_scratch_workspace_does_not_capture_parent_repository(tmp_path):
+    repository(tmp_path)
+    (tmp_path / 'outside.py').write_text('def broken(\n')
+    scratch = tmp_path / 'scratch'
+    scratch.mkdir()
+    before = await capture_workspace(scratch)
+    assert before['status'] == 'passed'
+    assert before['git'] is False
+    assert before['files'] == {}
+
+    (scratch / 'result.txt').write_text('expected artifact')
+    result = await verify_workspace_changes(scratch, before)
+    assert result['status'] == 'passed'
+    assert result['changed_files'] == ['result.txt']

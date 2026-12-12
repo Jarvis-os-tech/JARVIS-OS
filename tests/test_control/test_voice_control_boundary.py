@@ -85,18 +85,35 @@ async def test_held_control_action_is_distinct_from_success_or_failure():
 
 
 @pytest.mark.asyncio
-async def test_confirmation_uses_transcript_from_the_same_provider_event():
-    voice, skills, session = control_fixture(name='confirm_last', result='Confirmed fixture action')
+@pytest.mark.parametrize("captured", [False, True])
+async def test_confirmation_uses_transcript_and_original_receipt(captured):
+    from control.config import Config
+    from control.skills import ControlSkills, UnifiedSkills
+    from control.tools import Result
+
+    control = ControlSkills(Config())
+    actuator = Mock(return_value=Result(True, "Confirmed fixture action"))
+    control.executor._tool_omarchy_cli = actuator
+    _, approval_id = await control.execute_with_approval("omarchy_cli", {"command": "reboot"})
+    voice, _, session = control_fixture()
+    voice.skills = UnifiedSkills(control_skills=control)
     voice.gate.accepted_turns = 2
     voice._confirmation_gate_turn = 1
+    voice._confirmation_approval_id = approval_id if captured else None
     voice._user_text = ''
-
-    await voice.handle(tool_event('confirm_last', {'heard_phrase': 'confirm'}, transcript='Confirm.'), session)
-
-    skills.execute.assert_awaited_once_with('confirm_last', {'heard_phrase': 'confirm'})
-    response = provider_result(session)
-    assert response['ok'] is True
-    assert voice._user_text == 'Confirm.'
+    try:
+        await voice.handle(tool_event('confirm_last', {'heard_phrase': 'confirm'}, transcript='Confirm.'), session)
+        response = provider_result(session)
+        assert response['ok'] is captured
+        assert voice._user_text == 'Confirm.'
+        if captured:
+            actuator.assert_called_once_with(command='reboot')
+        else:
+            assert "original approval receipt" in response['error']
+            actuator.assert_not_called()
+            assert control.executor.pending_approval()["id"] == approval_id
+    finally:
+        await control.close()
 
 
 @pytest.mark.asyncio

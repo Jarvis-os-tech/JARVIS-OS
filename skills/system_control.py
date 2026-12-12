@@ -1648,15 +1648,7 @@ async def control_power(action: str, confirm: bool = False) -> dict[str, Any]:
     action = str(action).strip().lower().replace("_", "-")
     if action in ("shutdown", "poweroff", "restart", "reboot", "lock", "lock-screen"):
         from skills.system_power import POWER_MANAGER
-        pending = POWER_MANAGER.get_pending()
-        if action in ("lock", "lock-screen"):
-            expected_pending = ("lock", "lock_screen", "screen_lock")
-        elif action in ("shutdown", "poweroff"):
-            expected_pending = ("shutdown", "poweroff", "power_off")
-        else:
-            expected_pending = ("restart", "reboot", "restart_system")
-        has_matching_pending = bool(pending and pending.get("action") in expected_pending)
-        return POWER_MANAGER.request_action(action, confirm=bool(confirm and has_matching_pending))
+        return await asyncio.to_thread(POWER_MANAGER.request_action, action, confirm=confirm)
     if action == "confirm":
         from skills.system_power import POWER_MANAGER
         return POWER_MANAGER.confirm_action()
@@ -2600,7 +2592,7 @@ async def restart_system(confirm: bool = False) -> dict[str, Any]:
     return POWER_MANAGER.request_action("restart", confirm=confirm)
 
 
-async def confirm_system_action(heard_phrase: str = "yes") -> dict[str, Any]:
+async def confirm_system_action(heard_phrase: str = "") -> dict[str, Any]:
     """Confirm a pending system action (shutdown, restart, lock screen)."""
     from skills.system_power import POWER_MANAGER
     return POWER_MANAGER.confirm_action(heard_phrase=heard_phrase)

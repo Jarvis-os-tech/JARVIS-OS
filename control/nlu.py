@@ -810,8 +810,16 @@ class NLUEngine:
                 kw for kw in clean_held.split()
                 if kw not in ("the", "system", "pc", "computer", "action", "last") and len(kw) > 2
             ]
-            if any(kw in non_filler_tokens for kw in held_keywords) and len(non_filler_tokens) <= 3:
-                log.info("Confirmation decision AFFIRMED (held action keyword match in '%s'): '%s'", held_action, heard_phrase)
+            ignored = {"the", "system", "pc", "computer", "action", "last"}
+            phrase_tokens = [token for token in non_filler_tokens if token not in ignored]
+            action_tokens = [
+                token for token in clean_held.split()
+                if token not in cls.CONFIRM_COLLOQUIAL_FILLERS and token not in ignored
+            ]
+            remaining = iter(action_tokens)
+            if (any(kw in phrase_tokens for kw in held_keywords)
+                    and all(any(token == candidate for candidate in remaining) for token in phrase_tokens)):
+                log.info("Confirmation decision AFFIRMED (ordered held-action match in '%s'): '%s'", held_action, heard_phrase)
                 return ConfirmationDecision.AFFIRMED
 
         log.info("Confirmation decision AMBIGUOUS: '%s'", heard_phrase)

@@ -17,6 +17,7 @@ import pytest
 
 from tests.test_multimodal_filesystem import _create_minimal_pdf
 from voice.daemon import LiveVoice
+from voice.speech import SpeechTurnGate
 
 
 class InputCaptured(Exception):
@@ -32,10 +33,6 @@ class MockSession:
         raise InputCaptured
 
 
-class MockGate:
-    active = False
-
-
 @pytest.fixture
 def daemon():
     d = LiveVoice.__new__(LiveVoice)
@@ -43,7 +40,7 @@ def daemon():
     d._input_queue = asyncio.Queue()
     d.standby_active = False
     d.standby = None
-    d.gate = MockGate()
+    d.gate = SpeechTurnGate()
     d.send_lock = asyncio.Lock()
     d._barge_pending = False
     d._barge_turn = False

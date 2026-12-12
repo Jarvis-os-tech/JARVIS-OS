@@ -7,7 +7,8 @@ environment variables, or CLI arguments.
 Priority (highest to lowest):
 1. Explicit keyword overrides (from CLI args)
 2. Environment variables (JARVIS_*)
-3. Config file ($XDG_CONFIG_HOME/jarvis/config.toml, legacy jarvis-oma, or ./config.toml/json)
+3. Config file (explicit, then jarvis/config.toml or .json under the active
+   config root, then the read-only legacy location; cwd only without a root override)
 4. Built-in defaults
 """
 from __future__ import annotations
@@ -360,23 +361,26 @@ def _find_config_file() -> Path | None:
         log.warning('JARVIS_CONFIG points to %s which does not exist', env_path)
         return None
 
-    # Standard locations in priority order
-    candidates = []
+    install_home = os.getenv('JARVIS_INSTALL_HOME')
+    xdg_config = os.getenv('XDG_CONFIG_HOME')
+    if install_home:
+        config_home = Path(install_home).resolve() / '.config'
+    else:
+        config_home = Path(xdg_config or Path.home() / '.config')
 
-    # XDG config home
-    xdg_config = os.getenv('XDG_CONFIG_HOME') or str(Path.home() / '.config')
-    candidates.append(Path(xdg_config) / 'jarvis' / 'config.toml')
-    candidates.append(Path(xdg_config) / 'jarvis' / 'config.json')
-    candidates.append(Path(xdg_config) / 'jarvis-oma' / 'config.toml')
-    candidates.append(Path(xdg_config) / 'jarvis-oma' / 'config.json')
+    canonical = config_home / 'jarvis'
+    legacy = config_home / 'jarvis-oma'
+    roots = [canonical, legacy]
+    if not install_home and not xdg_config:
+        roots.append(Path('.'))
 
-    # Current working directory
-    candidates.append(Path('config.toml'))
-    candidates.append(Path('config.json'))
-
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate
+    for root in roots:
+        for suffix in _LOADERS:
+            candidate = root / ('config' + suffix)
+            if candidate.is_file():
+                if root == legacy:
+                    log.warning('Using legacy config %s; migrate to %s', candidate, canonical / candidate.name)
+                return candidate
     return None
 
 

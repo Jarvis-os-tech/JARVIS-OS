@@ -87,6 +87,12 @@ def command_for(text, apps):
         return ('stop', {})
     if text in ('standby', 'stand by', 'go to standby', 'go to sleep'):
         return ('enter_standby', {})
+    if text in ('orbit disappear', 'orbit disapear', 'disappear orbit', 'orbit hide', 'hide orbit',
+                'orbit vanish', 'orbit go away'):
+        return ('orbit_visibility', {'visible': False})
+    if text in ('orbit appear', 'orbit apper', 'appear orbit', 'orbit show', 'show orbit',
+                'orbit come back'):
+        return ('orbit_visibility', {'visible': True})
     if text in ('mute', 'mute audio', 'mute the audio', 'mute speakers'):
         return ('system_control', {'action': 'mute_set', 'enabled': True})
     if text in ('unmute', 'unmute audio', 'unmute the audio', 'unmute speakers'):

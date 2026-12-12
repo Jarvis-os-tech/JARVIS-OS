@@ -1,4 +1,5 @@
 import hashlib
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
@@ -66,6 +67,177 @@ async def test_missing_required_artifact_fails_after_successful_native_exit(tmp_
     assert client.status(job['id'])['acceptance']['status']=='failed'
 
 
+
+@pytest.mark.asyncio
+async def test_unverified_workspace_stays_unknown_through_refresh(tmp_path, monkeypatch):
+    bridge = Bridge()
+    supervisor = Supervisor()
+    client = DurableHermes(tmp_path, bridge=bridge, supervisor=supervisor)
+    job = client.start('Read a document', request_key='verify-uncertain')
+    worker = GoalWorker(tmp_path, job['id'], bridge=bridge)
+    await worker.step()
+    bridge.value = {'status': 'terminal', 'outcome': 'completed',
+                    'result': {'final_response': 'Document read.'}}
+
+    async def inconclusive(*_):
+        return {'status': 'unverified', 'reason': 'TimeoutError', 'functional_verified': False}
+
+    monkeypatch.setattr('harness.durable_hermes.verify_workspace_changes', inconclusive)
+    assert await worker.step()
+    result = worker.load()
+    assert result['state'] == 'interrupted'
+    assert result['execution'] == 'unknown'
+    assert result['reconciliation_required'] is True
+    await client.refresh(job['id'])
+    result = client.status(job['id'])
+    assert result['state'] == 'interrupted'
+    assert result['execution'] == 'unknown'
+    assert len(bridge.submits) == 1
+    await client.close()
+    returning = DurableHermes(tmp_path, bridge=bridge, supervisor=supervisor)
+    same = returning.start('Read a document', request_key='verify-uncertain')
+    assert same['id'] == job['id']
+    assert len(supervisor.calls) == 1
+    await returning.cancel(job['id'])
+    restarted_worker = GoalWorker(tmp_path, job['id'], bridge=bridge)
+    assert await restarted_worker.step()
+    result = restarted_worker.load()
+    assert result['state'] == 'interrupted'
+    assert result['execution'] == 'unknown'
+    assert result['reconciliation_required'] is True
+    assert result['cancellation_acknowledged'] is True
+    await returning.refresh(job['id'])
+    assert returning.status(job['id'])['execution'] == 'unknown'
+    assert returning.start('Read a document', request_key='verify-uncertain')['id'] == job['id']
+    assert len(bridge.submits) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('replacement', [False, True])
+async def test_refresh_preserves_failed_assignment_and_successful_replacement(tmp_path, monkeypatch, replacement):
+    bridge = Bridge()
+    client = DurableHermes(tmp_path, bridge=bridge, supervisor=Supervisor())
+    item = client.start('Run required assignment')
+    worker = GoalWorker(tmp_path, item['id'], bridge=bridge)
+    await worker.step()
+    children = [{'id': 'failed', 'state': 'failed', 'execution': 'response_received',
+                 'assignment_hash': 'assignment'}]
+    if replacement:
+        children.append({'id': 'replacement', 'state': 'completed', 'execution': 'response_received',
+                         'assignment_hash': 'assignment'})
+    monkeypatch.setattr(GoalWorker, 'children', lambda self, job: children)
+    worker.update(consumed_children=[child['id'] for child in children])
+    bridge.value = {'status': 'terminal', 'outcome': 'completed', 'result': {'final_response': 'Done'}}
+    verifier = AsyncMock(return_value={'status': 'unverified', 'reason': 'TimeoutError'})
+    monkeypatch.setattr('harness.durable_hermes.verify_workspace_changes', verifier)
+    assert await worker.step()
+    assert worker.load()['execution'] == 'unknown'
+    verifier.return_value = {'status': 'not_applicable'}
+    await client.refresh(item['id'])
+    result = client.status(item['id'])
+    assert result['state'] == ('completed' if replacement else 'failed')
+    assert result['execution'] == 'response_received'
+    assert result['reconciliation_required'] is False
+    assert len(bridge.submits) == 1
+
+
+@pytest.mark.asyncio
+async def test_unknown_child_keeps_parent_unknown_after_bounded_review_and_refresh(tmp_path, monkeypatch):
+    bridge = Bridge()
+    client = DurableHermes(tmp_path, bridge=bridge, supervisor=Supervisor())
+    item = client.start('Inspect uncertain worker effects')
+    worker = GoalWorker(tmp_path, item['id'], bridge=bridge)
+    await worker.step()
+    child = {'id': 'uncertain', 'state': 'interrupted', 'execution': 'unknown'}
+    monkeypatch.setattr(GoalWorker, 'children', lambda self, job: [child])
+    bridge.value = {'status': 'terminal', 'outcome': 'completed', 'result': {'final_response': 'Reviewed'}}
+    assert not await worker.step()
+    assert await worker.step()
+    assert len(bridge.submits) == 2
+    await client.refresh(item['id'])
+    result = client.status(item['id'])
+    assert result['state'] == 'interrupted'
+    assert result['execution'] == 'unknown'
+    assert result['reconciliation_required'] is True
+    assert result['verified'] is False
+    assert result['announcement_state'] != 'completed'
+    assert len(bridge.submits) == 2
+
+
+@pytest.mark.asyncio
+async def test_failed_required_digest_survives_unknown_workspace_and_refresh(tmp_path):
+    bridge = Bridge()
+    client = DurableHermes(tmp_path, bridge=bridge, supervisor=Supervisor())
+    item = client.start('Write exact result', acceptance_checks=[
+        {'path': 'result.txt', 'sha256': hashlib.sha256(b'42').hexdigest()}])
+    worker = GoalWorker(tmp_path, item['id'], bridge=bridge)
+    await worker.step()
+    workspace = Path(worker.load()['workspace'])
+    (workspace / 'result.txt').write_text('wrong')
+    unsupported = workspace / 'unchecked.ts'
+    unsupported.write_text('const answer = 42;')
+    bridge.value = {'status': 'terminal', 'outcome': 'completed', 'result': {'final_response': 'Done'}}
+    assert await worker.step()
+    result = worker.load()
+    assert result['state'] == 'failed'
+    assert result['acceptance']['status'] == 'failed'
+    assert result['verification']['status'] == 'unverified'
+    assert result['execution'] == 'unknown'
+    assert result['reconciliation_required'] is True
+    unsupported.unlink()
+    await client.refresh(item['id'])
+    result = client.status(item['id'])
+    assert result['state'] == 'failed'
+    assert result['acceptance']['status'] == 'failed'
+    assert result['verified'] is False
+    assert result['announcement_state'] != 'completed'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('correct', [False, True])
+async def test_refresh_runs_required_digest_checks_before_completing(tmp_path, correct):
+    bridge = Bridge()
+    client = DurableHermes(tmp_path, bridge=bridge, supervisor=Supervisor())
+    item = client.start('Recover exact result', acceptance_checks=[
+        {'path': 'result.txt', 'sha256': hashlib.sha256(b'42').hexdigest()}])
+    worker = GoalWorker(tmp_path, item['id'], bridge=bridge)
+    await worker.step()
+    Path(worker.load()['workspace'], 'result.txt').write_text('42' if correct else 'wrong')
+    worker.update(state='interrupted', execution='unknown', reconciliation_required=True)
+    bridge.value = {'status': 'terminal', 'outcome': 'completed', 'result': {'final_response': 'Recovered'}}
+    await client.refresh(item['id'])
+    result = client.status(item['id'])
+    assert result['state'] == ('completed' if correct else 'failed')
+    assert result['acceptance']['status'] == ('passed' if correct else 'failed')
+    assert result['verified'] is correct
+    assert (result['announcement_state'] == 'completed') is correct
+    assert result['reconciliation_required'] is False
+    assert len(bridge.submits) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('outcome, flags', [
+    ('failed', {}), ('interrupted', {}), ('completed', {'failed': True}),
+    ('completed', {'interrupted': True}),
+])
+async def test_failed_native_receipt_cannot_announce_incidental_bytes_as_success(tmp_path, outcome, flags):
+    bridge = Bridge()
+    client = DurableHermes(tmp_path, bridge=bridge, supervisor=Supervisor())
+    item = client.start('Recover failed result')
+    worker = GoalWorker(tmp_path, item['id'], bridge=bridge)
+    await worker.step()
+    Path(worker.load()['workspace'], 'incidental.txt').write_text('valid incidental bytes')
+    worker.update(state='interrupted', execution='unknown', reconciliation_required=True)
+    bridge.value = {'status': 'terminal', 'outcome': outcome,
+                    'result': {'final_response': 'Incomplete', **flags}}
+    await client.refresh(item['id'])
+    result = client.status(item['id'])
+    assert result['verification']['status'] == 'passed'
+    assert result['state'] == 'failed'
+    assert result['verified'] is False
+    assert result['announcement_state'] != 'completed'
+    assert len(bridge.submits) == 1
+
 @pytest.mark.asyncio
 async def test_unknown_receipt_is_not_replayed(tmp_path):
     bridge=Bridge();client=DurableHermes(tmp_path,bridge=bridge,supervisor=Supervisor())
@@ -75,6 +247,12 @@ async def test_unknown_receipt_is_not_replayed(tmp_path):
     assert await worker.step()
     assert len(bridge.submits)==1
     assert worker.load()['execution']=='unknown'
+    await client.cancel(job['id'])
+    assert await worker.step()
+    assert worker.load()['execution'] == 'unknown'
+    assert worker.load()['reconciliation_required'] is True
+    assert worker.load()['cancellation_acknowledged'] is True
+    assert len(bridge.submits) == 1
 
 
 @pytest.mark.asyncio
@@ -149,3 +327,99 @@ async def test_old_owner_cannot_finalize_after_generation_handoff(tmp_path):
     with pytest.raises(OwnershipChanged):
         worker.update(state='completed',output='stale completion')
     assert worker.load()['coordinator_owner']=='jarvis'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('native_outcome, review_round', [('failed', 0), ('completed', 3)])
+async def test_early_failure_does_not_hide_unknown_child_execution(tmp_path, monkeypatch, native_outcome, review_round):
+    bridge = Bridge()
+    client = DurableHermes(tmp_path, bridge=bridge, supervisor=Supervisor())
+    item = client.start('Inspect unfinished child')
+    worker = GoalWorker(tmp_path, item['id'], bridge=bridge)
+    await worker.step()
+    worker.update(review_round=review_round)
+    monkeypatch.setattr(GoalWorker, 'children', lambda self, job: [
+        {'id': 'uncertain', 'state': 'interrupted', 'execution': 'unknown'}])
+    bridge.value = {'status': 'terminal', 'outcome': native_outcome,
+                    'result': {'final_response': 'Incomplete'}}
+    assert await worker.step()
+    result = worker.load()
+    assert result['state'] == 'failed'
+    assert result['execution'] == 'unknown'
+    assert result['reconciliation_required'] is True
+    assert result['verified'] is False
+    assert len(bridge.submits) == 1
+
+
+@pytest.mark.asyncio
+async def test_repeated_unknown_refresh_does_not_reannounce_unchanged_result(tmp_path, monkeypatch):
+    bridge = Bridge()
+    client = DurableHermes(tmp_path, bridge=bridge, supervisor=Supervisor())
+    item = client.start('Inspect uncertain result')
+    worker = GoalWorker(tmp_path, item['id'], bridge=bridge)
+    await worker.step()
+    monkeypatch.setattr('harness.durable_hermes.verify_workspace_changes',
+                        AsyncMock(return_value={'status': 'unverified', 'reason': 'TimeoutError'}))
+    bridge.value = {'status': 'terminal', 'outcome': 'completed', 'result': {'final_response': 'Uncertain'}}
+    assert await worker.step()
+    acknowledged = worker.update(notice_acknowledged=True)
+    await client.refresh(item['id'])
+    await client.refresh(item['id'])
+    result = client.status(item['id'])
+    assert result['event_sequence'] == acknowledged['event_sequence']
+    assert result['notice_acknowledged'] is True
+    assert result['execution'] == 'unknown'
+    assert len(bridge.submits) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('running, uncertain', [(False, False), (True, False), (True, True)])
+async def test_expired_goal_stops_without_new_admission(tmp_path, monkeypatch, running, uncertain):
+    bridge = Bridge()
+    client = DurableHermes(tmp_path, bridge=bridge, supervisor=Supervisor())
+    item = client.start('Stop at the deadline')
+    worker = GoalWorker(tmp_path, item['id'], bridge=bridge)
+    if running:
+        assert not await worker.step()
+    stopped_children = AsyncMock(return_value=True)
+    monkeypatch.setattr(worker, 'cancel_children', stopped_children)
+    worker.update(deadline=0, reconciliation_required=uncertain)
+    assert await worker.step()
+    result = worker.load()
+    assert result['state'] == ('interrupted' if uncertain else 'cancelled')
+    assert result['execution'] == ('unknown' if uncertain else 'cancel_acknowledged')
+    assert result['reconciliation_required'] is uncertain
+    assert result['cancellation_acknowledged'] is True
+    assert bridge.cancelled == (['native-owned'] if running else [])
+    assert len(bridge.submits) == (1 if running else 0)
+    stopped_children.assert_awaited_once()
+    if not running:
+        assert result['session_id'] is None
+        assert not result.get('workspace')
+
+
+@pytest.mark.asyncio
+async def test_refresh_cannot_bypass_exhausted_child_review(tmp_path, monkeypatch):
+    bridge = Bridge()
+    client = DurableHermes(tmp_path, bridge=bridge, supervisor=Supervisor())
+    item = client.start('Review every assigned result')
+    worker = GoalWorker(tmp_path, item['id'], bridge=bridge)
+    await worker.step()
+    worker.update(review_round=3)
+    monkeypatch.setattr(GoalWorker, 'children', lambda self, job: [
+        {'id': 'unreviewed', 'state': 'completed', 'execution': 'response_received'}])
+    Path(worker.load()['workspace'], 'result.txt').write_text('valid bytes')
+    bridge.value = {'status': 'terminal', 'outcome': 'completed', 'result': {'final_response': 'Done'}}
+    assert await worker.step()
+    failed = worker.load()
+    assert failed['state'] == 'failed'
+    await client.refresh(item['id'])
+    result = client.status(item['id'])
+    assert result['state'] == 'failed'
+    assert result['execution'] == 'unknown'
+    assert result['reconciliation_required'] is True
+    assert result['verified'] is False
+    assert result.get('announcement_state') != 'completed'
+    assert result['summary'] == failed['summary']
+    assert result['event_sequence'] == failed['event_sequence']
+    assert len(bridge.submits) == 1

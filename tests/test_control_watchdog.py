@@ -14,12 +14,12 @@ class TestControlWatchdog(unittest.IsolatedAsyncioTestCase):
         def raise_func(*args, **kwargs):
             raise ValueError("Something went terribly wrong")
 
-        skills.executor.call = raise_func
+        skills.executor.call_with_approval = raise_func
 
         res = await skills.execute("failing_tool", {})
         self.assertTrue(res.startswith("ERROR:"), f"Expected error string, got {res}")
 
-        skills.executor.call = lambda *args, **kwargs: MagicMock(as_tool_result=lambda: "success")
+        skills.executor.call_with_approval = lambda *args, **kwargs: (MagicMock(as_tool_result=lambda: "success"), None)
         res2 = await skills.execute("failing_tool", {})
         self.assertEqual(res2, "success")
 
@@ -31,7 +31,7 @@ class TestControlWatchdog(unittest.IsolatedAsyncioTestCase):
         skills._worker.shutdown(wait=True)
         skills._closed = False
 
-        skills.executor.call = lambda *args, **kwargs: MagicMock(as_tool_result=lambda: "recovered")
+        skills.executor.call_with_approval = lambda *args, **kwargs: (MagicMock(as_tool_result=lambda: "recovered"), None)
 
         res = await skills.execute("any_tool", {})
         self.assertEqual(res, "recovered")

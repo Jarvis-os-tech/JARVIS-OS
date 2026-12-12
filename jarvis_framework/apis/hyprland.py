@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shlex
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -235,7 +236,8 @@ class HyprlandClient:
         )
         stdout, stderr = await proc.communicate()
         if proc.returncode != 0:
-            raise RuntimeError(f"hyprctl {raw_cmd} failed: {stderr.decode().strip()}")
+            detail = stderr.decode().strip() or stdout.decode().strip()
+            raise RuntimeError(f"hyprctl {raw_cmd} failed: {detail}")
         return stdout.decode().strip()
 
     async def _send_async_command(self, command: str) -> str:
@@ -293,27 +295,54 @@ class HyprlandClient:
         target = address if address.startswith("address:") else f"address:{address}"
         return await self.dispatch("focuswindow", target)
 
+    async def _dispatch_window(self, address: str, action: str, options: str = "") -> str:
+        raw = address.removeprefix("address:") if isinstance(address, str) else ""
+        if not re.fullmatch(r"0x[0-9a-fA-F]{1,16}", raw) or not int(raw, 16):
+            raise ValueError("Expected a nonzero hexadecimal window address")
+
+        # Resolve inside the dispatch: a missing window must never default to the focused one.
+        target = f'assert(hl.get_window("address:{int(raw, 16):#x}"), "window not found")'
+        fields = f"{options}, " if options else ""
+        lua = f"hl.dsp.window.{action}({{ {fields}window = {target} }})"
+        result = await self.dispatch(shlex.quote(lua))
+        if result != "ok":  # hyprctl can report warnings on stdout with exit status zero.
+            raise RuntimeError(f"hyprctl {action} failed: {result}")
+        return result
+
     async def close_window(self, address: str) -> str:
-        return await self.dispatch("hl.dsp.window.close", f"({address})")
+        return await self._dispatch_window(address, "close")
 
     async def move_window(self, address: str, x: int, y: int) -> str:
-        return await self.dispatch("hl.dsp.window.move", f"({address}, {x} {y})")
+        if type(x) is not int or type(y) is not int:
+            raise ValueError("Window coordinates must be integers")
+        return await self._dispatch_window(address, "move", f"x = {x}, y = {y}, relative = false")
 
     async def resize_window(self, address: str, width: int, height: int) -> str:
-        return await self.dispatch("hl.dsp.window.resize", f"({address}, {width} {height})")
+        if type(width) is not int or type(height) is not int or width <= 0 or height <= 0:
+            raise ValueError("Window dimensions must be positive integers")
+        return await self._dispatch_window(
+            address, "resize", f"x = {width}, y = {height}, relative = false"
+        )
 
     async def move_to_workspace(self, address: str, workspace: str) -> str:
-        return await self.dispatch("hl.dsp.window.movetoworkspace", f"({address}, {workspace})")
+        if (
+            not isinstance(workspace, str)
+            or not re.fullmatch(r"(?:name:|special:)?\w[\w .-]*|[erm][+~-][0-9]+", workspace)
+            or workspace.endswith(" ")
+            or (workspace.isdecimal() and not 1 <= int(workspace) <= 2**31 - 1)
+        ):
+            raise ValueError("Invalid workspace selector")
+        return await self._dispatch_window(address, "move", f'workspace = "{workspace}", follow = false')
 
     async def toggle_floating(self, address: str) -> str:
         target = address if address.startswith("address:") else f"address:{address}"
         return await self.dispatch("togglefloating", target)
 
     async def toggle_fullscreen(self, address: str) -> str:
-        return await self.dispatch("hl.dsp.window.fullscreen", f"({address})")
+        return await self._dispatch_window(address, "fullscreen", 'mode = "fullscreen", action = "toggle"')
 
     async def pin_window(self, address: str) -> str:
-        return await self.dispatch("hl.dsp.window.pin", f"({address})")
+        return await self._dispatch_window(address, "pin", 'action = "enable"')
 
     async def set_opacity(self, address: str, opacity: float) -> str:
         return await self.dispatch("setprop", f"address:{address}, opacity {opacity}")

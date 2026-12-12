@@ -40,18 +40,49 @@ def write_config(path, vault):
 
 @pytest.mark.parametrize('xdg', [False, True])
 @pytest.mark.parametrize('suffix', ['toml', 'json'])
-def test_new_config_wins_then_legacy_falls_back(readers, tmp_path, monkeypatch, xdg, suffix):
+def test_new_config_wins_then_legacy_falls_back(readers, tmp_path, monkeypatch, xdg, suffix, caplog):
     config_home = tmp_path / 'xdg' if xdg else Path.home() / '.config'
     if xdg:
         monkeypatch.setenv('XDG_CONFIG_HOME', str(config_home))
     new = config_home / 'jarvis' / ('config.' + suffix)
-    old = config_home / 'jarvis-oma' / 'config.toml'
+    old = config_home / 'jarvis-oma' / ('config.json' if suffix == 'toml' else 'config.toml')
     new_vault, old_vault = tmp_path / 'new-vault', tmp_path / 'old-vault'
     write_config(old, old_vault)
     write_config(new, new_vault)
     assert readers() == (str(new_vault), str(new_vault))
+    assert 'Using legacy config' not in caplog.text
+    previous = old.read_bytes()
     new.unlink()
     assert readers() == (str(old_vault), str(old_vault))
+    assert str(config_home / 'jarvis' / old.name) in caplog.text
+    assert old.read_bytes() == previous
+    assert not (config_home / 'jarvis' / old.name).exists()
+
+
+@pytest.mark.parametrize('install', [False, True])
+def test_kernel_config_override_stays_in_selected_root(readers, tmp_path, monkeypatch, install):
+    from kernel.config import load_config
+
+    root = tmp_path / 'xdg'
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(root))
+    if install:
+        monkeypatch.setenv('JARVIS_INSTALL_HOME', str(tmp_path / 'install'))
+        write_config(root / 'jarvis/config.toml', tmp_path / 'xdg-vault')
+        root = tmp_path / 'install/.config'
+    write_config(Path.home() / '.config/jarvis-oma/config.toml', tmp_path / 'home-vault')
+    write_config(tmp_path / 'config.json', tmp_path / 'cwd-vault')
+    assert load_config().memory.obsidian_vault == ''
+    vault = tmp_path / 'selected-vault'
+    write_config(root / 'jarvis/config.json', vault)
+    assert load_config().memory.obsidian_vault == str(vault)
+
+
+def test_kernel_keeps_local_config_when_root_overrides_are_empty(readers, tmp_path, monkeypatch):
+    monkeypatch.setenv('JARVIS_INSTALL_HOME', '')
+    monkeypatch.setenv('XDG_CONFIG_HOME', '')
+    vault = tmp_path / 'cwd-vault'
+    write_config(tmp_path / 'config.json', vault)
+    assert readers()[0] == str(vault)
 
 
 def test_explicit_config_and_vault_override_discovery(readers, tmp_path, monkeypatch):

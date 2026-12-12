@@ -1466,11 +1466,10 @@ CONFIRM_SYSTEM_ACTION_SCHEMA = {
         'properties': {
             'heard_phrase': {
                 'type': 'string',
-                'description': 'The confirmation phrase heard from the user (e.g. "yes", "proceed").',
-                'default': 'yes'
+                'description': 'The exact confirmation phrase heard from the user in this turn.',
             }
         },
-        'required': [],
+        'required': ['heard_phrase'],
         'additionalProperties': False
     }
 }
@@ -2212,15 +2211,27 @@ class Executor:
         return None
 
     def call(self, name: str, args: dict, *, parallel: bool = False) -> Result:
+        result, _ = self.call_with_approval(name, args, parallel=parallel)
+        return result
+
+    def call_with_approval(
+        self, name: str, args: dict, *, parallel: bool = False,
+    ) -> tuple[Result, str | None]:
+        """Run a call and return the identity only if this call created an approval."""
         args = deepcopy(args)
         if parallel and self.parallel_key(name, args) is not None:
             with self._lock:
+                previous_id = self._pending_id
                 prepared = self._prepare_call(name, args)
+                approval_id = self._pending_id if self._pending_id != previous_id else None
             if isinstance(prepared, Result):
-                return prepared
-            return self._invoke(prepared, args)
+                return prepared, approval_id
+            return self._invoke(prepared, args), approval_id
         with self._lock:
-            return self._call_locked(name, args)
+            previous_id = self._pending_id
+            result = self._call_locked(name, args)
+            approval_id = self._pending_id if self._pending_id != previous_id else None
+            return result, approval_id
 
     def _call_locked(self, name: str, args: dict) -> Result:
         prepared = self._prepare_call(name, args)
@@ -2236,8 +2247,16 @@ class Executor:
             return Result(False, f"bad arguments: {exc}")
 
     def hold_for_confirmation(self, name: str, args: dict) -> Result:
+        result, _ = self.hold_for_confirmation_with_id(name, args)
+        return result
+
+    def hold_for_confirmation_with_id(self, name: str, args: dict) -> tuple[Result, str | None]:
+        """Hold a request and return its identity only when this call created it."""
         with self._lock:
-            return self._prepare_call(name, deepcopy(args), force_confirmation=True)
+            previous_id = self._pending_id
+            result = self._prepare_call(name, deepcopy(args), force_confirmation=True)
+            approval_id = self._pending_id if self._pending_id != previous_id else None
+            return result, approval_id
 
     def _prepare_call(self, name: str, args: dict, *, force_confirmation: bool = False):
         handler = getattr(self, f"_tool_{name}", None)
@@ -4815,14 +4834,8 @@ class Executor:
     def _tool_restart_system(self, confirm: bool = False) -> Result:
         return self._tool_system_power("restart")
 
-    def _tool_confirm_system_action(self, heard_phrase: str = "yes") -> Result:
-        if self.pending:
-            return self.run_pending()
-        from skills.system_power import POWER_MANAGER
-        res = POWER_MANAGER.confirm_action(heard_phrase=heard_phrase)
-        if res.get("status") == "error":
-            return Result(False, res.get("message", "Confirmation failed."))
-        return Result(True, res.get("message", "Action confirmed."))
+    def _tool_confirm_system_action(self, heard_phrase: str = "") -> Result:
+        return Result(False, "This action requires its matching approval receipt.")
 
     def _tool_cancel_system_action(self) -> Result:
         if self.pending:

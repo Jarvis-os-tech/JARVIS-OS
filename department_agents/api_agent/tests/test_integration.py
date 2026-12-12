@@ -13,6 +13,7 @@ from department_agents.api_agent import (
     DepartmentTask,
     MemoryManager,
     PermissionManager,
+    PermissionRule,
     PermissionScope,
     ResourceType,
     SharedMemory,
@@ -82,6 +83,35 @@ class TestAPIAnythingOrchestrator:
         assert result["ok"] is False
         assert "Unknown tool" in result["error"]
 
+    @pytest.mark.asyncio
+    async def test_specialist_discovery_persists_in_own_namespace(self, orchestrator):
+        agent = orchestrator.agents["discovery"]
+        task = Task(type="discover", inputs={"query": "weather", "token": "private"})
+        with patch.object(orchestrator.adapter, "search", return_value={"ok": True, "results": []}):
+            result = await agent.execute_task(task)
+        assert result.status == TaskStatus.COMPLETED
+        assert (await agent.memory.read_task(task.id))["inputs"]["token"] == "[REDACTED]"
+        assert (await agent.memory.read_result(task.id))["data"]["query"] == "weather"
+        for namespace in ("departments/api_anything/execution", agent.namespace + "_other", "outside"):
+            other = SharedMemory(orchestrator.memory_manager, agent.memory.agent_id, namespace)
+            with pytest.raises(PermissionError):
+                await other.write("key", {})
+            with pytest.raises(PermissionError):
+                await other.delete("key")
+
+    @pytest.mark.asyncio
+    async def test_denied_parent_and_missing_dependencies_stop_dispatch(self, orchestrator):
+        parent = Task(type="propose", assigned_agent="learning", inputs={"problem": "weather"})
+        children = [Task(type="discover", assigned_agent="discovery", inputs={"query": "weather"},
+                         parent_task_id=key) for key in (parent.id, "missing")]
+        with patch.object(orchestrator.adapter, "search") as search, \
+             patch.object(orchestrator.adapter, "propose_blueprint") as propose:
+            results = await orchestrator._execute_subtasks([parent, *children])
+        assert "Permission denied" in results[parent.id].error
+        assert all(results[child.id].status == TaskStatus.FAILED for child in children)
+        propose.assert_not_called()
+        search.assert_not_called()
+
 
 class TestAPIAgentDepartmentCompatibility:
     """Test backward compatibility with existing APIAgentDepartment."""
@@ -122,8 +152,7 @@ class TestSpecialistAgents:
     def mock_context(self):
         adapter = AsyncMock()
         memory = AsyncMock()
-        permissions = MagicMock()
-        permissions.can_execute = AsyncMock(return_value=True)
+        permissions = PermissionManager()
         dispatch = AsyncMock(return_value={"ok": True, "data": "test"})
         
         from department_agents.api_agent.agents.base import AgentContext
@@ -155,6 +184,7 @@ class TestSpecialistAgents:
         agent = LearningAgent(mock_context)
         assert agent.name == "API Learning Agent"
         assert "api_anything_propose" in agent.tools
+        mock_context.permissions.add_rule(PermissionRule(ResourceType.API_OPERATION, "*", Action.PROPOSE))
         
         task = Task(type="propose", inputs={"problem": "Get weather data"})
         mock_context.dispatch.return_value = {"ok": True, "blueprint": {"trigger_url": "https://api.weather.com"}}
@@ -176,6 +206,26 @@ class TestSpecialistAgents:
         result = await agent.execute_task(task)
         assert result.status == TaskStatus.COMPLETED
         assert result.data["result"] == {"temp": 72}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("task", [
+        Task.from_dict({"type": "batch_execute", "inputs": None}),
+        Task.from_dict({"type": [], "inputs": {}}),
+        Task(type="execute", permission_scope=PermissionScope.PUBLIC_WRITE,
+             inputs={"site": "weather", "operation": "update_city", "allow_writes": True}),
+        Task(type="execute", inputs={"site": "weather", "operation": "delete_city"}),
+        Task(type="batch_execute", inputs={"calls": [
+            {"site": "weather", "operation": "get_forecast"},
+            {"site": "weather", "operation": "get_forecast", "allow_writes": True},
+        ]}),
+    ])
+    async def test_denial_precedes_dispatch_and_storage(self, mock_context, task):
+        result = await ExecutionAgent(mock_context).execute_task(task)
+        assert result.status == TaskStatus.FAILED
+        assert "Permission denied" in result.error
+        mock_context.memory.write_task.assert_not_awaited()
+        mock_context.dispatch.assert_not_awaited()
+        mock_context.adapter.batch_call.assert_not_awaited()
     
     @pytest.mark.asyncio
     async def test_verification_agent(self, mock_context):

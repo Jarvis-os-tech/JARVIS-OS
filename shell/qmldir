@@ -8,6 +8,7 @@ Desktop 1.0 Desktop.qml
 DeviceControls 1.0 DeviceControls.qml
 ExecutionAirlock 1.0 ExecutionAirlock.qml
 HologramCard 1.0 HologramCard.qml
+HologramSurface 1.0 HologramSurface.qml
 HudPreview 1.0 HudPreview.qml
 MediaControls 1.0 MediaControls.qml
 NotificationCenter 1.0 NotificationCenter.qml

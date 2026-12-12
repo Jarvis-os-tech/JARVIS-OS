@@ -7,6 +7,8 @@ TestCase {
     name: "HudModel"
     when: windowShown
 
+    HologramSurface { id: previewSurface; width: 380; height: 160 }
+    HologramSurface { id: notificationSurface; width: 380; height: 160 }
     ArcReactorCore { id: reactor; width: 120; height: 120; visible: true }
 
     function test_style_duration_and_reactor_idle_gating() {
@@ -55,14 +57,37 @@ TestCase {
         compare(Hud.reactorPlacement(1200, 800, [], active.corner), idle);
     }
 
-    function test_live_reactor_stays_centered_when_occupied() {
-        const occupied = [{x: 0, y: 0, width: 1200, height: 800}];
-        compare(Hud.liveReactorPlacement(1200, 800),
-                {corner: "", size: 440, x: 380, y: 180});
-        compare(Hud.reactorPlacement(1200, 800, occupied, ""),
-                {corner: "", size: 0, x: 600, y: 400});
-        compare(Hud.reactorPlacement(1200, 800, [], ""),
-                Hud.liveReactorPlacement(1200, 800));
+    function test_widget_and_notification_surfaces_share_one_palette() {
+        compare(previewSurface.accent, notificationSurface.accent);
+        compare(previewSurface.fill, notificationSurface.fill);
+        compare(String(previewSurface.accent).toLowerCase(), "#82fff3");
+        compare(String(previewSurface.fill).toLowerCase(), "#f0052023");
+    }
+
+    function test_notifications_move_to_a_free_corner() {
+        compare(Hud.notificationPlacement(1920, 1080, 360, 120, []), {x: 1544, y: 16})
+        const rightWidget = {x: 1500, y: 62, width: 400, height: 200}
+        compare(Hud.notificationPlacement(1920, 1080, 360, 120, [rightWidget]), {x: 16, y: 16})
+        const leftWidget = {x: 0, y: 0, width: 420, height: 300}
+        compare(Hud.notificationPlacement(1920, 1080, 360, 120, [rightWidget, leftWidget]), {x: 1544, y: 944})
+    }
+    function test_live_reactor_docks_to_a_free_bottom_corner_when_occupied() {
+        const idle = Hud.reactorPlacement(1200, 800, [], "")
+        compare(idle, Hud.liveReactorPlacement(1200, 800))
+
+        const card = {x: 300, y: 200, width: 600, height: 400}
+        const active = Hud.liveReactorPlacement(1200, 800, [card], "")
+        compare(active.corner, "bottom-right")
+        verify(active.size > 0)
+        compare(Hud.cornerSize(1200, 800), active.size)
+        compare(Hud.liveReactorPlacement(1200, 800, [card], active.corner), active)
+
+        const fullscreen = {x: 0, y: 0, width: 1200, height: 800}
+        compare(Hud.reactorPlacement(1200, 800, [fullscreen], active.corner).size, 0)
+        const liveFullscreen = Hud.liveReactorPlacement(1200, 800, [fullscreen], active.corner)
+        compare(liveFullscreen.corner, "bottom-right")
+        compare(liveFullscreen.size, Hud.cornerSize(1200, 800))
+        compare(Hud.liveReactorPlacement(1200, 800, [], liveFullscreen.corner), idle)
     }
     function test_live_cards_yield_center_space() {
         const width = Hud.liveWidgetWidth(800, 360, 240);

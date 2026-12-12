@@ -9,6 +9,7 @@ import pytest
 
 from control.config import Config
 from control.skills import ControlSkills, UnifiedSkills
+from control.tools import Result
 from skills.errors import SkillError
 
 
@@ -23,11 +24,11 @@ async def test_control_skills_system_query():
 async def test_control_skills_confirmation_flow():
     skills = ControlSkills(Config())
     # Action requiring confirmation
-    res = await skills.execute("omarchy_cli", {"command": "reboot"})
+    res, approval_id = await skills.execute_with_approval("omarchy_cli", {"command": "reboot"})
     assert "needs spoken confirmation" in res
 
     # Rejection of invalid confirmation word
-    reject_res = await skills.execute("confirm_last", {"heard_phrase": "banana"})
+    reject_res = await skills.confirm("banana", approval_id)
     assert "ERROR:" in reject_res
     assert "banana" in reject_res
 
@@ -236,37 +237,67 @@ async def test_control_skills_natural_assent_and_decline():
     skills = ControlSkills(Config(dry_run=True))
 
     # 1. Natural assent: "sounds good"
-    res1 = await skills.execute("omarchy_cli", {"command": "reboot"})
+    res1, approval_id = await skills.execute_with_approval("omarchy_cli", {"command": "reboot"})
     assert "needs spoken confirmation" in res1
-    confirm_res1 = await skills.execute("confirm_last", {"heard_phrase": "sounds good"})
+    confirm_res1 = await skills.confirm("sounds good", approval_id)
     assert "reboot" in confirm_res1 or "would run" in confirm_res1
 
     # 2. Multilingual assent: "haan kar do"
-    res2 = await skills.execute("omarchy_cli", {"command": "reboot"})
+    res2, approval_id = await skills.execute_with_approval("omarchy_cli", {"command": "reboot"})
     assert "needs spoken confirmation" in res2
-    confirm_res2 = await skills.execute("confirm_last", {"heard_phrase": "haan kar do"})
+    confirm_res2 = await skills.confirm("haan kar do", approval_id)
     assert "reboot" in confirm_res2 or "would run" in confirm_res2
 
     # 3. Active decline: "don't do that"
-    res3 = await skills.execute("omarchy_cli", {"command": "reboot"})
+    res3, approval_id = await skills.execute_with_approval("omarchy_cli", {"command": "reboot"})
     assert "needs spoken confirmation" in res3
-    decline_res = await skills.execute("confirm_last", {"heard_phrase": "don't do that"})
+    decline_res = await skills.confirm("don't do that", approval_id)
     assert "Cancelled:" in decline_res
     assert skills.executor.pending is None
 
     # 4. Multilingual decline: "mat karo"
-    res4 = await skills.execute("omarchy_cli", {"command": "reboot"})
+    res4, approval_id = await skills.execute_with_approval("omarchy_cli", {"command": "reboot"})
     assert "needs spoken confirmation" in res4
-    decline_res2 = await skills.execute("confirm_last", {"heard_phrase": "mat karo"})
+    decline_res2 = await skills.confirm("mat karo", approval_id)
     assert "Cancelled:" in decline_res2
     assert skills.executor.pending is None
 
+
+
+@pytest.mark.asyncio
+async def test_unified_legacy_confirmation_cannot_approve_replaced_request(monkeypatch):
+    control = ControlSkills(Config(dry_run=False))
+    unified = UnifiedSkills(control_skills=control)
+    calls = []
+
+    def handler(command):
+        calls.append(command)
+        return Result(True, f"executed {command}")
+
+    monkeypatch.setattr(control.executor, "_tool_omarchy_cli", handler)
+    try:
+        _, original_id = control.executor.hold_for_confirmation_with_id("omarchy_cli", {"command": "reboot"})
+        control.executor.pending = ("omarchy_cli", {"command": "update"})
+        replacement = control.executor.pending_approval()
+
+        for name in ("confirm_system_action", "confirm_last"):
+            result = await unified.execute(name, {"heard_phrase": "yes"})
+            assert "original approval receipt" in result
+        assert "no longer pending" in await unified.confirm_approval("yes", original_id)
+        assert control.executor.pending_approval() == replacement
+        assert calls == []
+
+        confirmed = await unified.confirm_approval("yes", replacement["id"])
+        assert "update" in confirmed
+        assert calls == ["update"]
+    finally:
+        await unified.close_agent_jobs()
 
 @pytest.mark.asyncio
 async def test_control_skills_pending_ttl_expiration(monkeypatch):
     import time
     skills = ControlSkills(Config(dry_run=True))
-    res = await skills.execute("omarchy_cli", {"command": "reboot"})
+    res, approval_id = await skills.execute_with_approval("omarchy_cli", {"command": "reboot"})
     assert "needs spoken confirmation" in res
     assert skills.executor.pending is not None
 
@@ -276,8 +307,8 @@ async def test_control_skills_pending_ttl_expiration(monkeypatch):
 
     # pending property expires automatically
     assert skills.executor.pending is None
-    confirm_res = await skills.execute("confirm_last", {"heard_phrase": "yes"})
-    assert "nothing is waiting for confirmation" in confirm_res
+    confirm_res = await skills.confirm("yes", approval_id)
+    assert "no longer pending" in confirm_res
 
 
 @pytest.mark.asyncio
@@ -376,7 +407,8 @@ async def test_unified_task_registries():
     file_task = {'id': 'b' * 12, 'status': 'running'}
     background = {'id': 'task-12345678', 'status': 'completed'}
     control = SimpleNamespace(declarations=[{'name': 'task_status'}, {'name': 'task_list'}],
-                              execute=AsyncMock(return_value=json.dumps({'tasks': [native]})))
+                              execute=AsyncMock(return_value=json.dumps({'tasks': [native]})),
+                              execute_with_approval=AsyncMock(return_value=(json.dumps(native), None)))
     desktop = SimpleNamespace(declarations=[{'name': 'task_status'}, {'name': 'list_tasks'}],
                               execute=AsyncMock(return_value={'tasks': [file_task, background]}))
     skills = UnifiedSkills(control_skills=control, desktop_skills=desktop)
@@ -389,5 +421,52 @@ async def test_unified_task_registries():
     for record in (file_task, background):
         desktop.execute.return_value = record
         assert json.loads(await skills.execute('task_status', {'task_id': record['id']})) == record
-    control.execute.return_value = json.dumps(native)
     assert json.loads(await skills.execute('task_status', {'task_id': native_id})) == native
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("task_id", ["file-job-42", "task-a1234567", "a" * 32])
+async def test_approval_execution_preserves_task_status_routing(task_id, monkeypatch):
+    control = ControlSkills(Config(tasks_enabled=True))
+    desktop = SimpleNamespace(
+        declarations=[{"name": "task_status"}],
+        execute=AsyncMock(return_value={"status": "running", "owner": "desktop"}),
+    )
+    unified = UnifiedSkills(control_skills=control, desktop_skills=desktop)
+    monkeypatch.setattr(control.executor, "_tool_task_status",
+                        lambda task_id: Result(True, '{"status":"running","owner":"control"}'))
+    try:
+        result, approval_id = await unified.execute_with_approval("task_status", {"task_id": task_id})
+        assert approval_id is None
+        assert json.loads(result)["owner"] == ("control" if len(task_id) == 32 else "desktop")
+        if len(task_id) != 32:
+            desktop.execute.assert_awaited_once_with("task_status", {"task_id": task_id})
+        else:
+            desktop.execute.assert_not_awaited()
+    finally:
+        await control.close()
+
+
+@pytest.mark.asyncio
+async def test_bound_control_receipts_replay_target_and_local_confirmation(monkeypatch):
+    control = ControlSkills(Config())
+    calls = []
+    monkeypatch.setattr(control.executor, "_tool_test_publish",
+                        lambda **args: calls.append(args) or Result(True, "published"), raising=False)
+    try:
+        _, original_id = control.executor.hold_for_confirmation_with_id(
+            "test_publish", {"draft": "original", "target": "account-a"})
+        control.executor.pending = ("test_publish", {"draft": "different", "target": "account-b"})
+        replacement = control.executor.pending_approval()
+        assert "no longer pending" in await control.confirm("yes", original_id)
+        assert "receipt" in await control.execute("confirm_last", {"heard_phrase": "yes"})
+        assert "did not clearly" in await control.confirm("yes, publish account-a", replacement["id"])
+        assert calls == []
+        assert await control.confirm("yes", replacement["id"]) == "published"
+        assert calls == [{"draft": "different", "target": "account-b"}]
+        assert "no longer pending" in await control.confirm("yes", replacement["id"])
+        control.executor.hold_for_confirmation("test_publish", {"draft": "local", "target": "account-b"})
+        assert await control.confirm_local() == "published"
+        assert calls[-1]["draft"] == "local"
+    finally:
+        await control.close()

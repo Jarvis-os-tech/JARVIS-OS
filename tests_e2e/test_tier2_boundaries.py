@@ -485,6 +485,8 @@ def test_t2_f7_prepare_persona_release_canonical_tree(
     (runtime / "current").symlink_to(parent)
 
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("JARVIS_INSTALL_HOME", "")
+    monkeypatch.setenv("XDG_DATA_HOME", "")
     monkeypatch.setattr(prep, "SOURCE", repo_root)
 
     out = tmp_path / "persona_rel"
@@ -601,10 +603,10 @@ def test_t2_f10_build_jarvis_de_attribution_is_jarvis_os(repo_root: Path, tmp_pa
     assert "CSE-OS" not in attr and "JARVIS" in attr
 
 
-def test_t2_f10_vm_install_init_points_to_shell_theme(repo_root: Path) -> None:
+def test_t2_f10_vm_install_init_points_to_live_shell(repo_root: Path) -> None:
     txt = (repo_root / "packaging/vm/install-init").read_text(encoding="utf-8")
     assert "ui/JarvisTheme.qml" not in txt
-    assert "Theme.qml" in txt
+    assert "/usr/lib/jarvis-de/shell.qml" in txt
 
 
 def test_t2_f10_iso_desktop_qml_and_hyprland_lua_clean(repo_root: Path) -> None:

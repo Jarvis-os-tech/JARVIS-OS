@@ -37,7 +37,7 @@
         "tests/test_control/test_policy.py::test_destructive_commands_are_denied",
         "tests/test_control/test_policy.py::test_confirm_patterns_trigger_needs_confirmation",
         "tests/test_control/test_policy.py::test_executor_catches_needs_confirmation_into_held_result",
-        "tests/test_daemon.py::test_spoken_confirmation_needs_real_new_turn"
+        "tests/test_daemon.py::test_spoken_confirmation_needs_matching_transcript_and_new_turn"
       ]
     },
     {
@@ -207,6 +207,59 @@
         "tests/behavior/test_gate_enforcement.py::test_release_missing_gate_blocks_before_running_candidate",
         "tests/behavior/test_gate_enforcement.py::test_release_requires_success_and_fresh_gate_evidence",
         "tests/behavior/test_gate_enforcement.py::test_timeout_replaces_stale_success_with_failure"
+      ]
+    },
+    {
+      "id": "RELIABILITY-EVIDENCE-1",
+      "expectation": "Late or repeated success after cancellation cannot replace terminal evidence or produce another notice; a tool's success claim cannot replace an expected artifact.",
+      "tests": [
+        "tests/behavior/test_reliability_events.py::test_late_success_after_cancellation_does_not_report_again",
+        "tests/test_orchestration/test_durable_hermes.py::test_missing_required_artifact_fails_after_successful_native_exit"
+      ]
+    },
+    {
+      "id": "RELIABILITY-APPROVAL-1",
+      "expectation": "Approval binds copied arguments to one expiring receipt; replaced or consumed receipts cannot authorize another action.",
+      "tests": [
+        "tests/test_control/test_policy.py::test_held_request_does_not_alias_nested_caller_args",
+        "tests/test_control/test_policy.py::test_unknown_and_replaced_approval_ids_do_not_execute",
+        "tests/test_control/test_policy.py::test_expired_approval_does_not_execute",
+        "tests/test_control/test_policy.py::test_approval_is_consumed_before_dispatch_and_cannot_replay",
+        "tests/behavior/test_reliability_approvals.py::test_explicit_task_inspection_presents_detached_approval_without_execution",
+        "tests/test_skills/test_system_power.py::test_power_confirmation_cannot_change_restart_target",
+        "tests/test_nlu.py::test_evaluate_confirmation_rejects_reordered_target_arguments",
+        "tests/test_daemon.py::test_confirmation_dispatch_uses_bounded_tool_runner"
+      ]
+    },
+    {
+      "id": "RELIABILITY-RECOVERY-1",
+      "expectation": "Uncertain verification survives restart and cancellation; refreshed evidence cannot erase failed requirements or exhausted review.",
+      "tests": [
+        "tests/test_orchestration/test_durable_hermes.py::test_unverified_workspace_stays_unknown_through_refresh",
+        "tests/test_orchestration/test_durable_hermes.py::test_failed_required_digest_survives_unknown_workspace_and_refresh",
+        "tests/test_orchestration/test_durable_hermes.py::test_refresh_cannot_bypass_exhausted_child_review",
+        "tests/test_orchestration/test_durable_hermes.py::test_expired_goal_stops_without_new_admission",
+        "tests/test_orchestration/test_hermes_integration.py::test_mcp_inconclusive_verification_blocks_blind_retry"
+      ]
+    },
+    {
+      "id": "RELIABILITY-TURNS-1",
+      "expectation": "A corrected turn fences undispatched old-target actions, replay never repeats an effect, lost tool acknowledgements can recover, and distinct user turns remain actionable.",
+      "tests": [
+        "tests/behavior/test_reliability_turns.py::test_correction_between_tool_calls_stops_stale_target_batch",
+        "tests/behavior/test_reliability_turns.py::test_queued_correction_fences_actions_before_input_forwarding",
+        "tests/behavior/test_reliability_turns.py::test_queued_inputs_have_distinct_fences_during_tool_execution",
+        "tests/behavior/test_reliability_turns.py::test_replayed_provider_tool_event_has_one_effect",
+        "tests/behavior/test_reliability_turns.py::test_lost_tool_acknowledgement_is_retried_without_repeating_effect",
+        "tests/behavior/test_reliability_turns.py::test_similar_wording_in_distinct_turns_is_not_suppressed",
+        "tests/behavior/test_reliability_turns.py::test_replayed_question_event_after_turn_completion_is_silent"
+      ]
+    },
+    {
+      "id": "RELIABILITY-RELEASE-1",
+      "expectation": "Persisted checkpoints survive a voice-closed restart once; concurrent playback interruption cannot resume stale audio or cancel unrelated work; correction/completion suppress stale followups; external effects require the original approval receipt.",
+      "tests": [
+        "tests/behavior/test_reliability_release.py::test_persisted_handoff_interrupt_fence_and_receipt_bound_approval"
       ]
     },
     {

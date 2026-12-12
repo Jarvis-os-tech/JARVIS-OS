@@ -278,8 +278,11 @@ class APIAnythingOrchestrator:
                     ready.append(task)
             
             if not ready:
-                # Circular dependency or missing parent - execute remaining
-                ready = list(pending.values())
+                for task in pending.values():
+                    results[task.id] = TaskResult(
+                        task_id=task.id, status=TaskStatus.FAILED, error="Unresolved task dependency",
+                    )
+                break
             
             # Execute ready tasks in parallel
             async def execute_task(task: Task) -> TaskResult:
@@ -294,6 +297,10 @@ class APIAnythingOrchestrator:
                 # Inject parent result if needed
                 if task.parent_task_id and task.parent_task_id in results:
                     parent_result = results[task.parent_task_id]
+                    if parent_result.status != TaskStatus.COMPLETED:
+                        return TaskResult(
+                            task_id=task.id, status=TaskStatus.FAILED, error="Parent task did not complete",
+                        )
                     if parent_result.data:
                         # Merge parent data into inputs
                         task.inputs = {**parent_result.data, **task.inputs}
