@@ -232,6 +232,42 @@ def test_inventory_records_unavailable_and_failed_commands(monkeypatch):
     assert state["git_head"]["available"] is False
 
 
+def test_inventory_timeout_discards_partial_output_and_continues(monkeypatch, capsys):
+    def fake_run(command, *, timeout, **kwargs):
+        assert 0 < timeout < float("inf")
+        if command[:2] == ["git", "status"]:
+            raise subprocess.TimeoutExpired(command, timeout, output=b"private-stdout",
+                                            stderr=b"private-stderr")
+        return subprocess.CompletedProcess(command, 0, "fixture result", "")
+
+    monkeypatch.setattr(baseline.subprocess, "run", fake_run)
+    state = baseline.collect_config_state()
+    assert state["git_dirty"]["available"] is False
+    assert "timed out" in state["git_dirty"]["error"]
+    assert state["kernel"]["stdout"] == "fixture result"
+    assert state["services"]["jarvis-monitor.service"]["available"] is True
+    captured = capsys.readouterr()
+    assert "private-" not in json.dumps(state) + captured.out + captured.err
+
+
+@pytest.mark.parametrize("key", ["version", "state.json", "sha256", "status"])
+def test_duplicate_manifest_keys_rejected_before_restore(archive, tmp_path, key):
+    def mutate(entries):
+        for index, (member, data) in enumerate(entries):
+            if member.name == "manifest.json":
+                field = json.dumps(key).encode() + b":"
+                # A last-key-wins parser would still see the original valid manifest.
+                duplicate = data.replace(field, field + b"null," + field, 1)
+                assert duplicate != data and json.loads(duplicate) == json.loads(data)
+                entries[index] = member, duplicate
+                return
+
+    damaged = rewrite_archive(archive, tmp_path / "duplicate.tar.gz", mutate)
+    destination = tmp_path / "must-not-restore"
+    assert not baseline.verify_restoration(damaged, destination)
+    assert not destination.exists()
+
+
 @pytest.mark.parametrize("damage", [
     "missing-manifest", "truncated-manifest", "missing-entry", "missing-record",
     "missing-record-field", "invalid-manifest-type", "missing-input-mapping",
