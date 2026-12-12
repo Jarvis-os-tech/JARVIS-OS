@@ -975,3 +975,9 @@ Sources: `shell/NotificationCenter.qml`, `shell/HudPreview.qml`, `shell/WidgetCa
 A new worktree does not include ignored credentials. Stubbing the Composio session alone did not exercise SDK discovery: both ambiguous and unrelated tool cases returned before the mocked search. Select the SDK path in the test fixture and retain the search-only assertion. Never copy a developer's environment file into a branch to make tests pass.
 
 Sources: `connectors/composio.py` (`execute_platform_action`), `tests/test_ground_truth_contracts.py` and the isolated foundation integration run.
+
+## 2026-12-12 — Distinguish live capability from desktop visibility
+
+Standalone and theme modes both enable live data. Neither needs a second primary background or a second reactor. Gate live panels on the selected theme, track windows only on the primary overlay, and anchor a docked panel to just one edge per axis so top corners do not stretch to the bottom.
+
+Sources: `shell/HudPreview.qml` (`liveMode`, `desktopVisible`, `primaryScreen`), `shell/CoreCanvas.qml` and `tests/widget_canvas/tst_hud_model.qml`.

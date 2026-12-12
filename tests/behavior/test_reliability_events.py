@@ -25,4 +25,3 @@ def test_late_success_after_cancellation_does_not_report_again(tmp_path):
     assert reopened.lookup(event['task_id']) == cancelled
     assert reopened.notices({'agent'}) == []
     assert reopened.replay(cancelled['sequence'])['events'] == []
-

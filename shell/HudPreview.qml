@@ -847,23 +847,21 @@ ShellRoot {
         }
     }
 
-    // Live shell CoreCanvas - always visible when JARVIS_LIVE_SHELL=1
-    CoreCanvas {
-        screen: root.primaryScreen
-        orbitVisible: root.voiceSnapshot.orbit_visible !== false
-        visible: root.liveMode
-        showReactor: false
-        trackWindows: true
-        hudRects: widgetCanvas.occupiedBounds
-        liveMode: true
-        voiceState: root.voiceState
-        voiceMuted: root.voiceMuted
-        voiceEnergy: root.voiceEnergy
+    // One background per live output; only the primary overlay tracks windows.
+    Variants {
+        model: !root.liveMode || !root.desktopVisible ? []
+            : root.standaloneMode ? Quickshell.screens : root.primaryScreen ? [root.primaryScreen] : []
+        CoreCanvas {
+            required property var modelData
+            screen: modelData
+            liveMode: true
+            showReactor: false
+        }
     }
     CoreCanvas {
         screen: root.primaryScreen
         orbitVisible: root.voiceSnapshot.orbit_visible !== false
-        visible: root.liveMode
+        visible: root.liveMode && root.desktopVisible
         reactorOverlay: true
         trackWindows: true
         hudRects: widgetCanvas.occupiedBounds
@@ -873,7 +871,7 @@ ShellRoot {
         voiceEnergy: root.voiceEnergy
     }
 
-    // Legacy CoreCanvas for theme mode
+    // Non-live preview.
     CoreCanvas {
         visible: root.desktopVisible && !root.liveMode && !root.standaloneMode
         trackWindows: root.followOmarchyTheme
@@ -883,42 +881,6 @@ ShellRoot {
         voiceMuted: root.voiceMuted
         voiceEnergy: root.voiceEnergy
     }
-
-    // Standalone mode CoreCanvas (existing behavior)
-    Variants {
-        model: root.standaloneMode ? Quickshell.screens : []
-        CoreCanvas {
-            required property var modelData
-            screen: modelData
-            visible: root.desktopVisible
-            liveMode: true
-            trackWindows: true
-            hudRects: widgetCanvas.screen === screen ? widgetCanvas.occupiedBounds : []
-            showReactor: false
-            voiceState: root.voiceState
-            voiceMuted: root.voiceMuted
-            voiceEnergy: root.voiceEnergy
-        }
-    }
-
-    Variants {
-        model: root.standaloneMode ? Quickshell.screens : []
-        CoreCanvas {
-            required property var modelData
-            screen: modelData
-            visible: root.desktopVisible
-            reactorOverlay: true
-            trackWindows: true
-            hudRects: widgetCanvas.screen === screen ? widgetCanvas.occupiedBounds : []
-            liveMode: true
-            showReactor: !root.liveMode && modelData === Quickshell.screens[0]
-            voiceState: root.voiceState
-            voiceMuted: root.voiceMuted
-            voiceEnergy: root.voiceEnergy
-        }
-    }
-
-
 
     LazyLoader {
         activeAsync: root.paletteOpen && !root.approvalId && !(authentication.item as SessionAuthentication)?.prompting

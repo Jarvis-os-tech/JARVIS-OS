@@ -2,7 +2,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
-import Quickshell.Io
 import "HudModel.js" as Hud
 import "style"
 
@@ -17,7 +16,7 @@ PanelWindow {
     property bool orbitVisible: true
     property var hudRects: []
     property int occTick: 0
-    Timer { interval: 500; running: root.trackWindows; repeat: true; onTriggered: root.occTick++ }
+    Timer { interval: 500; running: root.visible && root.trackWindows; repeat: true; onTriggered: root.occTick++ }
     readonly property HyprlandMonitor monitor: screen && trackWindows ? Hyprland.monitorFor(screen) : null
     readonly property var occupied: {
         void occTick // re-evaluate periodically: toplevels.values snapshot does not notify on window changes
@@ -58,8 +57,7 @@ PanelWindow {
             ? Hud.liveReactorPlacement(effW, effH, occupied, dock)
             : Hud.reactorPlacement(effW, effH, occupied, dock);
     }
-    // Docked = small corner layer panel (zone 0, no reserved space) placed only in a
-    // free corner; apps keep their full area and the orbit never overlaps them.
+    // Dock the overlay without reserving application space.
     readonly property bool docked: liveMode && showReactor && orbitVisible && !manual
         && occupied.length > 0 && placement.size > 0
     property bool wasOccupied: false
@@ -86,7 +84,12 @@ PanelWindow {
     property bool voiceMuted: false
     property real voiceEnergy: 0
     property string voiceState: "standby"
-    anchors { left: root.docked ? root.placement.corner.endsWith("left") : true; right: root.docked ? root.placement.corner.endsWith("right") : true; top: root.docked ? root.placement.corner.startsWith("top") : true; bottom: true }
+    anchors {
+        left: !root.docked || root.placement.corner.endsWith("left")
+        right: !root.docked || root.placement.corner.endsWith("right")
+        top: !root.docked || root.placement.corner.startsWith("top")
+        bottom: !root.docked || root.placement.corner.startsWith("bottom")
+    }
     margins { left: root.docked && root.placement.corner.endsWith("left") ? 12 : 0; right: root.docked && root.placement.corner.endsWith("right") ? 12 : 0; top: root.docked && root.placement.corner.startsWith("top") ? 12 : 0; bottom: root.docked && root.placement.corner.startsWith("bottom") ? 12 : 0 }
     implicitWidth: root.docked ? root.placement.size : (root.screen ? root.screen.width : 0)
     implicitHeight: root.docked ? root.placement.size : (root.screen ? root.screen.height : 0)
