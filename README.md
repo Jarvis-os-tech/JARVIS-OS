@@ -120,12 +120,12 @@ python scripts/behavior_gate.py --report
 
 ## Roadmap
 
-See `docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md` — 10 phases from current state to bootable ISO.
+[Track progress on GitHub](https://github.com/Jarvis-os-tech/JARVIS-OS/issues/7) · [Browse the nine guides](docs/guides/README.md) · [Read the engineering plan](docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md)
 
-**Current phase**: 6 (Approved system administration) — *open, not passed*
+Build and verify JARVIS on Omarchy first. A standalone ISO comes only after desktop integration, recovery and offline installation checks pass. Trusted Actions (phase 6) remains open.
 
 ## License
 
 Code: Apache-2.0 | Content: CC-BY-4.0
 
-**Attribution**: JARVIS-OS by JARVIS-OS Contributors, adapted from Founder OS by Adam M. Adamek (Impact Brussels ASBL). See `ATTRIBUTION.md`.
+**Attribution**: JARVIS-OS by JARVIS-OS Contributors, adapted from Founder OS by Adam M. Adamek (Impact Brussels ASBL). See [LICENSE](LICENSE).
