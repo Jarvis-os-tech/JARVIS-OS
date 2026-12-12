@@ -43,6 +43,18 @@ def envelope():
     }
 
 
+@pytest.fixture
+def evidence_chain(envelope):
+    observation = envelope['observations'][0]
+    claim = envelope['claims'][0]
+    envelope['observations'].append({**observation, 'id': 'o2', 'evidence_refs': ['o1']})
+    envelope['claims'].extend([
+        {**claim, 'id': 'old', 'superseded_by': 'c1'},
+        {**claim, 'id': 'c2', 'evidence_refs': ['o2', 'c1']},
+    ])
+    return envelope
+
+
 def test_schema_and_every_record_validate(envelope):
     Draft202012Validator.check_schema(contracts._SCHEMA)
     pairs = [('Task', envelope['task']), ('Observation', envelope['observations'][0]),
@@ -130,7 +142,43 @@ def test_plan_parser_rejects_ambiguous_or_unbounded_json(raw):
 
 
 @pytest.mark.asyncio
-async def test_scoped_contract_executes_through_task_runner(envelope):
+@pytest.mark.parametrize('required,preconditions,change', [
+    (['o1'], [], lambda e: e['observations'][0].update(availability='unavailable')),
+    ([], ['o1'], lambda e: e['observations'][0].update(availability='paused')),
+    (['c2'], [], lambda e: e['observations'][1].update(availability='stale')),
+    ([], ['c2'], lambda e: e['observations'][0].update(availability='locked')),
+    (['c2'], [], lambda e: e['claims'][2].update(superseded_by='c1')),
+    ([], ['c2'], lambda e: e['claims'][2].update(evidence_refs=['o2', 'old'])),
+    (['c2'], [], lambda e: e['claims'][0].update(evidence_refs=[])),
+    ([], ['c2'], lambda e: e['claims'][0].update(epistemic_status='unknown')),
+    (['c2'], [], lambda e: e['claims'][0].update(epistemic_status='disputed')),
+    (['c2'], [], lambda e: e['observations'][0].update(evidence_refs=['c2'])),
+    ([], [], lambda e: e['claims'][0].update(evidence_refs=['c2'])),
+    ([], [], lambda e: e['claims'][0].update(superseded_by='old')),
+    ([], [], lambda e: e['claims'][0].update(superseded_by='o1')),
+])
+async def test_invalid_evidence_rejected_before_dispatch(evidence_chain, required, preconditions, change):
+    evidence_chain['task']['required_evidence'] = required
+    evidence_chain['intents'][0]['preconditions'] = preconditions
+    change(evidence_chain)
+    execute = AsyncMock()
+    runner = TaskRunner(execute, lambda tool, args: True)
+    try:
+        with pytest.raises(TaskPlanError):
+            runner.start('Inspect metadata', json.dumps(evidence_chain))
+        assert runner.list_tasks() == {'tasks': []}
+        execute.assert_not_awaited()
+    finally:
+        await runner.close()
+
+
+@pytest.mark.asyncio
+async def test_scoped_contract_executes_through_task_runner(evidence_chain):
+    envelope = evidence_chain
+    envelope['task']['required_evidence'] = ['c2']
+    envelope['intents'][0]['preconditions'] = ['o2']
+    envelope['observations'].append({**envelope['observations'][0], 'id': 'optional',
+                                     'availability': 'locked', 'data': {}})
     execute = AsyncMock(return_value={'status': 'done', 'context': 'metadata only'})
     runner = TaskRunner(execute, lambda tool, args: True)
     try:
