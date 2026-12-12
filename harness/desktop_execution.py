@@ -6,8 +6,8 @@ import re
 import shlex
 import shutil
 import stat
-import time
 import tempfile
+import time
 from pathlib import Path
 
 from harness.executables import installed_path

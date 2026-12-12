@@ -4,8 +4,8 @@ from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
 
 import pytest
-from skills.input_bar import TestBar as InputBar
 
+from skills.input_bar import TestBar as InputBar
 from voice.daemon import LiveVoice
 from voice.playback import Playback
 

@@ -70,7 +70,7 @@ def read_only_step(tool: str, arguments: dict) -> bool:
 
 def _usable_evidence(records: dict) -> set[str]:
     evidence = {row["id"]: row for section in ("observations", "claims") for row in records[section]}
-    graph = TopologicalSorter()
+    graph: TopologicalSorter[str] = TopologicalSorter()
     for key, row in evidence.items():
         if row.get("epistemic_status") == "verified":
             raise ValueError("Agent-supplied claims cannot assign verified authority")
@@ -82,7 +82,7 @@ def _usable_evidence(records: dict) -> set[str]:
             graph.add(key, replacement)
 
     # Validate the whole graph, but only require usable support for mandatory paths.
-    usable = set()
+    usable: set[str] = set()
     try:
         for key in graph.static_order():
             if key not in evidence:

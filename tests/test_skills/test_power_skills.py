@@ -6,8 +6,7 @@ import pytest
 from control.config import Config
 from control.skills import ControlSkills, UnifiedSkills
 from control.tools import Result
-from skills import DesktopSkills, SkillError
-from skills import system_control
+from skills import DesktopSkills, SkillError, system_control
 from skills.system_power import POWER_MANAGER
 
 
