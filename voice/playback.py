@@ -76,6 +76,7 @@ class Playback:
         self.process = None
         self._spawned_processes = []
         self.playback_until = 0.0
+        self._speech_until = 0.0
         self._writing = False
         self._writing_generation = 0
         self._writing_epoch = 0
@@ -95,6 +96,12 @@ class Playback:
     @property
     def busy(self):
         return self.is_playing(0.0)
+
+    @property
+    def speaking(self):
+        """Only non-silent PCM drained to a live player counts as speech."""
+        return (self.process is not None and self.process.returncode is None
+                and time.monotonic() < self._speech_until)
 
     def enqueue(self, data):
         if len(data) % 2:
@@ -148,6 +155,7 @@ class Playback:
         if not preserve_generation:
             self.generation += 1
         self.playback_until = 0.0
+        self._speech_until = 0.0
         self.begin_reply()
         while not self.queue.empty():
             self.queue.get_nowait()
@@ -215,6 +223,10 @@ class Playback:
             if generation != self.generation or epoch != self._epoch:
                 return False
             if self.process is None or getattr(self.process, 'returncode', None) is not None:
+                if self.process is not None:
+                    self._spawned_processes.remove(self.process)
+                    self.process = None
+                    self.playback_until = self._speech_until = 0.0
                 process = await asyncio.create_subprocess_exec(
                     'pw-play', '--rate', '24000', '--channels', '1', '--format', 's16',
                     '--latency', PLAYBACK_LATENCY, '--target', self.sink, '-a', '-',
@@ -271,11 +283,15 @@ class Playback:
                         raise
                     if generation != self.generation or epoch != self._epoch:
                         continue
+                    if process.returncode is not None:
+                        raise RuntimeError(f'Audio output process exited (code={process.returncode})')
                     now = time.monotonic()
                     if self.first_write_at is None and self.first_enqueued_at is not None:
                         self.first_write_at = now
                         self.first_chunk_write_ms = round((now - self.first_enqueued_at) * 1000)
                     self.playback_until = max(self.playback_until, now) + len(data) / 48000
+                    if data.count(0) != len(data):
+                        self._speech_until = self.playback_until
                 finally:
                     self._writing = False
                 await asyncio.sleep(max(0.0, self.playback_until - time.monotonic() - PLAYBACK_LEAD_SECONDS))

@@ -64,7 +64,7 @@ def source_digest():
                     continue
                 if path.is_file():
                     paths.append(path)
-    paths.extend(path for pattern in ('*.py', '*.sh', '*.toml', '*.toml.example')
+    paths.extend(path for pattern in ('*.py', '*.sh', '*.qml', '*.toml', '*.toml.example')
                  for path in ROOT.glob(pattern) if path.is_file())
     paths.extend(ROOT.glob('requirements*.txt'))
     for path in sorted(paths):

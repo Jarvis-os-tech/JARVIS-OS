@@ -106,6 +106,28 @@ def test_installer_preserves_existing_runtime_pointer_and_release(tmp_path):
     assert (release / 'user-state').read_text() == 'keep'
 
 
+def test_reinstall_preserves_checkout_launchers_and_service(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    home = tmp_path / 'home'
+    fake_bin = tmp_path / 'bin'
+    fake_bin.mkdir()
+    (fake_bin / 'systemctl').symlink_to(shutil.which('true'))
+    env = dict(os.environ, JARVIS_INSTALL_HOME=str(home), PATH=f"{fake_bin}:{os.environ['PATH']}")
+    cmd = ['bash', str(root / 'scripts/install.sh')]
+    subprocess.run(cmd, cwd=tmp_path, env=env, check=True, capture_output=True)
+    service = home / '.config/systemd/user/jarvis-shell.service'
+    service.write_text('[Service]\nExecStart=/checkout/bin/jarvis-de\n')
+    commands = ('jarvis-de', 'jarvis-shell', 'jarvis-voice', 'jarvis-control', 'jarvis-memory')
+    for command in commands:
+        launcher = home / '.local/bin' / command
+        launcher.unlink()
+        launcher.symlink_to(root / 'bin' / command)
+    subprocess.run(cmd, cwd=tmp_path, env=env, check=True, capture_output=True)
+    for command in commands:
+        assert (home / '.local/bin' / command).samefile(root / 'bin' / command)
+    assert 'ExecStart=/checkout/bin/jarvis-de' in service.read_text()
+
+
 def test_installer_rejects_incomplete_existing_runtime_without_repointing(tmp_path):
     root = Path(__file__).resolve().parents[1]
     destination = tmp_path / 'installation'

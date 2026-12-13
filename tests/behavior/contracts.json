@@ -53,6 +53,28 @@
       ]
     },
     {
+      "id": "PLAYBACK-1",
+      "expectation": "Queued, blocked, silent or failed output is not speech. A failed player can be replaced without replaying stale PCM.",
+      "tests": [
+        "tests/test_hie_playback_fence.py::test_speaking_requires_nonzero_pcm_drained_to_live_player",
+        "tests/test_hie_playback_fence.py::test_sink_exit_during_drain_reaches_supervisor_and_allows_recovery"
+      ]
+    },
+    {
+      "id": "RUNTIME-1",
+      "expectation": "An offline update check, another release's processes, a stale voice socket or a crash loop cannot certify a release.",
+      "tests": [
+        "tests/test_cli_release_commands.py::test_update_does_not_report_offline_as_current",
+        "tests/test_release_switching.py::test_update_cannot_discard_active_history",
+        "tests/test_release_switching.py::test_health_rejects_other_release_even_when_both_active",
+        "tests/test_release_switching.py::test_health_checks_voice_socket_owner",
+        "tests/test_release_switching.py::test_crash_loop_does_not_pass_sustained_health",
+        "tests/test_release_switching.py::test_health_requires_sustained_activity",
+        "tests/behavior/test_gate_enforcement.py::test_fingerprint_tracks_live_shell_entry",
+        "tests/test_live_session_startup.py::test_marked_backend_fails_closed_without_runtime_authority"
+      ]
+    },
+    {
       "id": "RELEASE-1",
       "expectation": "Failed candidate health or restart restores both release pointers.",
       "tests": [

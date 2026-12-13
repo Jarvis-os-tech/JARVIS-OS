@@ -999,3 +999,9 @@ Sources: `bin/de`, `display_server/hypr/jarvis-desktop.lua`, `shell/HudPreview.q
 The managed unit selected a different release from the checkout. Its `jarvis-session-bar` was visible while the native bar was hidden. Compare the service’s effective `ExecStart`, Quickshell config path and Hyprland layer PIDs before changing visuals. An existing Hyprland session needs the live widget route, not a second bar or Orbit.
 
 Sources: `systemctl --user show jarvis-shell.service`, `qs list --all --json`, `hyprctl -j layers`, `shell.qml`, `shell/HudPreview.qml`, `bin/de`.
+
+## 2026-12-13 — Separate queued work from evidence of output
+
+Preserve explicitly selected launchers on reinstall. Active units alone can belong to an older release: compare process directories, stable PIDs and the voice socket owner. Queued PCM blocks input for echo control but does not establish speech. Even a successful drain cannot establish physical speaker volume.
+
+Sources: `scripts/install.sh`, `harness/release_manager.py`, `voice/playback.py`, `tests/behavior/contracts.json` (`RUNTIME-1`, `PLAYBACK-1`).

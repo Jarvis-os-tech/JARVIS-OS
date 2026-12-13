@@ -12,6 +12,15 @@ from harness.release_manager import ReleaseManager
 from scripts.behavior_gate import ROOT, load_contract, main, source_digest
 
 
+def test_fingerprint_tracks_live_shell_entry(tmp_path, monkeypatch):
+    monkeypatch.setattr('scripts.behavior_gate.ROOT', tmp_path)
+    entry = tmp_path / 'shell.qml'
+    entry.write_text('ShellRoot {}')
+    before = source_digest()
+    entry.write_text('ShellRoot { LegacyBar {} }')
+    assert source_digest() != before
+
+
 def test_fingerprint_tracks_department_schema_and_ignores_local_state(tmp_path, monkeypatch):
     monkeypatch.setattr('scripts.behavior_gate.ROOT', tmp_path)
     department = tmp_path / 'department_agents' / 'memory'

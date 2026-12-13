@@ -19,6 +19,17 @@ def test_jarvis_release_script_help():
     assert "list" in res.stdout
 
 
+def test_update_does_not_report_offline_as_current(monkeypatch, capsys):
+    from scripts import release
+
+    monkeypatch.setattr(sys, 'argv', ['release', 'update'])
+    monkeypatch.setattr(release.ReleaseManager, 'check_remote_update',
+                        lambda self: {'has_update': False, 'error': 'offline'})
+    assert release.main() == 1
+    captured = capsys.readouterr()
+    assert 'offline' in captured.err and 'up to date' not in captured.out
+
+
 def test_prepare_widget_release_handles_symlinked_cli_and_current_repo(tmp_path, monkeypatch):
     import shutil
 
