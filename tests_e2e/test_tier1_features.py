@@ -429,7 +429,7 @@ def test_t1_f9_no_stray_root_status_or_flag_files(repo_root: Path) -> None:
     validate_no_stray_root_files(repo_root).assert_ok()
 
 
-def test_t1_f9_shell_json_plugin_ids_match_manifests(repo_root: Path) -> None:
+def test_t1_f9_supplied_plugin_ids_and_panel_assets(repo_root: Path) -> None:
     validate_shell_plugin_consistency(repo_root).assert_ok()
 
 
@@ -438,7 +438,7 @@ def test_t1_f9_readmes_free_of_deleted_paths(repo_root: Path) -> None:
 
 
 def test_t1_f9_json_configs_and_manifests_valid(repo_root: Path) -> None:
-    for rel in ("config/omarchy/shell.json", "widgets/manifest.json", "contracts/task-event-v1.json"):
+    for rel in ("shell/island/manifest.json", "widgets/manifest.json", "contracts/task-event-v1.json"):
         data = json.loads((repo_root / rel).read_text(encoding="utf-8"))
         assert isinstance(data, dict)
 

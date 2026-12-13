@@ -105,6 +105,59 @@ async def test_preserving_cancel_during_drain_fences_old_audio_and_accounting():
             await asyncio.gather(worker, return_exceptions=True)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize('sample,expected', [(b'\x00\x00', 'thinking'), (b'\x00\x01', 'speaking')])
+async def test_speaking_requires_nonzero_pcm_drained_to_live_player(monkeypatch, sample, expected):
+    from voice.daemon import LiveVoice
+
+    player = Playback('test')
+    voice = LiveVoice(player)
+    voice.connected = True
+    drain = asyncio.Event()
+    sink = process(drain=AsyncMock(side_effect=drain.wait))
+    monkeypatch.setattr(asyncio, 'create_subprocess_exec', AsyncMock(return_value=sink))
+    monkeypatch.setattr('voice.playback.time', NS(monotonic=lambda: 100.0))
+    player.enqueue(sample * 480)
+    assert voice.status()['state'] == 'thinking'
+    worker = asyncio.create_task(player.run())
+    try:
+        await until(lambda: sink.stdin.drain.called)
+        status = voice.status()
+        assert status['state'] == status['connection_state'] == 'thinking'
+        assert not status['listening']
+        drain.set()
+        await until(lambda: player.first_write_at is not None)
+        status = voice.status()
+        assert status['state'] == status['connection_state'] == expected
+        sink.returncode = 1
+        assert voice.status()['state'] != 'speaking'
+        player.cancel_pending()
+        assert voice.status()['listening']
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_sink_exit_during_drain_reaches_supervisor_and_allows_recovery(monkeypatch):
+    player = Playback('test')
+    broken, healthy = process(), process()
+    broken.stdin.drain.side_effect = lambda: setattr(broken, 'returncode', 1)
+    monkeypatch.setattr(asyncio, 'create_subprocess_exec', AsyncMock(side_effect=[broken, healthy]))
+    player.enqueue(b'\x01\x00' * 480)
+    with pytest.raises(RuntimeError, match='Audio output process exited'):
+        await asyncio.wait_for(player.run(), 1)
+    assert not player.speaking and not player.busy
+    player.enqueue(b'\x02\x00' * 480)
+    worker = asyncio.create_task(player.run())
+    try:
+        await until(lambda: player.first_write_at is not None)
+        healthy.stdin.write.assert_called_once_with(b'\x02\x00' * 480)
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+
+
 def test_ordinary_cancel_still_advances_generation_and_epoch():
     player = Playback('test')
     player.enqueue(b'\x01\x00')

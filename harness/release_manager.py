@@ -13,6 +13,7 @@ import os
 import shutil
 import socket
 import sqlite3
+import struct
 import subprocess
 import tempfile
 import time
@@ -22,7 +23,7 @@ from typing import Any
 
 log = logging.getLogger("jarvis.release_manager")
 
-DEFAULT_REPO_URL = "https://github.com/Jarvis-os-tech/JARVIS-OMA.git"
+DEFAULT_REPO_URL = "https://github.com/Jarvis-os-tech/JARVIS-OS.git"
 DEFAULT_BRANCH = "JARVIS-OS"
 DEFAULT_RUNTIME_ROOT = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "jarvis-runtime"
 
@@ -146,7 +147,7 @@ class ReleaseManager:
             )
         else:
             subprocess.run(
-                ["git", "--git-dir", str(self.sync_git_dir), "fetch", "origin", f"{self.branch}:{self.branch}"],
+                ["git", "--git-dir", str(self.sync_git_dir), "fetch", self.repo_url, f"refs/heads/{self.branch}:refs/heads/{self.branch}"],
                 check=True,
                 capture_output=True,
                 text=True,
@@ -154,7 +155,7 @@ class ReleaseManager:
             )
 
         res = subprocess.run(
-            ["git", "--git-dir", str(self.sync_git_dir), "rev-parse", self.branch],
+            ["git", "--git-dir", str(self.sync_git_dir), "rev-parse", f"refs/heads/{self.branch}"],
             check=True,
             capture_output=True,
             text=True,
@@ -337,13 +338,16 @@ class ReleaseManager:
             timeout=30,
         )
 
-    def _voice_ready(self, timeout: float) -> bool:
+    def _voice_ready(self, timeout: float, pid: int) -> bool:
         from voice.config import SOCKET_PATH
 
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
                 client.settimeout(timeout)
                 client.connect(str(SOCKET_PATH))
+                peer_pid, _, _ = struct.unpack("3i", client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+                if peer_pid != pid:
+                    return False
                 client.sendall(b'{"command":"status"}\n')
                 with client.makefile('rb') as response:
                     status = json.loads(response.readline(65536))
@@ -353,34 +357,52 @@ class ReleaseManager:
         except (OSError, ValueError):
             return False
 
+    def _release_pids(self, timeout: float) -> tuple[int, int] | None:
+        services = ("jarvis-voice.service", "jarvis-device-bridge.service")
+        result = subprocess.run(
+            ["systemctl", "--user", "show", "-p", "Id,ActiveState,MainPID", *services],
+            capture_output=True, text=True, timeout=timeout, check=True,
+        )
+        root = self.current_link.resolve(strict=True)
+        pids = {}
+        for block in result.stdout.strip().split("\n\n"):
+            unit = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+            pid = int(unit.get("MainPID", "0"))
+            if unit.get("ActiveState") != "active" or pid <= 0:
+                return None
+            if Path(f"/proc/{pid}/cwd").resolve(strict=True) != root:
+                return None
+            pids[unit.get("Id")] = pid
+        if set(pids) != set(services):
+            return None
+        return pids[services[0]], pids[services[1]]
+
     def verify_health(self, timeout: float = 5.0) -> bool:
-        """Require sustained service activity and a responsive desktop voice socket."""
+        """Require stable processes from this release and a reply from their voice socket."""
         deadline = time.monotonic() + timeout
         healthy_since: float | None = None
+        previous_pids = None
         while time.monotonic() < deadline:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
             try:
-                res = subprocess.run(
-                    ["systemctl", "--user", "is-active", "jarvis-voice.service",
-                     "jarvis-device-bridge.service"],
-                    capture_output=True, text=True, timeout=min(2.0, remaining), check=False,
-                )
-                healthy = res.returncode == 0 and res.stdout.split() == ["active", "active"]
-                if healthy:
+                pids = self._release_pids(min(2.0, remaining))
+                if pids is not None:
                     remaining = deadline - time.monotonic()
-                    healthy = remaining > 0 and self._voice_ready(min(1.0, remaining))
-            except (OSError, subprocess.TimeoutExpired):
-                healthy = False
+                    if remaining <= 0 or not self._voice_ready(min(1.0, remaining), pids[0]):
+                        pids = None
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pids = None
             now = time.monotonic()
-            if healthy:
-                if healthy_since is None:
+            if pids is not None:
+                if pids != previous_pids or healthy_since is None:
                     healthy_since = now
                 if now - healthy_since >= 1.0:
                     return True
             else:
                 healthy_since = None
+            previous_pids = pids
             time.sleep(min(0.25, max(0.0, deadline - now)))
         return False
 
@@ -528,10 +550,13 @@ class ReleaseManager:
         """Activate a release, restoring the old state on restart or health failure."""
         self.init_directories()
         with self.release_lock():
-            self.snapshot_state()
-            metadata = self._switch_release_locked(Path(release_dir).resolve(), timeout)
-            self._prune_releases_locked(keep=3)
-            return metadata
+            return self._activate_release_locked(Path(release_dir).resolve(), timeout)
+
+    def _activate_release_locked(self, target: Path, timeout: float) -> dict[str, Any]:
+        self.snapshot_state()
+        metadata = self._switch_release_locked(target, timeout)
+        self._prune_releases_locked(keep=3)
+        return metadata
 
     def rollback(self, timeout: float = 8.0) -> dict[str, Any]:
         """Switch to the previous release with the same recovery guarantees."""
@@ -552,6 +577,18 @@ class ReleaseManager:
 
     def apply_update(self, timeout: float = 8.0) -> dict[str, Any]:
         """Fetch upstream, compile release, activate it, and prune old releases."""
-        commit_sha = self.fetch_upstream()
-        release_path = self.build_release(commit_sha)
-        return self.activate_release(release_path, timeout=timeout)
+        # Serialize use of the shared mirror as well as the release pointers.
+        with self.release_lock():
+            commit_sha = self.fetch_upstream()
+            current = self.get_current_release_metadata().get("commit")
+            if current and current != "local-install":
+                result = subprocess.run(
+                    ["git", "--git-dir", str(self.sync_git_dir), "merge-base",
+                     "--is-ancestor", "--", current, commit_sha],
+                    check=False, capture_output=True, timeout=15,
+                )
+                if result.returncode != 0:
+                    raise RuntimeError("Update would discard active history or ancestry could not be verified. "
+                                       "Use rollback for an intentional downgrade.")
+            release_path = self.build_release(commit_sha)
+            return self._activate_release_locked(release_path.resolve(), timeout)

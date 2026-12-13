@@ -1,6 +1,9 @@
 import json
+import os
+import socket
 import sqlite3
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -184,22 +187,73 @@ def test_first_activation_failure_removes_current(tmp_path):
     assert not rm.current_link.is_symlink()
 
 
-@pytest.mark.parametrize('states', ['active\nfailed\n', 'activating\nactive\n', 'active\n'])
-def test_health_rejects_unhealthy_services(tmp_path, states):
-    import subprocess
+@pytest.mark.parametrize('code', [1, 128])
+def test_update_cannot_discard_active_history(release_history, code):
+    rm, (older, working, _) = release_history
+    with patch.object(rm, 'fetch_upstream', return_value='older'), \
+         patch('harness.release_manager.subprocess.run', return_value=subprocess.CompletedProcess([], code)), \
+         patch.object(rm, 'build_release') as build, pytest.raises(RuntimeError, match='ancestry'):
+        rm.apply_update()
+    build.assert_not_called()
+    assert rm.current_link.resolve() == working
+    assert rm.previous_link.resolve() == older
+
+
+def service_status(voice_pid, bridge_pid, bridge_state='active'):
+    return (f'Id=jarvis-voice.service\nMainPID={voice_pid}\nActiveState=active\n\n'
+            f'Id=jarvis-device-bridge.service\nMainPID={bridge_pid}\nActiveState={bridge_state}\n')
+
+
+@pytest.mark.parametrize('state', ['failed', 'activating', 'inactive'])
+def test_health_rejects_unhealthy_services(tmp_path, state):
     rm = ReleaseManager(tmp_path)
-    with patch('harness.release_manager.subprocess.run',
-               return_value=subprocess.CompletedProcess([], 0, states)), \
-         patch('harness.release_manager.time.sleep'), \
-         patch('harness.release_manager.time.monotonic', side_effect=[0, 0, 0, 0.1, 2]):
-        assert not rm.verify_health(timeout=1)
+    rm.current_link.symlink_to(Path.cwd())
+    output = service_status(os.getpid(), os.getpid(), state)
+    with patch('harness.release_manager.subprocess.run', return_value=subprocess.CompletedProcess([], 0, output)):
+        assert rm._release_pids(1) is None
+
+
+def test_health_rejects_other_release_even_when_both_active(tmp_path):
+    rm = ReleaseManager(tmp_path)
+    rm.current_link.symlink_to(Path.cwd())
+    with subprocess.Popen(['sleep', '10'], cwd=tmp_path) as other:
+        try:
+            for pair in ((os.getpid(), other.pid), (other.pid, os.getpid())):
+                output = service_status(*pair)
+                with patch('harness.release_manager.subprocess.run', return_value=subprocess.CompletedProcess([], 0, output)):
+                    assert rm._release_pids(1) is None
+        finally:
+            other.terminate()
+
+
+@pytest.mark.parametrize('same_owner', [True, False])
+def test_health_checks_voice_socket_owner(tmp_path, monkeypatch, same_owner):
+    rm = ReleaseManager(tmp_path)
+    address = f'\0jarvis-release-{os.getpid()}'
+    monkeypatch.setattr('voice.config.SOCKET_PATH', address)
+    with socket.socket(socket.AF_UNIX) as server:
+        server.bind(address)
+        server.listen()
+        def respond():
+            with server.accept()[0] as client:
+                client.settimeout(1)
+                if client.recv(1024):
+                    client.sendall(b'{"connected":true}\n')
+
+        server.settimeout(1)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            response = pool.submit(respond)
+            pid = os.getpid() if same_owner else os.getpid() + 1
+            assert rm._voice_ready(1, pid) is same_owner
+            response.result()
 
 
 def test_health_requires_sustained_activity(tmp_path):
-    import subprocess
     rm = ReleaseManager(tmp_path)
+    rm.current_link.symlink_to(Path.cwd())
+    output = service_status(os.getpid(), os.getpid())
     with patch('harness.release_manager.subprocess.run',
-               return_value=subprocess.CompletedProcess([], 0, 'active\nactive\n')) as run, \
+               return_value=subprocess.CompletedProcess([], 0, output)) as run, \
          patch.object(rm, '_voice_ready', return_value=True) as voice, \
          patch('harness.release_manager.time.sleep'), \
          patch('harness.release_manager.time.monotonic', side_effect=[0, 0, 0, 0, 0, 0.5, 0.5, 0.5, 1.1]):
@@ -209,11 +263,18 @@ def test_health_requires_sustained_activity(tmp_path):
     assert 'jarvis-device-bridge.service' in run.call_args.args[0]
 
 
-def test_active_services_without_responding_voice_are_unhealthy(tmp_path):
-    import subprocess
+def test_crash_loop_does_not_pass_sustained_health(tmp_path):
     rm = ReleaseManager(tmp_path)
-    with patch('harness.release_manager.subprocess.run',
-               return_value=subprocess.CompletedProcess([], 0, 'active\nactive\n')), \
+    with patch.object(rm, '_release_pids', side_effect=[(11, 12), (11, 13)]), \
+         patch.object(rm, '_voice_ready', return_value=True), \
+         patch('harness.release_manager.time.sleep'), \
+         patch('harness.release_manager.time.monotonic', side_effect=[0, 0, 0, 0, 0, 0.5, 0.5, 0.5, 1.1, 1.1, 3]):
+        assert not rm.verify_health(timeout=2)
+
+
+def test_active_services_without_responding_voice_are_unhealthy(tmp_path):
+    rm = ReleaseManager(tmp_path)
+    with patch.object(rm, '_release_pids', return_value=(11, 12)), \
          patch.object(rm, '_voice_ready', return_value=False) as voice, \
          patch('harness.release_manager.time.sleep'), \
          patch('harness.release_manager.time.monotonic', side_effect=[0, 0, 0, 0, 0.1, 0.1, 2]):

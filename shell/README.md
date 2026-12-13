@@ -1,11 +1,11 @@
 # JARVIS desktop
 
-The installed `jarvis-shell.service` starts `shell/launch.sh`. This entry uses
-the same HUD as the standalone preview and shows it when Omarchy's selected theme is
-JARVIS. It reads the live voice state and microphone level from the existing JARVIS
-runtime file. Switch to the JARVIS theme to use the live desktop. The workspace widget controller
-routes `present`, widget management, and task batches to this HUD when JARVIS is
-selected. Use the same widget ID to update a form without losing its edited fields.
+In an existing Hyprland session, the Live Shell leaves the current bar, notifications
+and authentication to the host. It shows one rotating Orbit over black. Orbit
+shrinks into a corner when an app or widget opens and recenters when the screen clears.
+It reads voice state and microphone level from the existing JARVIS runtime file.
+Run `bin/jarvis-de` from the checkout or use the installed `jarvis-shell.service`,
+not both. Use the same widget ID to update a form without losing its edited fields.
 Form buttons send the user's selected state to the existing voice session.
 
 ## Standalone preview
@@ -30,14 +30,9 @@ Type `Open Firefox` or another installed app name to search and launch it. Type
 current workspace. Type `Windows <title>` to filter the list. `Ask <request>`
 sends a typed request to the existing JARVIS conversation. Use Up and Down to select a search result, and Enter to open the app or focus the selected window. Tab reaches the separate Park and Restore buttons. Show system opens live CPU and memory gauges that sample every two seconds while mounted. Escape closes the palette. Close the preview with Ctrl+C in its terminal or run `qs -p shell/PreviewWindow.qml ipc call jarvis-hud-preview stop`. The preview only accepts display data and local HUD lifecycle events. Its socket lives in your private session runtime directory. Text, progress, tables, charts, and generated views are available. Generated form fields work locally.
 
-On the installed Omarchy system, run `jarvis-de` to activate the JARVIS shell or `jarvis-de --commands` to open its palette. Type an application name directly, select a result and press Enter. Run `jarvis-de --check` for the shell's live status. The post-boot hook activates the same shell at login.
+On a running Hyprland desktop, run `jarvis-de` to start the JARVIS Live Shell, `jarvis-de --commands` to open its palette, or `jarvis-de --check` to check its status. This launches only the JARVIS shell; it does not install Omarchy hooks, start another session, or change Omarchy settings.
 
-On a clean preview, `python -m widgets.test_emit demo` sends six temporary cards across the two rails. Check that five mount and the remaining card appears in the overflow strip. **Show system** displays CPU, memory, the first thermal zone reading, Wi-Fi connection state, and Gemini connectivity.
+The packaged **JARVIS Desktop** login is separate. It starts Hyprland with `display_server/hypr/jarvis-desktop.lua`, which launches the shell through `/usr/bin/jarvis-de`. The config does not source the user's Omarchy Hyprland files, and this standalone session does not read Omarchy's `shell.json`.
 
-The Omarchy preview exercises the widget stage without taking ownership of the existing desktop. The managed voice release needs the updated widget controller and tool manifest for spoken app-stage and widget commands. Automatic app promotion from a widget, native system controls, approvals, and session installation are separate integration milestones.
+Build it with `packaging/build-jarvis-de`; choose **JARVIS Desktop** only when intentionally starting that separate session.
 
-## Packaged standalone session
-
-Run `packaging/build-jarvis-de` from the checkout to build an Arch package. The
-builder uses a temporary staging directory and puts the package in
-`packaging/dist/`, or in the directory set by `JARVIS_PACKAGE_OUT`. Install the resulting package on Arch Linux with `sudo pacman -U <package-file>`, then choose **JARVIS Desktop** on the display manager’s session screen. The session uses the installed Omarchy compositor configuration, top bar, Dynamic Island and JARVIS HUD. Its source theme assets, shell layout, and login hook are in `config/omarchy`. The setup command installs missing per-user links and uses existing settings on configured systems.

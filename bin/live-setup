@@ -16,23 +16,6 @@ display="${WAYLAND_DISPLAY:-}"
 [[ -n "$display" ]] || { echo 'The live shell requires WAYLAND_DISPLAY' >&2; exit 1; }
 if [[ "$display" == /* ]]; then socket="$display"; else socket="$runtime_dir/$display"; fi
 [[ -S "$socket" && ! -L "$socket" ]] || { echo 'WAYLAND_DISPLAY does not identify a Wayland socket' >&2; exit 1; }
-if [[ -z "${OMARCHY_PATH:-}" || ! -f "$OMARCHY_PATH/shell/shell.qml" ]]; then
-    omarchy_candidates=()
-    if omarchy_command="$(command -v omarchy-shell)"; then
-        omarchy_root="$(dirname -- "$(dirname -- "$(readlink -f -- "$omarchy_command")")")"
-        omarchy_candidates+=("$omarchy_root")
-    fi
-    omarchy_candidates+=(/usr/share/omarchy "$HOME/.local/share/omarchy")
-    OMARCHY_PATH=""
-    for candidate in "${omarchy_candidates[@]}"; do
-        if [[ -f "$candidate/shell/shell.qml" ]]; then OMARCHY_PATH="$candidate"; break; fi
-    done
-fi
-[[ -n "${OMARCHY_PATH:-}" && -f "$OMARCHY_PATH/shell/shell.qml" ]] || {
-    echo 'Could not resolve the Omarchy shell for session-scoped background suspension' >&2
-    exit 1
-}
-export OMARCHY_PATH
 umask 077
 state_dir="$runtime_dir/jarvis"
 if [[ ! -e "$state_dir" && ! -L "$state_dir" ]]; then mkdir -m 700 -- "$state_dir"; fi
@@ -51,12 +34,13 @@ exec {lock_fd}>>"$lock_file"
 flock -n "$lock_fd" || { echo 'A live shell supervisor is already active' >&2; exit 1; }
 intent="$state_dir/live-intent"
 [[ -f "$intent" && ! -L "$intent" && "$(stat -c %u -- "$intent")" == "$(id -u)" &&
-   "$(stat -c %a -- "$intent")" == 600 ]] || {
+   "$(stat -c %a -- "$intent")" == 600 && "$(stat -c %s -- "$intent")" -le 32 ]] || {
     echo 'Live session intent marker is unavailable or unsafe' >&2
     exit 1
 }
 launcher_pid="$(<"$intent")"
-[[ "$launcher_pid" =~ ^[0-9]+$ ]] && kill -0 "$launcher_pid" 2>/dev/null || {
+[[ "$launcher_pid" =~ ^[1-9][0-9]*$ && "$launcher_pid" == "${JARVIS_DE_LAUNCHER_PID:-$launcher_pid}" ]] &&
+    kill -0 "$launcher_pid" 2>/dev/null || {
     echo 'Live session intent marker is stale' >&2
     exit 1
 }
@@ -83,11 +67,10 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
-trap 'exit 0' HUP INT TERM
-hyprctl keyword misc:background_color 'rgb(000000)' >/dev/null
-OMARCHY_SHELL_IPC_TIMEOUT=30s omarchy-shell background setSuspended true >/dev/null
+trap 'trap "" HUP INT TERM; if [[ -n "${!:-}" ]]; then kill -TERM "$!" 2>/dev/null || :; wait; fi; exit 0' HUP INT TERM
 unset JARVIS_PRIMARY_OUTPUT
 if primary="$(hyprctl monitors -j 2>/dev/null | jq -r '([.[] | select(.focused)][0].name // .[0].name // empty)' 2>/dev/null)" && [[ -n "$primary" ]]; then
     export JARVIS_PRIMARY_OUTPUT="$primary"
 fi
-"$root/shell/launch.sh" "$@"
+"$root/shell/launch.sh" "$@" {lock_fd}>&- &
+wait "$!"

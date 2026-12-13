@@ -490,7 +490,8 @@ class LiveVoice:
 
     def status(self) -> dict:
         standby_engaged = self.standby_active or (self.standby is not None and self.standby.engaged)
-        speaking = self.player.busy
+        speaking = self.player.speaking
+        buffering = not speaking and self.player.busy
         executor = getattr(getattr(self.skills, "control", None), "executor", None)
         input_state = ('microphone_muted' if self.microphone_state['muted'] is True else
                        'microphone_silent' if self.microphone_state['volume_percent'] == 0 else '')
@@ -500,6 +501,7 @@ class LiveVoice:
                  'speaking' if speaking else
                  'muted' if self.muted else
                  input_state if input_state else
+                 'thinking' if buffering else
                  'listening' if (self.dictation_mode or (self.gate.active and not self.muted)) else
                  'thinking' if self._waiting else 'idle')
         bg_mgr = getattr(self, 'background_manager', None)
@@ -516,8 +518,10 @@ class LiveVoice:
             'desktop_context': self.session_context.snapshot(),
             'pending_approval': executor.pending_approval() if executor is not None and hasattr(executor, 'pending_approval') else None,
             'standby': standby_engaged,
-            'connection_state': ('standby' if standby_engaged else 'connecting' if not self.connected else 'muted' if self.muted else 'speaking' if speaking else input_state or 'listening'),
-            'listening': self.connected and not self.muted and not speaking and not input_state and not standby_engaged,
+            'connection_state': ('standby' if standby_engaged else 'connecting' if not self.connected else
+                                 'muted' if self.muted else 'speaking' if speaking else
+                                 input_state or ('thinking' if buffering else 'listening')),
+            'listening': self.connected and not self.muted and not speaking and not buffering and not input_state and not standby_engaged,
             'connected': self.connected,
             'muted': self.muted,
             'model': self.model,

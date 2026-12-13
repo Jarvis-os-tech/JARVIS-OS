@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -47,6 +48,8 @@ def main() -> int:
 
         elif args.command == "update":
             check = rm.check_remote_update()
+            if check.get("error"):
+                raise RuntimeError(check["error"])
             if not check.get("has_update"):
                 print(f"JARVIS OS is already up to date ({check.get('current_sha', '')[:7]}).")
                 return 0
@@ -87,7 +90,7 @@ def main() -> int:
             print(f"Pruned {len(pruned)} old releases: {', '.join(pruned) if pruned else 'None'}")
             return 0
 
-    except (OSError, RuntimeError, ValueError, TypeError) as e:
+    except (OSError, RuntimeError, ValueError, TypeError, subprocess.SubprocessError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
 

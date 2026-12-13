@@ -7,34 +7,21 @@ case "${1:-}" in
     ""|--commands|--check) ;;
     *) echo 'Usage: jarvis-de [--commands | --check]' >&2; exit 2 ;;
 esac
-if [[ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
-    if [[ -n "${1:-}" ]]; then echo 'A running Hyprland session is required.' >&2; exit 1; fi
-    export JARVIS_LIVE_SHELL=1
-    export JARVIS_DE_HUD_ENTRY="$root/shell.qml"
-    export XDG_SESSION_DESKTOP=JARVIS-DE
-    hook="$root/config/omarchy/hooks/post-boot.d/20-jarvis-shell"
-    config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
-    hook_link="$config_home/omarchy/hooks/post-boot.d/20-jarvis-shell"
-if [[ ! -e "$hook_link" && ! -L "$hook_link" ]]; then
-    mkdir -p -- "$(dirname -- "$hook_link")"
-    ln -s -- "$hook" "$hook_link"
-elif [[ "$hook_link" -ef "$hook" ]]; then
-    :
-elif [[ -L "$hook_link" && -e "$hook_link" ]]; then
-    old_hook="$(readlink -f -- "$hook_link")"
-    old_body="$(<"$old_hook")"
-    if [[ "$old_hook" == */config/omarchy/hooks/post-boot.d/20-jarvis-shell ]] &&
-       [[ "$old_body" == $'#!/usr/bin/env bash\nexec "$HOME/.local/bin/jarvis-de"' ||
-          "$old_body" == $'#!/usr/bin/env bash\nif [[ "${JARVIS_LIVE_SHELL:-}" == 1 ]]; then\n    exec "$HOME/.local/bin/jarvis-de"\nfi\nexec systemctl --user start jarvis-shell.service' ]]; then
-        ln -sfn -- "$hook" "$hook_link"
-    else
-        echo "Refusing to start JARVIS Desktop: $hook_link is owned by another hook." >&2
-        exit 1
-    fi
-else
-    echo "Refusing to start JARVIS Desktop: $hook_link is owned by another hook." >&2
-    exit 1
+if [[ -n "${1:-}" ]]; then
+    [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] || { echo 'A running Hyprland session is required.' >&2; exit 1; }
+    if [[ "$1" == --check ]]; then exec "$root/shell/launch.sh" ipc call jarvis-hud-preview status; fi
+    exec "$root/shell/launch.sh" ipc call jarvis-hud-preview input
 fi
+export JARVIS_LIVE_SHELL=1 JARVIS_DE_HUD_ENTRY="$root/shell.qml"
+if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+    # A standalone login already created the intent before starting Hyprland.
+    if [[ -n "${JARVIS_DE_LAUNCHER_PID:-}" ]]; then exec "$root/bin/live-setup"; fi
+    launch=("$root/bin/live-setup")
+else
+    export XDG_SESSION_DESKTOP=JARVIS-DE
+    launch=(start-hyprland -- -c "$root/display_server/hypr/jarvis-desktop.lua")
+fi
+
 runtime_dir="${XDG_RUNTIME_DIR:-}"
 [[ "$runtime_dir" == /* && -d "$runtime_dir" && ! -L "$runtime_dir" ]] || {
     echo 'XDG_RUNTIME_DIR must be a private directory' >&2
@@ -68,45 +55,30 @@ flock -n "$intent_lock_fd" || { echo 'A JARVIS live session is already starting 
 intent="$runtime_state/live-intent"
 if [[ -e "$intent" || -L "$intent" ]]; then
     [[ -f "$intent" && ! -L "$intent" && "$(stat -c %u -- "$intent")" == "$(id -u)" &&
-       "$(stat -c %a -- "$intent")" == 600 ]] || {
+       "$(stat -c %a -- "$intent")" == 600 && "$(stat -c %s -- "$intent")" -le 32 ]] || {
         echo 'Live session intent marker is unsafe' >&2
         exit 1
     }
     old_pid="$(<"$intent")"
-    [[ "$old_pid" =~ ^[0-9]+$ ]] || { echo 'Live session intent marker is malformed' >&2; exit 1; }
+    [[ "$old_pid" =~ ^[1-9][0-9]*$ ]] || { echo 'Live session intent marker is malformed' >&2; exit 1; }
     if kill -0 "$old_pid" 2>/dev/null; then
         echo 'A JARVIS live session is already active' >&2
         exit 1
     fi
     rm -- "$intent"
 fi
-umask 077
-intent_tmp="$(mktemp "$runtime_state/.live-intent.XXXXXX")"
-printf '%s\n' "$BASHPID" >"$intent_tmp"
-mv -fT -- "$intent_tmp" "$intent"
-flock -u "$intent_lock_fd"
-exec {intent_lock_fd}>&-
+export JARVIS_DE_LAUNCHER_PID="$BASHPID"
+intent_tmp=
 cleanup_intent() {
+    if [[ -n "$intent_tmp" ]]; then rm -f -- "$intent_tmp"; fi
     if [[ -f "$intent" && ! -L "$intent" && "$(<"$intent")" == "$BASHPID" ]]; then rm -f -- "$intent"; fi
-    # The wallpaper provider stays suspended through shell restarts; reset it when this session ends.
-    # Quickshell IPC can exceed its normal deadline while the Omarchy session is starting or stopping.
-    if command -v omarchy-shell >/dev/null 2>&1; then
-        OMARCHY_SHELL_IPC_TIMEOUT=30s omarchy-shell background setSuspended false >/dev/null 2>&1 || true
-    fi
 }
 trap cleanup_intent EXIT
-trap 'exit 0' HUP INT TERM
-if start-hyprland; then status=0; else status=$?; fi
-exit "$status"
-fi
-if [[ "${JARVIS_LIVE_SHELL:-}" != 1 ]]; then
-    [[ -z "${1:-}" ]] && exit 0
-    echo 'JARVIS live session marker is required.' >&2
-    exit 1
-fi
-export JARVIS_DE_HUD_ENTRY="$root/shell.qml"
-case "${1:-}" in
-    --check) exec "$root/shell/launch.sh" ipc call jarvis-hud-preview status ;;
-    --commands) exec "$root/shell/launch.sh" ipc call jarvis-hud-preview input ;;
-    "") exec "$root/bin/live-setup" ;;
-esac
+trap 'trap "" HUP INT TERM; if [[ -n "${!:-}" ]]; then kill -TERM "$!" 2>/dev/null || :; wait; fi; exit 0' HUP INT TERM
+intent_tmp="$(mktemp "$runtime_state/.live-intent.XXXXXX")"
+printf '%s\n' "$JARVIS_DE_LAUNCHER_PID" >"$intent_tmp"
+mv -fT -- "$intent_tmp" "$intent"
+intent_tmp=
+
+"${launch[@]}" <&0 {intent_lock_fd}>&- &
+wait "$!"

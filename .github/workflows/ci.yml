@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [ "main", "dev", "JARVIS-OS" ]
+    branches: [ "main", "dev", "JARVIS-OS", "shell/live-only" ]
   pull_request:
-    branches: [ "main", "dev", "JARVIS-OS" ]
+    branches: [ "main", "dev", "JARVIS-OS", "shell/live-only" ]
 
 permissions:
   contents: read
@@ -57,6 +57,11 @@ jobs:
         with:
           name: behavior-gate-python-${{ matrix.python-version }}
           path: behavior-gate.json
+
+      - name: Live Shell startup and launcher preservation
+        run: |
+          python -m pip install sounddevice openwakeword==0.4.0
+          python -m pytest -q tests/test_live_session_startup.py tests/test_installation.py::test_reinstall_preserves_checkout_launchers_and_service
 
       - name: Core test suites (control, skills, memory)
         env:

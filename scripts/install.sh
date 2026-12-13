@@ -32,10 +32,10 @@ else
     INSTALL_DIR="$(mktemp -d "$RELEASES_DIR/install.XXXXXXXX")"
     FRESH_INSTALL=1
     runtime_packages=()
-    for package in kernel control voice memory harness shell widgets mobile department_agents display_server youtube_brain voice_layer jarvis_memory jarvis_control skills \
+    for package in kernel control voice memory harness shell shell.qml widgets mobile department_agents display_server youtube_brain voice_layer jarvis_memory jarvis_control skills \
                    jarvis_framework jarvis_plugins \
                    core connectors filesystem orchestration proactive audio ui \
-                   plugins skill_manifests quickshell scripts learning contracts configs departments packaging bin; do
+                   plugins skill_manifests quickshell scripts learning contracts configs departments packaging bin systemd; do
         # Only copy existing directories to support both lean checkouts and legacy structures
         if [[ -e "$REPO_DIR/$package" ]]; then
             runtime_packages+=("$package")
@@ -182,16 +182,30 @@ if [[ ! -e "$RUNTIME_ROOT/venv" && ! -L "$RUNTIME_ROOT/venv" ]]; then
     fi
 fi
 
-# Symlink CLIs to ~/.local/bin
+# An explicit checkout launcher is a pin, not an old runtime link to overwrite.
 for bin_path in "$CURRENT_LINK/bin/jarvis" "$CURRENT_LINK/bin"/jarvis-*; do
     [[ -e "$bin_path" ]] || continue
-    ln -sf "$bin_path" "$BIN_DIR/$(basename "$bin_path")"
+    destination="$BIN_DIR/$(basename "$bin_path")"
+    if [[ -e "$destination" || -L "$destination" ]]; then
+        if [[ ! "$destination" -ef "$bin_path" ]]; then
+            echo "Keeping existing launcher: $destination" >&2
+        fi
+        continue
+    fi
+    ln -sT "$bin_path" "$destination"
 done
 
-# Install systemd services
-for svc_path in "$REPO_DIR/systemd"/jarvis-*.service; do
+# Never install new service definitions over an older or customized runtime.
+for svc_path in "$INSTALL_DIR/systemd"/jarvis-*.service; do
     [[ -f "$svc_path" ]] || continue
-    cp -L "$svc_path" "$SERVICE_DIR/$(basename "$svc_path")"
+    destination="$SERVICE_DIR/$(basename "$svc_path")"
+    if [[ -e "$destination" || -L "$destination" ]]; then
+        if ! cmp -s "$svc_path" "$destination"; then
+            echo "Keeping existing service: $destination" >&2
+        fi
+        continue
+    fi
+    cp -L "$svc_path" "$destination"
 done
 systemctl --user daemon-reload
 

@@ -981,3 +981,31 @@ Sources: `connectors/composio.py` (`execute_platform_action`), `tests/test_groun
 Standalone and theme modes both enable live data. Neither needs a second primary background or a second reactor. Gate live panels on the selected theme, track windows only on the primary overlay, and anchor a docked panel to just one edge per axis so top corners do not stretch to the bottom.
 
 Sources: `shell/HudPreview.qml` (`liveMode`, `desktopVisible`, `primaryScreen`), `shell/CoreCanvas.qml` and `tests/widget_canvas/tst_hud_model.qml`.
+
+## 2026-12-13 — Keep JARVIS launch separate from Omarchy session ownership
+
+Launch the JARVIS shell explicitly in the current Hyprland session. Do not install Omarchy login hooks, replace its background, suspend its shell or bundle user session settings. Keep the standalone JARVIS desktop entry independent.
+
+Sources: `bin/de`, `bin/live-setup`, `shell/launch.sh`, `packaging/build-jarvis-de` and `tests/test_live_session_startup.py`.
+
+## 2026-12-13 — Start JARVIS Desktop from its own compositor config
+
+The separate login must pass a JARVIS-owned Hyprland config explicitly and launch the live shell from that session. Do not source or edit the existing Omarchy config; gate Omarchy theme reads behind the explicit theme adapter.
+
+Sources: `bin/de`, `display_server/hypr/jarvis-desktop.lua`, `shell/HudPreview.qml`, `packaging/build-jarvis-de` and the session startup tests.
+
+## 2026-12-13 — Check the running shell before changing the HUD
+
+The managed unit selected a different release from the checkout. Its `jarvis-session-bar` was visible while the native bar was hidden. Compare the service’s effective `ExecStart`, Quickshell config path and Hyprland layer PIDs before changing visuals. An existing Hyprland session needs the live widget route, not a second bar or Orbit.
+
+Sources: `systemctl --user show jarvis-shell.service`, `qs list --all --json`, `hyprctl -j layers`, `shell.qml`, `shell/HudPreview.qml`, `bin/de`.
+
+## 2026-12-13 — Separate queued work from evidence of output
+
+Preserve explicitly selected launchers on reinstall. Active units alone can belong to an older release: compare process directories, stable PIDs and the voice socket owner. Queued PCM blocks input for echo control but does not establish speech. Even a successful drain cannot establish physical speaker volume.
+
+Sources: `scripts/install.sh`, `harness/release_manager.py`, `voice/playback.py`, `tests/behavior/contracts.json` (`RUNTIME-1`, `PLAYBACK-1`).
+
+## 2026-12-13 — Lint the tests included in a branch push
+
+GitHub Actions run 49111519542 caught `PLW1510` in `tests/test_live_session_startup.py` outside the local lint selection. Use `check=False` when a test checks `returncode` itself, and lint the tracked tree before pushing.

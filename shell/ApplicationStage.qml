@@ -23,10 +23,15 @@ QtObject {
         )).sort((a, b) => Number(exact(b)) - Number(exact(a)) || String(a.name).localeCompare(String(b.name))).slice(0, 6)
     }
 
+    function isParked(window) {
+        // manage_window minimizes to Omarchy's scratchpad; the app stage parks in the vault.
+        return window.workspace.name === vault || window.workspace.name === "special:scratchpad"
+    }
+
     function listWindows() {
         return windows.map(window => ({
             address: addressOf(window), title: window.title || String(window.lastIpcObject.class || "Window"),
-            parked: window.workspace.name === vault
+            parked: isParked(window)
         }))
     }
 
@@ -50,7 +55,7 @@ QtObject {
         const window = windows.find(item => addressOf(item) === address)
         if (!window) return {ok: false, error: "That window has closed."}
         const target = JSON.stringify("address:" + address)
-        const parked = window.workspace.name === vault
+        const parked = isParked(window)
         if (action === "park") {
             if (parked) return {ok: true, status: "already_parked"}
             Hyprland.dispatch('hl.dsp.window.move({ window = ' + target + ', workspace = "special:vault", follow = false })')

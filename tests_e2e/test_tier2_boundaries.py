@@ -421,7 +421,9 @@ def test_t2_f7_install_widget_plugin_copies_inspector_viewer(tmp_path: Path) -> 
     (cfg_home / "omarchy/shell.json").write_text('{"version": 1, "plugins": []}\n', encoding="utf-8")
     res = install(config_home=cfg_home)
     plugin_dir = Path(res["plugin"])
-    assert (plugin_dir / "manifest.json").is_file()
+    manifest = json.loads((plugin_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["id"] == plugin_dir.name == "jarvis.widgets"
+    assert (plugin_dir / manifest["entryPoints"]["panel"]).is_file()
     assert (plugin_dir / "inspector/viewer.html").is_file()
 
 
@@ -571,10 +573,10 @@ def test_t2_f9_skills_symlinks_not_dangling(repo_root: Path) -> None:
             assert p.exists(), f"Dangling symlink in skills/: {p.name}"
 
 
-def test_t2_f9_shell_json_enabled_jarvis_plugins_have_manifests(repo_root: Path) -> None:
-    cfg = json.loads((repo_root / "config/omarchy/shell.json").read_text(encoding="utf-8"))
-    assert cfg.get("version") == 1
-    assert (repo_root / "widgets/manifest.json").is_file()
+def test_t2_f9_no_bundled_omarchy_session_settings(repo_root: Path) -> None:
+    for name in ("shell.json", "hooks"):
+        path = repo_root / "config/omarchy" / name
+        assert not path.exists() and not path.is_symlink(), path
 
 
 def test_t2_f9_shell_and_widgets_readmes_clean(repo_root: Path) -> None:

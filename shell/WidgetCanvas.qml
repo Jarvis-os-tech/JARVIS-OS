@@ -127,8 +127,7 @@ PanelWindow {
                 const h = resize ? Math.max(120, Math.min(root.height - y, height + dy)) : height
                 const nx = resize ? x : Math.max(0, Math.min(root.width - w, x + dx))
                 const ny = resize ? y : Math.max(40, Math.min(root.height - h, y + dy))
-                const position = root.safePosition(nx, ny, w, h, onLeft)
-                root.geometryRequested(card.id, {x: position.x/root.width, y: position.y/root.height, w: w/root.width, h: h/root.height})
+                root.geometryRequested(card.id, {x: nx/root.width, y: ny/root.height, w: w/root.width, h: h/root.height})
             }
             width: {
                 const desired = !active ? 0 : geometry ? Math.min(root.width, Math.max(240, geometry.w * root.width))
@@ -145,10 +144,11 @@ PanelWindow {
                     top += (root.slots[i] ? root.slots[i].height : 0) + 16
                 return top
             }
-            readonly property var position: root.safePosition(
-                geometry ? Math.max(0, Math.min(root.width - width, geometry.x * root.width))
-                    : onLeft ? 20 : root.width - width - 20,
-                desiredY, width, height, onLeft)
+            // A mounted card already docks Orbit. Only auto-placed cards need the center rail.
+            readonly property var position: card?.geometry
+                ? {x: Math.max(0, Math.min(root.width - width, geometry.x * root.width)), y: desiredY}
+                : root.safePosition(geometry ? Math.max(0, Math.min(root.width - width, geometry.x * root.width))
+                    : onLeft ? 20 : root.width - width - 20, desiredY, width, height, onLeft)
             x: position.x
             y: position.y
 

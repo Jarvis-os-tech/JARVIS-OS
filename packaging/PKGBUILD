@@ -1,7 +1,7 @@
 # Maintainer: g0pi <jarvis-os@archlinux.local>
 pkgname=jarvis-desktop-environment
 pkgver=1.0.0
-pkgrel=12
+pkgrel=13
 pkgdesc="JARVIS voice-first desktop session for Hyprland"
 arch=('x86_64')
 license=('MIT' 'Apache-2.0' 'CC-BY-4.0')

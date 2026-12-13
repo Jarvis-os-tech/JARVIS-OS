@@ -26,6 +26,12 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[1]
 BACKUP_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "jarvis/phase1-backups"
 REQUIRED = (
+    "config/config.toml.example", "systemd/monitor.service", "systemd/os-speaker.service",
+    "scripts/behavior_gate.py", "scripts/develop.py",
+    "pytest.ini", "requirements.txt", "requirements-dev.txt",
+)
+
+LEGACY_REQUIRED = (
     "config/config.toml.example", "config/omarchy/shell.json",
     "systemd/monitor.service", "systemd/os-speaker.service",
     "scripts/behavior_gate.py", "scripts/develop.py",
@@ -248,9 +254,10 @@ def _validate_manifest(manifest):
         raise ValueError("Missing or unsupported manifest")
     files = manifest.get("files")
     inputs = manifest.get("inputs")
+    required = manifest.get("required")
     if (not isinstance(files, dict) or not isinstance(inputs, list)
-            or manifest.get("required") != list(REQUIRED)
-            or not set(REQUIRED).issubset(files) or "state.json" not in files):
+            or required not in (list(REQUIRED), list(LEGACY_REQUIRED))
+            or not set(required).issubset(files) or "state.json" not in files):
         raise ValueError("Incomplete manifest")
     claimed = set()
     for item in inputs:
