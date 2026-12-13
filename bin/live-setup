@@ -34,12 +34,13 @@ exec {lock_fd}>>"$lock_file"
 flock -n "$lock_fd" || { echo 'A live shell supervisor is already active' >&2; exit 1; }
 intent="$state_dir/live-intent"
 [[ -f "$intent" && ! -L "$intent" && "$(stat -c %u -- "$intent")" == "$(id -u)" &&
-   "$(stat -c %a -- "$intent")" == 600 ]] || {
+   "$(stat -c %a -- "$intent")" == 600 && "$(stat -c %s -- "$intent")" -le 32 ]] || {
     echo 'Live session intent marker is unavailable or unsafe' >&2
     exit 1
 }
 launcher_pid="$(<"$intent")"
-[[ "$launcher_pid" =~ ^[0-9]+$ ]] && kill -0 "$launcher_pid" 2>/dev/null || {
+[[ "$launcher_pid" =~ ^[1-9][0-9]*$ && "$launcher_pid" == "${JARVIS_DE_LAUNCHER_PID:-$launcher_pid}" ]] &&
+    kill -0 "$launcher_pid" 2>/dev/null || {
     echo 'Live session intent marker is stale' >&2
     exit 1
 }
@@ -66,9 +67,10 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
-trap 'exit 0' HUP INT TERM
+trap 'trap "" HUP INT TERM; if [[ -n "${!:-}" ]]; then kill -TERM "$!" 2>/dev/null || :; wait; fi; exit 0' HUP INT TERM
 unset JARVIS_PRIMARY_OUTPUT
 if primary="$(hyprctl monitors -j 2>/dev/null | jq -r '([.[] | select(.focused)][0].name // .[0].name // empty)' 2>/dev/null)" && [[ -n "$primary" ]]; then
     export JARVIS_PRIMARY_OUTPUT="$primary"
 fi
-"$root/shell/launch.sh" "$@"
+"$root/shell/launch.sh" "$@" {lock_fd}>&- &
+wait "$!"

@@ -32,7 +32,7 @@ else
     INSTALL_DIR="$(mktemp -d "$RELEASES_DIR/install.XXXXXXXX")"
     FRESH_INSTALL=1
     runtime_packages=()
-    for package in kernel control voice memory harness shell widgets mobile department_agents display_server youtube_brain voice_layer jarvis_memory jarvis_control skills \
+    for package in kernel control voice memory harness shell shell.qml widgets mobile department_agents display_server youtube_brain voice_layer jarvis_memory jarvis_control skills \
                    jarvis_framework jarvis_plugins \
                    core connectors filesystem orchestration proactive audio ui \
                    plugins skill_manifests quickshell scripts learning contracts configs departments packaging bin; do

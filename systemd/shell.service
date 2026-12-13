@@ -1,11 +1,12 @@
 [Unit]
-Description=JARVIS OS Full Holographic Desktop Shell & HUD
+Description=JARVIS Live Shell
+ConditionEnvironment=HYPRLAND_INSTANCE_SIGNATURE
 After=graphical-session.target pipewire.service
 PartOf=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/jarvis-shell
+ExecStart=%h/.local/share/jarvis-runtime/current/bin/jarvis-de
 Restart=always
 RestartSec=3
 Environment=QT_QPA_PLATFORM=wayland

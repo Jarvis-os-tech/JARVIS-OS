@@ -37,6 +37,7 @@ def test_installed_commands_and_distributed_config(tmp_path):
     assert installed.is_symlink()
     assert Path(os.readlink(installed)).is_absolute()
     assert installed.resolve().is_relative_to(runtime / 'releases')
+    assert (installed / 'shell.qml').is_file()
     assert (installed / 'memory/__init__.py').is_file() or (installed / 'jarvis_memory/__init__.py').is_file()
     assert (installed / 'control/omarchy_guides/SKILL.md').is_file() or (installed / 'jarvis_control/omarchy_guides/SKILL.md').is_file()
     assert (installed / 'control/web_text.py').is_file() or (installed / 'jarvis_control/web_text.py').is_file()

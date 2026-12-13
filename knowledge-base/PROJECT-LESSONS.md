@@ -993,3 +993,9 @@ Sources: `bin/de`, `bin/live-setup`, `shell/launch.sh`, `packaging/build-jarvis-
 The separate login must pass a JARVIS-owned Hyprland config explicitly and launch the live shell from that session. Do not source or edit the existing Omarchy config; gate Omarchy theme reads behind the explicit theme adapter.
 
 Sources: `bin/de`, `display_server/hypr/jarvis-desktop.lua`, `shell/HudPreview.qml`, `packaging/build-jarvis-de` and the session startup tests.
+
+## 2026-12-13 — Check the running shell before changing the HUD
+
+The managed unit selected a different release from the checkout. Its `jarvis-session-bar` was visible while the native bar was hidden. Compare the service’s effective `ExecStart`, Quickshell config path and Hyprland layer PIDs before changing visuals. An existing Hyprland session needs the live widget route, not a second bar or Orbit.
+
+Sources: `systemctl --user show jarvis-shell.service`, `qs list --all --json`, `hyprctl -j layers`, `shell.qml`, `shell/HudPreview.qml`, `bin/de`.

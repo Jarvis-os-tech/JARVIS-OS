@@ -15,6 +15,7 @@ ShellRoot {
     id: root
     property bool followOmarchyTheme: false
     property bool standaloneMode: false
+    property bool ownsSession: standaloneMode
     property string activeTheme: ""
     readonly property bool desktopVisible: !followOmarchyTheme || activeTheme === "jarvis"
     readonly property bool liveMode: Quickshell.env("JARVIS_LIVE_SHELL") === "1" || followOmarchyTheme || standaloneMode
@@ -428,7 +429,7 @@ ShellRoot {
 
     function clearHud() {
         const result = clearWidgets(true)
-        if (result.ok && standaloneMode) result.window = appStage.parkActiveFloating()
+        if (result.ok && ownsSession) result.window = appStage.parkActiveFloating()
         return result
     }
 
@@ -450,7 +451,7 @@ ShellRoot {
 
     NotificationCenter {
         id: notifications
-        active: root.standaloneMode
+        active: root.ownsSession
         occupiedBounds: widgetCanvas.occupiedBounds
     }
 
@@ -565,14 +566,14 @@ ShellRoot {
             submitProcess.running = true
         } else if (command === "lock session" && liveMode) {
             if (sessionAction.running) return
-            sessionAction.command = standaloneMode
+            sessionAction.command = ownsSession
                 ? [Quickshell.shellPath("bin/jarvis-lock")]
                 : ["omarchy", "system", "lock"]
             sessionAction.running = true
-        } else if (command === "log out" && standaloneMode) {
+        } else if (command === "log out" && ownsSession) {
             logoutDeadline = Date.now() + 10000
             paletteFeedback = "Type Confirm logout within 10 seconds to end this session."
-        } else if (command === "confirm logout" && standaloneMode) {
+        } else if (command === "confirm logout" && ownsSession) {
             if (!logoutDeadline || Date.now() > logoutDeadline || sessionAction.running) {
                 logoutDeadline = 0
                 paletteFeedback = "Type Log out to start a new confirmation."
@@ -581,7 +582,7 @@ ShellRoot {
             logoutDeadline = 0
             sessionAction.command = ["hyprctl", "dispatch", Hyprland.usingLua ? "hl.dsp.exit()" : "exit"]
             sessionAction.running = true
-        } else if (command === "notifications" && standaloneMode) {
+        } else if (command === "notifications" && ownsSession) {
             notifications.toggleHistory()
             paletteOpen = false
         } else if (["tasks", "show tasks", "na tasks chupinchu"].includes(command)) {
@@ -729,7 +730,7 @@ ShellRoot {
                 }
                 const widget = root.sourceWidgets.find(item => item.id === (request.id || root.lastWidgetId))
                     || (!request.id && root.sourceWidgets[root.sourceWidgets.length - 1])
-                if (!widget && request.action === "state" && request.id && root.workspaceState.dismissed[Workspaces.key(request.id)])
+                if (!widget && ["state", "dismiss"].includes(request.action) && request.id && root.workspaceState.dismissed[Workspaces.key(request.id)])
                     return JSON.stringify({ok: true, id: request.id, dismissed: true,
                         revision: Workspaces.dismissalRevision(root.workspaceState.dismissed[Workspaces.key(request.id)], root.workspaceState.versions[Workspaces.key(request.id)]?.revision)})
                 if (!widget) throw Error("Widget not found")
@@ -883,6 +884,14 @@ ShellRoot {
     }
 
     LazyLoader {
+        active: root.ownsSession
+        SessionBar {
+            onAppsRequested: root.paletteOpen = true
+            onNotificationsRequested: notifications.toggleHistory()
+        }
+    }
+
+    LazyLoader {
         activeAsync: root.paletteOpen && !root.approvalId && !(authentication.item as SessionAuthentication)?.prompting
 
         CommandPalette {
@@ -905,7 +914,7 @@ ShellRoot {
 
     LazyLoader {
         id: authentication
-        active: root.standaloneMode
+        active: root.ownsSession
         SessionAuthentication {}
     }
 

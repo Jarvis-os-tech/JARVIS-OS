@@ -122,8 +122,20 @@ else:
     assert not (tmp_path / "hyprctl.log").exists()
     assert not (tmp_path / "omarchy.log").exists()
     assert not (tmp_path / "config").exists()
-
+    # An explicit launch on the current desktop must own its own intent, not start a login.
     intent.unlink()
+    env.pop("JARVIS_LIVE_SHELL")
+    env.pop("JARVIS_DE_LAUNCHER_PID", None)
+    result = subprocess.run([str(ROOT / "bin/jarvis-de")], env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().splitlines()[-1] == f"DP-2|--no-duplicate --path {ROOT}/shell.qml"
+    launched = json.loads(marker_log.read_text().splitlines()[2])
+    assert launched["launcher_pid"] != os.getpid()
+    assert launched["wayland_display"] == "wayland-test"
+    assert not intent.exists() and not (runtime_state / "live-shell.json").exists()
+
+    env["JARVIS_LIVE_SHELL"] = "1"
+
     rejected = subprocess.run([str(ROOT / "bin/live-setup")], check=False, env=env, capture_output=True, text=True)
     assert rejected.returncode != 0 and "intent marker" in rejected.stderr
     assert not (tmp_path / "hyprctl.log").exists()

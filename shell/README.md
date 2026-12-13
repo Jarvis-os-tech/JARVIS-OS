@@ -1,11 +1,11 @@
 # JARVIS desktop
 
-The installed `jarvis-shell.service` starts `shell/launch.sh`. This entry uses
-the same HUD as the standalone preview and shows it when Omarchy's selected theme is
-JARVIS. It reads the live voice state and microphone level from the existing JARVIS
-runtime file. Switch to the JARVIS theme to use the live desktop. The workspace widget controller
-routes `present`, widget management, and task batches to this HUD when JARVIS is
-selected. Use the same widget ID to update a form without losing its edited fields.
+In an existing Hyprland session, the Live Shell leaves the current bar, notifications
+and authentication to the host. It shows one rotating Orbit over black. Orbit
+shrinks into a corner when an app or widget opens and recenters when the screen clears.
+It reads voice state and microphone level from the existing JARVIS runtime file.
+Run `bin/jarvis-de` from the checkout or use the installed `jarvis-shell.service`,
+not both. Use the same widget ID to update a form without losing its edited fields.
 Form buttons send the user's selected state to the existing voice session.
 
 ## Standalone preview
