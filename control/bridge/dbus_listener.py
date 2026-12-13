@@ -54,6 +54,9 @@ class DBusEventListener:
             await self._register_system_matches()
             log.info("DBus system bus event listener connected")
         except (DBusError, OSError, TimeoutError, RuntimeError, ValueError) as err:
+            if self._system_bus:
+                self._system_bus.disconnect()
+                self._system_bus = None
             log.warning("Could not connect to system bus: %s", err)
 
         try:
@@ -62,6 +65,9 @@ class DBusEventListener:
             await self._register_session_matches()
             log.info("DBus session bus event listener connected")
         except (DBusError, OSError, TimeoutError, RuntimeError, ValueError) as err:
+            if self._session_bus:
+                self._session_bus.disconnect()
+                self._session_bus = None
             log.warning("Could not connect to session bus: %s", err)
 
     async def close(self) -> None:
@@ -75,19 +81,16 @@ class DBusEventListener:
             self._session_bus = None
 
     async def _add_match(self, bus: MessageBus, rule: str) -> None:
-        try:
-            await bus.call(
-                Message(
-                    destination="org.freedesktop.DBus",
-                    path="/org/freedesktop/DBus",
-                    interface="org.freedesktop.DBus",
-                    member="AddMatch",
-                    signature="s",
-                    body=[rule],
-                )
-            )
-        except (DBusError, OSError, TimeoutError, RuntimeError) as err:
-            log.debug("AddMatch failed for rule '%s': %s", rule, err)
+        reply = await asyncio.wait_for(bus.call(Message(
+            destination="org.freedesktop.DBus",
+            path="/org/freedesktop/DBus",
+            interface="org.freedesktop.DBus",
+            member="AddMatch",
+            signature="s",
+            body=[rule],
+        )), timeout=2)
+        if not reply or reply.message_type != MessageType.METHOD_RETURN:
+            raise RuntimeError("D-Bus signal subscription unavailable")
 
     async def _register_system_matches(self) -> None:
         if not self._system_bus:

@@ -136,14 +136,34 @@ async def test_task_notices_survive_adapter_restart_and_watches_retry(tmp_path, 
         events = await second.background_events()
         assert events[0] == notice
         terminal = events[1]
-        assert 'inspect output for success or failure' in terminal['text']
-        assert 'exit code 1' in terminal['text']
+        assert 'terminal became idle' in terminal['text']
+        assert 'exit code 1' not in terminal['text']
         assert await second.background_events() == events
         for event in events:
             await second.acknowledge_event(event['id'])
         assert await second.background_events() == []
     finally:
         await second.close()
+
+
+def test_terminal_watch_and_execution_do_not_read_prior_scrollback(monkeypatch):
+    from control.tools import Executor, Result
+
+    executor = Executor(ControlConfig(tasks_enabled=False))
+    pane = {'target': '%1', 'idle': True}
+    monkeypatch.setattr(executor, '_resolve_pane', lambda _: (pane, ''))
+    monkeypatch.setattr(executor, '_ensure_visible_session', lambda: (pane, ''))
+    monkeypatch.setattr(executor, '_tmux', lambda *args: Result(True, ''))
+    monkeypatch.setattr(executor, '_tmux_panes', lambda: [pane])
+    monkeypatch.setattr('control.tools.TERMINAL_START_GRACE', 0)
+    capture = Mock(return_value=Result(True, 'private scrollback'))
+    monkeypatch.setattr(executor, '_capture_pane', capture)
+    assert 'idle' in executor._tool_watch_terminal().output
+    assert 'unverified' in executor._tool_run_in_terminal('true').output
+    executor.watch('%1', seen_busy=True)
+    job, = executor.poll_watches()
+    assert not job['vanished'] and 'tail' not in job
+    capture.assert_not_called()
 
 
 @pytest.mark.asyncio

@@ -17,8 +17,9 @@ from dataclasses import dataclass, field
 
 from . import capabilities
 from .config import Config
+from .nlu import NLUEngine
 from .persona import PERSONA
-from .tools import TOOL_SCHEMAS, Executor, tools_for
+from .tools import TOOL_SCHEMAS, Executor, model_terminal_output, tools_for
 
 CHAT_URL = "https://api.openai.com/v1/chat/completions"
 
@@ -142,7 +143,13 @@ class Planner:
                 except json.JSONDecodeError as exc:
                     outcome_text = f"ERROR: could not parse arguments: {exc}"
                 else:
-                    outcome = self.executor.call(name, args)
+                    if name == 'read_terminal':
+                        allowed, reason = NLUEngine.validate_tool_intent(name, args, text)
+                        if not allowed:
+                            return f"Terminal read refused: {reason}"
+                        outcome = model_terminal_output(args)
+                    else:
+                        outcome = self.executor.call(name, args)
                     turn.actions.append(self.executor.describe(name, args))
                     outcome_text = outcome.as_tool_result()
                 messages.append({

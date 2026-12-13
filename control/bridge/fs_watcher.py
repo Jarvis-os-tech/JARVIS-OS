@@ -112,6 +112,9 @@ class FsWatcher:
         try:
             events = self._inotify.read(timeout=0)
             for event in events:
+                if event.mask & flags.IGNORED:
+                    self._watch_descriptors.pop(event.wd, None)
+                    continue
                 category = self._watch_descriptors.get(event.wd)
                 filename = event.name
                 if not filename:

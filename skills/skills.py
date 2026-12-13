@@ -2119,7 +2119,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
     async def _adapter_workspace_awareness(self, action='status'):
         """Read local workspace observations or change their collection state."""
         from kernel.awareness import prompt_context, read_snapshot
-        from kernel.workspace_observer import context_current, control
+        from kernel.workspace_observer import control, current_workspace
 
         if action in ('pause', 'resume'):
             return await control(action)
@@ -2128,18 +2128,10 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         sections = {'read_selection': 'selection', 'read_terminal': 'terminal'}
         if action not in sections:
             raise SkillError('Unknown workspace awareness action')
-        snapshot = read_snapshot('workspace', max_age=5)
-        data = snapshot.get('data', {})
-        if not snapshot or data.get('paused') or data.get('locked') is not False:
-            raise SkillError('Workspace contents unavailable: observer stale, paused, or session locked')
-        if not await asyncio.to_thread(context_current, data):
-            raise SkillError('Workspace contents unavailable: session locked, unknown, or focus changed')
-        current = read_snapshot('workspace', max_age=5)
-        current_data = current.get('data', {})
-        if (not current or current_data.get('paused') or current_data.get('locked') is not False
-                or not 0 <= time.time() - snapshot['observed_at'] <= 5):
-            raise SkillError('Workspace contents unavailable: observer stale, paused, or session locked')
-        section = data.get(sections[action], {})
+        snapshot = await asyncio.to_thread(current_workspace)
+        if not snapshot or read_snapshot('workspace') != snapshot:
+            raise SkillError('Workspace contents unavailable: stale, paused, locked, or focus changed')
+        section = snapshot['data'].get(sections[action], {})
         if action == 'read_terminal' and isinstance(section, dict) and section.get('status') == 'metadata_only':
             return {'observed_at': snapshot['observed_at'], 'source': 'terminal',
                     'status': 'metadata_only', 'output_available': False,

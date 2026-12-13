@@ -56,7 +56,7 @@ def test_tmux_success_and_active_shell_metadata():
     commands = {50: {'identity': 'start', 'pane_id': '%3', 'command': 'make',
                          'lifecycle': 'completed', 'exit_status': 2}}
     with patch.object(observer, 'bounded', side_effect=[
-        b'false', WINDOW, b'selected', b'20\t%3\n', b'build failed', WINDOW, b'false',
+        b'false', WINDOW, b'selected', b'20\t%3\n', b'build failed', b'20\t%3\n', WINDOW, b'false',
     ]), patch.object(observer, 'descendant', return_value=True), \
             patch.object(observer, 'process', return_value=(12, 'start')), \
             patch.object(observer.os, 'readlink', return_value='/work/project'):
@@ -67,6 +67,30 @@ def test_tmux_success_and_active_shell_metadata():
                                       'shell_pid': 50, 'shell_identity': 'start', 'cwd': '/work/project', 'recent_commands': []}
     assert result['workspace'] == 1
     assert result['active_window'] == dict(address='0x1', pid=12, identity='start', **{'class': 'foot'})
+
+
+@pytest.mark.parametrize('clients', [b'20\t%3\n21\t%4\n', None])
+def test_multiple_attached_clients_cannot_identify_the_active_pane(clients):
+    shells = {pid: {'identity': 'start', 'pane_id': '', 'command': 'private',
+                    'lifecycle': 'completed', 'exit_status': 0} for pid in (30, 31)}
+    with patch.object(observer, 'bounded', side_effect=[
+        b'false', WINDOW, None, clients, WINDOW, b'false',
+    ]), patch.object(observer, 'descendant', return_value=True), \
+            patch.object(observer, 'process', return_value=(12, 'start')):
+        result = observer.snapshot(commands=shells)
+        if clients:
+            assert result['status'] == 'unavailable'
+    assert result['terminal'] == {'status': 'unavailable'}
+
+
+def test_pane_change_discards_output():
+    with patch.object(observer, 'bounded', side_effect=[
+        b'false', WINDOW, None, b'20\t%3\n', b'private', b'20\t%4\n',
+    ]), patch.object(observer, 'descendant', return_value=True), \
+            patch.object(observer, 'process', return_value=(12, 'start')):
+        result = observer.snapshot()
+    assert result['status'] == 'unavailable'
+    assert 'private' not in json.dumps(result)
 
 
 def test_non_tmux_metadata_does_not_claim_output():
@@ -95,6 +119,8 @@ def test_command_events_bind_peer_shell_and_pane():
             patch.object(observer, 'descendant', return_value=True):
         assert observer.accept_event(start, 51, commands)
         assert observer.accept_event(dict(start, lifecycle='completed', exit_status=7), 51, commands)
+        assert commands[50]['exit_status'] == 7
+        assert not observer.accept_event(dict(start, lifecycle='completed', exit_status=0), 51, commands)
         assert commands[50]['exit_status'] == 7
         assert not observer.accept_event(dict(start, command='make secret'), 51, commands)
         assert not observer.accept_event(dict(start, shell_pid=70), 51, commands)
@@ -259,6 +285,13 @@ def test_interactive_shell_lifecycle_preserves_prompt_status(tmp_path):
         output = send('false')
         assert b'USER_STATUS:1' in output
         assert log.read_text().splitlines() == ['start:false', 'completed:1']
+        send('TEMP_VALUE=/private/not_a_command')
+        assert log.read_text().splitlines() == ['start:false', 'completed:1']
+        folder = tmp_path / 'build=debug'
+        folder.mkdir()
+        (folder / 'run').symlink_to('/usr/bin/true')
+        send(str(folder / 'run'))
+        assert log.read_text().splitlines()[-2:] == ['start:run', 'completed:0']
         output = send('printf "%s\\n" hello')
         assert b'USER_STATUS:0' in output
         assert log.read_text().splitlines()[-2:] == ['start:printf', 'completed:0']

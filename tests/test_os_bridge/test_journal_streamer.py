@@ -80,3 +80,23 @@ def test_journal_streamer_early_uptime_does_not_suppress_first_alert(monkeypatch
     now = 126.0
     streamer._analyze_entry(oom_entry)
     assert len(emitted) == 2
+
+
+def test_journal_exit_marks_unavailable_and_backs_off(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock, Mock
+
+    streamer = JournalStreamer()
+    streamer._running = True
+    exited = Mock(returncode=1)
+    exited.stdout.readline = AsyncMock(return_value=b'')
+    delays = []
+    async def backoff(delay):
+        assert streamer._proc is None
+        delays.append(delay)
+        if len(delays) == 2:
+            streamer._running = False
+    monkeypatch.setattr(asyncio, 'create_subprocess_exec', AsyncMock(side_effect=[exited, exited]))
+    monkeypatch.setattr(asyncio, 'sleep', backoff)
+    asyncio.run(streamer._stream_loop())
+    assert delays[0] > 0 and delays[1] > delays[0]

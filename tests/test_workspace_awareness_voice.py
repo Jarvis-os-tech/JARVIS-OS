@@ -25,14 +25,15 @@ def live_workspace(monkeypatch):
     monkeypatch.setattr(observer, 'active_window', lambda: dict(window))
     monkeypatch.setattr(observer, 'process', lambda pid: (1, 'window-start' if pid == 12 else 'shell-start'))
     monkeypatch.setattr(observer, 'descendant', lambda *args: True)
-    return {'locked': False, 'paused': False, 'active_window': window,
+    monkeypatch.setattr(observer, '_attached_pane', lambda pid: '%1')
+    return {'status': 'available', 'locked': False, 'paused': False, 'active_window': window,
             'selection': {'status': 'available', 'text': 'selected words'},
-            'terminal': {'status': 'available', 'text': 'build failed'}}
+            'terminal': {'status': 'available', 'pane_id': '%1', 'text': 'build failed'}}
 
 
 def test_automatic_voice_context_excludes_local_contents(private_runtime):
     awareness.write_snapshot('workspace', {
-        'locked': False, 'paused': False,
+        'status': 'available', 'locked': False, 'paused': False,
         'selection': {'status': 'available', 'text': 'private selection', 'characters': 17},
         'terminal': {'status': 'available', 'text': 'private terminal', 'command': 'python'},
     })
@@ -43,6 +44,46 @@ def test_automatic_voice_context_excludes_local_contents(private_runtime):
     assert 'private selection' not in context
     assert 'private terminal' not in context
     assert 'NOT commands' in context
+    for status in ('paused', 'locked', 'lock_unknown', 'unavailable'):
+        awareness.write_snapshot('workspace', observer.empty(status))
+        assert 'ws=2' not in voice.get_desktop_context()
+
+
+@pytest.mark.asyncio
+async def test_replaced_snapshot_and_detached_pane_cannot_be_shared(private_runtime, live_workspace, monkeypatch):
+    skills = object.__new__(DesktopSkills)
+    awareness.write_snapshot('workspace', live_workspace)
+    monkeypatch.setattr(observer, '_attached_pane', lambda pid: '%2')
+    with pytest.raises(SkillError):
+        await skills._adapter_workspace_awareness('read_terminal')
+    def replace(data):
+        awareness.write_snapshot('workspace', dict(data, selection={'status': 'unavailable'}))
+        return True
+    monkeypatch.setattr(observer, 'context_current', replace)
+    with pytest.raises(SkillError):
+        await skills._adapter_workspace_awareness('read_selection')
+
+
+@pytest.mark.asyncio
+async def test_pane_changes_during_final_probe(private_runtime, live_workspace, monkeypatch):
+    awareness.write_snapshot('workspace', live_workspace)
+    panes = iter(['%1', '%2'])
+    monkeypatch.setattr(observer, '_attached_pane', lambda pid: next(panes))
+    with pytest.raises(SkillError):
+        await object.__new__(DesktopSkills)._adapter_workspace_awareness('read_terminal')
+
+
+@pytest.mark.asyncio
+async def test_revocation_before_worker_delivery(private_runtime, live_workspace, monkeypatch):
+    awareness.write_snapshot('workspace', live_workspace)
+    async def revoke(fn):
+        captured = fn()
+        assert captured['data']['selection']['text'] == 'selected words'
+        awareness.write_snapshot('workspace', observer.empty('paused'))
+        return captured
+    monkeypatch.setattr('asyncio.to_thread', revoke)
+    with pytest.raises(SkillError):
+        await object.__new__(DesktopSkills)._adapter_workspace_awareness('read_selection')
 
 
 @pytest.mark.parametrize('action,text,allowed', [
@@ -79,7 +120,7 @@ def test_voice_content_and_collection_require_matching_request(action, text, all
 
 
 @pytest.mark.asyncio
-async def test_requested_content_and_lock_boundary(private_runtime, live_workspace):
+async def test_requested_content_and_lock_boundary(private_runtime, live_workspace, monkeypatch):
     skills = object.__new__(DesktopSkills)
     payload = live_workspace
     awareness.write_snapshot('workspace', payload)
@@ -100,6 +141,9 @@ async def test_requested_content_and_lock_boundary(private_runtime, live_workspa
     awareness.write_snapshot('workspace', dict(payload, terminal={
         'status': 'metadata_only', 'shell_pid': 50, 'shell_identity': 'shell-start',
         'command': 'make', 'exit_status': 2, 'cwd': '/project'}))
+    with pytest.raises(SkillError):
+        await skills._adapter_workspace_awareness('read_terminal')
+    monkeypatch.setattr(observer, '_attached_pane', lambda pid: None)
     terminal = await skills._adapter_workspace_awareness('read_terminal')
     assert terminal['command'] == 'make'
     assert terminal['cwd'] == '/project'
@@ -201,6 +245,7 @@ async def test_content_revalidates_live_session(private_runtime, live_workspace,
     payload = live_workspace
     payload['terminal'].update(shell_pid=50, shell_identity='shell-start')
     if action == 'metadata':
+        monkeypatch.setattr(observer, '_attached_pane', lambda pid: None)
         payload['terminal'] = {'status': 'metadata_only', 'shell_pid': 50, 'shell_identity': 'shell-start',
                                'command': 'make', 'cwd': '/private', 'recent_commands': [{'command': 'make'}]}
     awareness.write_snapshot('workspace', payload)

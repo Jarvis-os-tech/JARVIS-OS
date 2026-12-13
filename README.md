@@ -53,6 +53,29 @@ jarvis task list                        # Task providers status
 jarvis say "open a terminal"            # Desktop actuation
 ```
 
+## Optional workspace awareness
+
+The workspace observer samples the focused app, primary selection and attached
+tmux pane locally. To include command metadata in an ordinary interactive Bash
+terminal, run this **after** prompt setup in that terminal:
+
+```bash
+source "$HOME/.local/share/jarvis-runtime/current/scripts/jarvis-shell-awareness.bash" "$(trap -p DEBUG)"
+```
+
+No tmux is needed for executable, working directory, lifecycle and exit status.
+The hook skips incompatible DEBUG traps. Automatic context excludes arguments,
+paths, titles, command history and raw text. Ask explicitly about a selection or
+terminal to share it. Ordinary terminal scrollback is unavailable; inspecting
+the visible screen is a separate request.
+
+From the checkout, run `python -m kernel.workspace_observer status` for source
+health and timestamps. Replace `status` with `pause` to clear captures or
+`resume` to start fresh. Lock and unknown lock state clear captures. Workspace
+samples expire after 5 seconds and OS samples after 10. To revoke workspace
+access, run `systemctl --user disable --now jarvis-awareness.service` and
+remove the source line if you added it to your Bash startup file.
+
 ## Task Workers
 
 Two providers (both require external credentials):

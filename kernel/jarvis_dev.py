@@ -140,10 +140,11 @@ def sysfs_snapshot(sysfs_root: Path = SYSFS_PATH) -> dict[str, Any] | None:
         val = _read_text(sysmon / name)
         return int(val) if val is not None and val.lstrip("-").isdigit() else None
 
-    return {
+    pending = _read_text(sysfs_root / "pending")
+    snapshot = {
         "state": _read_text(sysfs_root / "state"),
         "model": _read_text(sysfs_root / "model"),
-        "pending": int(_read_text(sysfs_root / "pending") or 0),
+        "pending": int(pending) if pending and pending.isdigit() else None,
         "cpu_count": _int("cpu_count"),
         "cpu_load_1min": _int("cpu_load"),
         "mem_avail_mb": _int("mem_avail"),
@@ -151,6 +152,7 @@ def sysfs_snapshot(sysfs_root: Path = SYSFS_PATH) -> dict[str, Any] | None:
         "thermal_celsius": thermals,
         "thermal_crit_c": _int("thermal_crit"),
     }
+    return snapshot if any(value is not None and value != [] for value in snapshot.values()) else None
 
 
 def device_access_status(dev_path: Path = DEV_PATH, sysfs_root: Path = SYSFS_PATH) -> dict[str, Any]:

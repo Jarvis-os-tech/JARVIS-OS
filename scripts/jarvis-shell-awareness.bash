@@ -8,13 +8,19 @@ _jarvis_awareness_busy=0
 _jarvis_awareness_ready=0
 _jarvis_awareness_running=0
 _jarvis_awareness_emit() {
-    PYTHONPATH="$_jarvis_awareness_root" "$_jarvis_awareness_python" -m kernel.workspace_observer \
-        event "$1" "$2" --shell-pid "$$" --pane-id "${TMUX_PANE:-}" >/dev/null 2>&1
+    local dir=${XDG_RUNTIME_DIR:-/run/user/$UID}/jarvis/awareness
+    [[ -S $dir/workspace.sock && ! -e $dir/paused ]] || return 0
+    PYTHONPATH="$_jarvis_awareness_root" "$_jarvis_awareness_python" -P -S -m kernel.workspace_observer \
+        event "$1" "$2" --shell-pid "$$" --pane-id "${TMUX_PANE:-}" >/dev/null 2>&1 || return 0
 }
 _jarvis_awareness_start() {
     [[ $_jarvis_awareness_busy == 0 && $_jarvis_awareness_running == 0 ]] || return 0
     _jarvis_awareness_busy=1
     local executable=${1%%[[:space:]]*}
+    if [[ $executable =~ ^[a-zA-Z_][a-zA-Z0-9_]*(\[.*\])?\+?= ]]; then
+        _jarvis_awareness_busy=0
+        return 0
+    fi
     executable=${executable##*/}
     if [[ $executable =~ ^[a-zA-Z0-9_.+-]{1,64}$ ]]; then
         _jarvis_awareness_emit start "$executable"

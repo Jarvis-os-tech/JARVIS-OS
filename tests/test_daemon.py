@@ -635,6 +635,132 @@ async def test_tool_call_id_deduplicates_control_effect():
     assert session.send_tool_response.await_count == 3
 
 
+@pytest.fixture
+def current_capture(tmp_path, monkeypatch):
+    from kernel import awareness, workspace_observer
+
+    monkeypatch.setenv('XDG_RUNTIME_DIR', str(tmp_path))
+    monkeypatch.setattr(workspace_observer, 'context_current', lambda data: True)
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(awareness, 'time', SimpleNamespace(time=lambda: clock.now))
+    awareness.write_snapshot('workspace', {
+        'status': 'available', 'locked': False, 'paused': False,
+        'selection': {'status': 'available', 'text': 'private output'},
+        'terminal': {'status': 'available', 'text': 'private output'},
+    })
+    return clock
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('name,args,request_text', [
+    ('workspace_awareness', {'action': 'read_selection'}, 'Explain my selected text'),
+    ('execute_domain_tool', {'domain': 'core', 'tool_name': 'workspace_awareness',
+                             'arguments_json': '{"action":"read_terminal"}'}, 'Explain my terminal output'),
+    ('read_terminal', {}, 'Read my terminal output'),
+])
+async def test_private_workspace_contents_are_not_cached_or_replayed(name, args, request_text, current_capture):
+    from voice.daemon import LiveVoice
+    from voice.playback import Playback
+
+    skills = SimpleNamespace(declarations=[{'name': name}], execute=AsyncMock(return_value='private output'))
+    voice = LiveVoice(Playback('default'), skills=skills)
+    voice._reply_authorized = True
+    voice._user_text = request_text
+    session = SimpleNamespace(send_tool_response=AsyncMock())
+    event = SimpleNamespace(function_calls=[SimpleNamespace(id='read-once', name=name, args=args)])
+    await voice.handle_tools(event, session)
+    assert 'private output' in str(session.send_tool_response.await_args.kwargs['function_responses'][0].response)
+    assert 'private output' not in str(voice._tool_results)
+    await voice.handle_tools(event, session)
+    replay = session.send_tool_response.await_args.kwargs['function_responses'][0].response
+    assert replay['ok'] is False
+    assert 'private output' not in str(replay)
+    skills.execute.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_interrupted_workspace_read_never_detaches():
+    from voice.daemon import LiveVoice
+    from voice.playback import Playback
+
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def execute(name, args):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    skills = SimpleNamespace(declarations=[{'name': 'workspace_awareness'}], execute=execute)
+    voice = LiveVoice(Playback('default'), skills=skills)
+    voice._reply_authorized = True
+    voice._user_text = 'Explain my selected text'
+    voice._wait_for_user_speech_interruption = started.wait
+    voice.background_manager = MagicMock()
+    session = SimpleNamespace(send_tool_response=AsyncMock())
+    call = SimpleNamespace(id='private', name='workspace_awareness', args={'action': 'read_selection'})
+    await asyncio.wait_for(voice.handle_tools(SimpleNamespace(function_calls=[call]), session), 1)
+    assert cancelled.is_set()
+    voice.background_manager.register_in_flight.assert_not_called()
+    assert not session.send_tool_response.await_args.kwargs['function_responses'][0].response['ok']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change', ['transcript', 'turn', 'pause', 'expired', 'replaced', 'batch'])
+async def test_workspace_read_revalidated_at_delivery(change, current_capture):
+    from kernel import awareness
+    from voice.daemon import LiveVoice
+    from voice.playback import Playback
+
+    blocked = asyncio.Event()
+    resume = asyncio.Event()
+
+    async def execute(name, args):
+        if name == 'read_terminal':
+            return 'private output'
+        blocked.set()
+        await resume.wait()
+        return 'ordinary result'
+
+    class SendLock(asyncio.Lock):
+        async def acquire(self):
+            if self.locked():
+                blocked.set()
+            return await super().acquire()
+
+    calls = [SimpleNamespace(id='one', name='read_terminal', args={})]
+    if change == 'batch':
+        calls.append(SimpleNamespace(id='two', name='test_action', args={}))
+    skills = SimpleNamespace(declarations=[{'name': call.name} for call in calls], execute=execute)
+    voice = LiveVoice(Playback('default'), skills=skills)
+    voice._reply_authorized = True
+    voice._user_text = 'Read my terminal output'
+    session = SimpleNamespace(send_tool_response=AsyncMock())
+    voice.send_lock = SendLock()
+    async with voice.send_lock:
+        worker = asyncio.create_task(voice.handle_tools(SimpleNamespace(function_calls=calls), session))
+        await asyncio.wait_for(blocked.wait(), 1)
+        if change in ('transcript', 'batch'):
+            voice._user_text += ', but do not share it'
+        elif change == 'turn':
+            voice.gate.accepted_turns += 1
+        elif change == 'pause':
+            awareness.write_snapshot('workspace', {'status': 'paused', 'locked': False, 'paused': True})
+        elif change == 'expired':
+            current_capture.now += 6
+        else:
+            awareness.write_snapshot('workspace', {'status': 'available', 'locked': False, 'paused': False})
+        resume.set()
+    await asyncio.wait_for(worker, 1)
+    responses = session.send_tool_response.await_args.kwargs['function_responses']
+    assert not responses[0].response['ok']
+    assert 'private output' not in str(responses)
+    if change == 'batch':
+        assert responses[1].response['result'] == 'ordinary result'
+
+
 @pytest.mark.asyncio
 async def test_voice_can_answer_another_turn_while_linkedin_draft_runs(monkeypatch):
     from control.skills import UnifiedSkills
@@ -1031,6 +1157,37 @@ async def test_send_inputs_prefetches_urls_and_attaches_web_content(monkeypatch)
 
 
 @pytest.mark.asyncio
+async def test_attachment_waiting_to_send_cannot_inherit_intervening_speech():
+    from voice.daemon import LiveVoice
+    from voice.playback import Playback
+
+    voice = LiveVoice(Playback('default'))
+    sent = asyncio.Event()
+
+    async def send_client_content(**kwargs):
+        sent.set()
+
+    voice.send_input({'data': b'notes', 'name': 'notes.txt'})
+    async with voice.send_lock:
+        worker = asyncio.create_task(voice.send_inputs(SimpleNamespace(send_client_content=send_client_content)))
+        await asyncio.sleep(0)
+        assert voice._input_queue.empty()
+        voice.gate.accepted_turns += 1
+        spoken_turn = voice.gate.accepted_turns
+        voice._user_text = 'Read my terminal output'
+        voice._reply_authorized = True
+    try:
+        await asyncio.wait_for(sent.wait(), 2)
+        async with voice.send_lock:
+            assert voice._user_text == ''
+            assert voice.gate.accepted_turns > spoken_turn
+    finally:
+        worker.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await worker
+
+
+@pytest.mark.asyncio
 async def test_send_inputs_formats_code_and_image_attachments():
     from skills.input_bar import TestBar
     from voice.daemon import LiveVoice
@@ -1052,7 +1209,7 @@ async def test_send_inputs_formats_code_and_image_attachments():
 
     # Code attachment
     skills.test_bar.items.put_nowait({
-        'text': 'analyze this script',
+        'text': 'Read my terminal output',
         'data': b'def add(a, b):\n    return a + b\n',
         'mime': 'text/x-python',
         'name': 'math_utils.py',
@@ -1078,7 +1235,7 @@ async def test_send_inputs_formats_code_and_image_attachments():
     # Verify code attachment turn
     turn1_content = sent_turns[0][0][0]
     parts1_text = [p.text for p in turn1_content.parts if getattr(p, 'text', None)]
-    assert any('analyze this script' in t for t in parts1_text)
+    assert any('Read my terminal output' in t for t in parts1_text)
     assert any('Attached file: math_utils.py' in t for t in parts1_text)
     assert any('def add(a, b):' in t for t in parts1_text)
 
@@ -1086,6 +1243,16 @@ async def test_send_inputs_formats_code_and_image_attachments():
     turn2_content = sent_turns[1][0][0]
     assert any('screenshot.png' in getattr(p, 'text', '') for p in turn2_content.parts)
     assert any(getattr(getattr(p, 'inline_data', None), 'mime_type', '') == 'image/png' for p in turn2_content.parts)
+
+    # The image-only turn must not inherit consent from the preceding typed request.
+    skills.declarations = [{'name': 'read_terminal'}]
+    skills.execute = AsyncMock(return_value='private output')
+    session.send_tool_response = AsyncMock()
+    call = SimpleNamespace(id='image', name='read_terminal', args={})
+    await voice.handle_tools(SimpleNamespace(function_calls=[call]), session)
+    skills.execute.assert_not_awaited()
+    response = session.send_tool_response.await_args.kwargs['function_responses'][0].response
+    assert response['status'] == 'conversational_intent_required'
 
 
 @pytest.mark.asyncio
@@ -1154,26 +1321,97 @@ def test_hyprland_monitor_and_session_context_ring_buffer_and_deictic():
     assert ctx.resolve_deictic('close that widget') == {'kind': 'widget', 'value': 'card-42'}
     assert ctx.resolve_deictic('reopen that app') == {'kind': 'app', 'value': 'firefox'}
 
-    compact = mon.prompt_context('close this window')
-    assert 'window=firefox "Project Spec" (0x55b168d36830)' in compact
-    assert 'ws=3' in compact
-    assert 'mon=DP-1' in compact
-    assert 'last_file=/home/g0pi/notes.md' in compact
-    assert 'last_app=kitty' in compact
-    assert 'last_widget=card-42' in compact
+    for request in ('close this window', 'summarize this file', 'close that widget', 'reopen that app'):
+        assert mon.prompt_context(request) == '[Desktop Context: window=firefox | ws=3 | mon=DP-1]'
 
     # Closing the active window clears active_window cleanly
     mon._handle_event('closewindow', '55b168d36830')
     assert mon.active_window == {}
     assert ctx.active_window == {'class': '', 'title': '', 'address': ''}
+    assert mon.get_desktop_context('reopen that app') == '[Desktop Context: ws=3 | mon=DP-1]'
+
+
+def test_hyprland_rejects_free_text_and_invalidates_lost_focus():
+    from voice.hypr_monitor import HyprlandMonitor
+
+    mon = HyprlandMonitor()
+    mon._handle_event('focusedmon', 'private output,private workspace')
+    mon._handle_event('activewindow', 'not an app,secret title')
+    mon._handle_event('activewindowv2', '0xabc')
+    mon.context.record_file('/private/document')
+    assert not mon.prompt_context('review this file')
+    assert not mon.get_desktop_context('this window')
+
+    mon._handle_event('workspacev2', '2,private workspace')
+    mon._handle_event('activewindow', 'org.example.Editor,secret title')
+    mon._handle_event('activewindowv2', 'def')
+    assert mon.prompt_context() == '[Desktop Context: window=org.example.Editor | ws=2]'
+    mon._handle_event('activewindow', 'kitty,secret shell output')
+    mon._handle_event('activewindowv2', '123')
+    assert mon.prompt_context() == '[Desktop Context: window=kitty | ws=2]'
+    mon._handle_event('activewindowv2', 'abc')
+    assert mon.prompt_context() == '[Desktop Context: ws=2]'
+    mon._handle_event('activewindow', 'kitty,secret shell output')
+    mon._handle_event('workspace', '3')
+    assert mon.prompt_context() == '[Desktop Context: ws=3]'
 
 
 @pytest.mark.asyncio
-async def test_desktop_context_injected_into_voice_and_text_turns():
+async def test_hyprland_snapshot_loss_and_disconnect_clear_live_context(monkeypatch):
+    from voice.hypr_monitor import HyprlandMonitor
+
+    mon = HyprlandMonitor()
+    mon._handle_event('focusedmon', 'DP-1,5')
+    mon._handle_event('activewindow', 'firefox,secret')
+    mon._query_json = AsyncMock(side_effect=[{'id': 2, 'name': 'private workspace'}, {}, None, None])
+    assert await mon.refresh_snapshot()
+    assert mon.prompt_context() == '[Desktop Context: ws=2]'
+    assert not await mon.refresh_snapshot()
+    assert not mon.prompt_context()
+
+    mon._handle_event('activewindow', 'code,private window')
+
+    async def eof():
+        mon._running = False
+        return b''
+
+    reader = SimpleNamespace(readline=eof)
+    writer = MagicMock()
+    monkeypatch.setattr(type(mon), 'socket_path', MagicMock())
+    monkeypatch.setattr(asyncio, 'open_unix_connection', AsyncMock(return_value=(reader, writer)))
+    mon.refresh_snapshot = AsyncMock(return_value=True)
+    mon._running = True
+    await mon._listen_loop()
+    assert not mon.prompt_context()
+
+
+@pytest.mark.parametrize('status', ['locked', 'paused', 'lock_unknown'])
+def test_workspace_privacy_state_suppresses_secondary_hyprland_context(status, tmp_path, monkeypatch):
+    from kernel import awareness
+    from voice.daemon import LiveVoice
+    from voice.hypr_monitor import HyprlandMonitor
+
+    monkeypatch.setenv('XDG_RUNTIME_DIR', str(tmp_path))
+    voice = object.__new__(LiveVoice)
+    voice.hypr_monitor = HyprlandMonitor()
+    voice.hypr_monitor._handle_event('focusedmon', 'DP-1,3')
+    voice.hypr_monitor._handle_event('activewindow', 'firefox,secret title')
+    assert 'window=firefox' in voice.get_desktop_context()
+    awareness.write_snapshot('workspace', {
+        'status': status, 'locked': status == 'locked', 'paused': status == 'paused',
+    })
+    context = voice.get_desktop_context()
+    assert status in context
+    assert all(value not in context for value in ('firefox', 'secret title', 'ws=3', 'DP-1'))
+
+
+@pytest.mark.asyncio
+async def test_desktop_context_injected_into_voice_and_text_turns(tmp_path, monkeypatch):
     from voice.daemon import INPUT_BYTES, LiveVoice, supervise
     from voice.playback import Playback
     from voice.speech import GateFrame
 
+    monkeypatch.setenv('XDG_RUNTIME_DIR', str(tmp_path))
     voice = LiveVoice(Playback('default'), config=SimpleNamespace(
         auto_vad=False, local_speech=SimpleNamespace(enabled=False)))
     voice.hypr_monitor._handle_event('focusedmon', 'eDP-1,4')
@@ -1205,7 +1443,8 @@ async def test_desktop_context_injected_into_voice_and_text_turns():
     assert len(client_contents) == 1
     assert client_contents[0][1] is False
     ctx_text = client_contents[0][0][0].parts[0].text
-    assert 'window=code "daemon.py" (0xabc123)' in ctx_text
+    assert 'window=code' in ctx_text
+    assert 'daemon.py' not in ctx_text and 'abc123' not in ctx_text
     assert 'ws=4' in ctx_text
     assert 'mon=eDP-1' in ctx_text
 
@@ -1221,7 +1460,8 @@ async def test_desktop_context_injected_into_voice_and_text_turns():
     assert client_contents[1][1] is True
     parts_text = [p.text for p in client_contents[1][0][0].parts]
     assert parts_text[0] == 'close this'
-    assert any('window=kitty "zsh"' in t for t in parts_text[1:])
+    assert any('window=kitty' in t for t in parts_text[1:])
+    assert all('zsh' not in t and 'daemon.py' not in t for t in parts_text[1:])
 
 
 @pytest.mark.asyncio

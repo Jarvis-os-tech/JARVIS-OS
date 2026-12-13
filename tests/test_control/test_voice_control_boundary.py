@@ -58,6 +58,17 @@ async def test_control_never_executes_outside_an_authorized_voice_turn(blocked_s
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('transcript', [None, 'Show my selection.', 'Do not read my terminal output.'])
+async def test_standalone_terminal_read_needs_current_matching_speech(transcript):
+    voice, skills, session = control_fixture('read_terminal', result='private output')
+    await voice.handle(tool_event('read_terminal', transcript=transcript), session)
+    skills.execute.assert_not_awaited()
+    response = provider_result(session)
+    assert response['status'] == 'conversational_intent_required'
+    assert 'private output' not in str(response)
+
+
+@pytest.mark.asyncio
 async def test_control_failure_is_sent_to_provider_as_failure():
     voice, skills, session = control_fixture(result='ERROR: no matching window')
 

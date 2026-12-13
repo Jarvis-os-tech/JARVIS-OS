@@ -1,6 +1,5 @@
 """Bounded local workspace observations; command IPC never carries command arguments."""
 import argparse
-import asyncio
 import json
 import os
 import re
@@ -12,15 +11,21 @@ import struct
 import subprocess
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from kernel.awareness import awareness_root, write_snapshot
+from kernel.awareness import (
+    awareness_root,
+    read_snapshot,
+    source_health,
+    write_snapshot,
+)
 from kernel.desktop_session import recover_desktop_environment
 
 
 def bounded(argv, limit=4096, timeout=1):
     env = dict(os.environ)
+    if argv[0] == 'omarchy-shell':
+        env.setdefault('OMARCHY_PATH', '/usr/share/omarchy')
     env.update(recover_desktop_environment(env))
     try:
         with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -87,10 +92,29 @@ def active_window():
     return None
 
 
+def _attached_pane(window_pid):
+    clients = bounded(['tmux', 'list-clients', '-F', '#{client_pid}\t#{pane_id}'])
+    if clients and len(clients) >= 4096:
+        raise ValueError('truncated tmux client list')
+    if not clients:
+        return None
+    pane = None
+    for line in clients.decode('utf-8', 'replace').splitlines():
+        parts = line.split('\t')
+        if (len(parts) == 2 and parts[0].isdigit() and re.fullmatch(r'%[0-9]+', parts[1])
+                and descendant(window_pid, int(parts[0]))):
+            if pane is not None and pane != parts[1]:
+                raise ValueError('ambiguous tmux clients')
+            pane = parts[1]
+    return pane
+
+
 def context_current(data):
     """Revalidate captured identities and lock state before sharing local data."""
     window = data.get('active_window', {})
     terminal = data.get('terminal', {})
+    if not isinstance(window, dict) or not isinstance(terminal, dict):
+        return False
     pid = window.get('pid')
     if type(pid) is not int or not isinstance(window.get('identity'), str):
         return False
@@ -105,10 +129,17 @@ def context_current(data):
         if (not active or (active['address'], active['pid']) != (window.get('address'), pid)
                 or not identity or identity[1] != window['identity']):
             return False
+        pane = terminal.get('pane_id')
+        if terminal.get('status') == 'available' and not pane:
+            return False
+        if pane and _attached_pane(pid) != pane:
+            return False
         shell_pid = terminal.get('shell_pid')
         if terminal.get('status') == 'metadata_only' and shell_pid is None:
             return False
         if shell_pid is not None:
+            if type(shell_pid) is not int:
+                return False
             shell = process(shell_pid)
             if not shell or shell[1] != terminal.get('shell_identity'):
                 return False
@@ -120,9 +151,20 @@ def context_current(data):
                 and after is not None and (after['address'], after['pid']) == (window.get('address'), pid)
                 and process(pid) == identity
                 and (shell_pid is None or process(shell_pid) == shell)
+                and (not pane and shell_pid is None or _attached_pane(pid) == pane)
                 and not paused_marker(awareness_root() / 'paused'))
     except (OSError, ValueError):
         return False
+
+
+def current_workspace() -> dict:
+    """Don't release a capture replaced or expired during the live identity checks."""
+    snapshot = read_snapshot('workspace')
+    data = snapshot.get('data', {})
+    if (data.get('status') != 'available' or data.get('paused') is not False
+            or data.get('locked') is not False or not context_current(data)):
+        return {}
+    return snapshot if read_snapshot('workspace') == snapshot else {}
 
 
 def snapshot(paused=False, commands=None):
@@ -147,25 +189,30 @@ def snapshot(paused=False, commands=None):
     if text is not None:
         text = text.decode('utf-8', 'ignore')
         data['selection'] = {'status': 'available', 'text': text, 'characters': len(text)}
-    pane = None
-    clients = bounded(['tmux', 'list-clients', '-F', '#{client_pid}\t#{pane_id}'])
-    for line in (clients or b'').decode('utf-8', 'replace').splitlines():
-        parts = line.split('\t')
-        if (len(parts) == 2 and parts[0].isdigit() and re.fullmatch(r'%[0-9]+', parts[1])
-                and descendant(window['pid'], int(parts[0]))):
-            pane = parts[1]
-            break
+    try:
+        pane = _attached_pane(window['pid'])
+    except ValueError:
+        return empty()
     terminal = data['terminal']
     if pane:
         terminal['pane_id'] = pane
         output = bounded(['tmux', 'capture-pane', '-p', '-t', pane])
         if output is not None:
             terminal.update(status='available', text=output.decode('utf-8', 'ignore'))
-    for pid, event in reversed(tuple((commands or {}).items())):
+        try:
+            if _attached_pane(window['pid']) != pane:
+                return empty()
+        except ValueError:
+            return empty()
+    for pid, event in (commands or {}).items():
         info = process(pid)
         if not info or info[1] != event['identity']:
             continue
         if (pane and event['pane_id'] == pane) or (not pane and not event['pane_id'] and descendant(window['pid'], pid)):
+            if 'shell_pid' in terminal:
+                # Two tabs can share a terminal process; ancestry cannot identify focus.
+                data['terminal'] = {'status': 'unavailable'}
+                break
             try:
                 cwd = os.readlink(f'/proc/{pid}/cwd').encode('utf-8')[:4096].decode('utf-8', 'ignore')
             except OSError:
@@ -176,7 +223,6 @@ def snapshot(paused=False, commands=None):
             if terminal['status'] != 'available':
                 terminal.update(status='metadata_only', output_status='unavailable',
                                 output_reason='Raw terminal output requires an attached tmux pane; shell metadata is available.')
-            break
     after = active_window()
     lock_after = bounded(['omarchy-shell', 'lock', 'isLocked'], 32)
     if lock_after is None or lock_after.strip() != b'false':
@@ -221,7 +267,8 @@ def accept_event(request, peer_pid, commands):
     status = request.get('exit_status')
     if lifecycle == 'completed' and type(status) is int and 0 <= status <= 255:
         event = commands.get(pid)
-        if event and event['identity'] == shell[1] and event['pane_id'] == pane:
+        if (event and event['identity'] == shell[1] and event['pane_id'] == pane
+                and event['lifecycle'] == 'start'):
             event.update(lifecycle='completed', exit_status=status)
             recent = list(event.get('recent_commands', []))
             if recent:
@@ -267,12 +314,16 @@ def request(payload):
 
 
 async def control(action: str) -> dict:
+    import asyncio
+
     if action not in {'status', 'pause', 'resume'}:
         raise ValueError('invalid control action')
     return await asyncio.to_thread(request, {'action': action})
 
 
 def serve():
+    from concurrent.futures import ThreadPoolExecutor
+
     def stop(_signum, _frame):
         raise KeyboardInterrupt
     if threading.current_thread() is threading.main_thread():
@@ -303,20 +354,19 @@ def serve():
                 now = time.monotonic()
                 if paused and now >= due:
                     write_snapshot('workspace', data)
-                    due = now + 5
+                    due = now + 4
                 if future and future.done():
-                    sampled = future.result()
                     if generation == sample_generation and not paused:
-                        data = sampled
+                        data = future.result()
                         if data['status'] != 'available':
                             commands.clear()
                         write_snapshot('workspace', data)
                     future = None
-                    due = now + (2 if data['status'] == 'available' else 5)
+                    due = now + 2
                 if not paused and future is None and now >= due:
                     sample_generation = generation
                     # Never leave previous contents readable while a new lock/focus check runs.
-                    data = empty()
+                    data = empty('lock_unknown' if data['locked'] else 'unavailable')
                     write_snapshot('workspace', data)
                     future = worker.submit(snapshot, False, {pid: dict(event) for pid, event in commands.items()})
                 try:
@@ -357,7 +407,7 @@ def serve():
                             due = 0
                             data = empty()
                             write_snapshot('workspace', data)
-                        elif action == 'event' and not paused:
+                        elif action == 'event' and not paused and not data['locked']:
                             accepted = accept_event(payload, peer_pid, commands)
                         reply = {'status': data['status'], 'paused': paused, 'locked': data['locked'],
                                  'command_hook': 'available' if commands else 'unavailable'}
@@ -393,9 +443,16 @@ def main():
         elif args.lifecycle == 'completed':
             payload['exit_status'] = int(args.value)
     try:
-        print(json.dumps(request(payload)))
+        result = request(payload)
     except (OSError, ValueError):
-        raise SystemExit(1)
+        if args.action != 'status':
+            raise SystemExit(1)
+        result = {'status': 'unavailable'}
+    if args.action == 'status':
+        result['sources'] = source_health()
+        if result['status'] == 'unavailable':
+            result['sources']['workspace']['available'] = False
+    print(json.dumps(result))
 
 
 if __name__ == '__main__':

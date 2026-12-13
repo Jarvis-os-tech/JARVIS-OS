@@ -52,7 +52,7 @@ def test_unsafe_files_and_sources(runtime):
 
 
 def test_event_payload_exclusion(runtime):
-    awareness.write_snapshot('os', {'events': [{'event': 'journal.oom_kill', 'observed_at': 1, 'message': 'SECRET'}]})
+    awareness.write_snapshot('os', {'available': True, 'events': [{'event': 'journal.oom_kill', 'observed_at': 1, 'message': 'SECRET'}]})
     context = awareness.prompt_context()
     assert 'journal.oom_kill' in context
     assert 'SECRET' not in context
@@ -65,11 +65,11 @@ def context_data():
 
 def test_metadata_and_telemetry(runtime):
     awareness.write_snapshot('workspace', {
-        'status': 'available', 'workspace': 2,
+        'status': 'available', 'locked': False, 'paused': False, 'workspace': 2,
         'active_window': {'class': 'kitty', 'title': 'SECRET', 'path': '/SECRET'},
         'selection': {'status': 'available', 'characters': 6, 'text': 'SECRET'},
         'terminal': {'status': 'available', 'pane_id': '%2', 'command': 'pytest', 'exit_status': 1, 'text': 'SECRET'}})
-    awareness.write_snapshot('os', {'sources': {'journal': True, 'devices': False},
+    awareness.write_snapshot('os', {'available': True, 'sources': {'journal': True, 'devices': False},
                                    'kernel': {'cpu_count': 8, 'mem_avail_mb': 100, 'model': 'SECRET'}})
     data = context_data()
     assert data['workspace']['app_class'] == 'kitty'
@@ -144,3 +144,78 @@ def test_bridge_event_and_heartbeat(runtime, monkeypatch):
     asyncio.run(bridge._heartbeat())
     assert calls == [5]
     assert awareness.read_snapshot('os')['data']['kernel']['cpu_count'] == 4
+
+
+def test_collector_health_follows_current_sample_and_loss(runtime, monkeypatch):
+    from control.bridge import service
+    bridge = service.BridgeService()
+    bridge._running = True
+    monkeypatch.setattr(awareness.time, 'time', lambda: 100)
+    monkeypatch.setattr(service.jarvis_dev, 'sysfs_snapshot', lambda: {'cpu_count': 4})
+    bridge._publish_awareness()
+    assert awareness.source_health()['kernel'] == {'available': True, 'observed_at': 100}
+    def offline():
+        raise OSError('lost telemetry')
+    monkeypatch.setattr(service.jarvis_dev, 'sysfs_snapshot', offline)
+    monkeypatch.setattr(awareness.time, 'time', lambda: 101)
+    bridge._publish_awareness()
+    health = awareness.source_health()
+    assert health['os']['available']
+    for key in ('dbus_system', 'dbus_session', 'devices', 'filesystem', 'journal', 'kernel'):
+        assert health[key] == {'available': False, 'observed_at': 101}
+    assert not context_data()['os']['kernel_available']
+    bridge._running = False
+    bridge._publish_awareness()
+    assert not awareness.source_health()['os']['available']
+
+
+def test_freshness_matches_health_and_prompt(runtime, monkeypatch):
+    monkeypatch.setattr(awareness.time, 'time', lambda: 100)
+    awareness.write_snapshot('os', {'available': True, 'sources': {'journal': True}})
+    awareness.write_snapshot('workspace', {'status': 'available', 'locked': False, 'paused': False,
+                                            'active_window': {'class': 'foot'}})
+    for now, os_ok, workspace_ok in [(99, False, False), (101, True, True), (106, True, False), (111, False, False)]:
+        monkeypatch.setattr(awareness.time, 'time', lambda now=now: now)
+        health = awareness.source_health()
+        assert health['journal']['available'] is os_ok
+        assert health['workspace']['available'] is workspace_ok
+        assert bool(awareness.read_snapshot('workspace')) is workspace_ok
+        assert ('foot' in awareness.prompt_context()) is workspace_ok
+        assert isinstance(context_data()['os'], dict) is os_ok
+
+
+def test_empty_kernel_directory_is_not_live_telemetry(runtime, monkeypatch):
+    from control.bridge import service
+
+    snapshot = service.jarvis_dev.sysfs_snapshot(runtime)
+    bridge = service.BridgeService()
+    bridge._running = True
+    monkeypatch.setattr(service.jarvis_dev, 'sysfs_snapshot', lambda: snapshot)
+    bridge._publish_awareness()
+    assert not awareness.source_health()['kernel']['available']
+    assert not context_data()['os']['kernel_available']
+    assert 'pending' not in context_data()['os']['kernel']
+
+
+@pytest.mark.asyncio
+async def test_rejected_subscription_is_not_a_healthy_source(runtime, monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    from dbus_fast import MessageType
+
+    from control.bridge import dbus_listener, service
+
+    system, session = Mock(connected=True), Mock(connected=True)
+    for bus, result in [(system, MessageType.ERROR), (session, MessageType.METHOD_RETURN)]:
+        bus.connect = AsyncMock(return_value=bus)
+        bus.call = AsyncMock(return_value=Mock(message_type=result))
+    monkeypatch.setattr(dbus_listener, 'MessageBus', Mock(side_effect=[system, session]))
+    bridge = service.BridgeService()
+    bridge._running = True
+    await bridge.dbus_listener.start()
+    bridge._publish_awareness()
+    health = awareness.source_health()
+    assert not health['dbus_system']['available']
+    assert health['dbus_session']['available']
+    system.disconnect.assert_called_once()
+    await bridge.dbus_listener.close()
