@@ -987,3 +987,9 @@ Sources: `shell/HudPreview.qml` (`liveMode`, `desktopVisible`, `primaryScreen`),
 Launch the JARVIS shell explicitly in the current Hyprland session. Do not install Omarchy login hooks, replace its background, suspend its shell or bundle user session settings. Keep the standalone JARVIS desktop entry independent.
 
 Sources: `bin/de`, `bin/live-setup`, `shell/launch.sh`, `packaging/build-jarvis-de` and `tests/test_live_session_startup.py`.
+
+## 2026-12-13 — Start JARVIS Desktop from its own compositor config
+
+The separate login must pass a JARVIS-owned Hyprland config explicitly and launch the live shell from that session. Do not source or edit the existing Omarchy config; gate Omarchy theme reads behind the explicit theme adapter.
+
+Sources: `bin/de`, `display_server/hypr/jarvis-desktop.lua`, `shell/HudPreview.qml`, `packaging/build-jarvis-de` and the session startup tests.

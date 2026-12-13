@@ -183,7 +183,7 @@ ShellRoot {
 
     FileView {
         id: shellConfigFile
-        path: root.liveMode ? Quickshell.env("HOME") + "/.config/omarchy/shell.json" : ""
+        path: root.followOmarchyTheme ? Quickshell.env("HOME") + "/.config/omarchy/shell.json" : ""
         preload: true
         watchChanges: path !== ""
         printErrors: false

@@ -32,7 +32,7 @@ sends a typed request to the existing JARVIS conversation. Use Up and Down to se
 
 On a running Hyprland desktop, run `jarvis-de` to start the JARVIS Live Shell, `jarvis-de --commands` to open its palette, or `jarvis-de --check` to check its status. This launches only the JARVIS shell; it does not install Omarchy hooks, start another session, or change Omarchy settings.
 
-The packaged **JARVIS Desktop** login remains a separate, optional session entry. It is not invoked by the Live Shell and does not install Omarchy hooks or modify Omarchy settings.
+The packaged **JARVIS Desktop** login is separate. It starts Hyprland with `display_server/hypr/jarvis-desktop.lua`, which launches the shell through `/usr/bin/jarvis-de`. The config does not source the user's Omarchy Hyprland files, and this standalone session does not read Omarchy's `shell.json`.
 
-Build it with `packaging/build-jarvis-de`; the resulting package includes the separate **JARVIS Desktop** login entry. Choose that entry only when intentionally starting the standalone JARVIS desktop.
+Build it with `packaging/build-jarvis-de`; choose **JARVIS Desktop** only when intentionally starting that separate session.
 

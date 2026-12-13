@@ -398,6 +398,9 @@ if not os.environ.get('DISPLAY') and not os.environ.get('WAYLAND_DISPLAY'):
         (root / "bin" / name).write_text(f"#!/usr/bin/env bash\necho {name}\n", encoding="utf-8")
         (root / "bin" / name).chmod(0o755)
     (root / "display_server/hypr/lock.conf").write_text("# lock\n", encoding="utf-8")
+    (root / "display_server/hypr/jarvis-desktop.lua").write_text(
+        'hl.exec_cmd("/usr/bin/jarvis-de")\n', encoding="utf-8"
+    )
 
     (root / "widgets/backend.py").write_text("ENTRY = 'shell/Desktop.qml'\n", encoding="utf-8")
     (root / "widgets/inspector/viewer.html").write_text("<html></html>\n", encoding="utf-8")
@@ -426,6 +429,7 @@ if not os.environ.get('DISPLAY') and not os.environ.get('WAYLAND_DISPLAY'):
     # F10: packaging
     (root / "packaging/PKGBUILD").write_text("pkgname=jarvis-desktop-environment\npkgver=1.0.0\n", encoding="utf-8")
     (root / "packaging/jarvis-de").write_text("#!/usr/bin/env bash\necho de\n", encoding="utf-8")
+    (root / "packaging/jarvis-de.desktop").write_text("[Desktop Entry]\nName=JARVIS Desktop\nExec=/usr/bin/jarvis-de\n", encoding="utf-8")
     (root / "packaging/build-jarvis-de").write_text(
         """#!/usr/bin/env bash
 set -euo pipefail
@@ -436,10 +440,10 @@ build_dir="$(mktemp -d)"
 trap 'rm -rf -- "$build_dir"' EXIT
 mkdir -p "$build_dir/session"
 cd "$repo_dir"
-cp --parents -aL bin/jarvis-de bin/live-setup bin/jarvis-lock display_server/hypr/lock.conf systemd/jarvis-shell.service shell.qml shell widgets LICENSE "$build_dir/session/"
+cp --parents -aL bin/jarvis-de bin/live-setup bin/jarvis-lock display_server/hypr/lock.conf display_server/hypr/jarvis-desktop.lua systemd/jarvis-shell.service shell.qml shell widgets LICENSE "$build_dir/session/"
 printf "%s\\n" "JARVIS-OS by JARVIS-OS Contributors." >"$build_dir/session/ATTRIBUTION.md"
 tar --exclude='__pycache__' -C "$build_dir" -czf "$build_dir/jarvis-de-session.tar.gz" session
-cp packaging/{PKGBUILD,jarvis-de} "$build_dir/"
+cp packaging/{PKGBUILD,jarvis-de,jarvis-de.desktop} "$build_dir/"
 cd "$build_dir"
 PKGDEST="$output_dir" makepkg "$@"
 """,

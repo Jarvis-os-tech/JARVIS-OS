@@ -286,26 +286,36 @@ def test_session_entry_exports_canonical_live_contract(tmp_path):
     binary = tmp_path / "bin"
     binary.mkdir()
     log = tmp_path / "start-env"
+    args_log = tmp_path / "start-args"
     start = binary / "start-hyprland"
     start.write_text("""#!/usr/bin/env bash
 intent="$XDG_RUNTIME_DIR/jarvis/live-intent"
 [[ -f "$intent" && ! -L "$intent" && "$(stat -c %a "$intent")" == 600 ]] || exit 11
 printf "%s|%s|%s\\n" "$JARVIS_LIVE_SHELL" "$JARVIS_DE_HUD_ENTRY" "$XDG_SESSION_DESKTOP" >"$START_LOG"
+printf '%s\\n' "$@" >"$START_ARGS"
 """)
     start.chmod(0o755)
     config = tmp_path / "config"
+    (config / "omarchy").mkdir(parents=True)
+    (config / "omarchy/shell.json").write_text('{"plugins": []}\n')
     runtime = tmp_path / "runtime"
     runtime.mkdir(mode=0o700)
     env = dict(os.environ, HOME=str(tmp_path / "home"), XDG_CONFIG_HOME=str(config),
                XDG_STATE_HOME=str(tmp_path / "state"), XDG_RUNTIME_DIR=str(runtime),
-               PATH=f"{binary}:{os.environ['PATH']}", START_LOG=str(log))
+               PATH=f"{binary}:{os.environ['PATH']}", START_LOG=str(log), START_ARGS=str(args_log))
     env.pop("HYPRLAND_INSTANCE_SIGNATURE", None)
     env.pop("JARVIS_LIVE_SHELL", None)
 
     subprocess.run([str(ROOT / "bin/de")], env=env, check=True, capture_output=True, text=True)
 
     assert log.read_text().strip() == f"1|{ROOT}/shell.qml|JARVIS-DE"
-    assert not config.exists()
+    assert args_log.read_text().splitlines() == [
+        "--", "-c", str(ROOT / "display_server/hypr/jarvis-desktop.lua"),
+    ]
+    assert 'hl.exec_cmd("/usr/bin/jarvis-de")' in (
+        ROOT / "display_server/hypr/jarvis-desktop.lua"
+    ).read_text()
+    assert (config / "omarchy/shell.json").read_text() == '{"plugins": []}\n'
     assert not (runtime / "jarvis/live-intent").exists()
 
 

@@ -68,7 +68,7 @@ cleanup_intent() {
 }
 trap cleanup_intent EXIT
 trap 'exit 0' HUP INT TERM
-if start-hyprland; then status=0; else status=$?; fi
+if start-hyprland -- -c "$root/display_server/hypr/jarvis-desktop.lua"; then status=0; else status=$?; fi
 exit "$status"
 fi
 if [[ "${JARVIS_LIVE_SHELL:-}" != 1 ]]; then

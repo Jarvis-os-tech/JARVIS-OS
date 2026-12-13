@@ -366,8 +366,9 @@ def test_t3_f10_f7_f8_build_jarvis_de_bundles_canonical_shell_widgets_systemd_bi
     run_build_jarvis_de_dry_run(repo_root, tmp_path).assert_ok()
     session = tmp_path / "extracted/session"
     for rel in ("bin/jarvis-de", "bin/live-setup", "bin/jarvis-lock", "display_server/hypr/lock.conf",
-                "systemd/jarvis-shell.service", "shell.qml", "shell/launch.sh", "shell/qmldir",
-                "shell/Desktop.qml", "shell/Theme.qml", "widgets/Widgets.qml", "LICENSE", "ATTRIBUTION.md"):
+                "display_server/hypr/jarvis-desktop.lua", "systemd/jarvis-shell.service", "shell.qml",
+                "shell/launch.sh", "shell/qmldir", "shell/Desktop.qml", "shell/Theme.qml",
+                "widgets/Widgets.qml", "LICENSE", "ATTRIBUTION.md"):
         assert (session / rel).is_file(), f"Missing {rel} in staged tarball"
     validate_shell_plugin_consistency(session).assert_ok()
 
