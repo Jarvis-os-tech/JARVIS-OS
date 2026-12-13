@@ -86,8 +86,8 @@ def test_nested_configuration_and_complete_private_restore(sandbox, tmp_path):
     destination = tmp_path / "restore"
     assert baseline.verify_restoration(archive, destination)
     assert stat.S_IMODE(destination.stat().st_mode) == 0o700
-    assert (destination / "config/omarchy/shell.json").read_bytes() == (
-        sandbox / "config/omarchy/shell.json").read_bytes()
+    assert (destination / "config/config.toml.example").read_bytes() == (
+        sandbox / "config/config.toml.example").read_bytes()
     assert (destination / extra.relative_to(sandbox)).read_bytes() == extra.read_bytes()
     manifest = json.loads((destination / "manifest.json").read_text())
     assert set(manifest["files"]) == {
@@ -187,10 +187,24 @@ def test_memory_environment_override_is_resolved(sandbox, tmp_path, monkeypatch)
                for entry in manifest["files"].values())
 
 
+def test_legacy_baseline_remains_restorable(sandbox, tmp_path, monkeypatch):
+    shell_settings = sandbox / "config/omarchy/shell.json"
+    shell_settings.parent.mkdir(parents=True)
+    shell_settings.write_text('{"version": 1}\n')
+    current_required = baseline.REQUIRED
+    monkeypatch.setattr(baseline, "REQUIRED", baseline.LEGACY_REQUIRED)
+    archive = baseline.create_backup()
+    monkeypatch.setattr(baseline, "REQUIRED", current_required)
+
+    destination = tmp_path / "legacy-restore"
+    assert baseline.verify_restoration(archive, destination)
+    assert (destination / "config/omarchy/shell.json").read_text() == '{"version": 1}\n'
+
+
 @pytest.mark.parametrize("failure", ["required", "explicit-config", "invalid-db"])
 def test_required_input_errors_abort_backup(sandbox, tmp_path, monkeypatch, failure):
     if failure == "required":
-        (sandbox / "config/omarchy/shell.json").unlink()
+        (sandbox / "config/config.toml.example").unlink()
     elif failure == "explicit-config":
         monkeypatch.setenv("JARVIS_CONFIG", str(tmp_path / "does-not-exist.toml"))
     else:
@@ -275,7 +289,7 @@ def test_duplicate_manifest_keys_rejected_before_restore(archive, tmp_path, key)
     "replaced", "truncated-file", "directory", "extra", "duplicate",
 ])
 def test_corrupt_or_incomplete_archive_is_rejected(archive, tmp_path, damage):
-    required = "config/omarchy/shell.json"
+    required = "config/config.toml.example"
 
     def mutate(entries):
         if damage == "missing-manifest":

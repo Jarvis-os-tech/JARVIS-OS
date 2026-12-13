@@ -12,29 +12,6 @@ if [[ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
     export JARVIS_LIVE_SHELL=1
     export JARVIS_DE_HUD_ENTRY="$root/shell.qml"
     export XDG_SESSION_DESKTOP=JARVIS-DE
-    hook="$root/config/omarchy/hooks/post-boot.d/20-jarvis-shell"
-    config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
-    hook_link="$config_home/omarchy/hooks/post-boot.d/20-jarvis-shell"
-if [[ ! -e "$hook_link" && ! -L "$hook_link" ]]; then
-    mkdir -p -- "$(dirname -- "$hook_link")"
-    ln -s -- "$hook" "$hook_link"
-elif [[ "$hook_link" -ef "$hook" ]]; then
-    :
-elif [[ -L "$hook_link" && -e "$hook_link" ]]; then
-    old_hook="$(readlink -f -- "$hook_link")"
-    old_body="$(<"$old_hook")"
-    if [[ "$old_hook" == */config/omarchy/hooks/post-boot.d/20-jarvis-shell ]] &&
-       [[ "$old_body" == $'#!/usr/bin/env bash\nexec "$HOME/.local/bin/jarvis-de"' ||
-          "$old_body" == $'#!/usr/bin/env bash\nif [[ "${JARVIS_LIVE_SHELL:-}" == 1 ]]; then\n    exec "$HOME/.local/bin/jarvis-de"\nfi\nexec systemctl --user start jarvis-shell.service' ]]; then
-        ln -sfn -- "$hook" "$hook_link"
-    else
-        echo "Refusing to start JARVIS Desktop: $hook_link is owned by another hook." >&2
-        exit 1
-    fi
-else
-    echo "Refusing to start JARVIS Desktop: $hook_link is owned by another hook." >&2
-    exit 1
-fi
 runtime_dir="${XDG_RUNTIME_DIR:-}"
 [[ "$runtime_dir" == /* && -d "$runtime_dir" && ! -L "$runtime_dir" ]] || {
     echo 'XDG_RUNTIME_DIR must be a private directory' >&2
@@ -88,11 +65,6 @@ flock -u "$intent_lock_fd"
 exec {intent_lock_fd}>&-
 cleanup_intent() {
     if [[ -f "$intent" && ! -L "$intent" && "$(<"$intent")" == "$BASHPID" ]]; then rm -f -- "$intent"; fi
-    # The wallpaper provider stays suspended through shell restarts; reset it when this session ends.
-    # Quickshell IPC can exceed its normal deadline while the Omarchy session is starting or stopping.
-    if command -v omarchy-shell >/dev/null 2>&1; then
-        OMARCHY_SHELL_IPC_TIMEOUT=30s omarchy-shell background setSuspended false >/dev/null 2>&1 || true
-    fi
 }
 trap cleanup_intent EXIT
 trap 'exit 0' HUP INT TERM
@@ -100,9 +72,7 @@ if start-hyprland; then status=0; else status=$?; fi
 exit "$status"
 fi
 if [[ "${JARVIS_LIVE_SHELL:-}" != 1 ]]; then
-    [[ -z "${1:-}" ]] && exit 0
-    echo 'JARVIS live session marker is required.' >&2
-    exit 1
+    export JARVIS_LIVE_SHELL=1
 fi
 export JARVIS_DE_HUD_ENTRY="$root/shell.qml"
 case "${1:-}" in

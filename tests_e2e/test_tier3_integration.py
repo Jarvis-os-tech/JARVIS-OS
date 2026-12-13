@@ -206,31 +206,25 @@ def test_t3_f4_f6_behavior_gate_source_digest_and_parsing_config(repo_root: Path
 
 
 def test_t3_f7_f9_shell_json_manifests_widget_install_and_inspector(repo_root: Path, tmp_path: Path) -> None:
-    """F7 + F9: shell.json plugin consistency + install_widget_plugin + inspector viewer.html."""
+    """F7 + F9: explicit widget installation preserves an existing host's shell settings."""
     validate_shell_plugin_consistency(repo_root).assert_ok()
     from scripts.install_widget_plugin import install
 
     cfg_home = tmp_path / "xdg_cfg"
-    (cfg_home / "omarchy").mkdir(parents=True)
-    (cfg_home / "omarchy/shell.json").write_text((repo_root / "config/omarchy/shell.json").read_text(encoding="utf-8"), encoding="utf-8")
-    result = install(config_home=cfg_home)
-    plugin_dir = Path(result["plugin"])
-    assert (plugin_dir / "manifest.json").is_file()
-    assert (plugin_dir / "inspector/viewer.html").is_file()
-    updated_cfg = json.loads((cfg_home / "omarchy/shell.json").read_text(encoding="utf-8"))
-    assert sum(1 for p in updated_cfg.get("plugins", []) if isinstance(p, dict) and p.get("id") == "jarvis.widgets") == 1
-
-    # Also verify insertion when jarvis.widgets is initially absent
-    cfg_absent = tmp_path / "xdg_cfg_absent"
-    (cfg_absent / "omarchy").mkdir(parents=True)
-    (cfg_absent / "omarchy/shell.json").write_text(
-        json.dumps({"version": 1, "plugins": [{"id": "omarchy-dynamic-island"}]}),
-        encoding="utf-8",
-    )
-    res_absent = install(config_home=cfg_absent)
-    assert (Path(res_absent["plugin"]) / "manifest.json").is_file()
-    absent_updated = json.loads((cfg_absent / "omarchy/shell.json").read_text(encoding="utf-8"))
-    assert sum(1 for p in absent_updated.get("plugins", []) if isinstance(p, dict) and p.get("id") == "jarvis.widgets") == 1
+    shell_config = cfg_home / "omarchy/shell.json"
+    shell_config.parent.mkdir(parents=True)
+    host = {"version": 1, "plugins": [{"id": "host.clock"}], "idle": {"lock": 600}}
+    shell_config.write_text(json.dumps(host), encoding="utf-8")
+    expected = {**host, "plugins": [*host["plugins"], {"id": "jarvis.widgets"}]}
+    for original in (host, expected):
+        result = install(config_home=cfg_home)
+        plugin_dir = Path(result["plugin"])
+        assert plugin_dir == cfg_home / "omarchy/plugins/jarvis.widgets"
+        for asset in ("manifest.json", "Widgets.qml", "inspector/viewer.html"):
+            assert (plugin_dir / asset).read_bytes() == (repo_root / "widgets" / asset).read_bytes()
+        backup = Path(result["backup"]) / "shell.json"
+        assert json.loads(backup.read_text(encoding="utf-8")) == original
+        assert json.loads(shell_config.read_text(encoding="utf-8")) == expected
 
 
 def test_t3_f7_f6_contracts_task_event_js_and_hud_preview_qml(repo_root: Path) -> None:
@@ -368,12 +362,14 @@ def test_t3_f8_f9_repo_hygiene_and_path_leaks_combined(repo_root: Path) -> None:
 def test_t3_f10_f7_f8_build_jarvis_de_bundles_canonical_shell_widgets_systemd_bin(
     repo_root: Path, tmp_path: Path
 ) -> None:
-    """F10 + F7 + F8: build-jarvis-de bundles bin/, systemd/, config/omarchy/, shell/, widgets/ cleanly."""
+    """F10 + F7 + F8: stage the live shell, widgets, lock, user unit and licensing."""
     run_build_jarvis_de_dry_run(repo_root, tmp_path).assert_ok()
     session = tmp_path / "extracted/session"
-    for rel in ("bin/jarvis-de", "bin/live-setup", "systemd/jarvis-shell.service", "shell.qml",
-                "shell/qmldir", "shell/Desktop.qml", "shell/Theme.qml", "widgets/Widgets.qml", "ATTRIBUTION.md"):
-        assert (session / rel).exists(), f"Missing {rel} in staged tarball"
+    for rel in ("bin/jarvis-de", "bin/live-setup", "bin/jarvis-lock", "display_server/hypr/lock.conf",
+                "systemd/jarvis-shell.service", "shell.qml", "shell/launch.sh", "shell/qmldir",
+                "shell/Desktop.qml", "shell/Theme.qml", "widgets/Widgets.qml", "LICENSE", "ATTRIBUTION.md"):
+        assert (session / rel).is_file(), f"Missing {rel} in staged tarball"
+    validate_shell_plugin_consistency(session).assert_ok()
 
 
 def test_t3_f10_f6_iso_voice_setup_and_test_setup(repo_root: Path, isolated_env: dict[str, str]) -> None:

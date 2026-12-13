@@ -1,6 +1,7 @@
 """Self-validation tests proving tests_e2e/validators.py passes clean fixtures and catches injected defects."""
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
@@ -45,6 +46,8 @@ def _build_synthetic_repo(root: Path) -> Path:
         "packaging/vm",
         "packaging/iso/voice",
         "shell/island",
+        "shell/orbit",
+        "shell/vision_pip",
         "widgets/inspector",
         "control",
         "kernel/proactive",
@@ -56,11 +59,11 @@ def _build_synthetic_repo(root: Path) -> Path:
         "connectors",
         "department_agents/linkedin/tests",
         "department_agents/memory/tests",
-        "display_server",
+        "display_server/hypr",
         "filesystem",
         "learning",
         "youtube_brain",
-        "config/omarchy/plugins/omarchy-dynamic-island",
+        "config/omarchy/plugins",
         "contracts",
         "docs",
         "tests/behavior",
@@ -381,6 +384,7 @@ if not os.environ.get('DISPLAY') and not os.environ.get('WAYLAND_DISPLAY'):
     (root / "department_agents/memory/tests/test_memory_department.py").write_text("# clean memory dept test\n", encoding="utf-8")
 
     # F7 & F8 & F9: shell, widgets, systemd, bin, manifests, READMEs
+    (root / "shell.qml").write_text("import Quickshell\nShellRoot {}\n", encoding="utf-8")
     (root / "shell/Theme.qml").write_text("// theme\n", encoding="utf-8")
     (root / "shell/Desktop.qml").write_text("// desktop\n", encoding="utf-8")
     (root / "shell/HudPreview.qml").write_text('property var p: Quickshell.shellPath("../widgets/backend.py")\n', encoding="utf-8")
@@ -390,13 +394,12 @@ if not os.environ.get('DISPLAY') and not os.environ.get('WAYLAND_DISPLAY'):
     (root / "bin/de").write_text("#!/usr/bin/env bash\necho de\n", encoding="utf-8")
     (root / "bin/de").chmod(0o755)
     (root / "bin/jarvis-de").symlink_to("de")
-    (root / "bin/theme-setup").write_text("#!/usr/bin/env bash\necho setup\n", encoding="utf-8")
-    (root / "bin/theme-setup").chmod(0o755)
-    (root / "bin/jarvis-theme-setup").symlink_to("theme-setup")
+    for name in ("live-setup", "jarvis-lock"):
+        (root / "bin" / name).write_text(f"#!/usr/bin/env bash\necho {name}\n", encoding="utf-8")
+        (root / "bin" / name).chmod(0o755)
+    (root / "display_server/hypr/lock.conf").write_text("# lock\n", encoding="utf-8")
 
     (root / "widgets/backend.py").write_text("ENTRY = 'shell/Desktop.qml'\n", encoding="utf-8")
-    (root / "widgets/Widgets.qml").write_text("// widgets\n", encoding="utf-8")
-    (root / "widgets/manifest.json").write_text('{"schemaVersion": 1, "id": "jarvis.widgets"}\n', encoding="utf-8")
     (root / "widgets/inspector/viewer.html").write_text("<html></html>\n", encoding="utf-8")
     (root / "widgets/README.md").write_text("# JARVIS Widgets\nRun `bin/jarvis widgets input`.\n", encoding="utf-8")
     (root / "scripts/mobile_wireless.py").write_text("# uses control/phone_control\n", encoding="utf-8")
@@ -405,9 +408,16 @@ if not os.environ.get('DISPLAY') and not os.environ.get('WAYLAND_DISPLAY'):
     (root / "contracts/task-event-v1.json").write_text('{"$schema": "https://json-schema.org/draft/2020-12/schema"}\n', encoding="utf-8")
 
     (root / "shell/island/ReactiveModel.js").write_text("// reactive\n", encoding="utf-8")
-    (root / "shell/island/manifest.json").write_text('{"schemaVersion": 1, "id": "omarchy-dynamic-island"}\n', encoding="utf-8")
-    (root / "config/omarchy/plugins/omarchy-dynamic-island/manifest.json").write_text('{"schemaVersion": 1, "id": "omarchy-dynamic-island"}\n', encoding="utf-8")
-    (root / "config/omarchy/shell.json").write_text('{"version": 1, "plugins": [{"id": "omarchy-dynamic-island"}, {"id": "jarvis.widgets"}]}\n', encoding="utf-8")
+    for directory, plugin_id, panel in (
+        ("widgets", "jarvis.widgets", "Widgets.qml"),
+        ("shell/island", "omarchy-dynamic-island", "Island.qml"),
+        ("shell/orbit", "omarchy-ai.orbit", "OrbitOverlay.qml"),
+        ("shell/vision_pip", "omarchy-ai.vision-pip", "VisionPip.qml"),
+    ):
+        (root / directory / panel).write_text("import QtQuick\nItem {}\n", encoding="utf-8")
+        manifest = {"schemaVersion": 1, "id": plugin_id, "kinds": ["panel"], "entryPoints": {"panel": panel}}
+        (root / directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (root / "config/omarchy/plugins/omarchy-dynamic-island").symlink_to("../../../shell/island")
 
     (root / "systemd/shell.service").write_text("[Unit]\nDescription=JARVIS Shell\n[Service]\nExecStart=/usr/bin/true\n", encoding="utf-8")
     (root / "systemd/jarvis-shell.service").symlink_to("shell.service")
@@ -416,7 +426,6 @@ if not os.environ.get('DISPLAY') and not os.environ.get('WAYLAND_DISPLAY'):
     # F10: packaging
     (root / "packaging/PKGBUILD").write_text("pkgname=jarvis-desktop-environment\npkgver=1.0.0\n", encoding="utf-8")
     (root / "packaging/jarvis-de").write_text("#!/usr/bin/env bash\necho de\n", encoding="utf-8")
-    (root / "packaging/jarvis-de.desktop").write_text("[Desktop Entry]\nName=JARVIS\n", encoding="utf-8")
     (root / "packaging/build-jarvis-de").write_text(
         """#!/usr/bin/env bash
 set -euo pipefail
@@ -427,17 +436,17 @@ build_dir="$(mktemp -d)"
 trap 'rm -rf -- "$build_dir"' EXIT
 mkdir -p "$build_dir/session"
 cd "$repo_dir"
-cp --parents -aL bin/jarvis-de bin/jarvis-theme-setup config/omarchy systemd/jarvis-shell.service shell widgets LICENSE "$build_dir/session/"
+cp --parents -aL bin/jarvis-de bin/live-setup bin/jarvis-lock display_server/hypr/lock.conf systemd/jarvis-shell.service shell.qml shell widgets LICENSE "$build_dir/session/"
 printf "%s\\n" "JARVIS-OS by JARVIS-OS Contributors." >"$build_dir/session/ATTRIBUTION.md"
 tar --exclude='__pycache__' -C "$build_dir" -czf "$build_dir/jarvis-de-session.tar.gz" session
-cp packaging/{PKGBUILD,jarvis-de,jarvis-de.desktop} "$build_dir/"
+cp packaging/{PKGBUILD,jarvis-de} "$build_dir/"
 cd "$build_dir"
 PKGDEST="$output_dir" makepkg "$@"
 """,
         encoding="utf-8",
     )
     (root / "packaging/build-jarvis-de").chmod(0o755)
-    (root / "packaging/vm/install-init").write_text("#!/bin/sh\necho /usr/lib/jarvis-de/shell/Theme.qml\n", encoding="utf-8")
+    (root / "packaging/vm/install-init").write_text("#!/bin/sh\necho /usr/lib/jarvis-de/shell.qml\n", encoding="utf-8")
     (root / "packaging/iso/voice/stage").write_text("#!/usr/bin/env bash\necho stage\n", encoding="utf-8")
     (root / "packaging/iso/voice/onboard").write_text("#!/usr/bin/env bash\necho onboard\n", encoding="utf-8")
     (root / "packaging/iso/voice/start-setup").write_text("#!/usr/bin/env bash\necho start\n", encoding="utf-8")
@@ -476,7 +485,7 @@ Cross-reference: see `docs/ISSUE_INVENTORY.md` for all R1 defect fixes.
 3. Display manager: `sddm`, `uwsm`, `/usr/share/omarchy/default/wayland-sessions/omarchy.desktop`
 4. OS identity: `/etc/os-release`, `/usr/share/omarchy/etc-overrides/os-release` branding
 5. Compositor: `hypr`, `/usr/share/omarchy/default/hypr` (`bootstrap.lua`)
-6. Shell & launcher: `quickshell`, `config/omarchy/shell.json`, `owe`
+6. Shell & launcher: `quickshell`, `shell.qml`, `owe`
 7. Theming: `/usr/share/omarchy/bin/omarchy-theme-set`, `/usr/share/omarchy/default/themed` `.tpl`
 8. Audio & voice: `wireplumber`, `voxtype`, `superwhisper`
 9. Daemons & healer: `systemd`, `/etc/systemd/system/omarchy-healer.service`
@@ -762,23 +771,27 @@ def test_self_negative_f9_broken_symlink_cse_os_and_stray_flag_caught(tmp_path: 
 
 
 def test_self_negative_f9_plugin_id_mismatch_caught(tmp_path: Path) -> None:
-    pos = _build_synthetic_repo(tmp_path / "pos")
-    bad = _clone_repo(pos, tmp_path / "bad_plugin")
-    (bad / "config/omarchy/shell.json").write_text('{"version": 1, "plugins": [{"id": "jarvis.missing_plugin"}]}\n', encoding="utf-8")
-    assert not validate_shell_plugin_consistency(bad).ok
+    repo = _build_synthetic_repo(tmp_path / "repo")
+    manifest = repo / "shell/island/manifest.json"
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    data["id"] = "omarchy-jarvis-island"
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    assert not validate_shell_plugin_consistency(repo).ok
 
-    # Conflicting island manifests caught
-    bad_div = _clone_repo(pos, tmp_path / "bad_island_div")
-    (bad_div / "shell/island/manifest.json").write_text('{"schemaVersion": 1, "id": "omarchy-jarvis-island"}\n', encoding="utf-8")
-    assert not validate_shell_plugin_consistency(bad_div).ok
 
-    # Enabled omarchy-ai.* plugin without repo manifest caught
-    bad_ai = _clone_repo(pos, tmp_path / "bad_ai_missing")
-    (bad_ai / "config/omarchy/shell.json").write_text(
-        '{"version": 1, "plugins": [{"id": "omarchy-dynamic-island"}, {"id": "jarvis.widgets"}, {"id": "omarchy-ai.nonexistent"}]}\n',
-        encoding="utf-8",
-    )
-    assert not validate_shell_plugin_consistency(bad_ai).ok
+def test_self_negative_f9_misdirected_plugin_alias_caught(tmp_path: Path) -> None:
+    repo = _build_synthetic_repo(tmp_path / "repo")
+    alias = repo / "config/omarchy/plugins/omarchy-dynamic-island"
+    alias.unlink()
+    alias.symlink_to("../../../shell/orbit")
+    assert not validate_shell_plugin_consistency(repo).ok
+
+
+@pytest.mark.parametrize("asset", ["widgets/manifest.json", "shell/orbit/manifest.json", "shell/vision_pip/VisionPip.qml"])
+def test_self_negative_f9_missing_plugin_asset_caught(tmp_path: Path, asset: str) -> None:
+    repo = _build_synthetic_repo(tmp_path / "repo")
+    (repo / asset).unlink()
+    assert not validate_shell_plugin_consistency(repo).ok
 
 
 def test_self_negative_f10_packaging_broken_symlink_and_cse_os_caught(tmp_path: Path) -> None:
@@ -804,6 +817,17 @@ def test_self_negative_f10_packaging_broken_symlink_and_cse_os_caught(tmp_path: 
         encoding="utf-8",
     )
     assert not run_build_jarvis_de_dry_run(bad_abs, tmp_path / "bad_abs_work").ok
+
+
+def test_self_negative_f10_packaging_rejects_bundled_desktop(tmp_path: Path) -> None:
+    repo = _build_synthetic_repo(tmp_path / "repo")
+    script = repo / "packaging/build-jarvis-de"
+    script.write_text(
+        script.read_text(encoding="utf-8").replace("cp --parents -aL", "cp --parents -aL config/omarchy"),
+        encoding="utf-8",
+    )
+    result = run_build_jarvis_de_dry_run(repo, tmp_path / "pkg_work")
+    assert any("Unexpected desktop configuration" in error for error in result.errors)
 
 
 def test_self_negative_f11_inventory_missing_issue_placeholder_and_bad_path_caught(tmp_path: Path) -> None:

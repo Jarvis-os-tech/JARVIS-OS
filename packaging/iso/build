@@ -17,7 +17,6 @@ if [[ $(tty) == /dev/tty1 ]]; then
     exec start-hyprland -- -c /opt/voice-os/hyprland.lua >>"$HOME/jarvis-session.log" 2>&1
 fi
 PROFILE
-debugfs -w -R 'set_inode_field /usr/lib/jarvis-de/config/omarchy/shell.json mode 0100644' image/root.ext4
 debugfs -w -R 'rm /home/jarvis/.bash_profile' image/root.ext4
 debugfs -w -R 'write live-profile /home/jarvis/.bash_profile' image/root.ext4
 debugfs -w -R 'set_inode_field /home/jarvis/.bash_profile uid 1000' image/root.ext4

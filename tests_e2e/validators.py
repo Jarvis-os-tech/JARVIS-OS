@@ -1028,73 +1028,47 @@ def validate_no_stray_root_files(repo_root: Path) -> ValidationResult:
 
 
 def validate_shell_plugin_consistency(repo_root: Path) -> ValidationResult:
-    """Verify config/omarchy/shell.json plugin IDs resolve consistently to repo plugin manifests."""
+    """Check the supplied panels and any plugin aliases, independent of host settings."""
     errors: list[str] = []
-    shell_json = repo_root / "config/omarchy/shell.json"
-    if not shell_json.is_file():
-        return ValidationResult(False, ["Missing config/omarchy/shell.json"])
-    try:
-        cfg = json.loads(shell_json.read_text(encoding="utf-8"))
-    except Exception as exc:  # noqa: BLE001 - The validator reports malformed/unreadable repository inputs as findings instead of aborting.
-        return ValidationResult(False, [f"Invalid config/omarchy/shell.json: {exc}"])
-
-    # Discover all repo-provided plugin manifests
-    manifests: dict[str, list[Path]] = {}
-    candidates = [
-        repo_root / "widgets/manifest.json",
-        *(repo_root / "shell").glob("*/manifest.json"),
-        *(repo_root / "config/omarchy/plugins").glob("*/manifest.json"),
-    ]
-    seen_paths: set[Path] = set()
-    for candidate in candidates:
-        if candidate.is_file():
-            resolved = candidate.resolve()
-            if resolved in seen_paths:
-                continue
-            seen_paths.add(resolved)
-            try:
-                m = json.loads(candidate.read_text(encoding="utf-8"))
-                pid = m.get("id")
-                if isinstance(pid, str) and pid:
-                    manifests.setdefault(pid, []).append(candidate)
-            except Exception as exc:  # noqa: BLE001 - The validator reports malformed/unreadable repository inputs as findings instead of aborting.
-                errors.append(f"Invalid manifest {candidate.relative_to(repo_root)}: {exc}")
-
-    # Check every enabled plugin ID in shell.json (not in disabledPlugins) resolves to a repo manifest
-    disabled_ids = {
-        d for d in cfg.get("disabledPlugins", []) if isinstance(d, str)
+    manifests: dict[str, list[str]] = {}
+    panels: dict[Path, str | None] = {
+        repo_root / "widgets": "jarvis.widgets",
+        repo_root / "shell/island": "omarchy-dynamic-island",
+        repo_root / "shell/orbit": "omarchy-ai.orbit",
+        repo_root / "shell/vision_pip": "omarchy-ai.vision-pip",
     }
-    enabled_ids = [
-        p.get("id")
-        for p in cfg.get("plugins", [])
-        if isinstance(p, dict) and isinstance(p.get("id"), str) and p.get("id") not in disabled_ids
-    ]
-    for pid in enabled_ids:
-        if (
-            pid in ("jarvis.widgets", "omarchy-jarvis-island", "omarchy-dynamic-island")
-            or pid.startswith(("jarvis.", "omarchy-ai."))
-        ) and pid not in manifests:
-            errors.append(f"config/omarchy/shell.json references enabled plugin '{pid}' with no matching manifest.json in repo")
+    for manifest in (repo_root / "shell").glob("*/manifest.json"):
+        panels.setdefault(manifest.parent, None)
+    for alias in (repo_root / "config/omarchy/plugins").glob("*"):
+        if alias.is_dir() or alias.is_symlink():
+            panels[alias] = alias.name
 
-    # Fail if both shell/island/manifest.json and config/omarchy/plugins/omarchy-dynamic-island/manifest.json exist with conflicting IDs
-    island_manifest = repo_root / "shell/island/manifest.json"
-    dyn_manifest = repo_root / "config/omarchy/plugins/omarchy-dynamic-island/manifest.json"
-    if island_manifest.is_file() and dyn_manifest.is_file():
+    for directory, expected_id in panels.items():
+        manifest = directory / "manifest.json"
+        rel = str(manifest.relative_to(repo_root))
         try:
-            id_a = json.loads(island_manifest.read_text(encoding="utf-8")).get("id")
-            id_b = json.loads(dyn_manifest.read_text(encoding="utf-8")).get("id")
-            if id_a != id_b:
-                errors.append(
-                    f"Conflicting island manifest IDs: shell/island/manifest.json has {id_a!r} "
-                    f"while config/omarchy/plugins/omarchy-dynamic-island/manifest.json has {id_b!r}"
-                )
-        except Exception as exc:  # noqa: BLE001 - The validator reports malformed/unreadable repository inputs as findings instead of aborting.
-            errors.append(f"Failed comparing island manifest IDs: {exc}")
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            errors.append(f"Invalid manifest {rel}: {exc}")
+            continue
+        if not isinstance(data, dict) or data.get("schemaVersion") != 1:
+            errors.append(f"{rel}: expected a schemaVersion 1 manifest")
+            continue
+        pid = data.get("id")
+        if not isinstance(pid, str) or not pid.strip() or (expected_id and pid != expected_id):
+            errors.append(f"{rel}: invalid plugin ID {pid!r}, expected {expected_id!r}")
+            continue
+        manifests.setdefault(pid, []).append(rel)
+        entries = data.get("entryPoints")
+        panel = entries.get("panel") if isinstance(entries, dict) else None
+        if not isinstance(data.get("kinds"), list) or "panel" not in data["kinds"]:
+            errors.append(f"{rel}: missing panel kind")
+        if (not isinstance(panel, str) or not panel.endswith(".qml") or Path(panel).is_absolute()
+                or not (directory / panel).resolve().is_relative_to(directory.resolve())
+                or not (directory / panel).is_file()):
+            errors.append(f"{rel}: missing or invalid panel asset {panel!r}")
 
-    if "jarvis.widgets" not in manifests:
-        errors.append("widgets/manifest.json missing id 'jarvis.widgets'")
-
-    return ValidationResult(not errors, errors, {"manifests": {k: [str(p.relative_to(repo_root)) for p in v] for k, v in manifests.items()}})
+    return ValidationResult(not errors, errors, {"manifests": manifests})
 
 
 def validate_readme_docs(repo_root: Path) -> ValidationResult:
@@ -1248,8 +1222,13 @@ def run_build_jarvis_de_dry_run(repo_root: Path, work_dir: Path) -> ValidationRe
     makepkg_shim.write_text(
         f"""#!/usr/bin/env bash
 set -euo pipefail
+if [[ ! -f jarvis-de.desktop ]]; then
+    echo "Missing separate JARVIS Desktop login entry" >&2
+    exit 1
+fi
 cp jarvis-de-session.tar.gz "{out_dir}/jarvis-de-session.tar.gz"
 cp PKGBUILD "{out_dir}/PKGBUILD"
+cp jarvis-de.desktop "{out_dir}/jarvis-de.desktop"
 """,
         encoding="utf-8",
     )
@@ -1291,11 +1270,17 @@ cp PKGBUILD "{out_dir}/PKGBUILD"
     if not session_dir.is_dir():
         return ValidationResult(False, ["Tarball missing session/ root directory"])
 
+    for rel in ("config/omarchy", "config/greetd", "bin/theme-setup", "bin/jarvis-theme-setup"):
+        if (session_dir / rel).exists():
+            errors.append(f"Unexpected desktop configuration in staged package: {rel}")
+
     # Check zero un-dereferenced or dangling symlinks inside extracted session/
     for dirpath, dirnames, filenames in os.walk(session_dir):
         cur = Path(dirpath)
         for name in filenames + dirnames:
             p = cur / name
+            if p.suffix == ".desktop":
+                errors.append(f"Unexpected desktop entry in staged package: {p.relative_to(session_dir)}")
             if p.is_symlink():
                 errors.append(
                     f"Un-dereferenced symlink in staged jarvis-de-session.tar.gz: "

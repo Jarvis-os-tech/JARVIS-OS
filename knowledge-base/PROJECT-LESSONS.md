@@ -981,3 +981,9 @@ Sources: `connectors/composio.py` (`execute_platform_action`), `tests/test_groun
 Standalone and theme modes both enable live data. Neither needs a second primary background or a second reactor. Gate live panels on the selected theme, track windows only on the primary overlay, and anchor a docked panel to just one edge per axis so top corners do not stretch to the bottom.
 
 Sources: `shell/HudPreview.qml` (`liveMode`, `desktopVisible`, `primaryScreen`), `shell/CoreCanvas.qml` and `tests/widget_canvas/tst_hud_model.qml`.
+
+## 2026-12-13 — Keep JARVIS launch separate from Omarchy session ownership
+
+Launch the JARVIS shell explicitly in the current Hyprland session. Do not install Omarchy login hooks, replace its background, suspend its shell or bundle user session settings. Keep the standalone JARVIS desktop entry independent.
+
+Sources: `bin/de`, `bin/live-setup`, `shell/launch.sh`, `packaging/build-jarvis-de` and `tests/test_live_session_startup.py`.
