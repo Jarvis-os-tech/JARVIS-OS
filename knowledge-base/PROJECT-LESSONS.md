@@ -1005,3 +1005,7 @@ Sources: `systemctl --user show jarvis-shell.service`, `qs list --all --json`, `
 Preserve explicitly selected launchers on reinstall. Active units alone can belong to an older release: compare process directories, stable PIDs and the voice socket owner. Queued PCM blocks input for echo control but does not establish speech. Even a successful drain cannot establish physical speaker volume.
 
 Sources: `scripts/install.sh`, `harness/release_manager.py`, `voice/playback.py`, `tests/behavior/contracts.json` (`RUNTIME-1`, `PLAYBACK-1`).
+
+## 2026-12-13 — Lint the tests included in a branch push
+
+GitHub Actions run 49111519542 caught `PLW1510` in `tests/test_live_session_startup.py` outside the local lint selection. Use `check=False` when a test checks `returncode` itself, and lint the tracked tree before pushing.

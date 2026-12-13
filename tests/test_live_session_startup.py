@@ -126,7 +126,7 @@ else:
     intent.unlink()
     env.pop("JARVIS_LIVE_SHELL")
     env.pop("JARVIS_DE_LAUNCHER_PID", None)
-    result = subprocess.run([str(ROOT / "bin/jarvis-de")], env=env, capture_output=True, text=True)
+    result = subprocess.run([str(ROOT / "bin/jarvis-de")], check=False, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert log.read_text().splitlines()[-1] == f"DP-2|--no-duplicate --path {ROOT}/shell.qml"
     launched = json.loads(marker_log.read_text().splitlines()[2])
