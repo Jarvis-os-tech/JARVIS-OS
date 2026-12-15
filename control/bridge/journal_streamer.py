@@ -114,14 +114,16 @@ class JournalStreamer:
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.DEVNULL,
                 )
-                backoff = 1.0
                 log.info("journalctl streamer spawned (PID %d)", self._proc.pid)
 
                 assert self._proc.stdout is not None
                 while self._running:
                     line = await self._proc.stdout.readline()
                     if not line:
-                        break  # EOF / process died
+                        if not self._running:
+                            return
+                        raise OSError("journalctl stream closed")
+                    backoff = 1.0
 
                     try:
                         entry = json.loads(line.decode("utf-8", errors="replace").strip())
@@ -132,6 +134,13 @@ class JournalStreamer:
             except asyncio.CancelledError:
                 break
             except (OSError, RuntimeError, TypeError, ValueError) as err:
+                proc, self._proc = self._proc, None
+                if proc and proc.returncode is None:
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
+                    await proc.wait()
                 log.warning("Journal stream interrupted: %s; restarting in %.1fs", err, backoff)
                 await asyncio.sleep(backoff)
                 backoff = min(15.0, backoff * 1.5)

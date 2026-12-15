@@ -1,11 +1,13 @@
 """Delivery and authorization boundaries for background task/terminal results."""
 import asyncio
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from control.config import Config as ControlConfig
+from control.outcomes import classify_result
 from control.skills import ControlSkills
 from voice.background import deliver_once
 from voice.config import Config, StandbyConfig
@@ -136,14 +138,61 @@ async def test_task_notices_survive_adapter_restart_and_watches_retry(tmp_path, 
         events = await second.background_events()
         assert events[0] == notice
         terminal = events[1]
-        assert 'inspect output for success or failure' in terminal['text']
-        assert 'exit code 1' in terminal['text']
+        assert 'terminal became idle' in terminal['text']
+        assert 'exit code 1' not in terminal['text']
         assert await second.background_events() == events
         for event in events:
             await second.acknowledge_event(event['id'])
         assert await second.background_events() == []
     finally:
         await second.close()
+
+
+@pytest.mark.parametrize('status, times', [
+    ('unverified', [0, 1, 2, 3, 4]),
+    ('running', [0, 1, 7, 8, 9]),
+    ('pending', [0, 7, 8, 9]),
+])
+def test_terminal_watch_and_execution_do_not_read_prior_scrollback(monkeypatch, status, times):
+    from control.tools import Executor, Result
+
+    executor = Executor(ControlConfig(tasks_enabled=False))
+    pane = {'target': '%1', 'idle': True}
+    monkeypatch.setattr(executor, '_resolve_pane', lambda _: (pane, ''))
+    monkeypatch.setattr(executor, '_ensure_visible_session', lambda: (pane, ''))
+    monkeypatch.setattr(executor, '_tmux', lambda *args: Result(True, 'private output'))
+    observed = dict(pane, idle=status != 'running')
+    monkeypatch.setattr(executor, '_tmux_panes', lambda: [observed])
+    clock = Mock()
+    clock.monotonic.side_effect = times
+    monkeypatch.setattr('control.tools.time', clock)
+    capture = Mock(return_value=Result(True, 'private scrollback'))
+    monkeypatch.setattr(executor, '_capture_pane', capture)
+    assert classify_result(executor._tool_watch_terminal().as_tool_result()).status == 'failed'
+    result = executor.call('run_in_terminal', {'command': 'echo private'})
+    receipt = json.loads(result.output)
+    assert receipt['target'] == '%1' and receipt['dispatched'] is True
+    assert 'private' not in result.output
+    outcome = classify_result(result.as_tool_result())
+    assert outcome.status == status and not outcome.completed
+    if status == 'unverified':
+        executor.watch('%1', seen_busy=True)
+    observed['idle'] = True
+    job, = executor.poll_watches()
+    assert not job['vanished'] and 'tail' not in job
+    capture.assert_not_called()
+
+
+def test_terminal_send_failure_is_not_a_pending_command(monkeypatch):
+    from control.tools import Executor, Result
+
+    executor = Executor(ControlConfig(tasks_enabled=False))
+    pane = {'target': '%1', 'idle': True}
+    monkeypatch.setattr(executor, '_ensure_visible_session', lambda: (pane, ''))
+    monkeypatch.setattr(executor, '_tmux', lambda *args: Result(False, 'send failed'))
+    result = executor.call('run_in_terminal', {'command': 'true'})
+    assert classify_result(result.as_tool_result()).status == 'failed'
+    assert executor.poll_watches() == []
 
 
 @pytest.mark.asyncio
@@ -218,8 +267,6 @@ async def test_cancelling_os_alert_releases_queue_and_gemini_turn(voice):
 
 @pytest.mark.asyncio
 async def test_execution_airlock_rejects_stale_and_replayed_approval():
-    import json
-
     from voice.ipc import ControlServer
 
     control = ControlSkills(ControlConfig(dry_run=True, tasks_enabled=False))

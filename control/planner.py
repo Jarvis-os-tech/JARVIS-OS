@@ -15,10 +15,14 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 
+from kernel.awareness import prompt_context, read_snapshot
+from kernel.workspace_observer import current_workspace
+
 from . import capabilities
 from .config import Config
+from .nlu import NLUEngine, workspace_action
 from .persona import PERSONA
-from .tools import TOOL_SCHEMAS, Executor, tools_for
+from .tools import TOOL_SCHEMAS, Executor, model_terminal_output, tools_for
 
 CHAT_URL = "https://api.openai.com/v1/chat/completions"
 
@@ -56,7 +60,7 @@ def _system_prompt(config=None) -> str:
         ROUTING if config is not None and config.tasks_enabled else "",
         VISION_ROUTING if config is not None and config.vision_enabled else "",
         capabilities.manifest(),
-        "# The desktop right now\n\n" + capabilities.live_state(),
+        prompt_context(),
     ])
 
 
@@ -110,8 +114,12 @@ class Planner:
         tools = to_chat_tools(tools_for(self.config))
         reply = ""
         url = f"{base_url}/chat/completions"
+        terminal_snapshot = None
 
         for _ in range(max_turns):
+            # The provider receives the entire history, including any earlier tool results.
+            if terminal_snapshot is not None and (not terminal_snapshot or current_workspace() != terminal_snapshot):
+                return "Terminal access changed. Please request a fresh read."
             data = _chat(messages, tools, model, url, key, label)
             usage = data.get("usage") or {}
             if usage:
@@ -142,7 +150,18 @@ class Planner:
                 except json.JSONDecodeError as exc:
                     outcome_text = f"ERROR: could not parse arguments: {exc}"
                 else:
-                    outcome = self.executor.call(name, args)
+                    if not isinstance(args, dict):
+                        return "Tool arguments must be an object."
+                    if workspace_action(name, args) is not None or name == 'start_task':
+                        allowed, reason = NLUEngine.validate_tool_intent(name, args, text)
+                        if not allowed:
+                            return reason
+                    if name == 'read_terminal':
+                        if terminal_snapshot is None:
+                            terminal_snapshot = read_snapshot('workspace')
+                        outcome = model_terminal_output(args)
+                    else:
+                        outcome = self.executor.call(name, args)
                     turn.actions.append(self.executor.describe(name, args))
                     outcome_text = outcome.as_tool_result()
                 messages.append({

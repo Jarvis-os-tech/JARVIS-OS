@@ -1,7 +1,6 @@
 [Unit]
 Description=JARVIS OS Bridge — DBus, udev, journal, and inotify event reactor
 After=jarvis-voice.service dbus.service pipewire.service
-Wants=jarvis-voice.service
 
 [Service]
 WorkingDirectory=%h/.local/share/jarvis-runtime/current

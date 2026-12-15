@@ -104,12 +104,7 @@ class SessionContext:
         w_class = _clean_text(window_class, 80)
         w_title = _clean_text(title, 100)
         w_addr = _normalize_address(address)
-        if w_class or w_title or w_addr:
-            self.active_window = {
-                "class": w_class,
-                "title": w_title,
-                "address": w_addr,
-            }
+        self.active_window = {"class": w_class, "title": w_title, "address": w_addr}
         if workspace:
             self.workspace = _clean_text(str(workspace), 40)
         if monitor:
@@ -284,38 +279,15 @@ class SessionContext:
         return None
 
     def format_compact(self, text: str = "") -> str:
-        """Render compact, prompt-safe single-line desktop context."""
-        if not self.has_context:
-            return ""
+        """Share only current identifiers; keep titles and deictic history local."""
         parts: list[str] = []
         w_class = self.active_window.get("class", "")
-        w_title = self.active_window.get("title", "")
-        w_addr = self.active_window.get("address", "")
-        if w_class or w_title or w_addr:
-            win_desc = w_class or "Window"
-            if w_title:
-                win_desc += f' "{_clean_text(w_title, 60)}"'
-            if w_addr:
-                win_desc += f" ({w_addr})"
-            parts.append(f"window={win_desc}")
-        if self.workspace:
+        if re.fullmatch(r"[A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)*", w_class):
+            parts.append(f"window={w_class}")
+        if re.fullmatch(r"-?[0-9]{1,5}", self.workspace):
             parts.append(f"ws={self.workspace}")
-        if self.monitor:
+        if re.fullmatch(r"(?:eDP|DP|HDMI(?:-A)?|DVI(?:-[DI])?|VGA|LVDS)(?:-[0-9]{1,3}){1,2}", self.monitor):
             parts.append(f"mon={self.monitor}")
-        if self.last_file_path:
-            parts.append(f"last_file={_clean_text(self.last_file_path, 120)}")
-        if self.last_launched_app:
-            parts.append(f"last_app={self.last_launched_app}")
-        if self.last_widget_id:
-            parts.append(f"last_widget={self.last_widget_id}")
-        resolved = self.resolve_deictic(text) if text else None
-        if resolved:
-            if resolved["kind"] == "window":
-                target = resolved["value"].get("class") or resolved["value"].get("title") or resolved["value"].get("address")
-            else:
-                target = resolved["value"]
-            if target:
-                parts.append(f"deictic={resolved['kind']}:{target}")
         if not parts:
             return ""
         return "[Desktop Context: " + " | ".join(parts) + "]"
@@ -338,7 +310,7 @@ class HyprlandMonitor:
         self.signature = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
         self.runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
         self.active_window: dict[str, Any] = {}
-        self.active_workspace: str = "1"
+        self.active_workspace: str = ""
         self.active_monitor: str = ""
         self._running = False
         self._task: asyncio.Task | None = None
@@ -366,19 +338,21 @@ class HyprlandMonitor:
 
     def prompt_context(self, text: str = "") -> str:
         """Return compact desktop context for turn injection, or '' when uninitialized."""
-        if not self.has_context:
-            return ""
         return self.context.format_compact(text)
 
     def get_desktop_context(self, text: str = "") -> str:
         """Return a compact description of the current screen context."""
-        if self.context.has_context:
-            return self.context.format_compact(text)
-        title = self.active_window.get("title", "")
-        w_class = self.active_window.get("class", "")
-        if title or w_class:
-            return f'[Active Window: {w_class or "App"} - "{title}" on workspace {self.active_workspace}]'
-        return f"[Workspace {self.active_workspace} active, no focused window]"
+        return self.prompt_context(text)
+
+    def _clear_focus(self) -> None:
+        self.active_window = {}
+        self.context.clear_window()
+        self._last_aw_at = self._last_v2_at = 0.0
+
+    def _clear_desktop(self) -> None:
+        self._clear_focus()
+        self.active_workspace = self.context.workspace = ""
+        self.active_monitor = self.context.monitor = ""
 
     async def _query_json(self, command: str) -> Any:
         sock = self.command_socket_path
@@ -406,9 +380,10 @@ class HyprlandMonitor:
             self._query_json("activeworkspace"),
             self._query_json("activewindow"),
         )
+        self._clear_desktop()
         updated = False
         if isinstance(ws_data, dict):
-            ws_name = ws_data.get("name") or ws_data.get("id")
+            ws_name = ws_data.get("id", ws_data.get("name"))
             if ws_name is not None and str(ws_name).strip():
                 self.active_workspace = str(ws_name).strip()
                 updated = True
@@ -416,8 +391,10 @@ class HyprlandMonitor:
             if isinstance(mon, str) and mon.strip():
                 self.active_monitor = mon.strip()
                 updated = True
-            if updated:
+            if self.active_workspace:
                 self.context.record_workspace(self.active_workspace, self.active_monitor)
+            elif self.active_monitor:
+                self.context.record_monitor(self.active_monitor)
 
         if isinstance(win_data, dict) and (win_data.get("address") or win_data.get("class") or win_data.get("title")):
             addr = _normalize_address(win_data.get("address", ""))
@@ -425,7 +402,7 @@ class HyprlandMonitor:
             w_title = _clean_text(win_data.get("title", ""), 100)
             ws_obj = win_data.get("workspace")
             if isinstance(ws_obj, dict):
-                ws_name = ws_obj.get("name") or ws_obj.get("id")
+                ws_name = ws_obj.get("id", ws_obj.get("name"))
                 if ws_name is not None and str(ws_name).strip():
                     self.active_workspace = str(ws_name).strip()
             self.active_window = {"class": w_class, "title": w_title, "address": addr}
@@ -454,13 +431,16 @@ class HyprlandMonitor:
             except asyncio.CancelledError:
                 pass
             self._task = None
+        self._clear_desktop()
 
     async def _listen_loop(self) -> None:
         while self._running:
             sock_file = self.socket_path
             if not sock_file.exists():
+                self._clear_desktop()
                 await asyncio.sleep(2.0)
                 continue
+            writer = None
             try:
                 reader, writer = await asyncio.open_unix_connection(str(sock_file))
                 log.info("Connected to Hyprland event socket: %s", sock_file)
@@ -473,26 +453,29 @@ class HyprlandMonitor:
                     if ">>" in line:
                         event, _, data = line.partition(">>")
                         self._handle_event(event, data)
-                writer.close()
-                await writer.wait_closed()
             except asyncio.CancelledError:
                 break
             except (OSError, TimeoutError, ValueError, TypeError) as e:
                 log.debug("Hyprland socket reconnecting: %s", e)
+            finally:
+                self._clear_desktop()
+                if writer is not None:
+                    writer.close()
+            if self._running:
                 await asyncio.sleep(2.0)
 
     def _handle_event(self, event: str, data: str) -> None:
         now = time.monotonic()
         if event == "activewindow":
-            w_class, _, title = data.partition(",")
+            w_class, separator, title = data.partition(",")
             w_class = _clean_text(w_class, 80)
             title = _clean_text(title, 100)
             self._last_aw_at = now
-            if not w_class and not title:
-                self.active_window = {}
-                self.context.clear_window()
+            if not separator or not (w_class or title):
+                self._clear_focus()
                 return
-            addr = self.active_window.get("address", "") if (now - self._last_v2_at) <= 0.05 else ""
+            awaiting_class = not (self.active_window.get("class") or self.active_window.get("title"))
+            addr = self.active_window.get("address", "") if awaiting_class and now - self._last_v2_at <= 0.05 else ""
             self.active_window = {"class": w_class, "title": title, "address": addr}
             self.context.record_window(
                 window_class=w_class,
@@ -505,10 +488,10 @@ class HyprlandMonitor:
             addr = _normalize_address(data)
             self._last_v2_at = now
             if not addr:
-                self.active_window = {}
-                self.context.clear_window()
+                self._clear_focus()
                 return
-            if (now - self._last_aw_at) <= 0.05 or addr == _normalize_address(self.active_window.get("address", "")):
+            current = self.active_window.get("address", "")
+            if addr == current or (not current and now - self._last_aw_at <= 0.05):
                 self.active_window["address"] = addr
             else:
                 self.active_window = {"class": "", "title": "", "address": addr}
@@ -531,50 +514,28 @@ class HyprlandMonitor:
                     workspace=self.active_workspace,
                     monitor=self.active_monitor,
                 )
-        elif event == "workspace":
-            ws = _clean_text(data, 40)
-            if ws:
-                self.active_workspace = ws
-                self.context.record_workspace(ws, self.active_monitor)
-        elif event == "workspacev2":
-            _, _, ws_name = data.partition(",")
-            ws = _clean_text(ws_name or data, 40)
-            if ws:
-                self.active_workspace = ws
-                self.context.record_workspace(ws, self.active_monitor)
-        elif event == "focusedmon":
+        elif event in ("workspace", "workspacev2"):
+            ws = _clean_text(data.partition(",")[0] if event == "workspacev2" else data, 40)
+            if ws != self.active_workspace:
+                self._clear_focus()
+            self.active_workspace = self.context.workspace = ws
+            self.context.record_workspace(ws, self.active_monitor)
+        elif event in ("focusedmon", "focusedmonv2"):
             mon, _, ws = data.partition(",")
             mon = _clean_text(mon, 40)
-            ws = _clean_text(ws, 40)
-            if mon:
-                self.active_monitor = mon
-            if ws:
-                self.active_workspace = ws
-            self.context.record_monitor(self.active_monitor, self.active_workspace)
-        elif event == "focusedmonv2":
-            parts = data.split(",", 2)
-            mon = _clean_text(parts[0], 40) if parts else ""
-            ws = _clean_text(parts[2] if len(parts) > 2 else (parts[1] if len(parts) > 1 else ""), 40)
-            if mon:
-                self.active_monitor = mon
-            if ws:
-                self.active_workspace = ws
-            self.context.record_monitor(self.active_monitor, self.active_workspace)
+            ws = _clean_text(ws.partition(",")[0] if event == "focusedmonv2" else ws, 40)
+            if mon != self.active_monitor or ws != self.active_workspace:
+                self._clear_focus()
+            self.active_monitor = self.context.monitor = mon
+            self.active_workspace = self.context.workspace = ws
+            self.context.record_monitor(mon, ws)
         elif event == "movewindowv2":
-            parts = data.split(",", 2)
-            addr = _normalize_address(parts[0]) if parts else ""
-            ws = _clean_text(parts[2] if len(parts) > 2 else "", 40)
-            if addr and addr == _normalize_address(self.active_window.get("address", "")) and ws:
-                self.active_workspace = ws
-                self.context.record_window(
-                    window_class=self.active_window.get("class", ""),
-                    title=self.active_window.get("title", ""),
-                    address=addr,
-                    workspace=ws,
-                    monitor=self.active_monitor,
-                )
+            raw_addr, _, rest = data.partition(",")
+            addr = _normalize_address(raw_addr)
+            ws = _clean_text(rest.partition(",")[0], 40)
+            if addr and addr == self.active_window.get("address") and ws != self.active_workspace:
+                self._clear_focus()
         elif event == "closewindow":
             addr = _normalize_address(data)
             if addr and addr == _normalize_address(self.active_window.get("address", "")):
-                self.active_window = {}
-                self.context.clear_window(addr)
+                self._clear_focus()

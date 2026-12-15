@@ -11,7 +11,7 @@ from typing import Any, ClassVar
 
 from . import to_gemini_tools
 from .config import Config
-from .tools import Executor, tools_for
+from .tools import Executor, model_terminal_output, tools_for
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +57,9 @@ class ControlSkills:
                 except TimeoutError:
                     return "ERROR: timed out", None
             try:
+                if name == 'read_terminal':
+                    outcome = await self._run(model_terminal_output, args, timeout=call_timeout)
+                    return outcome.as_tool_result(), None
                 outcome, approval_id = await self._run(
                     self.executor.call_with_approval, name, args, timeout=call_timeout,
                 )
@@ -76,7 +79,7 @@ class ControlSkills:
         self, name: str, args: dict[str, Any],
     ) -> tuple[str, str | None]:
         if (name not in self._tool_names or name in {'confirm_last', 'cancel_last',
-                                                     'confirm_system_action', 'cancel_system_action'}
+                                                     'confirm_system_action', 'cancel_system_action', 'read_terminal'}
                 or 'confirm_last' not in self._tool_names):
             return "ERROR: Please repeat the full request so it can be transcribed before confirmation.", None
         outcome, approval_id = await self._run(
@@ -151,10 +154,10 @@ class ControlSkills:
                 identity = f'watch:{self._watch_sequence}'
                 status = ('closed before completion could be verified' if job['vanished'] else
                           'watch timed out; completion is unknown' if job['timed_out'] else
-                          'terminal became idle; inspect output for success or failure')
+                          'terminal became idle; success or failure is unknown')
                 self._watch_events[identity] = {
                     'id': identity,
-                    'text': f"{job['label']}: {status}. {job.get('tail', '')[-1200:]}",
+                    'text': f"Terminal watch: {status}.",
                 }
         return (events + list(self._watch_events.values()))[:10]
 

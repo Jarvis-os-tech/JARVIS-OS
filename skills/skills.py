@@ -2119,7 +2119,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
     async def _adapter_workspace_awareness(self, action='status'):
         """Read local workspace observations or change their collection state."""
         from kernel.awareness import prompt_context, read_snapshot
-        from kernel.workspace_observer import context_current, control
+        from kernel.workspace_observer import control, current_workspace
 
         if action in ('pause', 'resume'):
             return await control(action)
@@ -2128,23 +2128,15 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         sections = {'read_selection': 'selection', 'read_terminal': 'terminal'}
         if action not in sections:
             raise SkillError('Unknown workspace awareness action')
-        snapshot = read_snapshot('workspace', max_age=5)
-        data = snapshot.get('data', {})
-        if not snapshot or data.get('paused') or data.get('locked') is not False:
-            raise SkillError('Workspace contents unavailable: observer stale, paused, or session locked')
-        if not await asyncio.to_thread(context_current, data):
-            raise SkillError('Workspace contents unavailable: session locked, unknown, or focus changed')
-        current = read_snapshot('workspace', max_age=5)
-        current_data = current.get('data', {})
-        if (not current or current_data.get('paused') or current_data.get('locked') is not False
-                or not 0 <= time.time() - snapshot['observed_at'] <= 5):
-            raise SkillError('Workspace contents unavailable: observer stale, paused, or session locked')
-        section = data.get(sections[action], {})
+        snapshot = await asyncio.to_thread(current_workspace)
+        if not snapshot or read_snapshot('workspace') != snapshot:
+            raise SkillError('Workspace contents unavailable: stale, paused, locked, or focus changed')
+        section = snapshot['data'].get(sections[action], {})
         if action == 'read_terminal' and isinstance(section, dict) and section.get('status') == 'metadata_only':
             return {'observed_at': snapshot['observed_at'], 'source': 'terminal',
                     'status': 'metadata_only', 'output_available': False,
                     **{key: section.get(key) for key in ('command', 'command_status', 'cwd', 'exit_status', 'recent_commands')},
-                    'notice': 'Shell context only. For visible terminal output, use inspect_screen with region active; hidden scrollback is unavailable.'}
+                    'notice': 'Shell context only. Visible output requires a separate request to inspect the active window; hidden scrollback is unavailable.'}
         if not isinstance(section, dict) or section.get('status') != 'available':
             raise SkillError('Requested workspace content is unavailable')
         if not isinstance(section.get('text'), str):
@@ -2283,6 +2275,15 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
 
     # ── Desktop awareness adapters ────────────────────────────────────
 
+    @staticmethod
+    def _active_geometry(window):
+        at = window.get('at') if isinstance(window, dict) else None
+        size = window.get('size') if isinstance(window, dict) else None
+        if (not isinstance(at, list) or len(at) != 2 or not isinstance(size, list) or len(size) != 2
+                or not all(type(n) is int for n in (*at, *size)) or min(size) <= 0):
+            raise SkillError('Active window geometry unavailable; refusing full-screen capture.')
+        return f'{at[0]},{at[1]} {size[0]}x{size[1]}'
+
     async def _adapter_inspect_screen(self, region='full', extract_text=True):
         """Inspect what is currently visible on screen or active window, capturing visual layout and OCR text."""
         if region not in ('full', 'active'):
@@ -2298,6 +2299,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
 
         args = [self._command('grim'), '-t', 'jpeg', '-q', '70']
         active_window_info = None
+        parsed = None
         hyprctl = self._commands.get('hyprctl')
         if hyprctl:
             try:
@@ -2311,12 +2313,10 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
                         'class': parsed.get('class', ''),
                         'workspace': ws_val,
                     }
-                    if region == 'active':
-                        at = parsed.get('at', [0, 0])
-                        size = parsed.get('size', [1920, 1080])
-                        args.extend(['-g', f'{at[0]},{at[1]} {size[0]}x{size[1]}'])
-            except (SkillError, json.JSONDecodeError, KeyError):
+            except (SkillError, json.JSONDecodeError):
                 pass
+        if region == 'active':
+            args.extend(['-g', self._active_geometry(parsed)])
 
         args.append(filename)
         await self._run(*args, timeout=10)
@@ -2677,17 +2677,12 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         filename = str(Path(pictures_dir) / f'screenshot_{int(time.time())}.png')
         args = [self._command('grim')]
         if region == 'active':
-            # Capture the active window by getting its geometry from hyprctl
-            hyprctl = self._commands.get('hyprctl')
-            if hyprctl:
-                try:
-                    info = await self._run(hyprctl, 'activewindow', '-j')
-                    window = json.loads(info)
-                    at = window.get('at', [0, 0])
-                    size = window.get('size', [1920, 1080])
-                    args.extend(['-g', f'{at[0]},{at[1]} {size[0]}x{size[1]}'])
-                except (SkillError, json.JSONDecodeError, KeyError):
-                    pass  # Fall back to full screen
+            try:
+                info = await self._run(self._command('hyprctl'), 'activewindow', '-j')
+                window = json.loads(info)
+            except json.JSONDecodeError as error:
+                raise SkillError('Active window geometry unavailable.') from error
+            args.extend(['-g', self._active_geometry(window)])
         args.append(filename)
         await self._run(*args, timeout=10)
         return {'status': 'captured', 'path': filename}

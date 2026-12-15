@@ -16,7 +16,7 @@ from collections import deque
 from typing import Any
 
 from kernel import jarvis_dev
-from kernel.awareness import source_health, write_snapshot
+from kernel.awareness import write_snapshot
 
 from .constants import (
     EVENT_DEVICE_DISPLAY_CHANGED,
@@ -95,16 +95,18 @@ class BridgeService:
             "journal": bool(proc and proc.returncode is None),
         }
         try:
-            telemetry = jarvis_dev.sysfs_snapshot()
-            health = source_health()
+            telemetry = jarvis_dev.sysfs_snapshot() if self._running else None
+        except (OSError, ValueError):
+            telemetry = None
+        try:
             write_snapshot("os", {"available": self._running, "sources": sources,
-                                  "kernel": telemetry, "events": list(self._events),
-                                  "source_health": health})
+                                  "kernel": telemetry, "events": list(self._events)})
         except (OSError, ValueError) as err:
             log.warning("Awareness publication unavailable: %s", err)
 
     async def _heartbeat(self) -> None:
         while self._running:
+            self.fs_watcher.refresh_watches()
             self._publish_awareness()
             await asyncio.sleep(5)
 
@@ -166,7 +168,7 @@ class BridgeService:
 
     def _on_bridge_event(self, event_name: str, payload: dict[str, Any]) -> None:
         """Handle incoming hardware/OS events and publish local awareness."""
-        log.info("Bridge event: %s -> %s", event_name, payload)
+        log.info("Bridge event: %s", event_name)
         if event_name in {
             EVENT_DEVICE_USB_ADDED, EVENT_DEVICE_USB_REMOVED, EVENT_DEVICE_DISPLAY_CHANGED,
             EVENT_FS_CONFIG_CHANGED, EVENT_FS_DOWNLOAD_COMPLETED, EVENT_FS_THEME_CHANGED,
@@ -216,11 +218,6 @@ class BridgeService:
             if fn:
                 speak_alert(f"Download complete: {fn}.", priority="normal", dedup_key=f"dl_{fn}")
 
-        elif event_name == EVENT_FS_CONFIG_CHANGED:
-            log.info("Configuration modified: %s (%s)", payload.get("component"), payload.get("file"))
-
-        elif event_name == EVENT_FS_THEME_CHANGED:
-            log.info("Theme file updated: %s", payload.get("file"))
 
 
 

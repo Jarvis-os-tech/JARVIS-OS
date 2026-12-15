@@ -26,6 +26,10 @@ import sys
 import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+from control.command_values import MAX_TEXT
+from control.nlu import NLUEngine, workspace_action
+from kernel.awareness import read_snapshot
+from kernel.workspace_observer import current_workspace
 from kernel.greeting import GreetingMemory, greeting_prompt
 
 from kernel.config import load_config
@@ -183,6 +187,8 @@ class LiveVoice:
         self._observer_task = None
         self.tool_tasks = {}
         self.tool_responses = self.session_state.tools.responses
+        # Each input or transcript revision gets a distinct, immutable identity.
+        self._workspace_request: tuple[str, str] | None = None
         self._memory_user = ''
         self._memory_assistant = ''
         self._memory_context = ''
@@ -451,6 +457,7 @@ class LiveVoice:
         return self._camera_stream_task
 
     def _on_local_barge_in(self):
+        self._workspace_request = None
         self.sync_audio_generation()
         self.publish_audio_state("barge_in")
         self._request_pending = False
@@ -467,6 +474,7 @@ class LiveVoice:
         return self.send_lock.active_generation
 
     def interrupt_audio(self):
+        self._workspace_request = None
         previous = self.send_lock.active_generation
         if self.engine is not None:
             self.engine.handle_barge_in()
@@ -957,6 +965,7 @@ class LiveVoice:
             if item is None:
                 await asyncio.sleep(0.1)
                 continue
+            self._workspace_request = None  # Revoke even while the new input waits to send.
             parts = []
             if item['text']:
                 parts.append(types.Part(text=item['text']))
@@ -967,6 +976,7 @@ class LiveVoice:
             if item['data']:
                 parts.append(types.Part.from_bytes(data=item['data'], mime_type=item['mime']))
             async with self.send_lock:
+                self._workspace_request = ('typed', item['text'][:MAX_TEXT + 1])
                 self._response_active = True
                 self._response_idle.clear()
                 await session.send_client_content(
@@ -1092,16 +1102,30 @@ class LiveVoice:
                 continue
             await asyncio.sleep(cfg.poll_interval_seconds if cfg else 10)
 
-    async def _send_tool_response(self, session, response, *, cache=True):
+    async def _send_tool_response(self, session, response, *, cache=True, workspace_request=None, observed_at=None):
         identifier = getattr(response, 'id', None)
         if cache and identifier is not None:
-            self.session_state.tools.store(identifier, response)
+            # Complete the call normally, but cache only a refusal for a private replay.
+            stored = response if workspace_request is None else response.model_copy(update={
+                'response': {'error': 'Private workspace results cannot be replayed.', 'replayed': False}})
+            self.session_state.tools.store(identifier, stored)
         async with self.send_lock:
+            if workspace_request is not None:
+                # Explicit screen reads are turn-bound but independent of the optional observer.
+                current = {}
+                if observed_at is not None and workspace_request is self._workspace_request:
+                    with contextlib.suppress(TimeoutError):
+                        async with asyncio.timeout(self.send_lock.control_budget / 2):
+                            current = await asyncio.to_thread(current_workspace)
+                if (workspace_request is not self._workspace_request
+                        or (observed_at is not None and current.get('observed_at') != observed_at)):
+                    response = response.model_copy(update={
+                        'response': {'error': 'Workspace or request changed before delivery.'}})
             await session.send_tool_response(function_responses=response)
         if cache and identifier is not None:
             self.session_state.tools.delivered(identifier)
 
-    async def _send_screen_tool_response(self, session, call, body, *, action_name=None):
+    async def _send_screen_tool_response(self, session, call, body, *, action_name=None, workspace_request=None):
         """Send one requested screen frame before its OCR/tool response.
 
         Live tool responses are JSON in the installed SDK, so image bytes must
@@ -1124,10 +1148,11 @@ class LiveVoice:
                     mime_type = 'image/png' if str(path).lower().endswith('.png') else 'image/jpeg'
                     self.sync_audio_generation()
                     async with self.send_lock.video(generation, budget=VISION_SEND_BUDGET_SECONDS):
-                        await session.send_realtime_input(
-                            video=types.Blob(data=frame, mime_type=mime_type))
-                    self._last_screen_frame_at = time.monotonic()
-                    output['visual_input'] = 'frame_submitted'
+                        if workspace_request is None or workspace_request is self._workspace_request:
+                            await session.send_realtime_input(
+                                video=types.Blob(data=frame, mime_type=mime_type))
+                            self._last_screen_frame_at = time.monotonic()
+                            output['visual_input'] = 'frame_submitted'
                 except VideoFrameDropped:
                     pass
                 except SendStalled:
@@ -1137,7 +1162,7 @@ class LiveVoice:
             if action_name == 'gui_observe_desktop' and hasattr(self.skills, 'gui_visual_delivery'):
                 self.skills.gui_visual_delivery(output.get('visual_input') == 'frame_submitted')
         response = types.FunctionResponse(id=call.id, name=call.name, response=body)
-        await self._send_tool_response(session, response)
+        await self._send_tool_response(session, response, workspace_request=workspace_request)
 
     async def monitor_agents(self, session):
         while True:
@@ -1443,8 +1468,27 @@ class LiveVoice:
         return await run_skill_call(
             self.skills, name, arguments, timeout=self.TOOL_RESPONSE_DEADLINE_SECONDS)
 
-    async def _execute_tool(self, session, call):
+    async def _execute_tool(self, session, call, request=None):
         from google.genai import types
+
+        observed_at = None
+        private_request = None
+
+        def authorize_workspace(name, args):
+            nonlocal observed_at, private_request
+            action = workspace_action(name, args)
+            if action is None and name != 'start_task':
+                return
+            transcript = request[1] if request is not None and request is self._workspace_request else ''
+            allowed, reason = NLUEngine.validate_tool_intent(name, args, transcript)
+            if not allowed:
+                raise SkillError(reason)
+            if action in ('read_selection', 'read_terminal', 'read_screen', 'read_active_window'):
+                private_request = request
+            if action in ('read_selection', 'read_terminal') and observed_at is None:
+                observed_at = read_snapshot('workspace').get('observed_at')
+                if observed_at is None:
+                    raise SkillError('No current workspace observation is available.')
 
         t0 = time.perf_counter()
         self.response_metrics.tool_started()
@@ -1480,12 +1524,15 @@ class LiveVoice:
                 self.tool_router.declarations, _ = partition_declarations_for_router(self.skills.declarations)
                 routed = await self.tool_router.route(command)
                 log.info('Groq routed local command to: %s', ', '.join(item['name'] for item in routed))
+                for item in routed:
+                    authorize_workspace(item['name'], item['arguments'])
                 routed_results = await asyncio.gather(*(
                     self._run_skill_call(item['name'], item['arguments']) for item in routed))
                 result = {'router': 'groq', 'calls': [
                     {'name': item['name'], 'output': output}
                     for item, output in zip(routed, routed_results)]}
             else:
+                authorize_workspace(execution_name, arguments)
                 result = await self._run_skill_call(execution_name, arguments)
             elapsed_ms = (time.perf_counter() - t0) * 1000
             log.info('Desktop skill %s completed in %.1fms', call.name, elapsed_ms)
@@ -1507,13 +1554,17 @@ class LiveVoice:
             body = {'error': 'desktop skill failed unexpectedly'}
             self.publish_lifecycle_state('thinking', activity='Recovering from a task error')
         if episode is not None:
-            self.learning.action_end(episode, call.id, body, (time.perf_counter() - t0) * 1000)
+            evidence = {'state': 'private_workspace_result'} if private_request is not None else body
+            self.learning.action_end(episode, call.id, evidence, (time.perf_counter() - t0) * 1000)
         if execution_name in ('inspect_screen', 'capture_camera_frame', 'gui_observe_desktop') and 'output' in body:
-            await self._send_screen_tool_response(session, call, body, action_name=execution_name)
+            await self._send_screen_tool_response(session, call, body, action_name=execution_name,
+                                                  workspace_request=private_request)
         else:
             response = types.FunctionResponse(
                 id=call.id, name=call.name, response=body)
-            await self._send_tool_response(session, response)
+            await self._send_tool_response(session, response,
+                                           workspace_request=private_request,
+                                           observed_at=observed_at)
 
     def _tool_done(self, call_id, task):
         if self.tool_tasks.get(call_id) is task:
@@ -1525,6 +1576,7 @@ class LiveVoice:
                 log.warning('Could not return desktop skill result: %s', type(error).__name__)
 
     async def cancel_tools(self):
+        self._workspace_request = None
         self.session_state.tools.disconnect()
         tasks = list(self.tool_tasks.values())
         self.tool_tasks.clear()
@@ -1558,6 +1610,10 @@ class LiveVoice:
                 self._last_response_progress = time.monotonic()
             if (getattr(content, 'input_transcription', None) is not None and
                     content.input_transcription.text):
+                # Keep only final input from this turn, independent of memory capture.
+                prior = self._workspace_request
+                prefix = prior[1] if prior and prior[0] == 'speech' else ''
+                self._workspace_request = ('speech', (prefix + content.input_transcription.text)[:MAX_TEXT + 1])
                 self._speculative_thinking = False
                 self.recognized_input_events += 1
                 self.response_metrics.recognized_input()
@@ -1675,9 +1731,11 @@ class LiveVoice:
                 if has_user_input and not has_model_output:
                     self._request_pending = True
                     self.publish_lifecycle_state('thinking')
-                elif not getattr(self.engine, 'speaking', False):
-                    self._request_pending = False
-                    self.publish_lifecycle_state('idle')
+                else:
+                    self._workspace_request = None
+                    if not getattr(self.engine, 'speaking', False):
+                        self._request_pending = False
+                        self.publish_lifecycle_state('idle')
         if event.go_away is not None:
             raise RenewConnection()
         cancellation = event.tool_call_cancellation
@@ -1723,7 +1781,7 @@ class LiveVoice:
                                 response={'error': 'Previous attempt has no safely replayable result; inspect its effect before retrying.',
                                           'execution': status, 'replayed': False})))
                     else:
-                        task = asyncio.create_task(self._execute_tool(session, call))
+                        task = asyncio.create_task(self._execute_tool(session, call, self._workspace_request))
                 self.tool_tasks[call.id] = task
                 task.add_done_callback(
                     lambda finished, call_id=call.id: self._tool_done(call_id, finished))

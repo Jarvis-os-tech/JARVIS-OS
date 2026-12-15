@@ -1,5 +1,6 @@
 """Offline tests for JARVIS Desktop Awareness skills."""
 import json
+import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -133,9 +134,10 @@ class DesktopAwarenessTests(unittest.IsolatedAsyncioTestCase):
             'Error: module not found\nat app.py line 42',  # tesseract OCR
         ])
 
-        with patch.dict('os.environ', {'XDG_RUNTIME_DIR': '/tmp'}):
+        with tempfile.TemporaryDirectory() as root, patch.dict('os.environ', {'XDG_RUNTIME_DIR': root}):
             res = await skills.execute('inspect_screen', {'region': 'active', 'extract_text': True})
         self.assertEqual(res['status'], 'inspected')
+        self.assertIn('100,200 1200x800', skills._run.await_args_list[1].args)
         self.assertEqual(res['region'], 'active')
         self.assertEqual(res['active_window']['class'], 'code')
         self.assertIn('Error: module not found', res['text_content'])
@@ -146,10 +148,27 @@ class DesktopAwarenessTests(unittest.IsolatedAsyncioTestCase):
             active_window_json,
             '',  # grim
         ])
-        with patch.dict('os.environ', {'XDG_RUNTIME_DIR': '/tmp'}):
+        with tempfile.TemporaryDirectory() as root, patch.dict('os.environ', {'XDG_RUNTIME_DIR': root}):
             res_full = await skills.execute('inspect_screen', {'region': 'full', 'extract_text': False})
         self.assertEqual(res_full['region'], 'full')
         self.assertIsNone(res_full['text_content'])
+
+    async def test_active_capture_never_substitutes_full_screen(self):
+        skills = self.make_desktop_skills()
+        with tempfile.TemporaryDirectory() as root, patch.dict('os.environ', {
+                'XDG_RUNTIME_DIR': root, 'XDG_PICTURES_DIR': root}):
+            for tool in ('inspect_screen', 'take_screenshot'):
+                for response in ('{}', 'bad JSON', '{"at":[0,0],"size":[0,12]}', SkillError('offline')):
+                    with self.subTest(tool=tool, response=response):
+                        skills._run = AsyncMock(side_effect=[response])
+                        with self.assertRaises(SkillError):
+                            await skills.execute(tool, {'region': 'active'})
+                        skills._run.assert_awaited_once()
+            skills._commands.pop('hyprctl', None)
+            skills._run = AsyncMock()
+            with self.assertRaises(SkillError):
+                await skills._adapter_inspect_screen('active')
+            skills._run.assert_not_awaited()
 
     async def test_get_system_resources(self):
         skills = self.make_desktop_skills()

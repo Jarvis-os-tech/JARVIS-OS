@@ -70,7 +70,7 @@ def live_config(voice, resume_handle=None, skills=None, *, config=None, memory_c
             'You can list open windows (list_windows), focus or switch windows (focus_window), '
             'list workspaces (list_workspaces), and check system resources (get_system_resources). '
             'For GUI interaction, use gui_list_windows and gui_inspect_window to identify accessible controls, '
-            'then gui_click_element with a fresh exact token. If accessibility is degraded, call '
+            'then gui_click_element with a fresh exact token. Only with an explicit screen inspection request, call '
             'gui_observe_desktop and use gui_click_desktop, gui_scroll_desktop, gui_type_at, or gui_key_at only '
             'after a frame_submitted result and visual perception. Re-observe after each action; never guess a target '
             'or claim an action succeeded when the tool reports an error. For a browser with an exact Cua binding, '

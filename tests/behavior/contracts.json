@@ -2,6 +2,23 @@
   "schema_version": 1,
   "cases": [
     {
+      "id": "AWARENESS-1",
+      "expectation": "A normal Bash prompt retains exit status. Unavailable collectors, changed focus, expired captures and privacy controls never expose old or automatic raw content.",
+      "tests": [
+        "tests/test_workspace_observer.py::test_interactive_shell_lifecycle_preserves_prompt_status",
+        "tests/test_workspace_observer.py::test_pane_change_discards_output",
+        "tests/test_workspace_observer.py::test_multiple_attached_clients_cannot_identify_the_active_pane",
+        "tests/test_background.py::test_terminal_watch_and_execution_do_not_read_prior_scrollback",
+        "tests/test_workspace_awareness_voice.py::test_revocation_before_worker_delivery",
+        "tests/test_workspace_awareness_voice.py::test_pane_changes_during_final_probe",
+        "tests/test_daemon.py::test_attachment_waiting_to_send_cannot_inherit_intervening_speech",
+        "tests/test_os_bridge/test_awareness.py::test_freshness_matches_health_and_prompt",
+        "tests/test_workspace_awareness_voice.py::test_automatic_voice_context_excludes_local_contents",
+        "tests/test_workspace_awareness_voice.py::test_replaced_snapshot_and_detached_pane_cannot_be_shared",
+        "tests/test_workspace_awareness_voice.py::test_voice_content_and_collection_require_matching_request"
+      ]
+    },
+    {
       "id": "ATTACH-1",
       "expectation": "Text and image/audio content reach the session, PDFs yield extracted text or an unreadable result, and unauthorized submissions are rejected.",
       "tests": [
