@@ -1111,21 +1111,21 @@ class LiveVoice:
             self.session_state.tools.store(identifier, stored)
         async with self.send_lock:
             if workspace_request is not None:
-                # A stalled desktop probe must not consume the transport's write deadline.
+                # Explicit screen reads are turn-bound but independent of the optional observer.
                 current = {}
-                if workspace_request is self._workspace_request:
+                if observed_at is not None and workspace_request is self._workspace_request:
                     with contextlib.suppress(TimeoutError):
                         async with asyncio.timeout(self.send_lock.control_budget / 2):
                             current = await asyncio.to_thread(current_workspace)
-                if (workspace_request is not self._workspace_request or observed_at is None
-                        or current.get('observed_at') != observed_at):
+                if (workspace_request is not self._workspace_request
+                        or (observed_at is not None and current.get('observed_at') != observed_at)):
                     response = response.model_copy(update={
                         'response': {'error': 'Workspace or request changed before delivery.'}})
             await session.send_tool_response(function_responses=response)
         if cache and identifier is not None:
             self.session_state.tools.delivered(identifier)
 
-    async def _send_screen_tool_response(self, session, call, body, *, action_name=None):
+    async def _send_screen_tool_response(self, session, call, body, *, action_name=None, workspace_request=None):
         """Send one requested screen frame before its OCR/tool response.
 
         Live tool responses are JSON in the installed SDK, so image bytes must
@@ -1148,10 +1148,11 @@ class LiveVoice:
                     mime_type = 'image/png' if str(path).lower().endswith('.png') else 'image/jpeg'
                     self.sync_audio_generation()
                     async with self.send_lock.video(generation, budget=VISION_SEND_BUDGET_SECONDS):
-                        await session.send_realtime_input(
-                            video=types.Blob(data=frame, mime_type=mime_type))
-                    self._last_screen_frame_at = time.monotonic()
-                    output['visual_input'] = 'frame_submitted'
+                        if workspace_request is None or workspace_request is self._workspace_request:
+                            await session.send_realtime_input(
+                                video=types.Blob(data=frame, mime_type=mime_type))
+                            self._last_screen_frame_at = time.monotonic()
+                            output['visual_input'] = 'frame_submitted'
                 except VideoFrameDropped:
                     pass
                 except SendStalled:
@@ -1161,7 +1162,7 @@ class LiveVoice:
             if action_name == 'gui_observe_desktop' and hasattr(self.skills, 'gui_visual_delivery'):
                 self.skills.gui_visual_delivery(output.get('visual_input') == 'frame_submitted')
         response = types.FunctionResponse(id=call.id, name=call.name, response=body)
-        await self._send_tool_response(session, response)
+        await self._send_tool_response(session, response, workspace_request=workspace_request)
 
     async def monitor_agents(self, session):
         while True:
@@ -1471,16 +1472,19 @@ class LiveVoice:
         from google.genai import types
 
         observed_at = None
+        private_request = None
 
         def authorize_workspace(name, args):
-            nonlocal observed_at
+            nonlocal observed_at, private_request
             action = workspace_action(name, args)
-            if action is None:
+            if action is None and name != 'start_task':
                 return
             transcript = request[1] if request is not None and request is self._workspace_request else ''
             allowed, reason = NLUEngine.validate_tool_intent(name, args, transcript)
             if not allowed:
                 raise SkillError(reason)
+            if action in ('read_selection', 'read_terminal', 'read_screen', 'read_active_window'):
+                private_request = request
             if action in ('read_selection', 'read_terminal') and observed_at is None:
                 observed_at = read_snapshot('workspace').get('observed_at')
                 if observed_at is None:
@@ -1550,15 +1554,16 @@ class LiveVoice:
             body = {'error': 'desktop skill failed unexpectedly'}
             self.publish_lifecycle_state('thinking', activity='Recovering from a task error')
         if episode is not None:
-            evidence = {'state': 'private_workspace_result'} if observed_at is not None else body
+            evidence = {'state': 'private_workspace_result'} if private_request is not None else body
             self.learning.action_end(episode, call.id, evidence, (time.perf_counter() - t0) * 1000)
         if execution_name in ('inspect_screen', 'capture_camera_frame', 'gui_observe_desktop') and 'output' in body:
-            await self._send_screen_tool_response(session, call, body, action_name=execution_name)
+            await self._send_screen_tool_response(session, call, body, action_name=execution_name,
+                                                  workspace_request=private_request)
         else:
             response = types.FunctionResponse(
                 id=call.id, name=call.name, response=body)
             await self._send_tool_response(session, response,
-                                           workspace_request=request if observed_at is not None else None,
+                                           workspace_request=private_request,
                                            observed_at=observed_at)
 
     def _tool_done(self, call_id, task):

@@ -61,6 +61,7 @@ def test_request_matches_exact_workspace_action(action, text, allowed):
 @pytest.mark.parametrize('name,args', [
     ('read_terminal', {}), ('workspace_awareness', {'action': 'resume'}),
     ('workspace_awareness', {'action': 'pause'}),
+    ('inspect_screen', {}), ('read_screen', {}), ('gui_observe_desktop', {}),
 ])
 def test_deferred_tasks_cannot_carry_workspace_authority(name, args):
     step = {'tool': 'execute_domain_tool', 'args': domain(name, args)}
@@ -68,6 +69,24 @@ def test_deferred_tasks_cannot_carry_workspace_authority(name, args):
     assert not task_allows_awareness(name, args)
     assert not task_allows_awareness('start_task', task)
     assert not NLUEngine.validate_tool_intent('execute_domain_tool', domain('start_task', task), 'read my terminal')[0]
+
+
+@pytest.mark.parametrize('name,args,text,allowed', [
+    ('inspect_screen', {}, 'What is on my screen?', True),
+    ('read_screen', {}, 'Read my terminal output', False),
+    ('inspect_screen', {}, 'Explain my selected text', False),
+    ('inspect_screen', {}, 'Do not read my screen.', False),
+    ('inspect_screen', {}, 'Read the screen but keep it local', False),
+    ('inspect_screen', {}, 'Inspect the active window', False),
+    ('inspect_screen', {'region': 'active'}, 'Inspect the active window', True),
+    ('read_screen', {'target': 'activewindow'}, 'Read my active window.', True),
+    ('read_screen', {'target': 'screen'}, 'Read my active window.', False),
+    ('gui_observe_desktop', {}, 'What windows are open?', False),
+    ('gui_observe_desktop', {}, 'Describe my screen.', True),
+])
+def test_screen_consent_is_separate_and_region_bound(name, args, text, allowed):
+    assert NLUEngine.validate_tool_intent(name, args, text)[0] is allowed
+    assert NLUEngine.validate_tool_intent('execute_domain_tool', domain(name, args), text)[0] is allowed
 
 
 @pytest.fixture
@@ -127,6 +146,103 @@ def test_typed_planner_uses_only_requested_current_output(attached_pane, monkeyp
     assert ('current line' in str(chat.call_args.args[0])) is allowed
     executor._tool_read_terminal.assert_not_called()
     assert executor.call('read_terminal', {'target': 'Work:1.1'}).output == 'other pane'
+
+
+def test_typed_prompt_uses_only_allowlisted_metadata(attached_pane, monkeypatch):
+    config = Config()
+    monkeypatch.setenv(config.api_key_env, 'test-only')
+    monkeypatch.setattr(planner.capabilities, 'manifest', lambda: '')
+    window = {'class': 'foot', 'title': 'confidential title'}
+    monkeypatch.setattr(planner.capabilities, '_run', lambda argv: json.dumps(window if argv[-1] == 'activewindow' else []))
+    chat = Mock(return_value={'choices': [{'message': {'content': 'done'}}]})
+    monkeypatch.setattr(planner, '_chat', chat)
+    for status in ('available', 'paused'):
+        data = awareness.read_snapshot('workspace')['data']
+        data.update(active_window=window, status=status, paused=status == 'paused')
+        awareness.write_snapshot('workspace', data)
+        assert planner.Planner(config, Executor(config)).think('What is the volume?').reply == 'done'
+        prompt = chat.call_args.args[0][0]['content']
+        assert 'confidential title' not in prompt and 'current line' not in prompt
+        assert ('"app_class":"foot"' in prompt) is (status == 'available')
+
+
+@pytest.mark.parametrize('change', ['pause', 'replace', 'expire', 'lock', 'focus'])
+@pytest.mark.parametrize('previously_sent', [False, True])
+def test_typed_planner_rechecks_private_history(attached_pane, monkeypatch, change, previously_sent):
+    config = Config()
+    monkeypatch.setenv(config.api_key_env, 'test-only')
+    monkeypatch.setattr(planner.capabilities, 'manifest', lambda: '')
+    executor = Executor(config)
+    read = {'id': 'read', 'function': {'name': 'read_terminal'}}
+    other = {'id': 'other', 'function': {'name': 'system_query'}}
+    sent = []
+
+    def chat(messages, *args):
+        sent.append(json.dumps(messages))
+        calls = [read] if len(sent) == 1 else []
+        if not previously_sent or len(sent) > 1:
+            calls.append(other)
+        return {'choices': [{'message': {'tool_calls': calls}}]}
+
+    def revoke(*args):
+        if change == 'pause':
+            workspace_observer.paused_marker(awareness.awareness_root() / 'paused', create=True)
+        elif change == 'replace':
+            data = awareness.read_snapshot('workspace')['data']
+            data['terminal']['text'] = 'replacement text'
+            awareness.write_snapshot('workspace', data)
+        elif change == 'expire':
+            now = awareness.time.time()
+            monkeypatch.setattr(awareness, 'time', SimpleNamespace(time=lambda: now + 6))
+        elif change == 'lock':
+            monkeypatch.setattr(workspace_observer, 'bounded', lambda *args: b'true')
+        else:
+            monkeypatch.setattr(workspace_observer, 'active_window', lambda: None)
+        return Result(True, 'done')
+
+    monkeypatch.setattr(planner, '_chat', chat)
+    monkeypatch.setattr(executor, 'call', revoke)
+    turn = planner.Planner(config, executor).think('Read my terminal output')
+    assert 'fresh read' in turn.reply and not turn.error
+    assert len(sent) == 1 + previously_sent
+    assert ('current line' in sent[-1]) is previously_sent
+    assert 'replacement text' not in str(sent)
+
+
+@pytest.mark.parametrize('text,allowed', [('Read my terminal output', False), ('Read my screen', True)])
+def test_typed_screen_read_requires_explicit_request(monkeypatch, text, allowed):
+    config = Config()
+    monkeypatch.setenv(config.api_key_env, 'test-only')
+    monkeypatch.setattr(planner.capabilities, 'manifest', lambda: '')
+    call = {'id': 'screen', 'function': {'name': 'read_screen'}}
+    chat = Mock(side_effect=[{'choices': [{'message': {'tool_calls': [call]}}]},
+                             {'choices': [{'message': {'content': 'finished'}}]}])
+    monkeypatch.setattr(planner, '_chat', chat)
+    executor = Executor(config)
+    executor.call = Mock(return_value=Result(True, 'private pixels'))
+    turn = planner.Planner(config, executor).think(text)
+    assert not turn.error and executor.call.called is allowed
+    assert ('private pixels' in str(chat.call_args.args[0])) is allowed
+
+
+@pytest.mark.asyncio
+async def test_legacy_screen_requires_current_consent_and_forbids_replay():
+    skills = SimpleNamespace(execute=AsyncMock(return_value={'text_content': 'private pixels'}))
+    voice = LiveVoice(None, skills=skills)
+    session = SimpleNamespace(send_tool_response=AsyncMock())
+
+    async def invoke(text, identifier):
+        await submit_bar(voice, session, text)
+        call = types.FunctionCall(id=identifier, name='inspect_screen', args={})
+        await voice.handle(types.LiveServerMessage(tool_call=types.LiveServerToolCall(function_calls=[call])), session)
+        await asyncio.gather(*voice.tool_tasks.values())
+        return session.send_tool_response.call_args.kwargs['function_responses'].response
+
+    assert 'error' in await invoke('Read my terminal output', 'denied')
+    skills.execute.assert_not_awaited()
+    assert 'private pixels' in str(await invoke('Read my screen', 'allowed'))
+    assert 'private pixels' not in str(await invoke('What is open?', 'allowed'))
+    skills.execute.assert_awaited_once()
 
 
 @pytest.fixture(params=['direct', 'domain', 'router'])

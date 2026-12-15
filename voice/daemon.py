@@ -2194,7 +2194,9 @@ class LiveVoice:
                         decision_requires_confirmation = self._decision_confirmation_turn == self.gate.accepted_turns
                         if decision_requires_confirmation and self._decision_confirmation_text:
                             raise ValueError('Ask the user to say "confirm" followed by the same request in a new turn.')
-                        private_read = workspace_action(name, arguments) in ('read_terminal', 'read_selection')
+                        action = workspace_action(name, arguments)
+                        snapshot_read = action in ('read_terminal', 'read_selection')
+                        private_read = snapshot_read or action in ('read_screen', 'read_active_window')
                         signature = (name, json.dumps(arguments, sort_keys=True))
                         cached = self._tool_results.get(call_id) if call_id else None
                         if cached:
@@ -2207,7 +2209,7 @@ class LiveVoice:
                         else:
                             if private_read:
                                 from kernel.awareness import read_snapshot
-                                observed = read_snapshot('workspace')
+                                observed = read_snapshot('workspace') if snapshot_read else None
                                 private_reads.append((len(responses), self._user_text, observed))
                             is_confirmation = name in ('confirm_last', 'confirm_system_action')
                             if is_confirmation:
@@ -2351,10 +2353,12 @@ class LiveVoice:
             async with self.send_lock:
                 if private_reads:
                     from kernel.workspace_observer import current_workspace
-                    live = await asyncio.to_thread(current_workspace)
+                    live = (await asyncio.to_thread(current_workspace)
+                            if any(snapshot is not None for _, _, snapshot in private_reads) else None)
                     # A later tool, transcript suffix or blocked sender can invalidate a completed read.
                     for index, request, observed in private_reads:
-                        if (not live or live != observed or self._user_text != request
+                        if ((observed is not None and (not live or live != observed))
+                                or self._user_text != request
                                 or batch_token != (self.gate.accepted_turns, self.player.generation)
                                 or not self._tool_turn_authorized()):
                             responses[index].response = {

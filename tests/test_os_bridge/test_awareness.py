@@ -198,17 +198,26 @@ def test_empty_kernel_directory_is_not_live_telemetry(runtime, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_rejected_subscription_is_not_a_healthy_source(runtime, monkeypatch):
+@pytest.mark.parametrize('session_allowed', [True, False])
+async def test_subscription_health_and_session_signals(runtime, monkeypatch, session_allowed):
     from unittest.mock import AsyncMock, Mock
 
     from dbus_fast import MessageType
+    from dbus_fast.message import Message
 
     from control.bridge import dbus_listener, service
+    from control.bridge.constants import EVENT_SESSION_LOCKED, EVENT_SESSION_UNLOCKED
 
     system, session = Mock(connected=True), Mock(connected=True)
-    for bus, result in [(system, MessageType.ERROR), (session, MessageType.METHOD_RETURN)]:
-        bus.connect = AsyncMock(return_value=bus)
-        bus.call = AsyncMock(return_value=Mock(message_type=result))
+    system.connect = AsyncMock(return_value=system)
+    session.connect = AsyncMock(return_value=session)
+    system.call = AsyncMock(return_value=Mock(message_type=MessageType.ERROR))
+
+    def session_match(request):
+        allowed = session_allowed and "interface='org.freedesktop.ScreenSaver'" in request.body[0]
+        return Mock(message_type=MessageType.METHOD_RETURN if allowed else MessageType.ERROR)
+
+    session.call = AsyncMock(side_effect=session_match)
     monkeypatch.setattr(dbus_listener, 'MessageBus', Mock(side_effect=[system, session]))
     bridge = service.BridgeService()
     bridge._running = True
@@ -216,6 +225,18 @@ async def test_rejected_subscription_is_not_a_healthy_source(runtime, monkeypatc
     bridge._publish_awareness()
     health = awareness.source_health()
     assert not health['dbus_system']['available']
-    assert health['dbus_session']['available']
+    assert health['dbus_session']['available'] is session_allowed
+    if session_allowed:
+        handler = session.add_message_handler.call_args.args[0]
+        for locked in (True, False):
+            handler(Message.new_signal('/ScreenSaver', 'org.freedesktop.ScreenSaver',
+                                       'ActiveChanged', 'b', [locked]))
+        events = awareness.read_snapshot('os')['data']['events']
+        assert [item['event'] for item in events] == [EVENT_SESSION_LOCKED, EVENT_SESSION_UNLOCKED]
+    else:
+        session.disconnect.assert_called_once()
     system.disconnect.assert_called_once()
     await bridge.dbus_listener.close()
+    session.disconnect.assert_called_once()
+    bridge._publish_awareness()
+    assert not awareness.source_health()['dbus_session']['available']

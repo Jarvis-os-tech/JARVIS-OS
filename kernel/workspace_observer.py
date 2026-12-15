@@ -145,13 +145,14 @@ def context_current(data):
                 return False
             if not terminal.get('pane_id') and not descendant(pid, shell_pid):
                 return False
+        if (pane or shell_pid is not None) and _attached_pane(pid) != pane:
+            return False
         lock = bounded(['omarchy-shell', 'lock', 'isLocked'], 32)
         after = active_window()
         return (lock is not None and lock.strip() == b'false'
                 and after is not None and (after['address'], after['pid']) == (window.get('address'), pid)
                 and process(pid) == identity
                 and (shell_pid is None or process(shell_pid) == shell)
-                and (not pane and shell_pid is None or _attached_pane(pid) == pane)
                 and not paused_marker(awareness_root() / 'paused'))
     except (OSError, ValueError):
         return False
@@ -199,30 +200,34 @@ def snapshot(paused=False, commands=None):
         output = bounded(['tmux', 'capture-pane', '-p', '-t', pane])
         if output is not None:
             terminal.update(status='available', text=output.decode('utf-8', 'ignore'))
-        try:
-            if _attached_pane(window['pid']) != pane:
-                return empty()
-        except ValueError:
-            return empty()
+    shell_pid = None
     for pid, event in (commands or {}).items():
         info = process(pid)
         if not info or info[1] != event['identity']:
             continue
         if (pane and event['pane_id'] == pane) or (not pane and not event['pane_id'] and descendant(window['pid'], pid)):
-            if 'shell_pid' in terminal:
-                # Two tabs can share a terminal process; ancestry cannot identify focus.
-                data['terminal'] = {'status': 'unavailable'}
+            if shell_pid is not None:
+                # Shell ownership is ambiguous, but the pane output is independent.
+                shell_pid = None
                 break
-            try:
-                cwd = os.readlink(f'/proc/{pid}/cwd').encode('utf-8')[:4096].decode('utf-8', 'ignore')
-            except OSError:
-                cwd = None
-            terminal.update(command=event['command'], exit_status=event['exit_status'],
-                            command_status=event['lifecycle'], shell_pid=pid, shell_identity=info[1], cwd=cwd,
-                            recent_commands=list(event.get('recent_commands', [])))
-            if terminal['status'] != 'available':
-                terminal.update(status='metadata_only', output_status='unavailable',
-                                output_reason='Raw terminal output requires an attached tmux pane; shell metadata is available.')
+            shell_pid = pid
+    if shell_pid is not None:
+        event = commands[shell_pid]
+        try:
+            cwd = os.readlink(f'/proc/{shell_pid}/cwd').encode('utf-8')[:4096].decode('utf-8', 'ignore')
+        except OSError:
+            cwd = None
+        terminal.update(command=event['command'], exit_status=event['exit_status'],
+                        command_status=event['lifecycle'], shell_pid=shell_pid, shell_identity=event['identity'], cwd=cwd,
+                        recent_commands=list(event.get('recent_commands', [])))
+        if terminal['status'] != 'available':
+            terminal.update(status='metadata_only', output_status='unavailable',
+                            output_reason='Raw terminal output requires an attached tmux pane; shell metadata is available.')
+    try:
+        if pane and _attached_pane(window['pid']) != pane:
+            return empty()
+    except ValueError:
+        return empty()
     after = active_window()
     lock_after = bounded(['omarchy-shell', 'lock', 'isLocked'], 32)
     if lock_after is None or lock_after.strip() != b'false':

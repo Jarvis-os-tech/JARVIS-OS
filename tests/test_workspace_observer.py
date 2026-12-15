@@ -69,6 +69,50 @@ def test_tmux_success_and_active_shell_metadata():
     assert result['active_window'] == dict(address='0x1', pid=12, identity='start', **{'class': 'foot'})
 
 
+def test_nested_shells_keep_only_verified_pane_output():
+    shells = {pid: {'identity': 'start', 'pane_id': '%3', 'command': 'private',
+                    'lifecycle': 'completed', 'exit_status': 1, 'recent_commands': [{'command': 'private'}]}
+              for pid in (30, 31)}
+    with patch.object(observer, 'bounded', side_effect=[
+        b'false', WINDOW, None, b'20\t%3\n', b'build failed', b'20\t%3\n', WINDOW, b'false',
+    ]), patch.object(observer, 'descendant', return_value=True), \
+            patch.object(observer, 'process', return_value=(12, 'start')):
+        result = observer.snapshot(commands=shells)
+    assert result['terminal'] == {'status': 'available', 'pane_id': '%3', 'text': 'build failed'}
+
+
+@pytest.mark.parametrize('change', ['lock', 'focus'])
+@pytest.mark.parametrize('capture', [True, False])
+def test_desktop_change_during_final_pane_lookup(tmp_path, monkeypatch, change, capture):
+    probes = 0
+
+    def run(argv, *args):
+        nonlocal probes
+        if argv[:2] == ['tmux', 'list-clients']:
+            probes += 1
+            return b'20\t%3\n'
+        if argv[0] == 'omarchy-shell':
+            return b'true' if probes >= 2 and change == 'lock' else b'false'
+        if argv[0] == 'hyprctl':
+            return WINDOW.replace(b'0x1', b'0x2') if probes >= 2 and change == 'focus' else WINDOW
+        return b'private'
+
+    monkeypatch.setattr(observer, 'awareness_root', lambda: tmp_path)
+    monkeypatch.setattr(observer, 'bounded', run)
+    monkeypatch.setattr(observer, 'descendant', lambda *args: True)
+    monkeypatch.setattr(observer, 'process', lambda pid: (1, 'start'))
+    if capture:
+        result = observer.snapshot()
+        assert result['status'] == ('locked' if change == 'lock' else 'unavailable')
+        assert 'private' not in json.dumps(result)
+    else:
+        data = observer.empty('available')
+        data['active_window'] = {'address': '0x1', 'pid': 12, 'identity': 'start'}
+        data['terminal'] = {'status': 'available', 'pane_id': '%3', 'text': 'private'}
+        monkeypatch.setattr(observer, 'read_snapshot', lambda source: {'data': data})
+        assert observer.current_workspace() == {}
+
+
 @pytest.mark.parametrize('clients', [b'20\t%3\n21\t%4\n', None])
 def test_multiple_attached_clients_cannot_identify_the_active_pane(clients):
     shells = {pid: {'identity': 'start', 'pane_id': '', 'command': 'private',

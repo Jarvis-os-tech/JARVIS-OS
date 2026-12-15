@@ -224,40 +224,6 @@ def installed_apps(limit: int = 28) -> str:
     return "  " + "\n  ".join(rows) if rows else ""
 
 
-def live_state() -> str:
-    """A snapshot of the desktop right now — refreshed on every request."""
-    def query(what: str):
-        raw = _run(["hyprctl", "-j", what])
-        try:
-            return json.loads(raw) if raw else None
-        except json.JSONDecodeError:
-            return None
-
-    parts = []
-    monitors = query("monitors") or []
-    parts.append("Monitors: " + ", ".join(
-        f'{m["name"]} {m["width"]}x{m["height"]} (workspace {m.get("activeWorkspace", {}).get("name")})'
-        for m in monitors
-    ))
-    workspaces = query("workspaces") or []
-    parts.append("Workspaces in use: " + ", ".join(
-        f'{w["name"]} ({w.get("windows", 0)} windows)' for w in sorted(
-            workspaces, key=lambda w: w.get("id", 0)) if w.get("id", 0) > 0
-    ))
-    active = query("activewindow") or {}
-    if active.get("class"):
-        parts.append(f'Focused window: {active.get("class")} — "{active.get("title")}"')
-    clients = query("clients") or []
-    if clients:
-        rows = [
-            f'    {c.get("class","?")} — "{(c.get("title") or "")[:70]}" '
-            f'[workspace {c.get("workspace", {}).get("name")}, address {c.get("address")}]'
-            for c in clients if not c.get("hidden")
-        ]
-        parts.append("Open windows:\n" + "\n".join(rows[:25]))
-    return "\n".join(parts)
-
-
 # The fifteen actions a voice assistant reaches for most, and the exact command
 # for each. This exists because the two generated sections below both miss them:
 # `dispatch_examples` scrapes only `hl.dsp.*` and bare-string bindings, so every

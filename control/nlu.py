@@ -29,15 +29,23 @@ def _domain_call(arguments: dict) -> tuple[str, dict] | None:
     return (nested, parsed) if isinstance(parsed, dict) else None
 
 
+_SCREEN_TOOLS = ('read_screen', 'inspect_screen', 'gui_observe_desktop')
+
+
 def workspace_action(name: str, arguments: dict) -> str | None:
-    """Identify workspace operations, including the standalone tmux tool."""
+    """Identify private observation tools, including domain-wrapped calls."""
     if name == 'execute_domain_tool':
-        if arguments.get('tool_name') not in ('workspace_awareness', 'read_terminal'):
+        if arguments.get('tool_name') not in ('workspace_awareness', 'read_terminal', *_SCREEN_TOOLS):
             return None
         nested = _domain_call(arguments)
         if not nested:
             return None
         name, arguments = nested
+    if name in _SCREEN_TOOLS:
+        if ((name == 'inspect_screen' and arguments.get('region') == 'active')
+                or (name == 'read_screen' and arguments.get('target') in ('activewindow', 'active', 'focused'))):
+            return 'read_active_window'
+        return 'read_screen'
     if name == 'read_terminal':
         return name
     if name == 'workspace_awareness':
@@ -59,7 +67,19 @@ _TERMINAL = (rf'{_DET}(?:last |current |recent )?(?:(?:terminal|console|shell) '
              rf'|{_DET}(?:last )?(?:output|error|command) (?:in|from|of) {_DET}(?:terminal|console|shell)')
 _OBSERVER = (r'(?:(?:my |the )?(?:workspace |desktop |os )?(?:observation|observer|awareness)'
              r'|observing|(?:observing|watching) (?:my |the )?(?:workspace|desktop|screen))')
+_SCREEN = rf'{_DET}(?:whole |full |entire )?(?:screen|display|desktop screen)'
+_ACTIVE_WINDOW = rf'{_DET}(?:active|focused|current) window'
+
+
+def _visual_request(target: str) -> str:
+    return (rf'(?:{_READ}|describe|look at|check) (?:the (?:visible )?(?:text|contents?) (?:on|of|in) )?{target}'
+            rf"|what(?: is|'s) (?:visible |shown )?(?:on|in) {target}"
+            rf'|what (?:can you see (?:on|in) {target}|does {target} (?:say|show))')
+
+
 _WORKSPACE_REQUESTS = {
+    'read_screen': _visual_request(_SCREEN),
+    'read_active_window': _visual_request(_ACTIVE_WINDOW),
     'read_selection': (
         rf'{_READ} (?:{_SELECTION})(?: in {_DET}terminal)?(?: aloud)?|read selection'
         rf"|what(?: is|'s) in (?:{_SELECTION})"
@@ -90,7 +110,7 @@ def task_allows_awareness(name: str, arguments: dict, depth: int = 0) -> bool:
     """Deferred plans cannot authorize contents or change collection state."""
     if depth > 16 or not isinstance(arguments, dict):
         return False
-    if name == 'read_terminal':
+    if name == 'read_terminal' or name in _SCREEN_TOOLS:
         return False
     if name == 'workspace_awareness':
         return arguments.get('action', 'status') == 'status'
@@ -512,6 +532,11 @@ class NLUEngine:
             if nested is None:
                 return False, 'Invalid domain tool request.'
             return cls.validate_tool_intent(*nested, user_text)
+        if tool_name in _SCREEN_TOOLS:
+            action = workspace_action(tool_name, arguments)
+            if not action or not _workspace_requested(action, user_text):
+                return False, 'Screen inspection requires an explicit request for the matching screen or active window.'
+            return True, ''
         if tool_name in ('workspace_awareness', 'read_terminal'):
             action = workspace_action(tool_name, arguments)
             if action is None:

@@ -54,8 +54,18 @@ def test_fetch_rejects_oversize_binary_and_challenge_pages(monkeypatch, body, ki
 def test_short_valid_selection_is_preserved(monkeypatch):
     executor = Executor(Config())
     monkeypatch.setattr('control.tools.time.sleep', lambda _: None)
-    monkeypatch.setattr(executor, '_exact_page_text', lambda target: Result(True, 'A short valid page'))
+    monkeypatch.setattr(executor, '_tool_read_page_text', lambda target: Result(True, 'A short valid page'))
     assert executor._read_web_window({'address': '0xabc'}).output == 'A short valid page'
+
+
+def test_page_read_failure_never_discloses_visible_pixels(monkeypatch):
+    executor = Executor(Config())
+    monkeypatch.setattr(executor, '_screen_unavailable', lambda: 'not selectable')
+    executor._ocr_region = Mock(return_value=Result(True, 'private overlay'))
+    window = {'address': '0xabc', 'at': [0, 0], 'size': [100, 100]}
+    assert not executor._tool_read_page_text('address:0xabc').ok
+    assert not executor._read_web_window(window, settle=0).ok
+    executor._ocr_region.assert_not_called()
 
 
 def test_unreadable_page_is_not_reported_as_success(monkeypatch):

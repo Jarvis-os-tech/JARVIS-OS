@@ -1015,3 +1015,9 @@ GitHub Actions run 49111519542 caught `PLW1510` in `tests/test_live_session_star
 Recheck the current window, shell, attached pane and snapshot before disclosure. A fresh heartbeat alone cannot prove an individual source is working. In a disposable Sway session, Foot and Bash reported the working directory and exit status without tmux; only a separately attached tmux pane supplied output. Changing focus, pausing or stopping the observer denied earlier reads. Lock states were staged, not a live desktop lock.
 
 Sources: `kernel/workspace_observer.py`, `tests/test_workspace_awareness_voice.py`, `tests/test_os_bridge/test_awareness.py`, `tests/behavior/contracts.json` (`AWARENESS-1`), GitHub issues #8, #9 and #24.
+
+## 2026-12-15 — Treat every provider request as a new disclosure
+
+A typed tool loop sends the entire conversation again. Check the original workspace snapshot before every send, including after another tool runs. A request for terminal text does not authorize screen OCR, and missing active-window geometry must never widen a capture to the whole display.
+
+Sources: `control/planner.py`, `control/nlu.py`, `tests/test_control/test_workspace_consent.py`, `tests/test_skills/test_awareness.py`.

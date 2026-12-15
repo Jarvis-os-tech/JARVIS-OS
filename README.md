@@ -67,7 +67,9 @@ No tmux is needed for executable, working directory, lifecycle and exit status.
 The hook skips incompatible DEBUG traps. Automatic context excludes arguments,
 paths, titles, command history and raw text. Ask explicitly about a selection or
 terminal to share it. Ordinary terminal scrollback is unavailable; inspecting
-the visible screen is a separate request.
+the visible screen is a separate request. Say “Read my screen” for the screen
+or “Inspect the active window” for just that window. If JARVIS cannot locate
+the active window, it stops rather than capturing the whole screen.
 
 From the checkout, run `python -m kernel.workspace_observer status` for source
 health and timestamps. Replace `status` with `pause` to clear captures or

@@ -657,6 +657,9 @@ def current_capture(tmp_path, monkeypatch):
     ('execute_domain_tool', {'domain': 'core', 'tool_name': 'workspace_awareness',
                              'arguments_json': '{"action":"read_terminal"}'}, 'Explain my terminal output'),
     ('read_terminal', {}, 'Read my terminal output'),
+    ('read_screen', {}, 'What is on my screen?'),
+    ('execute_domain_tool', {'domain': 'desktop', 'tool_name': 'inspect_screen',
+                             'arguments_json': '{"region":"active"}'}, 'Inspect the active window'),
 ])
 async def test_private_workspace_contents_are_not_cached_or_replayed(name, args, request_text, current_capture):
     from voice.daemon import LiveVoice

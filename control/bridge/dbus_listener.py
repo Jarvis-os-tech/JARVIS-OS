@@ -112,12 +112,10 @@ class DBusEventListener:
     async def _register_session_matches(self) -> None:
         if not self._session_bus:
             return
-        rules = [
-            "type='signal',interface='org.freedesktop.Notifications',member='NotificationClosed'",
-            "type='signal',interface='org.freedesktop.ScreenSaver'",
-        ]
-        for rule in rules:
-            await self._add_match(self._session_bus, rule)
+        await self._add_match(
+            self._session_bus,
+            "type='signal',interface='org.freedesktop.ScreenSaver',member='ActiveChanged'",
+        )
 
     def _emit(self, event_name: str, payload: dict[str, Any]) -> None:
         if self.on_event and callable(self.on_event):

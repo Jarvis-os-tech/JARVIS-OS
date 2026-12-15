@@ -24,6 +24,13 @@ log = logging.getLogger("jarvis.bridge.fs_watcher")
 
 EventCallback = Callable[[str, dict[str, Any]], None]
 
+_WATCH_PATHS = {
+    "downloads": "Downloads",
+    "hypr_config": ".config/hypr",
+    "theme": ".local/state/omarchy/current/theme",
+}
+_WATCH_MASK = flags.ONLYDIR | flags.CLOSE_WRITE | flags.MOVED_TO | flags.MOVE_SELF | flags.DELETE_SELF
+
 # Temporary extensions to ignore until completed
 INCOMPLETE_EXTENSIONS = frozenset({
     ".crdownload",
@@ -50,35 +57,30 @@ class FsWatcher:
         self._inotify = inotify_simple.INotify()
         self._fd = self._inotify.fileno()
 
-        # 1. Downloads folder
-        downloads_dir = Path.home() / "Downloads"
-        if downloads_dir.exists():
-            wd = self._inotify.add_watch(
-                str(downloads_dir),
-                flags.CLOSE_WRITE | flags.MOVED_TO,
-            )
-            self._watch_descriptors[wd] = "downloads"
-
-        # 2. Hyprland configuration
-        hypr_dir = Path.home() / ".config" / "hypr"
-        if hypr_dir.exists():
-            wd = self._inotify.add_watch(
-                str(hypr_dir),
-                flags.CLOSE_WRITE | flags.MOVED_TO,
-            )
-            self._watch_descriptors[wd] = "hypr_config"
-
-        # 3. Omarchy theme
-        theme_dir = Path.home() / ".local" / "state" / "omarchy" / "current" / "theme"
-        if theme_dir.exists():
-            wd = self._inotify.add_watch(
-                str(theme_dir),
-                flags.CLOSE_WRITE | flags.MOVED_TO,
-            )
-            self._watch_descriptors[wd] = "theme"
-
-        self._loop.add_reader(self._fd, self._on_fs_event)
+        try:
+            self._loop.add_reader(self._fd, self._on_fs_event)
+        except (OSError, RuntimeError, ValueError):
+            self.close()
+            raise
+        self.refresh_watches()
         log.info("FsWatcher registered watches on %d paths (fd %d)", len(self._watch_descriptors), self._fd)
+
+    def refresh_watches(self) -> None:
+        """Rearm missing paths without disturbing live watches."""
+        if not self._inotify or len(self._watch_descriptors) == len(_WATCH_PATHS):
+            return
+        home = Path.home()
+        for category, relative_path in _WATCH_PATHS.items():
+            if category in self._watch_descriptors.values():
+                continue
+            try:
+                wd = self._inotify.add_watch(str(home / relative_path), _WATCH_MASK)
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except OSError as err:
+                log.warning("Could not watch %s: %s", category, err)
+                continue
+            self._watch_descriptors[wd] = category
 
     def close(self) -> None:
         """Clean up inotify watches and reader."""
@@ -112,8 +114,16 @@ class FsWatcher:
         try:
             events = self._inotify.read(timeout=0)
             for event in events:
-                if event.mask & flags.IGNORED:
-                    self._watch_descriptors.pop(event.wd, None)
+                if event.mask & (flags.MOVE_SELF | flags.DELETE_SELF | flags.IGNORED):
+                    if self._watch_descriptors.pop(event.wd, None) is None:
+                        continue
+                    # Unlike deletion, a rename leaves inotify following the old inode.
+                    if event.mask & flags.MOVE_SELF:
+                        try:
+                            self._inotify.rm_watch(event.wd)
+                        except OSError as err:
+                            log.debug("Could not remove moved watch: %s", err)
+                    self.refresh_watches()
                     continue
                 category = self._watch_descriptors.get(event.wd)
                 filename = event.name

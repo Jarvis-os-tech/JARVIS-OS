@@ -106,6 +106,7 @@ class BridgeService:
 
     async def _heartbeat(self) -> None:
         while self._running:
+            self.fs_watcher.refresh_watches()
             self._publish_awareness()
             await asyncio.sleep(5)
 
