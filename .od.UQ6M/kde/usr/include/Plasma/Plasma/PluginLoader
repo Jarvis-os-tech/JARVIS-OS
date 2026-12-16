@@ -1,0 +1,1 @@
+#include "plasma/pluginloader.h" // IWYU pragma: export

@@ -1,0 +1,2 @@
+// Forwarding header, use by: #include <KNSCore/ResultsStream>
+#include "resultsstream.h" // IWYU pragma: export

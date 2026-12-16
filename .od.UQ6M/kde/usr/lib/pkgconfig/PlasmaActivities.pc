@@ -1,0 +1,13 @@
+
+prefix=/usr
+exec_prefix=${prefix}
+libdir=${prefix}/lib
+includedir=${prefix}/include/PlasmaActivities
+
+Name: PlasmaActivities
+Description: Plasma Activities is a C++ library for using Plasma's activities
+URL: https://www.kde.org/
+Version: 6.8.3
+Libs: -L${prefix}/lib -lPlasmaActivities
+Cflags: -I${prefix}/include/PlasmaActivities 
+Requires: Qt6Core

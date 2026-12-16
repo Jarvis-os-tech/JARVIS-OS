@@ -1,0 +1,2278 @@
+[
+    {
+        "classes": [
+            {
+                "className": "BlurEffectWatcher",
+                "lineNumber": 17,
+                "object": true,
+                "qualifiedClassName": "Plasma::BlurEffectWatcher",
+                "signals": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "on",
+                                "type": "bool"
+                            }
+                        ],
+                        "index": 0,
+                        "lineNumber": 28,
+                        "name": "effectChanged",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "blureffectwatcher_p.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "BackgroundEffectManager",
+                "lineNumber": 16,
+                "object": true,
+                "qualifiedClassName": "Plasma::BackgroundEffectManager",
+                "signals": [
+                    {
+                        "access": "public",
+                        "index": 0,
+                        "lineNumber": 47,
+                        "name": "capabilitiesChanged",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QWaylandClientExtensionTemplate<BackgroundEffectManager>"
+                    },
+                    {
+                        "access": "public",
+                        "name": "QtWayland::ext_background_effect_manager_v1"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "blureffectwatcher.cpp",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "classInfos": [
+                    {
+                        "name": "QML.ListPropertyAssignBehavior",
+                        "value": "Replace"
+                    }
+                ],
+                "className": "Applet",
+                "enums": [
+                    {
+                        "isClass": false,
+                        "isFlag": false,
+                        "lineNumber": 256,
+                        "name": "Constraint",
+                        "values": [
+                            "NoConstraint",
+                            "FormFactorConstraint",
+                            "LocationConstraint",
+                            "ScreenConstraint",
+                            "ImmutableConstraint",
+                            "StartupCompletedConstraint",
+                            "UiReadyConstraint",
+                            "AllConstraints"
+                        ]
+                    },
+                    {
+                        "alias": "ConstraintHint",
+                        "isClass": false,
+                        "isFlag": true,
+                        "lineNumber": 277,
+                        "name": "ConstraintHints",
+                        "values": [
+                            "NoHint",
+                            "CanFillArea",
+                            "MarginAreasSeparator"
+                        ]
+                    }
+                ],
+                "lineNumber": 67,
+                "methods": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "name",
+                                "type": "QString"
+                            },
+                            {
+                                "name": "action",
+                                "type": "QAction*"
+                            }
+                        ],
+                        "index": 38,
+                        "lineNumber": 621,
+                        "name": "setInternalAction",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "name",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 39,
+                        "isConst": true,
+                        "lineNumber": 628,
+                        "name": "internalAction",
+                        "returnType": "QAction*"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "name",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 40,
+                        "lineNumber": 635,
+                        "name": "removeInternalAction",
+                        "returnType": "void"
+                    }
+                ],
+                "object": true,
+                "properties": [
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": true,
+                        "index": 0,
+                        "lineNumber": 75,
+                        "name": "id",
+                        "override": false,
+                        "read": "id",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "uint",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": true,
+                        "index": 1,
+                        "lineNumber": 81,
+                        "name": "title",
+                        "notify": "titleChanged",
+                        "override": false,
+                        "read": "title",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setTitle"
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": true,
+                        "index": 2,
+                        "lineNumber": 87,
+                        "name": "icon",
+                        "notify": "iconChanged",
+                        "override": false,
+                        "read": "icon",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setIcon"
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 3,
+                        "lineNumber": 95,
+                        "name": "formFactor",
+                        "notify": "formFactorChanged",
+                        "override": false,
+                        "read": "formFactor",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "Plasma::Types::FormFactor",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 4,
+                        "lineNumber": 101,
+                        "name": "location",
+                        "notify": "locationChanged",
+                        "override": false,
+                        "read": "location",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "Plasma::Types::Location",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 5,
+                        "lineNumber": 107,
+                        "name": "status",
+                        "notify": "statusChanged",
+                        "override": false,
+                        "read": "status",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "Plasma::Types::ItemStatus",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setStatus"
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 6,
+                        "lineNumber": 115,
+                        "name": "immutability",
+                        "notify": "immutabilityChanged",
+                        "override": false,
+                        "read": "immutability",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "Plasma::Types::ImmutabilityType",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setImmutability"
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 7,
+                        "lineNumber": 125,
+                        "name": "immutable",
+                        "notify": "immutabilityChanged",
+                        "override": false,
+                        "read": "immutable",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "bool",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 8,
+                        "lineNumber": 132,
+                        "name": "containmentDisplayHints",
+                        "notify": "containmentDisplayHintsChanged",
+                        "override": false,
+                        "read": "containmentDisplayHints",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "Plasma::Types::ContainmentDisplayHints",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": true,
+                        "index": 9,
+                        "lineNumber": 139,
+                        "name": "busy",
+                        "notify": "busyChanged",
+                        "override": false,
+                        "read": "isBusy",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "bool",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setBusy"
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 10,
+                        "lineNumber": 145,
+                        "name": "userConfiguring",
+                        "notify": "userConfiguringChanged",
+                        "override": false,
+                        "read": "isUserConfiguring",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "bool",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": true,
+                        "index": 11,
+                        "lineNumber": 153,
+                        "name": "backgroundHints",
+                        "notify": "backgroundHintsChanged",
+                        "override": false,
+                        "read": "backgroundHints",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "Plasma::Types::BackgroundHints",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setBackgroundHints"
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": true,
+                        "index": 12,
+                        "lineNumber": 159,
+                        "name": "userBackgroundHints",
+                        "notify": "userBackgroundHintsChanged",
+                        "override": false,
+                        "read": "userBackgroundHints",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "Plasma::Types::BackgroundHints",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setUserBackgroundHints"
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": true,
+                        "index": 13,
+                        "lineNumber": 167,
+                        "name": "effectiveBackgroundHints",
+                        "notify": "effectiveBackgroundHintsChanged",
+                        "override": false,
+                        "read": "effectiveBackgroundHints",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "Plasma::Types::BackgroundHints",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": true,
+                        "index": 14,
+                        "lineNumber": 178,
+                        "name": "configuration",
+                        "override": false,
+                        "read": "configuration",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "KConfigPropertyMap*",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 15,
+                        "lineNumber": 187,
+                        "name": "globalShortcut",
+                        "notify": "globalShortcutChanged",
+                        "override": false,
+                        "read": "globalShortcut",
+                        "required": false,
+                        "reset": "setGlobalShortcut",
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QKeySequence",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setGlobalShortcut"
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 16,
+                        "lineNumber": 193,
+                        "name": "configurationRequired",
+                        "notify": "configurationRequiredChanged",
+                        "override": false,
+                        "read": "configurationRequired",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "bool",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setConfigurationRequired"
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 17,
+                        "lineNumber": 200,
+                        "name": "hasConfigurationInterface",
+                        "notify": "hasConfigurationInterfaceChanged",
+                        "override": false,
+                        "read": "hasConfigurationInterface",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "bool",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setHasConfigurationInterface"
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": true,
+                        "index": 18,
+                        "lineNumber": 207,
+                        "name": "constraintHints",
+                        "notify": "constraintHintsChanged",
+                        "override": false,
+                        "read": "constraintHints",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "Plasma::Applet::ConstraintHints",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setConstraintHints"
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 19,
+                        "lineNumber": 213,
+                        "name": "metaData",
+                        "override": false,
+                        "read": "pluginMetaData",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "KPluginMetaData",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 20,
+                        "lineNumber": 219,
+                        "name": "containment",
+                        "notify": "containmentChanged",
+                        "override": false,
+                        "read": "containment",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "Plasma::Containment*",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 21,
+                        "lineNumber": 227,
+                        "name": "contextualActions",
+                        "notify": "contextualActionsChanged",
+                        "override": false,
+                        "read": "qmlContextualActions",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QQmlListProperty<QAction>",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 22,
+                        "lineNumber": 233,
+                        "name": "isContainment",
+                        "override": false,
+                        "read": "isContainment",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "bool",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": true,
+                        "index": 23,
+                        "lineNumber": 239,
+                        "name": "pluginName",
+                        "override": false,
+                        "read": "pluginName",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    }
+                ],
+                "qualifiedClassName": "Plasma::Applet",
+                "signals": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "immutable",
+                                "type": "Plasma::Types::ImmutabilityType"
+                            }
+                        ],
+                        "index": 0,
+                        "lineNumber": 684,
+                        "name": "immutabilityChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "status",
+                                "type": "Plasma::Types::ItemStatus"
+                            }
+                        ],
+                        "index": 1,
+                        "lineNumber": 691,
+                        "name": "statusChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "destroyed",
+                                "type": "bool"
+                            }
+                        ],
+                        "index": 2,
+                        "lineNumber": 699,
+                        "name": "destroyedChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "title",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 3,
+                        "lineNumber": 706,
+                        "name": "titleChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "icon",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 4,
+                        "lineNumber": 713,
+                        "name": "iconChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "busy",
+                                "type": "bool"
+                            }
+                        ],
+                        "index": 5,
+                        "lineNumber": 720,
+                        "name": "busyChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 6,
+                        "lineNumber": 726,
+                        "name": "backgroundHintsChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 7,
+                        "lineNumber": 732,
+                        "name": "userBackgroundHintsChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 8,
+                        "lineNumber": 738,
+                        "name": "effectiveBackgroundHintsChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "sequence",
+                                "type": "QKeySequence"
+                            }
+                        ],
+                        "index": 9,
+                        "lineNumber": 743,
+                        "name": "globalShortcutChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 10,
+                        "lineNumber": 754,
+                        "name": "configNeedsSaving",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "configuring",
+                                "type": "bool"
+                            }
+                        ],
+                        "index": 11,
+                        "lineNumber": 759,
+                        "name": "userConfiguringChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 12,
+                        "lineNumber": 767,
+                        "name": "contextualActionsAboutToShow",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 13,
+                        "lineNumber": 773,
+                        "name": "activated",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 14,
+                        "lineNumber": 780,
+                        "name": "secondaryActivated",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "applet",
+                                "type": "Plasma::Applet*"
+                            }
+                        ],
+                        "index": 15,
+                        "lineNumber": 786,
+                        "name": "appletDeleted",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "formFactor",
+                                "type": "Plasma::Types::FormFactor"
+                            }
+                        ],
+                        "index": 16,
+                        "lineNumber": 791,
+                        "name": "formFactorChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "location",
+                                "type": "Plasma::Types::Location"
+                            }
+                        ],
+                        "index": 17,
+                        "lineNumber": 796,
+                        "name": "locationChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "hints",
+                                "type": "Plasma::Types::ContainmentDisplayHints"
+                            }
+                        ],
+                        "index": 18,
+                        "lineNumber": 801,
+                        "name": "containmentDisplayHintsChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "needsConfig",
+                                "type": "bool"
+                            },
+                            {
+                                "name": "reason",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 19,
+                        "lineNumber": 808,
+                        "name": "configurationRequiredChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "hasConfiguration",
+                                "type": "bool"
+                            }
+                        ],
+                        "index": 20,
+                        "lineNumber": 815,
+                        "name": "hasConfigurationInterfaceChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "constraintHints",
+                                "type": "Plasma::Applet::ConstraintHints"
+                            }
+                        ],
+                        "index": 21,
+                        "lineNumber": 821,
+                        "name": "constraintHintsChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "containment",
+                                "type": "Plasma::Containment*"
+                            }
+                        ],
+                        "index": 22,
+                        "lineNumber": 826,
+                        "name": "containmentChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "actions",
+                                "type": "QList<QAction*>"
+                            }
+                        ],
+                        "index": 23,
+                        "lineNumber": 831,
+                        "name": "contextualActionsChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "actions",
+                                "type": "QList<QAction*>"
+                            }
+                        ],
+                        "index": 24,
+                        "lineNumber": 836,
+                        "name": "internalActionsChanged",
+                        "returnType": "void"
+                    }
+                ],
+                "slots": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "reason",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 25,
+                        "lineNumber": 855,
+                        "name": "setLaunchErrorMessage",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 26,
+                        "isCloned": true,
+                        "lineNumber": 855,
+                        "name": "setLaunchErrorMessage",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "immutable",
+                                "type": "Types::ImmutabilityType"
+                            }
+                        ],
+                        "index": 27,
+                        "lineNumber": 863,
+                        "name": "setImmutability",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 28,
+                        "lineNumber": 870,
+                        "name": "destroy",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "stat",
+                                "type": "Types::ItemStatus"
+                            }
+                        ],
+                        "index": 29,
+                        "lineNumber": 876,
+                        "name": "setStatus",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 30,
+                        "lineNumber": 882,
+                        "name": "configChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 31,
+                        "lineNumber": 889,
+                        "name": "flushPendingConstraintsEvents",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 32,
+                        "lineNumber": 901,
+                        "name": "init",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "private",
+                        "index": 33,
+                        "lineNumber": 946,
+                        "name": "cleanUpAndDelete",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "private",
+                        "index": 34,
+                        "lineNumber": 947,
+                        "name": "askDestroy",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "private",
+                        "index": 35,
+                        "lineNumber": 948,
+                        "name": "globalShortcutChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "private",
+                        "index": 36,
+                        "lineNumber": 949,
+                        "name": "propagateConfigChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "private",
+                        "index": 37,
+                        "lineNumber": 950,
+                        "name": "requestConfiguration",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "applet.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "Containment",
+                "enums": [
+                    {
+                        "isClass": false,
+                        "isFlag": false,
+                        "lineNumber": 172,
+                        "name": "Type",
+                        "values": [
+                            "NoContainment",
+                            "Desktop",
+                            "Panel",
+                            "Custom",
+                            "CustomPanel",
+                            "CustomEmbedded"
+                        ]
+                    }
+                ],
+                "lineNumber": 48,
+                "object": true,
+                "properties": [
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 0,
+                        "lineNumber": 56,
+                        "name": "applets",
+                        "notify": "appletsChanged",
+                        "override": false,
+                        "read": "applets",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QList<Plasma::Applet*>",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 1,
+                        "lineNumber": 62,
+                        "name": "corona",
+                        "override": false,
+                        "read": "corona",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "Plasma::Corona*",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 2,
+                        "lineNumber": 68,
+                        "name": "containmentType",
+                        "notify": "containmentTypeChanged",
+                        "override": false,
+                        "read": "containmentType",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "Plasma::Containment::Type",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 3,
+                        "lineNumber": 74,
+                        "name": "activity",
+                        "notify": "activityChanged",
+                        "override": false,
+                        "read": "activity",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 4,
+                        "lineNumber": 80,
+                        "name": "activityName",
+                        "notify": "activityNameChanged",
+                        "override": false,
+                        "read": "activityName",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 5,
+                        "lineNumber": 85,
+                        "name": "containmentDisplayHints",
+                        "notify": "containmentDisplayHintsChanged",
+                        "override": false,
+                        "read": "containmentDisplayHints",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "Plasma::Types::ContainmentDisplayHints",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setContainmentDisplayHints"
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 6,
+                        "lineNumber": 91,
+                        "name": "wallpaperPlugin",
+                        "notify": "wallpaperPluginChanged",
+                        "override": false,
+                        "read": "wallpaperPlugin",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setWallpaperPlugin"
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 7,
+                        "lineNumber": 96,
+                        "name": "wallpaperGraphicsObject",
+                        "notify": "wallpaperGraphicsObjectChanged",
+                        "override": false,
+                        "read": "wallpaperGraphicsObject",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QObject*",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setWallpaperGraphicsObject"
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 8,
+                        "lineNumber": 101,
+                        "name": "isUiReady",
+                        "notify": "uiReadyChanged",
+                        "override": false,
+                        "read": "isUiReady",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "bool",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 9,
+                        "lineNumber": 107,
+                        "name": "screen",
+                        "notify": "screenChanged",
+                        "override": false,
+                        "read": "screen",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "uint",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 10,
+                        "lineNumber": 118,
+                        "name": "availableScreenRect",
+                        "notify": "availableRelativeScreenRectChanged",
+                        "override": false,
+                        "read": "availableRelativeScreenRect",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QRectF",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 11,
+                        "lineNumber": 124,
+                        "name": "availableScreenRegion",
+                        "notify": "availableRelativeScreenRegionChanged",
+                        "override": false,
+                        "read": "availableRelativeScreenRegion",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QList<QRectF>",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 12,
+                        "lineNumber": 132,
+                        "name": "screenGeometry",
+                        "notify": "screenGeometryChanged",
+                        "override": false,
+                        "read": "screenGeometry",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QRectF",
+                        "user": false,
+                        "virtual": false
+                    }
+                ],
+                "qualifiedClassName": "Plasma::Containment",
+                "signals": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "applet",
+                                "type": "Plasma::Applet*"
+                            },
+                            {
+                                "name": "geometryHint",
+                                "type": "QRectF"
+                            }
+                        ],
+                        "index": 0,
+                        "lineNumber": 324,
+                        "name": "appletAdded",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "applet",
+                                "type": "Plasma::Applet*"
+                            },
+                            {
+                                "name": "geometryHint",
+                                "type": "QRectF"
+                            }
+                        ],
+                        "index": 1,
+                        "lineNumber": 337,
+                        "name": "appletAboutToBeAdded",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "applet",
+                                "type": "Plasma::Applet*"
+                            }
+                        ],
+                        "index": 2,
+                        "lineNumber": 342,
+                        "name": "appletRemoved",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "applet",
+                                "type": "Plasma::Applet*"
+                            }
+                        ],
+                        "index": 3,
+                        "lineNumber": 349,
+                        "name": "appletAboutToBeRemoved",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "applet",
+                                "type": "Plasma::Applet*"
+                            },
+                            {
+                                "name": "geometryHint",
+                                "type": "QRectF"
+                            }
+                        ],
+                        "index": 4,
+                        "lineNumber": 360,
+                        "name": "appletCreated",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 5,
+                        "lineNumber": 365,
+                        "name": "appletsChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "activity",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 6,
+                        "lineNumber": 370,
+                        "name": "activityChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "name",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 7,
+                        "lineNumber": 375,
+                        "name": "activityNameChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "pos",
+                                "type": "QPointF"
+                            }
+                        ],
+                        "index": 8,
+                        "lineNumber": 384,
+                        "name": "showAddWidgetsInterface",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "newScreen",
+                                "type": "uint"
+                            }
+                        ],
+                        "index": 9,
+                        "lineNumber": 392,
+                        "name": "screenChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "applet",
+                                "type": "Plasma::Applet*"
+                            }
+                        ],
+                        "index": 10,
+                        "lineNumber": 397,
+                        "name": "configureRequested",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "applet",
+                                "type": "Plasma::Applet*"
+                            }
+                        ],
+                        "index": 11,
+                        "lineNumber": 402,
+                        "name": "appletAlternativesRequested",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 12,
+                        "lineNumber": 407,
+                        "name": "wallpaperPluginChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "location",
+                                "type": "Plasma::Types::Location"
+                            }
+                        ],
+                        "index": 13,
+                        "lineNumber": 413,
+                        "name": "locationChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "formFactor",
+                                "type": "Plasma::Types::FormFactor"
+                            }
+                        ],
+                        "index": 14,
+                        "lineNumber": 419,
+                        "name": "formFactorChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "uiReady",
+                                "type": "bool"
+                            }
+                        ],
+                        "index": 15,
+                        "lineNumber": 426,
+                        "name": "uiReadyChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 16,
+                        "lineNumber": 431,
+                        "name": "containmentTypeChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "rect",
+                                "type": "QRectF"
+                            }
+                        ],
+                        "index": 17,
+                        "lineNumber": 436,
+                        "name": "availableRelativeScreenRectChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "region",
+                                "type": "QList<QRectF>"
+                            }
+                        ],
+                        "index": 18,
+                        "lineNumber": 441,
+                        "name": "availableRelativeScreenRegionChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "rect",
+                                "type": "QRectF"
+                            }
+                        ],
+                        "index": 19,
+                        "lineNumber": 446,
+                        "name": "screenGeometryChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 20,
+                        "lineNumber": 451,
+                        "name": "wallpaperGraphicsObjectChanged",
+                        "returnType": "void"
+                    }
+                ],
+                "slots": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "location",
+                                "type": "Plasma::Types::Location"
+                            }
+                        ],
+                        "index": 21,
+                        "lineNumber": 461,
+                        "name": "setLocation",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "formFactor",
+                                "type": "Plasma::Types::FormFactor"
+                            }
+                        ],
+                        "index": 22,
+                        "lineNumber": 468,
+                        "name": "setFormFactor",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "hints",
+                                "type": "Plasma::Types::ContainmentDisplayHints"
+                            }
+                        ],
+                        "index": 23,
+                        "lineNumber": 476,
+                        "name": "setContainmentDisplayHints",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "private",
+                        "arguments": [
+                            {
+                                "type": "Plasma::Applet*"
+                            }
+                        ],
+                        "index": 24,
+                        "lineNumber": 512,
+                        "name": "appletDeleted",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "private",
+                        "index": 25,
+                        "lineNumber": 513,
+                        "name": "triggerShowAddWidgets",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "private",
+                        "arguments": [
+                            {
+                                "type": "Plasma::Types::ItemStatus"
+                            }
+                        ],
+                        "index": 26,
+                        "lineNumber": 514,
+                        "name": "checkStatus",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "fullyQualifiedName": "Plasma::Applet",
+                        "name": "Applet"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "containment.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "ContainmentActions",
+                "lineNumber": 42,
+                "object": true,
+                "qualifiedClassName": "Plasma::ContainmentActions",
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "containmentactions.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "Corona",
+                "lineNumber": 29,
+                "methods": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "name",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 25,
+                        "isConst": true,
+                        "lineNumber": 195,
+                        "name": "action",
+                        "returnType": "QAction*"
+                    }
+                ],
+                "object": true,
+                "properties": [
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 0,
+                        "lineNumber": 36,
+                        "name": "isStartupCompleted",
+                        "notify": "startupCompleted",
+                        "override": false,
+                        "read": "isStartupCompleted",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "bool",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 1,
+                        "lineNumber": 41,
+                        "name": "editMode",
+                        "notify": "editModeChanged",
+                        "override": false,
+                        "read": "isEditMode",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "bool",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setEditMode"
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 2,
+                        "lineNumber": 46,
+                        "name": "kPackage",
+                        "notify": "kPackageChanged",
+                        "override": false,
+                        "read": "kPackage",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "KPackage::Package",
+                        "user": false,
+                        "virtual": false
+                    }
+                ],
+                "qualifiedClassName": "Plasma::Corona",
+                "signals": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "containment",
+                                "type": "Plasma::Containment*"
+                            }
+                        ],
+                        "index": 0,
+                        "lineNumber": 288,
+                        "name": "containmentAdded",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "containment",
+                                "type": "Plasma::Containment*"
+                            }
+                        ],
+                        "index": 1,
+                        "lineNumber": 298,
+                        "name": "containmentCreated",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "containment",
+                                "type": "Plasma::Containment*"
+                            },
+                            {
+                                "name": "uiReady",
+                                "type": "bool"
+                            }
+                        ],
+                        "index": 2,
+                        "lineNumber": 309,
+                        "name": "containmentUiReadyChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "isScreen",
+                                "type": "uint"
+                            }
+                        ],
+                        "index": 3,
+                        "lineNumber": 317,
+                        "name": "screenOwnerChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 4,
+                        "lineNumber": 322,
+                        "name": "configSynced",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "id",
+                                "type": "uint"
+                            }
+                        ],
+                        "index": 5,
+                        "lineNumber": 327,
+                        "name": "availableScreenRegionChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "id",
+                                "type": "uint"
+                            }
+                        ],
+                        "index": 6,
+                        "lineNumber": 332,
+                        "name": "availableScreenRectChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "id",
+                                "type": "uint"
+                            }
+                        ],
+                        "index": 7,
+                        "lineNumber": 337,
+                        "name": "screenGeometryChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "immutability",
+                                "type": "Plasma::Types::ImmutabilityType"
+                            }
+                        ],
+                        "index": 8,
+                        "lineNumber": 345,
+                        "name": "immutabilityChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "id",
+                                "type": "uint"
+                            }
+                        ],
+                        "index": 9,
+                        "lineNumber": 350,
+                        "name": "screenRemoved",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "id",
+                                "type": "uint"
+                            }
+                        ],
+                        "index": 10,
+                        "lineNumber": 355,
+                        "name": "screenAdded",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "edit",
+                                "type": "bool"
+                            }
+                        ],
+                        "index": 11,
+                        "lineNumber": 362,
+                        "name": "editModeChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "package",
+                                "type": "KPackage::Package"
+                            }
+                        ],
+                        "index": 12,
+                        "lineNumber": 370,
+                        "name": "kPackageChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 13,
+                        "lineNumber": 375,
+                        "name": "startupCompleted",
+                        "returnType": "void"
+                    }
+                ],
+                "slots": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "config",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 14,
+                        "lineNumber": 251,
+                        "name": "loadLayout",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 15,
+                        "isCloned": true,
+                        "lineNumber": 251,
+                        "name": "loadLayout",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "config",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 16,
+                        "isConst": true,
+                        "lineNumber": 258,
+                        "name": "saveLayout",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 17,
+                        "isCloned": true,
+                        "isConst": true,
+                        "lineNumber": 258,
+                        "name": "saveLayout",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "immutable",
+                                "type": "Types::ImmutabilityType"
+                            }
+                        ],
+                        "index": 18,
+                        "lineNumber": 266,
+                        "name": "setImmutability",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 19,
+                        "lineNumber": 272,
+                        "name": "requestConfigSync",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 20,
+                        "lineNumber": 281,
+                        "name": "requireConfigSync",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "private",
+                        "arguments": [
+                            {
+                                "type": "QObject*"
+                            }
+                        ],
+                        "index": 21,
+                        "lineNumber": 407,
+                        "name": "containmentDestroyed",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "private",
+                        "index": 22,
+                        "lineNumber": 408,
+                        "name": "syncConfig",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "private",
+                        "index": 23,
+                        "lineNumber": 409,
+                        "name": "toggleImmutability",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "private",
+                        "arguments": [
+                            {
+                                "type": "bool"
+                            }
+                        ],
+                        "index": 24,
+                        "lineNumber": 410,
+                        "name": "containmentReady",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "corona.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "Types",
+                "enums": [
+                    {
+                        "isClass": false,
+                        "isFlag": false,
+                        "lineNumber": 46,
+                        "name": "FormFactor",
+                        "values": [
+                            "Planar",
+                            "MediaCenter",
+                            "Horizontal",
+                            "Vertical",
+                            "Application"
+                        ]
+                    },
+                    {
+                        "isClass": false,
+                        "isFlag": false,
+                        "lineNumber": 66,
+                        "name": "ContainmentDisplayHint",
+                        "values": [
+                            "NoContainmentDisplayHint",
+                            "ContainmentDrawsPlasmoidHeading",
+                            "ContainmentForcesSquarePlasmoids",
+                            "ContainmentPrefersOpaqueBackground",
+                            "ContainmentPrefersFloatingApplets"
+                        ]
+                    },
+                    {
+                        "alias": "ContainmentDisplayHint",
+                        "isClass": false,
+                        "isFlag": true,
+                        "lineNumber": 66,
+                        "name": "ContainmentDisplayHints",
+                        "values": [
+                            "NoContainmentDisplayHint",
+                            "ContainmentDrawsPlasmoidHeading",
+                            "ContainmentForcesSquarePlasmoids",
+                            "ContainmentPrefersOpaqueBackground",
+                            "ContainmentPrefersFloatingApplets"
+                        ]
+                    },
+                    {
+                        "isClass": false,
+                        "isFlag": false,
+                        "lineNumber": 89,
+                        "name": "Location",
+                        "values": [
+                            "Floating",
+                            "Desktop",
+                            "FullScreen",
+                            "TopEdge",
+                            "BottomEdge",
+                            "LeftEdge",
+                            "RightEdge"
+                        ]
+                    },
+                    {
+                        "isClass": false,
+                        "isFlag": false,
+                        "lineNumber": 109,
+                        "name": "ImmutabilityType",
+                        "values": [
+                            "Mutable",
+                            "UserImmutable",
+                            "SystemImmutable"
+                        ]
+                    },
+                    {
+                        "isClass": false,
+                        "isFlag": false,
+                        "lineNumber": 128,
+                        "name": "ItemStatus",
+                        "values": [
+                            "UnknownStatus",
+                            "PassiveStatus",
+                            "ActiveStatus",
+                            "NeedsAttentionStatus",
+                            "RequiresAttentionStatus",
+                            "AcceptingInputStatus",
+                            "HiddenStatus"
+                        ]
+                    },
+                    {
+                        "isClass": false,
+                        "isFlag": false,
+                        "lineNumber": 149,
+                        "name": "BackgroundHints",
+                        "values": [
+                            "NoBackground",
+                            "StandardBackground",
+                            "TranslucentBackground",
+                            "ShadowBackground",
+                            "ConfigurableBackground",
+                            "DefaultBackground"
+                        ]
+                    }
+                ],
+                "lineNumber": 26,
+                "object": true,
+                "qualifiedClassName": "Plasma::Types",
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "plasma.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "Theme",
+                "lineNumber": 40,
+                "object": true,
+                "properties": [
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 0,
+                        "lineNumber": 47,
+                        "name": "themeName",
+                        "notify": "themeChanged",
+                        "override": false,
+                        "read": "themeName",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 1,
+                        "lineNumber": 52,
+                        "name": "useGlobalSettings",
+                        "notify": "themeChanged",
+                        "override": false,
+                        "read": "useGlobalSettings",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "bool",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 2,
+                        "lineNumber": 57,
+                        "name": "palette",
+                        "notify": "themeChanged",
+                        "override": false,
+                        "read": "palette",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QPalette",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 3,
+                        "lineNumber": 62,
+                        "name": "backgroundContrast",
+                        "notify": "themeChanged",
+                        "override": false,
+                        "read": "backgroundContrast",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "qreal",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 4,
+                        "lineNumber": 67,
+                        "name": "backgroundIntensity",
+                        "notify": "themeChanged",
+                        "override": false,
+                        "read": "backgroundIntensity",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "qreal",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 5,
+                        "lineNumber": 72,
+                        "name": "backgroundSaturation",
+                        "notify": "themeChanged",
+                        "override": false,
+                        "read": "backgroundSaturation",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "qreal",
+                        "user": false,
+                        "virtual": false
+                    }
+                ],
+                "qualifiedClassName": "Plasma::Theme",
+                "signals": [
+                    {
+                        "access": "public",
+                        "index": 0,
+                        "lineNumber": 299,
+                        "name": "themeChanged",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "theme.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "ThemePrivate",
+                "lineNumber": 34,
+                "object": true,
+                "qualifiedClassName": "Plasma::ThemePrivate",
+                "signals": [
+                    {
+                        "access": "public",
+                        "index": 0,
+                        "lineNumber": 61,
+                        "name": "themeChanged",
+                        "returnType": "void"
+                    }
+                ],
+                "slots": [
+                    {
+                        "access": "public",
+                        "index": 1,
+                        "lineNumber": 56,
+                        "name": "colorsChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 2,
+                        "lineNumber": 57,
+                        "name": "notifyOfChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "emitChanges",
+                                "type": "bool"
+                            }
+                        ],
+                        "index": 3,
+                        "lineNumber": 58,
+                        "name": "settingsChanged",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    },
+                    {
+                        "access": "public",
+                        "name": "QSharedData"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "theme_p.h",
+        "outputRevision": 69
+    }
+]

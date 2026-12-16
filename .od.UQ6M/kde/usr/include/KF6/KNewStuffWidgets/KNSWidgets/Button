@@ -1,0 +1,2 @@
+// Forwarding header, use by: #include <KNSWidgets/Button>
+#include "button.h" // IWYU pragma: export

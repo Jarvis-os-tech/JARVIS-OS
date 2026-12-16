@@ -1,0 +1,13 @@
+
+prefix=/usr
+exec_prefix=${prefix}
+libdir=${prefix}/lib
+includedir=${prefix}/include/KF6/KWindowSystem
+
+Name: KF6WindowSystem
+Description: Access to the windowing system
+URL: https://www.kde.org/
+Version: 6.32.0
+Libs: -L${prefix}/lib -lKF6WindowSystem
+Cflags: -I/usr/include -I${prefix}/include/KF6/KWindowSystem 
+Requires: Qt6Gui

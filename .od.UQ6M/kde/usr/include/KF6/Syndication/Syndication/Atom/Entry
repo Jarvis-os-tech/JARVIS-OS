@@ -1,0 +1,1 @@
+#include "syndication/atom/entry.h" // IWYU pragma: export

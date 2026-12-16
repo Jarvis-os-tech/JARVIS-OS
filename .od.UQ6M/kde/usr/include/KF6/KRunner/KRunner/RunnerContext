@@ -1,0 +1,1 @@
+#include "krunner/runnercontext.h" // IWYU pragma: export

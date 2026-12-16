@@ -7,7 +7,9 @@ from widgets import backend
 from widgets.view_schema import validate_view
 
 
-def test_workspace_uses_legacy_view_only_on_omarchy_fallback():
+def test_workspace_uses_legacy_view_only_on_omarchy_fallback(monkeypatch):
+    monkeypatch.delenv("JARVIS_LIVE_SHELL", raising=False)
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
     widget = backend.make_widget("workspace", "Project", {
         "revision": 2, "brief": "A brief",
         "files": [{"path": "/tmp/notes.md", "detail": "Notes"}],
@@ -44,6 +46,9 @@ def test_workspace_uses_legacy_view_only_on_omarchy_fallback():
 
 def test_theme_entry_resolves_new_and_legacy_launchers(tmp_path, monkeypatch):
     monkeypatch.delenv("JARVIS_DE_HUD_ENTRY", raising=False)
+    monkeypatch.delenv("JARVIS_LIVE_SHELL", raising=False)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "runtime"))
+    (tmp_path / "runtime").mkdir(mode=0o700)
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     theme_state = tmp_path / ".local/state/omarchy/current/theme.name"
     theme_state.parent.mkdir(parents=True)

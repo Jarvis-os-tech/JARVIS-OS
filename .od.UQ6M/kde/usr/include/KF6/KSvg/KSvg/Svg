@@ -1,0 +1,1 @@
+#include "ksvg/svg.h" // IWYU pragma: export

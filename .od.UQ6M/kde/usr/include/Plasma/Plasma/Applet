@@ -1,0 +1,1 @@
+#include "plasma/applet.h" // IWYU pragma: export

@@ -1,0 +1,3 @@
+import "."
+
+HudPreview { followOmarchyTheme: true }

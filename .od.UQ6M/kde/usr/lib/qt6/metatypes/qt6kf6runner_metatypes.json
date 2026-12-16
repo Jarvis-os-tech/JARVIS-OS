@@ -1,0 +1,795 @@
+[
+    {
+        "classes": [
+            {
+                "className": "AbstractRunner",
+                "lineNumber": 50,
+                "methods": [
+                    {
+                        "access": "private",
+                        "arguments": [
+                            {
+                                "name": "context",
+                                "type": "KRunner::RunnerContext"
+                            }
+                        ],
+                        "index": 4,
+                        "lineNumber": 304,
+                        "name": "matchInternal",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "private",
+                        "index": 5,
+                        "lineNumber": 305,
+                        "name": "reloadConfigurationInternal",
+                        "returnType": "void"
+                    }
+                ],
+                "object": true,
+                "qualifiedClassName": "KRunner::AbstractRunner",
+                "signals": [
+                    {
+                        "access": "public",
+                        "index": 0,
+                        "lineNumber": 211,
+                        "name": "prepare",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 1,
+                        "lineNumber": 218,
+                        "name": "teardown",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "private",
+                        "arguments": [
+                            {
+                                "name": "jobId",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 2,
+                        "lineNumber": 306,
+                        "name": "matchInternalFinished",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "private",
+                        "index": 3,
+                        "lineNumber": 307,
+                        "name": "matchingResumed",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "abstractrunner.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "Action",
+                "final": true,
+                "gadget": true,
+                "lineNumber": 27,
+                "properties": [
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 0,
+                        "lineNumber": 34,
+                        "name": "text",
+                        "override": false,
+                        "read": "text",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 1,
+                        "lineNumber": 39,
+                        "name": "iconSource",
+                        "override": false,
+                        "read": "iconSource",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    }
+                ],
+                "qualifiedClassName": "KRunner::Action"
+            }
+        ],
+        "inputFile": "action.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "DBusRunner",
+                "lineNumber": 19,
+                "methods": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "context",
+                                "type": "KRunner::RunnerContext"
+                            }
+                        ],
+                        "index": 0,
+                        "lineNumber": 33,
+                        "name": "matchInternal",
+                        "returnType": "void"
+                    }
+                ],
+                "object": true,
+                "qualifiedClassName": "KRunner::DBusRunner",
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "KRunner::AbstractRunner"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "dbusrunner_p.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "ResultsModel",
+                "enums": [
+                    {
+                        "isClass": false,
+                        "isFlag": false,
+                        "lineNumber": 112,
+                        "name": "Roles",
+                        "values": [
+                            "IdRole",
+                            "CategoryRelevanceRole",
+                            "RelevanceRole",
+                            "EnabledRole",
+                            "CategoryRole",
+                            "SubtextRole",
+                            "ActionsRole",
+                            "MultiLineRole",
+                            "UrlsRole",
+                            "QueryMatchRole",
+                            "FavoriteIndexRole",
+                            "FavoriteCountRole"
+                        ]
+                    }
+                ],
+                "lineNumber": 32,
+                "methods": [
+                    {
+                        "access": "public",
+                        "index": 7,
+                        "lineNumber": 160,
+                        "name": "clear",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "idx",
+                                "type": "QModelIndex"
+                            }
+                        ],
+                        "index": 8,
+                        "lineNumber": 165,
+                        "name": "run",
+                        "returnType": "bool"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "idx",
+                                "type": "QModelIndex"
+                            },
+                            {
+                                "name": "actionNumber",
+                                "type": "int"
+                            }
+                        ],
+                        "index": 9,
+                        "lineNumber": 169,
+                        "name": "runAction",
+                        "returnType": "bool"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "idx",
+                                "type": "QModelIndex"
+                            }
+                        ],
+                        "index": 10,
+                        "isConst": true,
+                        "lineNumber": 174,
+                        "name": "getMimeData",
+                        "returnType": "QMimeData*"
+                    }
+                ],
+                "object": true,
+                "properties": [
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 0,
+                        "lineNumber": 41,
+                        "name": "queryString",
+                        "notify": "queryStringChanged",
+                        "override": false,
+                        "read": "queryString",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setQueryString"
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 1,
+                        "lineNumber": 52,
+                        "name": "limit",
+                        "notify": "limitChanged",
+                        "override": false,
+                        "read": "limit",
+                        "required": false,
+                        "reset": "resetLimit",
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "int",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setLimit"
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 2,
+                        "lineNumber": 60,
+                        "name": "querying",
+                        "notify": "queryingChanged",
+                        "override": false,
+                        "read": "querying",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "bool",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 3,
+                        "lineNumber": 69,
+                        "name": "singleRunner",
+                        "notify": "singleRunnerChanged",
+                        "override": false,
+                        "read": "singleRunner",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setSingleRunner"
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 4,
+                        "lineNumber": 74,
+                        "name": "singleRunnerMetaData",
+                        "notify": "singleRunnerChanged",
+                        "override": false,
+                        "read": "singleRunnerMetaData",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "KPluginMetaData",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 5,
+                        "lineNumber": 79,
+                        "name": "runnerManager",
+                        "notify": "runnerManagerChanged",
+                        "override": false,
+                        "read": "runnerManager",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "KRunner::RunnerManager*",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setRunnerManager"
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 6,
+                        "lineNumber": 84,
+                        "name": "favoriteIds",
+                        "notify": "favoriteIdsChanged",
+                        "override": false,
+                        "read": "favoriteIds",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QStringList",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setFavoriteIds"
+                    }
+                ],
+                "qualifiedClassName": "KRunner::ResultsModel",
+                "signals": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "queryString",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 0,
+                        "lineNumber": 130,
+                        "name": "queryStringChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 1,
+                        "lineNumber": 139,
+                        "name": "favoriteIdsChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 2,
+                        "lineNumber": 144,
+                        "name": "limitChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 3,
+                        "lineNumber": 147,
+                        "name": "queryingChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 4,
+                        "lineNumber": 151,
+                        "name": "singleRunnerChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 5,
+                        "lineNumber": 189,
+                        "name": "runnerManagerChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "queryString",
+                                "type": "QString"
+                            },
+                            {
+                                "name": "pos",
+                                "type": "int"
+                            }
+                        ],
+                        "index": 6,
+                        "lineNumber": 196,
+                        "name": "queryStringChangeRequested",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QSortFilterProxyModel"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "resultsmodel.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "RunnerManager",
+                "lineNumber": 44,
+                "methods": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "index",
+                                "type": "int"
+                            }
+                        ],
+                        "index": 12,
+                        "lineNumber": 140,
+                        "name": "removeFromHistory",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "typedQuery",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 13,
+                        "isConst": true,
+                        "lineNumber": 150,
+                        "name": "getHistorySuggestion",
+                        "returnType": "QString"
+                    },
+                    {
+                        "access": "private",
+                        "index": 14,
+                        "lineNumber": 298,
+                        "name": "onMatchesChanged",
+                        "returnType": "void"
+                    }
+                ],
+                "object": true,
+                "properties": [
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 0,
+                        "lineNumber": 51,
+                        "name": "history",
+                        "notify": "historyChanged",
+                        "override": false,
+                        "read": "history",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QStringList",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 1,
+                        "lineNumber": 56,
+                        "name": "querying",
+                        "notify": "queryingChanged",
+                        "override": false,
+                        "read": "querying",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "bool",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 2,
+                        "lineNumber": 61,
+                        "name": "historyEnabled",
+                        "notify": "historyEnabledChanged",
+                        "override": false,
+                        "read": "historyEnabled",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "bool",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setHistoryEnabled"
+                    }
+                ],
+                "qualifiedClassName": "KRunner::RunnerManager",
+                "signals": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "matches",
+                                "type": "QList<KRunner::QueryMatch>"
+                            }
+                        ],
+                        "index": 0,
+                        "lineNumber": 258,
+                        "name": "matchesChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 1,
+                        "lineNumber": 263,
+                        "name": "queryFinished",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 2,
+                        "lineNumber": 270,
+                        "name": "queryingChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "term",
+                                "type": "QString"
+                            },
+                            {
+                                "name": "cursorPosition",
+                                "type": "int"
+                            }
+                        ],
+                        "index": 3,
+                        "lineNumber": 280,
+                        "name": "requestUpdateQueryString",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 4,
+                        "lineNumber": 286,
+                        "name": "historyEnabledChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 5,
+                        "lineNumber": 293,
+                        "name": "historyChanged",
+                        "returnType": "void"
+                    }
+                ],
+                "slots": [
+                    {
+                        "access": "public",
+                        "index": 6,
+                        "lineNumber": 221,
+                        "name": "setupMatchSession",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 7,
+                        "lineNumber": 228,
+                        "name": "matchSessionComplete",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "term",
+                                "type": "QString"
+                            },
+                            {
+                                "name": "runnerId",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 8,
+                        "lineNumber": 240,
+                        "name": "launchQuery",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "term",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 9,
+                        "isCloned": true,
+                        "lineNumber": 240,
+                        "name": "launchQuery",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 10,
+                        "lineNumber": 245,
+                        "name": "reset",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "identifier",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 11,
+                        "lineNumber": 252,
+                        "name": "setHistoryEnvironmentIdentifier",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "runnermanager.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "RunnerResultsModel",
+                "lineNumber": 25,
+                "object": true,
+                "qualifiedClassName": "KRunner::RunnerResultsModel",
+                "signals": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "queryString",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 0,
+                        "lineNumber": 34,
+                        "name": "queryStringChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 1,
+                        "lineNumber": 37,
+                        "name": "runnerManagerChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "queryString",
+                                "type": "QString"
+                            },
+                            {
+                                "name": "pos",
+                                "type": "int"
+                            }
+                        ],
+                        "index": 2,
+                        "lineNumber": 60,
+                        "name": "queryStringChangeRequested",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 3,
+                        "lineNumber": 62,
+                        "name": "matchesChanged",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QAbstractItemModel"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "runnerresultsmodel_p.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "SortProxyModel",
+                "lineNumber": 33,
+                "object": true,
+                "qualifiedClassName": "SortProxyModel",
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QSortFilterProxyModel"
+                    }
+                ]
+            },
+            {
+                "className": "CategoryDistributionProxyModel",
+                "lineNumber": 96,
+                "object": true,
+                "qualifiedClassName": "CategoryDistributionProxyModel",
+                "signals": [
+                    {
+                        "access": "public",
+                        "index": 0,
+                        "lineNumber": 142,
+                        "name": "limitChanged",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QSortFilterProxyModel"
+                    }
+                ]
+            },
+            {
+                "className": "HideRootLevelProxyModel",
+                "lineNumber": 199,
+                "object": true,
+                "qualifiedClassName": "HideRootLevelProxyModel",
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QSortFilterProxyModel"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "resultsmodel.cpp",
+        "outputRevision": 69
+    }
+]

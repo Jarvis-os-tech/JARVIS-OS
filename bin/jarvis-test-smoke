@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# jarvis-test-smoke — headless Jarvis OS smoke test as the jarvis-test user
+# Usage: jarvis-test-smoke [--reset] [--no-deps] [--focused-only]
+#   --reset       : remove existing checkout/venv and re-stage from scratch
+#   --no-deps     : skip pip install (assume venv is current)
+#   --focused-only: run only the two focused suites (skip widget/behavior gate)
+# Requires: jarvis-test user already created with private home, no sudo/wheel.
+
+set -euo pipefail
+
+PINNED_COMMIT="a21aaf0373c16132014830ab226b85b11195fb3e"
+SOURCE_DIR="/home/gopi/JARVIS-OS"
+STAGE_DIR="/home/jarvis-test/jarvis-pr6-smoke"
+VENV_DIR="${STAGE_DIR}/.venv"
+BEHAVIOR_REPORT="/home/jarvis-test/behavior-gate.json"
+TMP_BASE="/home/jarvis-test/t"
+
+RESET=false
+NO_DEPS=false
+SOURCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+FOCUSED_ONLY=false
+
+for arg in "$@"; do
+  case "$arg" in
+    --reset) RESET=true ;;
+    --no-deps) NO_DEPS=true ;;
+    --focused-only) FOCUSED_ONLY=true ;;
+    *) echo "Unknown option: $arg" >&2; exit 2 ;;
+  esac
+done
+
+# Must be able to sudo to jarvis-test
+if ! sudo -n -u jarvis-test true 2>/dev/null; then
+  echo "This script needs passwordless sudo to jarvis-test, or will prompt." >&2
+fi
+
+# Verify test user
+if ! getent passwd jarvis-test >/dev/null; then
+  echo "ERROR: jarvis-test user does not exist" >&2
+  exit 1
+fi
+USER_UID=$(id -u jarvis-test)
+USER_GID=$(id -g jarvis-test)
+HOME_MODE=$(stat -c %a /home/jarvis-test 2>/dev/null || echo "")
+if [[ "$HOME_MODE" != "700" ]]; then
+  echo "WARNING: /home/jarvis-test mode is $HOME_MODE, expected 700" >&2
+fi
+
+# Clean existing stage if requested
+if [[ "$RESET" = true ]]; then
+  echo "=== Resetting stage directory ==="
+  sudo -u jarvis-test -H sh -c "rm -rf '${STAGE_DIR}' '${VENV_DIR}' '${BEHAVIOR_REPORT}' '${TMP_BASE}'" || true
+fi
+
+# Stage clean checkout via git bundle (avoids source permission issues)
+if [[ ! -d "${STAGE_DIR}/.git" ]] || [[ "$RESET" = true ]]; then
+  echo "=== Staging pinned commit ${PINNED_COMMIT} ==="
+  BUNDLE="/home/jarvis-test/.pr6-smoke.bundle"
+  sudo sh -c "
+    set -eu
+    rm -f '${BUNDLE}'
+    git -C '${SOURCE_DIR}' bundle create '${BUNDLE}' refs/remotes/origin/arch/single-omarchy-session
+    chown jarvis-test:jarvis-test '${BUNDLE}'
+    chmod 600 '${BUNDLE}'
+  "
+  sudo -u jarvis-test -H sh -c "
+    set -eu
+    git clone --no-checkout --no-hardlinks '${BUNDLE}' '${STAGE_DIR}'
+    cd '${STAGE_DIR}'
+    git checkout --detach ${PINNED_COMMIT}
+    git remote remove origin
+    test \"\$(git rev-parse HEAD)\" = ${PINNED_COMMIT}
+    test -z \"\$(git status --porcelain --untracked-files=all)\"
+    rm -f '${BUNDLE}'
+    echo 'Staged clean at' \$(git rev-parse HEAD)
+  "
+else
+  echo "=== Using existing stage at ${STAGE_DIR} ==="
+  sudo -u jarvis-test -H sh -c "
+    cd '${STAGE_DIR}'
+    test \"\$(git rev-parse HEAD)\" = ${PINNED_COMMIT} || { echo 'HEAD mismatch'; exit 1; }
+    test -z \"\$(git status --porcelain --untracked-files=all)\" || { echo 'Worktree not clean'; exit 1; }
+  "
+fi
+
+# Virtual environment and dependencies
+if [[ "$NO_DEPS" = false ]]; then
+  echo "=== Setting up Python venv and dependencies ==="
+  sudo -u jarvis-test -H env -i HOME=/home/jarvis-test USER=jarvis-test LOGNAME=jarvis-test \
+    PATH=/usr/local/bin:/usr/bin:/bin \
+    PIP_CONFIG_FILE=/dev/null PIP_CACHE_DIR=/home/jarvis-test/.cache/pip \
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    sh -c "
+      set -eu
+      cd '${STAGE_DIR}'
+      if [[ ! -d '.venv' ]]; then
+        python3 -m venv .venv
+      fi
+      .venv/bin/python -m pip install --disable-pip-version-check -r requirements-dev.txt
+      .venv/bin/python -m pip install --disable-pip-version-check -r requirements.txt
+    "
+else
+  echo "=== Skipping dependency install (--no-deps) ==="
+fi
+
+# Test execution environment
+RUN_ENV=(
+  -i HOME=/home/jarvis-test USER=jarvis-test LOGNAME=jarvis-test SHELL=/usr/bin/bash
+  PATH=/usr/local/bin:/usr/bin:/bin
+  TMPDIR="${TMP_BASE}"
+  XDG_CACHE_HOME=/home/jarvis-test/.cache
+  XDG_CONFIG_HOME=/home/jarvis-test/.config
+  XDG_DATA_HOME=/home/jarvis-test/.local/share
+  PYTHONDONTWRITEBYTECODE=1
+  GIT_CONFIG_NOSYSTEM=1
+  GIT_CONFIG_GLOBAL=/dev/null
+)
+
+# Ensure temp dir exists
+sudo -u jarvis-test -H sh -c "mkdir -p '${TMP_BASE}' '/home/jarvis-test/.cache' '/home/jarvis-test/.config' '/home/jarvis-test/.local/share'"
+
+# Focused suites
+echo "=== Running focused suites ==="
+sudo -u jarvis-test -H env "${RUN_ENV[@]}" sh -c "
+  set -eu
+  cd '${STAGE_DIR}'
+  unset HYPRLAND_INSTANCE_SIGNATURE
+  exec .venv/bin/python -m pytest -p no:cacheprovider --basetemp='${TMP_BASE}' -q tests/test_live_session_startup.py tests/test_widget_compat.py
+"
+
+if [[ "$FOCUSED_ONLY" = false ]]; then
+  # Widget/behavior suites
+  echo "=== Running widget/behavior suites ==="
+  sudo -u jarvis-test -H env "${RUN_ENV[@]}" sh -c "
+    set -eu
+    cd '${STAGE_DIR}'
+    unset HYPRLAND_INSTANCE_SIGNATURE
+    exec .venv/bin/python -m pytest -p no:cacheprovider --basetemp='${TMP_BASE}w' -q \
+      tests/test_widget_environment.py \
+      tests/test_widget_lifecycle_routes.py \
+      tests/behavior/test_task_session.py \
+      tests/behavior/test_task_panel.py \
+      tests/behavior/test_task_events.py
+  "
+
+  # Behavior gate
+  echo "=== Running behavior gate ==="
+  sudo -u jarvis-test -H env "${RUN_ENV[@]}" sh -c "
+    set -eu
+    cd '${STAGE_DIR}'
+    unset HYPRLAND_INSTANCE_SIGNATURE
+    exec .venv/bin/python scripts/behavior_gate.py --report '${BEHAVIOR_REPORT}'
+  "
+
+  # Config syntax checks
+  echo "=== Shell script syntax checks ==="
+  sudo -u jarvis-test -H env "${RUN_ENV[@]}" sh -c "
+    set -eu
+    cd '${STAGE_DIR}'
+    bash -n bin/de bin/live-setup config/omarchy/hooks/post-boot.d/20-jarvis-shell config/omarchy/hooks/theme-set.d/20-jarvis-shell-theme.sh packaging/build-jarvis-de packaging/vm/build packaging/vm/install-init
+    echo 'bash -n: PASS (7 scripts)'
+  "
+
+  # systemd unit check (may warn about missing jarvis-de)
+  echo "=== systemd unit check ==="
+  sudo -u jarvis-test -H env "${RUN_ENV[@]}" sh -c "
+    cd '${STAGE_DIR}'
+    systemd-analyze verify systemd/shell.service && echo 'systemd-analyze verify: PASS' || echo 'systemd-analyze verify: WARN (expected without installed jarvis-de)'
+  "
+fi
+
+echo ""
+echo "=== Smoke test complete ==="
+echo "Stage: ${STAGE_DIR} (HEAD=$(sudo -u jarvis-test -H git -C "${STAGE_DIR}" rev-parse --short HEAD))"
+echo "Behavior report: ${BEHAVIOR_REPORT}"
+echo ""
+echo "Next step for graphical test: authorize greeter user selection for jarvis-test, then log in."

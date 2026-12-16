@@ -1,0 +1,1 @@
+#include "krunner/resultsmodel.h" // IWYU pragma: export

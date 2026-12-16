@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(dirname -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")")"
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}"
+native="$config_dir/omarchy"
+
+link_missing() {
+    if [[ ! -e "$2" && ! -L "$2" ]]; then
+        mkdir -p -- "$(dirname -- "$2")"
+        ln -s -- "$1" "$2"
+    fi
+}
+link_missing "$root/bin/jarvis-de" "$HOME/.local/bin/jarvis-de"
+link_missing "$root/shell/launch.sh" "$HOME/.local/bin/jarvis-shell"
+link_missing "$root/config/omarchy/themes/jarvis" "$native/themes/jarvis"
+link_missing "$root/config/omarchy/plugins/omarchy-dynamic-island" "$native/plugins/omarchy-dynamic-island"
+link_missing "$root/widgets" "$native/plugins/jarvis.widgets"

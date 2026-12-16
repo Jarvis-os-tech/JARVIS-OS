@@ -1,0 +1,1 @@
+#include "syndication/atom/parser.h" // IWYU pragma: export

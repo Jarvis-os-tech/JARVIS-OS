@@ -1,0 +1,1 @@
+#include "kio/thumbnailcreator.h" // IWYU pragma: export

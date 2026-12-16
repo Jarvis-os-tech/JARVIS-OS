@@ -15,12 +15,12 @@ QtObject {
         return address.startsWith("0x") ? address : "0x" + address
     }
 
-    function findApps(query) {
+    function findApps(query, limit = 6) {
         const needle = query.trim().toLowerCase().slice(0, 160)
         function exact(app) { return [app.id, app.name].some(value => String(value).toLowerCase() === needle) }
         return applications.filter(app => !app.noDisplay && (
             !needle || [app.name, app.id, app.genericName].some(value => String(value).toLowerCase().includes(needle))
-        )).sort((a, b) => Number(exact(b)) - Number(exact(a)) || String(a.name).localeCompare(String(b.name))).slice(0, 6)
+        )).sort((a, b) => Number(exact(b)) - Number(exact(a)) || String(a.name).localeCompare(String(b.name))).slice(0, limit)
     }
 
     function isParked(window) {

@@ -1,0 +1,1 @@
+#include "kscreendpms/dpms.h" // IWYU pragma: export

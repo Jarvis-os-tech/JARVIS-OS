@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=JARVIS-OS
+Comment=JARVIS Voice-First Personal AI Operating System
+Exec=uwsm start -e -D JARVIS-DE -- start-hyprland -- -c /home/gopi/JARVIS-OS/display_server/hypr/jarvis-desktop.lua
+TryExec=uwsm
+DesktopNames=JARVIS-DE
+Type=Application

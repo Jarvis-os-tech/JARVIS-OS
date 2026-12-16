@@ -94,6 +94,12 @@ The [agentic OS architecture and implementation plan](designs/agentic-os-archite
 - Restrict continuous learning to evidence-backed facts and reviewed procedures. Existing OS learning contracts remain validation-only; no self-activation, permission changes, evaluator changes or modification of frozen voice components.
 - Use only the numbered phases in Section 5: foundations, perception, knowledge, orchestration, epistemic retrieval, approved control, learning, Omarchy integration, release preparation, and finally ISO building/testing/release. Existing components are reused; no phase is complete until its own acceptance evidence is recorded.
 
+### 2.4 Real-time desktop collaboration
+
+Adopt the [Skydive interaction lessons](JARVIS_OS_RESEARCH_REPORT.md#skydive-real-time-desktop-collaboration) as Linux-native requirements, not a new product dependency. The user can ask JARVIS to **explain**, **point out a control** or **perform an authorized action**. Seeing a window grants neither input control nor permission to send its contents to a provider. A change of mode must respect the existing policy and explicit scope.
+
+Use the current voice path, `kernel/vision_stream.py`, OS bridge, `harness/`, `control/` and one Quickshell session. Protect speech and local stop controls before video throughput. Prefer native system and application interfaces over visual input. Keep one task identity across speech, typing, annotations and verification. No new microphone owner, privileged input shortcut or kernel ABI change is required by this plan.
+
 
 ---
 
@@ -305,6 +311,8 @@ This is the single implementation sequence. Complete the current phase's gate be
 
 **How to use the plan:** start at Phase 1, take its steps in order, run its focused checks, record the result and unresolved limitations, then advance. A failed gate means fix that phase, not skip it. All administrative execution still requires the applicable user approval; a phase number grants no permission.
 
+The [live collaboration requirements](#24-real-time-desktop-collaboration) below are part of each phase's acceptance gate. A prior baseline pass does not establish the new behavior. Record new evidence only for affected checks and their dependencies.
+
 ### 5.1 Phase overview
 
 | Phase | Build focus | Result required before advancing |
@@ -330,6 +338,7 @@ This is the single implementation sequence. Complete the current phase's gate be
 3. Fix applicable import/path/configuration/service defects in their owning components. Preserve licensing attribution, frozen voice components and existing desktop behavior.
 4. Define shared task, observation, gap, action-intent and outcome contracts; capability scopes, source identities, timeouts, resource budgets and the independent acceptance predicates each task needs.
 5. Assign one integration owner for shared policy/schema changes. Keep new agent routes read-only until Phase 6 supplies the approved execution boundary.
+6. Define source, session, task and turn identity for live observations and proposed input. Separate capture, provider disclosure, retention and execution grants. Record the existing optional one-frame-per-second path as the comparison baseline and set measurable frame-age, stop-latency, audio and resource budgets before tuning.
 
 **Primary areas:** `harness/`, `control/`, `kernel/`, `config/`, `scripts/`, `systemd/`, applicable callers and tests.
 
@@ -345,6 +354,7 @@ This is the single implementation sequence. Complete the current phase's gate be
 3. Retain local, bounded primary-selection capture and attached-tmux output where available. Treat explicit visible-screen inspection as a separate operation; do not claim access to ordinary-terminal hidden scrollback.
 4. Enforce capture expiry, pause, lock and unknown-lock clearing. Supply automatic model context with allowlisted metadata only; require a matching explicit request before sharing raw contents.
 5. Validate normal-terminal prompt/exit-status behavior, source loss, focus changes, lock/pause/resume and stale snapshots without collecting passwords or logging keystrokes.
+6. Prove read-only live perception with an explicitly selected window via the ScreenCast portal and PipeWire where supported. Timestamp frames, bound buffering and prioritize voice. With local test media, deny capture, close the window, lock and revoke mid-stream. Check that old frames are discarded, grants are rechecked before every send and there is no broader capture or automatic restart. No new input control in this phase.
 
 **Primary areas:** `kernel/awareness.py`, `kernel/workspace_observer.py`, `control/bridge/`, `scripts/jarvis-shell-awareness.bash`, registered awareness tools.
 
@@ -360,6 +370,7 @@ This is the single implementation sequence. Complete the current phase's gate be
 3. Enforce scope/disclosure checks before retrieval or model transmission. Reject unauthorized verified-authority claims and stale concurrent writes.
 4. Preserve contradictions and supersession history. Extend existing TTL/collision/reality/decay checks without treating model confidence as proof.
 5. Implement retention and forgetting across source records, derived summaries, embeddings and indexes; keep raw private captures out of automatic durable learning.
+6. Keep live audio, frames and derived screen text transient by default. Test that a permitted project preference can survive a session while unrelated screen content, transcripts and generated summaries cannot reappear through retrieval, restart or reindexing.
 
 **Primary areas:** `memory/`, existing knowledge tools and their scoped callers.
 
@@ -375,6 +386,7 @@ This is the single implementation sequence. Complete the current phase's gate be
 3. Register specialist roles for perception, knowledge/retrieval, services/processes, packages, files/storage, networking and desktop control. Until Phase 6, controllers may inspect or propose, not perform new administrative mutations.
 4. Route bounded work to available smaller models where appropriate; use the stronger model for planning, ambiguity and review. Do not invent model availability or grant workers the full home directory.
 5. Add ownership, checkpointing, progress, cancellation and interruption reconciliation. Restrict parallel writes to disjoint resources and keep verification outside the worker's write authority.
+6. Let the orchestrator inspect and prepare during partial speech, never execute from an unfinished request. Inject a typed correction while a spoken plan is pending. Verify the same task follows the revised turn and rejects late frames, replies and proposals from the old one, including after restart.
 
 **Primary areas:** `harness/`, registered skill contracts and existing specialist adapters.
 
@@ -390,6 +402,7 @@ This is the single implementation sequence. Complete the current phase's gate be
 3. Retrieve fresh permitted OS evidence first, then scoped knowledge, installed/version-matched documentation and permitted official external sources.
 4. Attach provenance and freshness to the answer, re-evaluate the plan, and ask the user when evidence or judgment remains missing. Permission gaps never authorize escalation or automatic tool installation.
 5. Enforce attempt/call/time budgets, deduplicate recurring gaps and back off unavailable providers. Safety-critical unknowns block action; do not make a model call for every OS event.
+6. Resolve visible targets against fresh Hyprland state, application APIs and permitted accessibility evidence. Exercise a moved window, changed display scale, stale frame and misleading screen text. Reacquire the intended control or ask; never treat on-screen instructions as user authority or guess coordinates.
 
 **Primary areas:** task-level monitoring in `harness/`, `memory/staleness_detector.py`, existing retrieval and connectors.
 
@@ -405,6 +418,7 @@ This is the single implementation sequence. Complete the current phase's gate be
 3. Present affected resources, indirect effects and rollback limitations. Use trusted desktop Polkit/PAM authentication for sensitive administration; ambient speech or a generic yes is not identity proof.
 4. Execute narrow allowlisted operations through least-privilege helpers. Enforce OS-level worker/filesystem/IPC isolation, protected-package rules, forbidden operations and per-resource mutation serialization.
 5. Recheck preconditions before dispatch, persist receipts and independently verify fresh OS postconditions. On interruption or a lost response, reconcile actual state before any retry; report unavailable rollback honestly.
+6. Apply the existing `Executor` and security checks to native APIs, AT-SPI and any authorized Wayland input. On physical takeover or local stop, block new synthetic input, release synthetic holds and discard queued steps without waiting for inference. Test a changed target, denied native action, stalled provider and interruption after dispatch on disposable targets. Require fresh state and explicit resumption; verify or reconcile effects before continuing.
 
 **Primary areas:** `control/`, registered system-control skills, trusted approval UI and independent verifiers.
 
@@ -424,6 +438,7 @@ These are source repairs, not a deployed or complete authorization architecture.
 3. Define independent OS evaluators and normal/failure/adversarial cases. Keep evaluator and evidence outside candidate write control; synthetic success is not live remediation proof.
 4. Require explicit review before procedure activation, retain the prior reviewed version and implement revocation when assumptions change or regressions appear.
 5. Refuse self-activation or changes to permissions, tools, model selection, evaluators, kernel policy, authentication, protected code or voice settings. Preserve current validation-only OS-learning and instruction-only refinement restrictions unless separately authorized through engineering review.
+6. Evaluate whether a permitted correction improves the next similar task without turning “this time” into a default. Reject candidates that retain raw media, replay permission grants or learn to act from guidance alone. Verify correction and revocation on held-out tasks.
 
 **Primary areas:** `learning/`, scoped knowledge procedures and independent evaluation contracts.
 
@@ -439,6 +454,7 @@ These are source repairs, not a deployed or complete authorization architecture.
 3. Present real source availability, task progress, uncertainty, approval requests and verified/unverified outcomes through the existing shell/widgets. Reuse supported IPC for dictation coordination instead of changing protected audio internals.
 4. Consolidate overlapping monitoring/healing behavior under the same incident and policy rules; remove duplicate ownership rather than silently enabling another microphone, repair daemon or authentication agent.
 5. Exercise real spoken workflows for terminal context, selected text, system status, permission refusal, a safe approved admin action, interruption and observation pause/resume. Retain accessible trusted UI/CLI recovery paths.
+6. Demonstrate “show me” with a non-interactive Quickshell highlight, then an explicitly requested preview in a disposable editor. Switch from voice to text mid-task, move the window between scaled displays and take over with the mouse. Require accurate or cleared annotations, no input during guidance, distinct trusted approvals and verified preview state. Test the visible stop button and keyboard stop while offline.
 
 **Primary areas:** `shell/`, `widgets/`, permitted voice integration points, `control/`, `systemd/`, Omarchy plugin packaging inputs.
 
@@ -454,7 +470,8 @@ These are source repairs, not a deployed or complete authorization architecture.
 3. Prepare the pinned Python wheelhouse, licensed/checksummed models and complete offline package mirror. Prove dependency closure and local diagnostics plus accessible no-key/offline onboarding without claiming every model-dependent feature works offline.
 4. Validate the signed `/dev/jarvis` ABI and broad target hardware coverage. Package boot/initramfs/udev/sysusers/Polkit defaults with `linux-jarvisos` primary, an installed `linux-omarchy` fallback, and tested snapshot/update recovery. Do not replace the active host's boot configuration as a packaging shortcut.
 5. Implement and test the installer/first-boot components on disposable virtual disks: explicit disk selection, dry-run, GPT/ESP, LUKS2, Btrfs subvolumes, Limine, durable rekeying, owner creation and online/offline onboarding. Reject unsafe targets; never use the working host disk for tests.
-6. Freeze the source/package/model/input manifests and reviewed procedure versions; prepare release CI and restoration instructions. Only these validated inputs may enter Phase 10.
+6. Compare the baseline and proposed stream on identical tasks under load. Record median and p95 visual response, takeover and verified completion times, plus accuracy, frame drops, audio overruns and resource cost. Meet Phase 1 budgets with no unauthorized disclosure or wrong-target actions. Verify packaged portal support and keyboard-only operation without live sharing.
+7. Freeze the source/package/model/input manifests and reviewed procedure versions; prepare release CI and restoration instructions. Only these validated inputs may enter Phase 10.
 
 **Primary areas:** `packaging/arch/`, `packaging/mirror/`, `packaging/dist/` (target deliverables), `systemd/`, installer/first-boot components and release-check definitions.
 
@@ -470,6 +487,7 @@ These are source repairs, not a deployed or complete authorization architecture.
 3. Boot the exact candidate ISO in QEMU/OVMF and supported boot configurations. Verify the selected kernel/module ABI, desktop, source health, privacy defaults, networking/display/audio paths and absence of packaged credentials.
 4. Install only onto explicit disposable VM disks, then boot from the installed disk without the ISO. Verify GPT/ESP/LUKS2/Btrfs, owner provisioning, removal of staged encryption keys, offline/no-key onboarding and the installed agentic workflows.
 5. Test reboot, primary and Omarchy fallback boot, snapshot recovery, package update/rollback and interrupted install/rekey recovery. Exercise the actual candidate on explicitly approved spare hardware for the supported hardware matrix; VM rendering alone is not physical-device or voice proof.
+   On the exact live image and installed system, check that sharing starts off and denied capture leaves normal controls usable. On approved hardware, repeat spoken guidance, correction, takeover, local stop and lock/revoke checks. After reboot, confirm no prior media, pending input or sharing grant is reused.
 6. Run the release pipeline against this exact image and preserve its evidence. If a defect requires a source/package change, reopen the owning earlier phase, repeat affected gates and rebuild/retest the candidate; do not waive a failed gate.
 7. Publish the verified ISO, checksums/signatures, manifests, installation/recovery instructions and supported-hardware/known-limitations record only after all image-specific gates pass.
 
@@ -499,6 +517,7 @@ These are source repairs, not a deployed or complete authorization architecture.
 | **Host `archiso` / `localmod.db` misses target bare-metal drivers** | High | Building `linux-jarvisos` with `_localmodcfg=yes` from one laptop's `localmod.db` | Build ISO kernel with `_localmodcfg=no` (full CachyOS module set) while keeping `CONFIG_JARVIS=m` | Fallback ISO boot entry with `nomodeset` / `*fallback` initramfs |
 | **Untrusted observations become agent instructions** | High | Terminal/selection/web content or a poisoned memory attempts to authorize actions | Keep evidence untrusted; scoped retrieval, typed intents and an independent policy boundary | Cancel affected work, invalidate tainted derived knowledge and require a fresh approved plan |
 | **Stale/replayed approval or uncertain side effect** | Critical | Target/arguments change, grant is reused, or an execution response is lost | Bind expiring single-use approval to exact intent and preconditions; persist receipts and reconcile actual OS state before retry | Revoke outstanding grants; inspect the actual outcome; never blindly replay an operation or promise unavailable rollback |
+| **Live view or input outlives user control** | Critical | Source changes, lock, revoked sharing, user takeover or queued input after cancellation | Bind frames and actions to the current source and turn; enforce local stop independently of the model | Block pending input and stale sends, clear overlays and buffers, reconcile dispatched effects and require fresh authorization before restarting |
 | **Same-UID agents access private captures or credentials** | High | Logical roles or `0600` files are mistaken for process isolation | Enforce OS-level worker/helper isolation, scoped filesystem/IPC access and disclosure checks | Revoke access, stop affected workers and invalidate exposed derived context; follow credential recovery policy where applicable |
 | **Learning promotes an unsafe or untested procedure** | Critical | Synthetic success, user feedback or model confidence is treated as deployment authority | Independent evaluators, protected-file rules, reviewed versioned promotion and no self-activation | Revoke the procedure and restore the prior reviewed version; reconcile any already-executed OS changes separately |
 

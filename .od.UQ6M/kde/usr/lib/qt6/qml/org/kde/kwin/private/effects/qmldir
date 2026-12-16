@@ -1,0 +1,11 @@
+module org.kde.kwin.private.effects
+export 1.0
+linktarget effectsplugin
+optional plugin effectsplugin
+classname org_kde_kwin_private_effectsPlugin
+typeinfo effectsplugin.qmltypes
+prefer :/qt/qml/org/kde/kwin/private/effects/
+WindowHeap 1.0 WindowHeap.qml
+WindowHeapDelegate 1.0 WindowHeapDelegate.qml
+depends QtQuick
+

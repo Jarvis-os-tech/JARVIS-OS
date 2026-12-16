@@ -72,5 +72,14 @@ unset JARVIS_PRIMARY_OUTPUT
 if primary="$(hyprctl monitors -j 2>/dev/null | jq -r '([.[] | select(.focused)][0].name // .[0].name // empty)' 2>/dev/null)" && [[ -n "$primary" ]]; then
     export JARVIS_PRIMARY_OUTPUT="$primary"
 fi
-"$root/shell/launch.sh" "$@" {lock_fd}>&- &
-wait "$!"
+for attempt in 1 2 3; do
+    "$root/shell/launch.sh" "$@" {lock_fd}>&- &
+    if wait "$!"; then exit 0; else status=$?; fi
+    # The host overlay has its own service manager. Never restart after logout.
+    if [[ "${XDG_SESSION_DESKTOP:-}" != JARVIS-DE || "$attempt" == 3 || ! -S "$socket" ]] ||
+       ! kill -0 "$launcher_pid" 2>/dev/null; then
+        exit "$status"
+    fi
+    echo "Live Shell stopped ($status); restarting in one second" >&2
+    sleep 1
+done

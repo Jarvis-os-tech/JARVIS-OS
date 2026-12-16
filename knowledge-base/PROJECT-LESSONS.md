@@ -1021,3 +1021,21 @@ Sources: `kernel/workspace_observer.py`, `tests/test_workspace_awareness_voice.p
 A typed tool loop sends the entire conversation again. Check the original workspace snapshot before every send, including after another tool runs. A request for terminal text does not authorize screen OCR, and missing active-window geometry must never widen a capture to the whole display.
 
 Sources: `control/planner.py`, `control/nlu.py`, `tests/test_control/test_workspace_consent.py`, `tests/test_skills/test_awareness.py`.
+
+## 2026-12-15 — Separate the saved setting from the observed effect
+
+Changing a connection profile is not proof that the active interface adopted it. Record the saved revision and applied state separately, verify the requested scope, and make later undo conditional on intervening user edits. A root snapshot does not cover a separate home subvolume.
+
+Sources: `docs/JARVIS_OS_RESEARCH_REPORT.md`, `skills/system_control.py:1544–1603`, [NetworkManager device API](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.Device.html), [Btrfs subvolumes](https://btrfs.readthedocs.io/en/latest/Subvolumes.html).
+
+## 2026-12-15 — Separate live guidance from permission to act
+
+A selected window is a source of evidence, not an input grant. Test “show me” without application input, then interrupt a separately authorized action while inference is stalled. Measure takeover and correct completion independently of visual response speed.
+
+Sources: [Skydive](https://openai.com/index/meet-skydive/), [ScreenCast portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html), `kernel/vision_stream.py:11–45`, `docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md` §§2.4 and 5.
+
+## 2026-12-16 — Keep the live image and installed desktop on one session path
+
+Starting a different compositor configuration for onboarding bypassed the packaged desktop's runtime marker and shortcuts. Start the same login from the VM, ISO and greeter. Run onboarding separately and check for the session bar, not just a running compositor or HUD.
+
+Sources: `packaging/iso/build`, `packaging/vm/install-init`, `bin/de`, `display_server/hypr/jarvis-desktop.lua`, `tests/test_live_session_startup.py`.

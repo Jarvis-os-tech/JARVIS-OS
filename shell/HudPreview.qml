@@ -15,6 +15,9 @@ ShellRoot {
     id: root
     property bool followOmarchyTheme: false
     property bool standaloneMode: false
+    property bool omarchyDesktop: false
+    property bool barVisible: true
+    property bool hostNotificationsDisabled: false
     property bool ownsSession: standaloneMode
     property string activeTheme: ""
     readonly property bool desktopVisible: !followOmarchyTheme || activeTheme === "jarvis"
@@ -114,8 +117,22 @@ ShellRoot {
         approvalFeedback = ""
     }
 
-    property double logoutDeadline: 0
-    onPaletteOpenChanged: if (!paletteOpen) logoutDeadline = 0
+    property string paletteQuery: ""
+    property string pendingSessionAction: ""
+    Timer {
+        id: confirmTimer
+        interval: 10000
+        onTriggered: {
+            root.pendingSessionAction = ""
+            root.paletteFeedback = qsTr("Confirmation expired.")
+        }
+    }
+    onPaletteOpenChanged: if (!paletteOpen) {
+        confirmTimer.stop()
+        pendingSessionAction = ""
+        paletteQuery = ""
+        paletteFeedback = ""
+    }
     property string paletteFeedback: ""
     property string lastWidgetId: ""
     readonly property string deviceWidgetId: "jarvis_device_controls"
@@ -184,7 +201,7 @@ ShellRoot {
 
     FileView {
         id: shellConfigFile
-        path: root.followOmarchyTheme ? Quickshell.env("HOME") + "/.config/omarchy/shell.json" : ""
+        path: root.followOmarchyTheme || root.omarchyDesktop ? Quickshell.env("HOME") + "/.config/omarchy/shell.json" : ""
         preload: true
         watchChanges: path !== ""
         printErrors: false
@@ -192,6 +209,7 @@ ShellRoot {
         onLoaded: {
             try {
                 const cfg = JSON.parse(text()) || ({})
+                root.hostNotificationsDisabled = (cfg.disabledPlugins || []).includes("omarchy.notifications")
                 let reduced = cfg.reducedMotion === true
                 if (!reduced && Array.isArray(cfg.plugins)) {
                     const island = cfg.plugins.find(item => item && item.id === "omarchy-dynamic-island")
@@ -221,9 +239,14 @@ ShellRoot {
     Connections {
         target: Hyprland
         function onRawEvent(event) {
-            if (root.liveMode && event && String(event.name) === "configreloaded" && !hyprAnimProc.running)
-                hyprAnimProc.running = true
+            if (!root.liveMode || event?.name !== "configreloaded") return
+            if (!hyprAnimProc.running) hyprAnimProc.running = true
+            if (root.omarchyDesktop && !rebind.running) rebind.running = true
         }
+    }
+    Process {
+        id: rebind
+        command: ["python3", Quickshell.env("HOME") + "/.local/state/jarvis/omarchy-desktop/handoff.py", "bindings"]
     }
 
     FileView {
@@ -429,7 +452,7 @@ ShellRoot {
 
     function clearHud() {
         const result = clearWidgets(true)
-        if (result.ok && ownsSession) result.window = appStage.parkActiveFloating()
+        if (result.ok && ownsSession && !omarchyDesktop) result.window = appStage.parkActiveFloating()
         return result
     }
 
@@ -451,8 +474,22 @@ ShellRoot {
 
     NotificationCenter {
         id: notifications
-        active: root.ownsSession
+        active: root.ownsSession && (!root.omarchyDesktop || root.hostNotificationsDisabled)
         occupiedBounds: widgetCanvas.occupiedBounds
+    }
+
+    function openPalette(query) {
+        if (!desktopVisible || approvalId) return
+        paletteOpen = false
+        notifications.historyOpen = false
+        paletteQuery = query
+        paletteOpen = true
+    }
+
+    function toggleHistory() {
+        if (approvalId || !notifications.active) return
+        paletteOpen = false
+        notifications.toggleHistory()
     }
 
     function paletteResult(result) {
@@ -537,6 +574,7 @@ ShellRoot {
         id: sessionAction
         onExited: code => {
             if (code !== 0) root.paletteFeedback = "The session action could not be completed."
+            else root.paletteOpen = false
         }
     }
 
@@ -566,25 +604,31 @@ ShellRoot {
             submitProcess.running = true
         } else if (command === "lock session" && liveMode) {
             if (sessionAction.running) return
-            sessionAction.command = ownsSession
+            sessionAction.command = ownsSession && !omarchyDesktop
                 ? [Quickshell.shellPath("bin/jarvis-lock")]
                 : ["omarchy", "system", "lock"]
             sessionAction.running = true
-        } else if (command === "log out" && ownsSession) {
-            logoutDeadline = Date.now() + 10000
-            paletteFeedback = "Type Confirm logout within 10 seconds to end this session."
-        } else if (command === "confirm logout" && ownsSession) {
-            if (!logoutDeadline || Date.now() > logoutDeadline || sessionAction.running) {
-                logoutDeadline = 0
-                paletteFeedback = "Type Log out to start a new confirmation."
+        } else if (ownsSession && ["log out", "restart", "shut down"].includes(command)) {
+            pendingSessionAction = command === "log out" ? "logout" : command
+            confirmTimer.restart()
+            paletteFeedback = "Confirm " + pendingSessionAction + " within 10 seconds. Unsaved work may be lost."
+        } else if (ownsSession && command.startsWith("confirm ")) {
+            if (!confirmTimer.running || command !== "confirm " + pendingSessionAction || sessionAction.running) {
+                paletteFeedback = qsTr("Choose a session action first.")
                 return
             }
-            logoutDeadline = 0
-            sessionAction.command = ["hyprctl", "dispatch", Hyprland.usingLua ? "hl.dsp.exit()" : "exit"]
+            confirmTimer.stop()
+            const action = pendingSessionAction
+            pendingSessionAction = ""
+            paletteFeedback = ""
+            sessionAction.command = omarchyDesktop
+                ? ["omarchy", "system", action === "restart" ? "reboot" : action === "shut down" ? "shutdown" : "logout"]
+                : action === "logout"
+                ? ["hyprctl", "dispatch", Hyprland.usingLua ? "hl.dsp.exit()" : "exit"]
+                : ["systemctl", action === "restart" ? "reboot" : "poweroff"]
             sessionAction.running = true
         } else if (command === "notifications" && ownsSession) {
-            notifications.toggleHistory()
-            paletteOpen = false
+            toggleHistory()
         } else if (["tasks", "show tasks", "na tasks chupinchu"].includes(command)) {
             paletteResult(showTasks())
         } else if (command === "show system") {
@@ -639,6 +683,7 @@ ShellRoot {
         target: "jarvis-hud-preview"
         function status(): string {
             return JSON.stringify({ok: true, engine: "jarvis-hud", sessionSaved: root.sessionSaved, sessionError: root.sessionError, visible: root.desktopVisible,
+                desktop: root.omarchyDesktop ? "omarchy" : root.ownsSession ? "standalone" : "overlay",
                 voice: root.voiceState, palette: root.paletteOpen, taskCursor: root.taskState.cursor,
                 active_widget_id: root.lastWidgetId,
                 notificationCount: notifications.count, systemLoad: widgetCanvas.telemetryStatus(), audio: widgetCanvas.nativeStatus("audio"),
@@ -657,7 +702,17 @@ ShellRoot {
         function showTasks(): string {
             return JSON.stringify(root.showTasks())
         }
-        function toggleNotifications(): void { notifications.toggleHistory() }
+        function toggleNotifications(): void { root.toggleHistory() }
+        function dismissNotification(): void { notifications.recent[0]?.dismiss() }
+        function dismissNotifications(): void {
+            for (const item of notifications.recent.slice()) item.dismiss()
+        }
+        function toggleSilence(): void { notifications.silenced = !notifications.silenced }
+        function toggleBar(): void { root.barVisible = !root.barVisible }
+        function toggleSession(): void {
+            if (root.paletteOpen && root.paletteQuery === "Session") root.paletteOpen = false
+            else if (root.ownsSession) root.openPalette("Session")
+        }
         function showDevices(): string {
             return JSON.stringify(root.showNativeWidget(root.deviceWidgetId, "Device controls", "device_controls"))
         }
@@ -819,8 +874,8 @@ ShellRoot {
         function clear(): string { return JSON.stringify(root.clearHud()) }
         function clearAll(): string { return JSON.stringify(root.clearWidgets(false)) }
         function togglePalette(): void {
-            root.paletteFeedback = ""
-            if (root.desktopVisible && !root.approvalId) root.paletteOpen = !root.paletteOpen
+            if (root.paletteOpen && !root.paletteQuery) root.paletteOpen = false
+            else root.openPalette("")
         }
         function stop(): void { Qt.quit() }
     }
@@ -863,6 +918,8 @@ ShellRoot {
         screen: root.primaryScreen
         orbitVisible: root.voiceSnapshot.orbit_visible !== false
         visible: root.liveMode && root.desktopVisible
+            && (!root.ownsSession || (!root.paletteOpen && !notifications.historyOpen && !notifications.banner
+                && !root.approvalId && !(authentication.item as SessionAuthentication)?.prompting))
         reactorOverlay: true
         trackWindows: true
         hudRects: widgetCanvas.occupiedBounds
@@ -883,11 +940,17 @@ ShellRoot {
         voiceEnergy: root.voiceEnergy
     }
 
-    LazyLoader {
-        active: root.ownsSession
+    Variants {
+        model: root.ownsSession ? Quickshell.screens : []
         SessionBar {
-            onAppsRequested: root.paletteOpen = true
-            onNotificationsRequested: notifications.toggleHistory()
+            required property var modelData
+            screen: modelData
+            visible: root.barVisible
+            silenced: notifications.silenced
+            notificationCount: notifications.count
+            onPaletteRequested: query => root.openPalette(query)
+            onAudioRequested: root.runPalette("Audio controls")
+            onNotificationsRequested: root.toggleHistory()
         }
     }
 
@@ -895,9 +958,12 @@ ShellRoot {
         activeAsync: root.paletteOpen && !root.approvalId && !(authentication.item as SessionAuthentication)?.prompting
 
         CommandPalette {
+            initialQuery: root.paletteQuery
+            ownsSession: root.ownsSession
+            pendingAction: root.pendingSessionAction
             feedback: root.paletteFeedback
             stage: appStage
-            busy: root.sendingPalette
+            busy: root.sendingPalette || sessionAction.running
             onAppRequested: id => root.paletteResult(appStage.launch(id))
             onWindowRequested: (action, address) => root.paletteResult(appStage.control(action, address))
             onSubmitted: text => root.runPalette(text)
@@ -914,7 +980,7 @@ ShellRoot {
 
     LazyLoader {
         id: authentication
-        active: root.ownsSession
+        active: root.ownsSession && !root.omarchyDesktop
         SessionAuthentication {}
     }
 

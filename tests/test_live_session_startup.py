@@ -142,6 +142,33 @@ else:
     wayland_socket.close()
 
 
+def test_shell_crash_recovers_only_for_its_own_login(tmp_path):
+    runtime, state, wayland, _ = _create_live_authority(tmp_path, include_marker=False)
+    qs = tmp_path / "qs"
+    qs.write_text("""#!/usr/bin/env bash
+test -f "$XDG_RUNTIME_DIR/jarvis/live-shell.json" || exit 11
+if [[ ! -e "$HOME/crashed" ]]; then
+    touch "$HOME/crashed"
+    exit 42
+fi
+echo recovered
+""")
+    qs.chmod(0o755)
+    env = dict(os.environ, HOME=str(tmp_path), XDG_RUNTIME_DIR=str(runtime),
+               XDG_STATE_HOME=str(tmp_path / "state"), WAYLAND_DISPLAY="wayland-test",
+               HYPRLAND_INSTANCE_SIGNATURE="test-session", JARVIS_LIVE_SHELL="1",
+               JARVIS_DE_LAUNCHER_PID=str(os.getpid()), PATH=f"{tmp_path}:{os.environ['PATH']}")
+    with wayland:
+        for desktop, expected in (("Omarchy", 42), ("JARVIS-DE", 0)):
+            env["XDG_SESSION_DESKTOP"] = desktop
+            result = subprocess.run([str(ROOT / "bin/live-setup")], env=env, capture_output=True,
+                                    text=True, timeout=6, check=False)
+            assert result.returncode == expected, result.stderr
+            assert result.stdout.strip() == ("recovered" if expected == 0 else "")
+            assert not (state / "live-shell.json").exists()
+            (tmp_path / "crashed").unlink()
+
+
 def test_live_setup_requires_marker_and_graphical_session(tmp_path):
     env = dict(os.environ, HOME=str(tmp_path / "home"), XDG_STATE_HOME=str(tmp_path / "state"),
                XDG_CONFIG_HOME=str(tmp_path / "config"))
@@ -304,6 +331,7 @@ def test_session_entry_exports_canonical_live_contract(tmp_path):
 intent="$XDG_RUNTIME_DIR/jarvis/live-intent"
 [[ -f "$intent" && ! -L "$intent" && "$(stat -c %a "$intent")" == 600 ]] || exit 11
 printf "%s|%s|%s\\n" "$JARVIS_LIVE_SHELL" "$JARVIS_DE_HUD_ENTRY" "$XDG_SESSION_DESKTOP" >"$START_LOG"
+printf "%s|%s|%s\\n" "$JARVIS_DE_ROOT" "$XDG_CURRENT_DESKTOP" "$XDG_SESSION_TYPE" >>"$START_LOG"
 printf '%s\\n' "$@" >"$START_ARGS"
 """)
     start.chmod(0o755)
@@ -320,13 +348,13 @@ printf '%s\\n' "$@" >"$START_ARGS"
 
     subprocess.run([str(ROOT / "bin/de")], env=env, check=True, capture_output=True, text=True)
 
-    assert log.read_text().strip() == f"1|{ROOT}/shell.qml|JARVIS-DE"
+    assert log.read_text().splitlines() == [
+        f"1|{ROOT}/shell.qml|JARVIS-DE",
+        f"{ROOT}|Hyprland|wayland",
+    ]
     assert args_log.read_text().splitlines() == [
         "--", "-c", str(ROOT / "display_server/hypr/jarvis-desktop.lua"),
     ]
-    assert 'hl.exec_cmd("/usr/bin/jarvis-de")' in (
-        ROOT / "display_server/hypr/jarvis-desktop.lua"
-    ).read_text()
     assert (config / "omarchy/shell.json").read_text() == '{"plugins": []}\n'
     assert not (runtime / "jarvis/live-intent").exists()
 

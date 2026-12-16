@@ -1,0 +1,2370 @@
+[
+    {
+        "classes": [
+            {
+                "className": "KAboutPerson",
+                "gadget": true,
+                "lineNumber": 66,
+                "properties": [
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 0,
+                        "lineNumber": 73,
+                        "name": "name",
+                        "override": false,
+                        "read": "name",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 1,
+                        "lineNumber": 78,
+                        "name": "task",
+                        "override": false,
+                        "read": "task",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 2,
+                        "lineNumber": 83,
+                        "name": "emailAddress",
+                        "override": false,
+                        "read": "emailAddress",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 3,
+                        "lineNumber": 88,
+                        "name": "webAddress",
+                        "override": false,
+                        "read": "webAddress",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 4,
+                        "lineNumber": 93,
+                        "name": "avatarUrl",
+                        "override": false,
+                        "read": "avatarUrl",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QUrl",
+                        "user": false,
+                        "virtual": false
+                    }
+                ],
+                "qualifiedClassName": "KAboutPerson"
+            },
+            {
+                "className": "KAboutLicense",
+                "enums": [
+                    {
+                        "isClass": false,
+                        "isFlag": false,
+                        "lineNumber": 275,
+                        "name": "LicenseKey",
+                        "values": [
+                            "Custom",
+                            "File",
+                            "Unknown",
+                            "GPL",
+                            "GPL_V2",
+                            "LGPL",
+                            "LGPL_V2",
+                            "BSDL",
+                            "BSD_2_Clause",
+                            "Artistic",
+                            "GPL_V3",
+                            "LGPL_V3",
+                            "LGPL_V2_1",
+                            "MIT",
+                            "ODbL_V1",
+                            "Apache_V2",
+                            "FTL",
+                            "BSL_V1",
+                            "BSD_3_Clause",
+                            "CC0_V1",
+                            "MPL_V2"
+                        ]
+                    },
+                    {
+                        "isClass": false,
+                        "isFlag": false,
+                        "lineNumber": 309,
+                        "name": "NameFormat",
+                        "values": [
+                            "ShortName",
+                            "FullName"
+                        ]
+                    },
+                    {
+                        "isClass": false,
+                        "isFlag": false,
+                        "lineNumber": 323,
+                        "name": "VersionRestriction",
+                        "values": [
+                            "OnlyThisVersion",
+                            "OrLaterVersions"
+                        ]
+                    }
+                ],
+                "gadget": true,
+                "lineNumber": 223,
+                "properties": [
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 0,
+                        "lineNumber": 230,
+                        "name": "name",
+                        "override": false,
+                        "read": "name",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 1,
+                        "lineNumber": 235,
+                        "name": "text",
+                        "override": false,
+                        "read": "text",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 2,
+                        "lineNumber": 240,
+                        "name": "key",
+                        "override": false,
+                        "read": "key",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "KAboutLicense::LicenseKey",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 3,
+                        "lineNumber": 245,
+                        "name": "spdx",
+                        "override": false,
+                        "read": "spdx",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    }
+                ],
+                "qualifiedClassName": "KAboutLicense"
+            },
+            {
+                "className": "KAboutComponent",
+                "gadget": true,
+                "lineNumber": 471,
+                "properties": [
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 0,
+                        "lineNumber": 477,
+                        "name": "name",
+                        "override": false,
+                        "read": "name",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 1,
+                        "lineNumber": 482,
+                        "name": "description",
+                        "override": false,
+                        "read": "description",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 2,
+                        "lineNumber": 487,
+                        "name": "webAddress",
+                        "override": false,
+                        "read": "webAddress",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 3,
+                        "lineNumber": 492,
+                        "name": "licenses",
+                        "override": false,
+                        "read": "license",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "KAboutLicense",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 4,
+                        "lineNumber": 497,
+                        "name": "version",
+                        "override": false,
+                        "read": "version",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    }
+                ],
+                "qualifiedClassName": "KAboutComponent"
+            },
+            {
+                "className": "KAboutRelease",
+                "gadget": true,
+                "lineNumber": 602,
+                "properties": [
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 0,
+                        "lineNumber": 608,
+                        "name": "version",
+                        "override": false,
+                        "read": "version",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 1,
+                        "lineNumber": 612,
+                        "name": "date",
+                        "override": false,
+                        "read": "date",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QDate",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 2,
+                        "lineNumber": 616,
+                        "name": "description",
+                        "override": false,
+                        "read": "description",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 3,
+                        "lineNumber": 620,
+                        "name": "url",
+                        "override": false,
+                        "read": "url",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QUrl",
+                        "user": false,
+                        "virtual": false
+                    }
+                ],
+                "qualifiedClassName": "KAboutRelease"
+            },
+            {
+                "className": "KAboutData",
+                "enums": [
+                    {
+                        "isClass": false,
+                        "isFlag": false,
+                        "lineNumber": 1661,
+                        "name": "UrlType",
+                        "values": [
+                            "Homepage",
+                            "Bugtracker",
+                            "Faq",
+                            "Help",
+                            "Donation",
+                            "Translate",
+                            "Contact",
+                            "VCSBrowser",
+                            "Contribute",
+                            "XKDEMatrixRoom",
+                            "XKDEForum",
+                            "XKDEMastodon"
+                        ]
+                    }
+                ],
+                "gadget": true,
+                "lineNumber": 732,
+                "methods": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "type",
+                                "type": "KAboutData::UrlType"
+                            }
+                        ],
+                        "index": 0,
+                        "isConst": true,
+                        "lineNumber": 1689,
+                        "name": "url",
+                        "returnType": "QString"
+                    }
+                ],
+                "properties": [
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 0,
+                        "lineNumber": 739,
+                        "name": "displayName",
+                        "override": false,
+                        "read": "displayName",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 1,
+                        "lineNumber": 744,
+                        "name": "productName",
+                        "override": false,
+                        "read": "productName",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 2,
+                        "lineNumber": 749,
+                        "name": "componentName",
+                        "override": false,
+                        "read": "componentName",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 3,
+                        "lineNumber": 754,
+                        "name": "programLogo",
+                        "override": false,
+                        "read": "programLogo",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QVariant",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 4,
+                        "lineNumber": 759,
+                        "name": "shortDescription",
+                        "override": false,
+                        "read": "shortDescription",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 5,
+                        "lineNumber": 764,
+                        "name": "homepage",
+                        "override": false,
+                        "read": "homepage",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 6,
+                        "lineNumber": 769,
+                        "name": "bugAddress",
+                        "override": false,
+                        "read": "bugAddress",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 7,
+                        "lineNumber": 774,
+                        "name": "version",
+                        "override": false,
+                        "read": "version",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 8,
+                        "lineNumber": 779,
+                        "name": "otherText",
+                        "override": false,
+                        "read": "otherText",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 9,
+                        "lineNumber": 784,
+                        "name": "authors",
+                        "override": false,
+                        "read": "authors",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QList<KAboutPerson>",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 10,
+                        "lineNumber": 789,
+                        "name": "credits",
+                        "override": false,
+                        "read": "credits",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QList<KAboutPerson>",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 11,
+                        "lineNumber": 794,
+                        "name": "translators",
+                        "override": false,
+                        "read": "translators",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QList<KAboutPerson>",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 12,
+                        "lineNumber": 799,
+                        "name": "components",
+                        "override": false,
+                        "read": "components",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QList<KAboutComponent>",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 13,
+                        "lineNumber": 804,
+                        "name": "licenses",
+                        "override": false,
+                        "read": "licenses",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QList<KAboutLicense>",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 14,
+                        "lineNumber": 809,
+                        "name": "copyrightStatement",
+                        "override": false,
+                        "read": "copyrightStatement",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 15,
+                        "lineNumber": 814,
+                        "name": "desktopFileName",
+                        "override": false,
+                        "read": "desktopFileName",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 16,
+                        "lineNumber": 819,
+                        "name": "releases",
+                        "override": false,
+                        "read": "releases",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QList<KAboutRelease>",
+                        "user": false,
+                        "virtual": false
+                    }
+                ],
+                "qualifiedClassName": "KAboutData"
+            },
+            {
+                "className": "KAboutDataListener",
+                "lineNumber": 1726,
+                "object": true,
+                "qualifiedClassName": "KAboutDataListener",
+                "signals": [
+                    {
+                        "access": "public",
+                        "index": 0,
+                        "lineNumber": 1736,
+                        "name": "applicationDataChanged",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "kaboutdata.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "KAutoSaveFile",
+                "lineNumber": 123,
+                "object": true,
+                "qualifiedClassName": "KAutoSaveFile",
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QFile"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "kautosavefile.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "KCompositeJob",
+                "lineNumber": 25,
+                "object": true,
+                "qualifiedClassName": "KCompositeJob",
+                "slots": [
+                    {
+                        "access": "protected",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            }
+                        ],
+                        "index": 0,
+                        "lineNumber": 93,
+                        "name": "slotResult",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "protected",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "message",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 1,
+                        "lineNumber": 104,
+                        "name": "slotInfoMessage",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "KJob"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "kcompositejob.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "KDirWatch",
+                "lineNumber": 54,
+                "object": true,
+                "qualifiedClassName": "KDirWatch",
+                "signals": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "path",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 0,
+                        "lineNumber": 297,
+                        "name": "dirty",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "path",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 1,
+                        "lineNumber": 305,
+                        "name": "created",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "path",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 2,
+                        "lineNumber": 314,
+                        "name": "deleted",
+                        "returnType": "void"
+                    }
+                ],
+                "slots": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "path",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 3,
+                        "lineNumber": 265,
+                        "name": "setCreated",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "path",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 4,
+                        "lineNumber": 272,
+                        "name": "setDirty",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "path",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 5,
+                        "lineNumber": 279,
+                        "name": "setDeleted",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "kdirwatch.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "KDirWatchPrivate",
+                "lineNumber": 54,
+                "object": true,
+                "qualifiedClassName": "KDirWatchPrivate",
+                "slots": [
+                    {
+                        "access": "public",
+                        "index": 0,
+                        "lineNumber": 203,
+                        "name": "slotRescan",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 1,
+                        "lineNumber": 204,
+                        "name": "inotifyEventReceived",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 2,
+                        "lineNumber": 205,
+                        "name": "slotRemoveDelayed",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "path",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 3,
+                        "lineNumber": 206,
+                        "name": "fswEventReceived",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "kdirwatch_p.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "KFormat",
+                "enums": [
+                    {
+                        "alias": "DurationFormatOption",
+                        "isClass": false,
+                        "isFlag": true,
+                        "lineNumber": 229,
+                        "name": "DurationFormatOptions",
+                        "values": [
+                            "DefaultDuration",
+                            "InitialDuration",
+                            "ShowMilliseconds",
+                            "HideSeconds",
+                            "FoldHours",
+                            "AbbreviatedDuration"
+                        ]
+                    },
+                    {
+                        "alias": "TimeFormatOption",
+                        "isClass": false,
+                        "isFlag": true,
+                        "lineNumber": 250,
+                        "name": "TimeFormatOptions",
+                        "values": [
+                            "DoNotAddTimeZone",
+                            "AddTimezoneAbbreviation",
+                            "AddTimezoneAbbreviationIfNeeded"
+                        ]
+                    },
+                    {
+                        "alias": "DistanceFormatOption",
+                        "isClass": false,
+                        "isFlag": true,
+                        "lineNumber": 266,
+                        "name": "DistanceFormatOptions",
+                        "values": [
+                            "LocaleDistanceUnits",
+                            "MetricDistanceUnits"
+                        ]
+                    }
+                ],
+                "final": true,
+                "gadget": true,
+                "lineNumber": 51,
+                "qualifiedClassName": "KFormat"
+            }
+        ],
+        "inputFile": "kformat.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "KJob",
+                "enums": [
+                    {
+                        "isClass": false,
+                        "isFlag": false,
+                        "lineNumber": 117,
+                        "name": "Unit",
+                        "values": [
+                            "Bytes",
+                            "Files",
+                            "Directories",
+                            "Items",
+                            "UnitsCount"
+                        ]
+                    },
+                    {
+                        "isClass": false,
+                        "isFlag": false,
+                        "lineNumber": 131,
+                        "name": "Capability",
+                        "values": [
+                            "NoCapabilities",
+                            "Killable",
+                            "Suspendable"
+                        ]
+                    },
+                    {
+                        "alias": "Capability",
+                        "isClass": false,
+                        "isFlag": true,
+                        "lineNumber": 131,
+                        "name": "Capabilities",
+                        "values": [
+                            "NoCapabilities",
+                            "Killable",
+                            "Suspendable"
+                        ]
+                    },
+                    {
+                        "isClass": false,
+                        "isFlag": false,
+                        "lineNumber": 208,
+                        "name": "KillVerbosity",
+                        "values": [
+                            "Quietly",
+                            "EmitResult"
+                        ]
+                    }
+                ],
+                "lineNumber": 77,
+                "methods": [
+                    {
+                        "access": "public",
+                        "index": 19,
+                        "lineNumber": 202,
+                        "name": "start",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "unit",
+                                "type": "Unit"
+                            }
+                        ],
+                        "index": 20,
+                        "isConst": true,
+                        "lineNumber": 359,
+                        "name": "processedAmount",
+                        "returnType": "qulonglong"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "unit",
+                                "type": "Unit"
+                            }
+                        ],
+                        "index": 21,
+                        "isConst": true,
+                        "lineNumber": 366,
+                        "name": "totalAmount",
+                        "returnType": "qulonglong"
+                    }
+                ],
+                "object": true,
+                "properties": [
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 0,
+                        "lineNumber": 84,
+                        "name": "error",
+                        "notify": "result",
+                        "override": false,
+                        "read": "error",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "int",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 1,
+                        "lineNumber": 89,
+                        "name": "errorText",
+                        "notify": "result",
+                        "override": false,
+                        "read": "errorText",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 2,
+                        "lineNumber": 94,
+                        "name": "errorString",
+                        "notify": "result",
+                        "override": false,
+                        "read": "errorString",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 3,
+                        "lineNumber": 99,
+                        "name": "percent",
+                        "notify": "percentChanged",
+                        "override": false,
+                        "read": "percent",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "ulong",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 4,
+                        "lineNumber": 104,
+                        "name": "capabilities",
+                        "override": false,
+                        "read": "capabilities",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "Capabilities",
+                        "user": false,
+                        "virtual": false
+                    }
+                ],
+                "qualifiedClassName": "KJob",
+                "signals": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            }
+                        ],
+                        "index": 0,
+                        "lineNumber": 467,
+                        "name": "finished",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            }
+                        ],
+                        "index": 1,
+                        "lineNumber": 477,
+                        "name": "suspended",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            }
+                        ],
+                        "index": 2,
+                        "lineNumber": 484,
+                        "name": "resumed",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            }
+                        ],
+                        "index": 3,
+                        "lineNumber": 502,
+                        "name": "result",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "title",
+                                "type": "QString"
+                            },
+                            {
+                                "name": "field1",
+                                "type": "std::pair<QString,QString>"
+                            },
+                            {
+                                "name": "field2",
+                                "type": "std::pair<QString,QString>"
+                            }
+                        ],
+                        "index": 4,
+                        "lineNumber": 521,
+                        "name": "description",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "title",
+                                "type": "QString"
+                            },
+                            {
+                                "name": "field1",
+                                "type": "std::pair<QString,QString>"
+                            }
+                        ],
+                        "index": 5,
+                        "isCloned": true,
+                        "lineNumber": 521,
+                        "name": "description",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "title",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 6,
+                        "isCloned": true,
+                        "lineNumber": 521,
+                        "name": "description",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "message",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 7,
+                        "lineNumber": 533,
+                        "name": "infoMessage",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "message",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 8,
+                        "lineNumber": 542,
+                        "name": "warning",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "unit",
+                                "type": "KJob::Unit"
+                            },
+                            {
+                                "name": "amount",
+                                "type": "qulonglong"
+                            }
+                        ],
+                        "index": 9,
+                        "lineNumber": 561,
+                        "name": "totalAmountChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "unit",
+                                "type": "KJob::Unit"
+                            },
+                            {
+                                "name": "amount",
+                                "type": "qulonglong"
+                            }
+                        ],
+                        "index": 10,
+                        "lineNumber": 579,
+                        "name": "processedAmountChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "size",
+                                "type": "qulonglong"
+                            }
+                        ],
+                        "index": 11,
+                        "lineNumber": 592,
+                        "name": "totalSize",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "size",
+                                "type": "qulonglong"
+                            }
+                        ],
+                        "index": 12,
+                        "lineNumber": 605,
+                        "name": "processedSize",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "percent",
+                                "type": "ulong"
+                            }
+                        ],
+                        "index": 13,
+                        "lineNumber": 624,
+                        "name": "percentChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "speed",
+                                "type": "ulong"
+                            }
+                        ],
+                        "index": 14,
+                        "lineNumber": 636,
+                        "name": "speed",
+                        "returnType": "void"
+                    }
+                ],
+                "slots": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "verbosity",
+                                "type": "KJob::KillVerbosity"
+                            }
+                        ],
+                        "index": 15,
+                        "lineNumber": 230,
+                        "name": "kill",
+                        "returnType": "bool"
+                    },
+                    {
+                        "access": "public",
+                        "index": 16,
+                        "isCloned": true,
+                        "lineNumber": 230,
+                        "name": "kill",
+                        "returnType": "bool"
+                    },
+                    {
+                        "access": "public",
+                        "index": 17,
+                        "lineNumber": 239,
+                        "name": "suspend",
+                        "returnType": "bool"
+                    },
+                    {
+                        "access": "public",
+                        "index": 18,
+                        "lineNumber": 246,
+                        "name": "resume",
+                        "returnType": "bool"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "kjob.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "KJobTrackerInterface",
+                "lineNumber": 26,
+                "object": true,
+                "qualifiedClassName": "KJobTrackerInterface",
+                "slots": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            }
+                        ],
+                        "index": 0,
+                        "lineNumber": 70,
+                        "name": "registerJob",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            }
+                        ],
+                        "index": 1,
+                        "lineNumber": 82,
+                        "name": "unregisterJob",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "protected",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            }
+                        ],
+                        "index": 2,
+                        "lineNumber": 91,
+                        "name": "finished",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "protected",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            }
+                        ],
+                        "index": 3,
+                        "lineNumber": 98,
+                        "name": "suspended",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "protected",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            }
+                        ],
+                        "index": 4,
+                        "lineNumber": 105,
+                        "name": "resumed",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "protected",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "title",
+                                "type": "QString"
+                            },
+                            {
+                                "name": "field1",
+                                "type": "std::pair<QString,QString>"
+                            },
+                            {
+                                "name": "field2",
+                                "type": "std::pair<QString,QString>"
+                            }
+                        ],
+                        "index": 5,
+                        "lineNumber": 124,
+                        "name": "description",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "protected",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "message",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 6,
+                        "lineNumber": 134,
+                        "name": "infoMessage",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "protected",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "message",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 7,
+                        "lineNumber": 143,
+                        "name": "warning",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "protected",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "unit",
+                                "type": "KJob::Unit"
+                            },
+                            {
+                                "name": "amount",
+                                "type": "qulonglong"
+                            }
+                        ],
+                        "index": 8,
+                        "lineNumber": 156,
+                        "name": "totalAmount",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "protected",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "unit",
+                                "type": "KJob::Unit"
+                            },
+                            {
+                                "name": "amount",
+                                "type": "qulonglong"
+                            }
+                        ],
+                        "index": 9,
+                        "lineNumber": 169,
+                        "name": "processedAmount",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "protected",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "percent",
+                                "type": "ulong"
+                            }
+                        ],
+                        "index": 10,
+                        "lineNumber": 179,
+                        "name": "percent",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "protected",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "value",
+                                "type": "ulong"
+                            }
+                        ],
+                        "index": 11,
+                        "lineNumber": 188,
+                        "name": "speed",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "kjobtrackerinterface.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "KJobUiDelegate",
+                "lineNumber": 32,
+                "object": true,
+                "qualifiedClassName": "KJobUiDelegate",
+                "slots": [
+                    {
+                        "access": "protected",
+                        "arguments": [
+                            {
+                                "name": "job",
+                                "type": "KJob*"
+                            },
+                            {
+                                "name": "message",
+                                "type": "QString"
+                            }
+                        ],
+                        "index": 0,
+                        "lineNumber": 142,
+                        "name": "slotWarning",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "kjobuidelegate.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "KListOpenFilesJob",
+                "lineNumber": 39,
+                "object": true,
+                "qualifiedClassName": "KListOpenFilesJob",
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "KJob"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "klistopenfilesjob.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "KNetworkMounts",
+                "enums": [
+                    {
+                        "isClass": false,
+                        "isFlag": false,
+                        "lineNumber": 96,
+                        "name": "KNetworkMountOption",
+                        "values": [
+                            "LowSideEffectsOptimizations",
+                            "MediumSideEffectsOptimizations",
+                            "StrongSideEffectsOptimizations",
+                            "KDirWatchDontAddWatches",
+                            "SymlinkPathsUseCache"
+                        ]
+                    },
+                    {
+                        "isClass": false,
+                        "isFlag": false,
+                        "lineNumber": 114,
+                        "name": "KNetworkMountsType",
+                        "values": [
+                            "NfsPaths",
+                            "SmbPaths",
+                            "SymlinkDirectory",
+                            "SymlinkToNetworkMount",
+                            "Any"
+                        ]
+                    }
+                ],
+                "lineNumber": 57,
+                "object": true,
+                "qualifiedClassName": "KNetworkMounts",
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "knetworkmounts.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "KPluginFactory",
+                "lineNumber": 299,
+                "object": true,
+                "qualifiedClassName": "KPluginFactory",
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "kpluginfactory.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "KPluginMetaData",
+                "enums": [
+                    {
+                        "isClass": false,
+                        "isFlag": true,
+                        "lineNumber": 255,
+                        "name": "KPluginMetaDataOption",
+                        "values": [
+                            "AllowEmptyMetaData",
+                            "CacheMetaData"
+                        ]
+                    }
+                ],
+                "gadget": true,
+                "lineNumber": 136,
+                "properties": [
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 0,
+                        "lineNumber": 143,
+                        "name": "isValid",
+                        "override": false,
+                        "read": "isValid",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "bool",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 1,
+                        "lineNumber": 148,
+                        "name": "isHidden",
+                        "override": false,
+                        "read": "isHidden",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "bool",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 2,
+                        "lineNumber": 153,
+                        "name": "fileName",
+                        "override": false,
+                        "read": "fileName",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 3,
+                        "lineNumber": 158,
+                        "name": "rawData",
+                        "override": false,
+                        "read": "rawData",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QJsonObject",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 4,
+                        "lineNumber": 163,
+                        "name": "name",
+                        "override": false,
+                        "read": "name",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 5,
+                        "lineNumber": 168,
+                        "name": "description",
+                        "override": false,
+                        "read": "description",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 6,
+                        "lineNumber": 173,
+                        "name": "authors",
+                        "override": false,
+                        "read": "authors",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QList<KAboutPerson>",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 7,
+                        "lineNumber": 178,
+                        "name": "translators",
+                        "override": false,
+                        "read": "translators",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QList<KAboutPerson>",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 8,
+                        "lineNumber": 183,
+                        "name": "otherContributors",
+                        "override": false,
+                        "read": "otherContributors",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QList<KAboutPerson>",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 9,
+                        "lineNumber": 188,
+                        "name": "category",
+                        "override": false,
+                        "read": "category",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 10,
+                        "lineNumber": 193,
+                        "name": "iconName",
+                        "override": false,
+                        "read": "iconName",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 11,
+                        "lineNumber": 198,
+                        "name": "license",
+                        "override": false,
+                        "read": "license",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 12,
+                        "lineNumber": 203,
+                        "name": "licenseText",
+                        "override": false,
+                        "read": "licenseText",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 13,
+                        "lineNumber": 208,
+                        "name": "copyrightText",
+                        "override": false,
+                        "read": "copyrightText",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 14,
+                        "lineNumber": 213,
+                        "name": "pluginId",
+                        "override": false,
+                        "read": "pluginId",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 15,
+                        "lineNumber": 218,
+                        "name": "version",
+                        "override": false,
+                        "read": "version",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 16,
+                        "lineNumber": 223,
+                        "name": "website",
+                        "override": false,
+                        "read": "website",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 17,
+                        "lineNumber": 228,
+                        "name": "bugReportUrl",
+                        "override": false,
+                        "read": "bugReportUrl",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QString",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 18,
+                        "lineNumber": 233,
+                        "name": "mimeTypes",
+                        "override": false,
+                        "read": "mimeTypes",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QStringList",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 19,
+                        "lineNumber": 238,
+                        "name": "formFactors",
+                        "override": false,
+                        "read": "formFactors",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "QStringList",
+                        "user": false,
+                        "virtual": false
+                    },
+                    {
+                        "constant": true,
+                        "designable": true,
+                        "final": false,
+                        "index": 20,
+                        "lineNumber": 243,
+                        "name": "isEnabledByDefault",
+                        "override": false,
+                        "read": "isEnabledByDefault",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "bool",
+                        "user": false,
+                        "virtual": false
+                    }
+                ],
+                "qualifiedClassName": "KPluginMetaData"
+            }
+        ],
+        "inputFile": "kpluginmetadata.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "KProcess",
+                "lineNumber": 33,
+                "object": true,
+                "qualifiedClassName": "KProcess",
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QProcess"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "kprocess.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "KSignalHandler",
+                "lineNumber": 34,
+                "object": true,
+                "qualifiedClassName": "KSignalHandler",
+                "signals": [
+                    {
+                        "access": "public",
+                        "arguments": [
+                            {
+                                "name": "signal",
+                                "type": "int"
+                            }
+                        ],
+                        "index": 0,
+                        "lineNumber": 61,
+                        "name": "signalReceived",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "ksignalhandler.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "KSystemClockSkewNotifier",
+                "lineNumber": 28,
+                "object": true,
+                "properties": [
+                    {
+                        "constant": false,
+                        "designable": true,
+                        "final": false,
+                        "index": 0,
+                        "lineNumber": 31,
+                        "name": "active",
+                        "notify": "activeChanged",
+                        "override": false,
+                        "read": "isActive",
+                        "required": false,
+                        "scriptable": true,
+                        "stored": true,
+                        "type": "bool",
+                        "user": false,
+                        "virtual": false,
+                        "write": "setActive"
+                    }
+                ],
+                "qualifiedClassName": "KSystemClockSkewNotifier",
+                "signals": [
+                    {
+                        "access": "public",
+                        "index": 0,
+                        "lineNumber": 57,
+                        "name": "activeChanged",
+                        "returnType": "void"
+                    },
+                    {
+                        "access": "public",
+                        "index": 1,
+                        "lineNumber": 62,
+                        "name": "skewed",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "ksystemclockskewnotifier.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "KLinuxSystemClockSkewNotifierEngine",
+                "lineNumber": 11,
+                "object": true,
+                "qualifiedClassName": "KLinuxSystemClockSkewNotifierEngine",
+                "slots": [
+                    {
+                        "access": "private",
+                        "index": 0,
+                        "lineNumber": 22,
+                        "name": "handleTimerCancelled",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "KSystemClockSkewNotifierEngine"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "ksystemclockskewnotifierengine_linux.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "KSystemClockSkewNotifierEngine",
+                "lineNumber": 11,
+                "object": true,
+                "qualifiedClassName": "KSystemClockSkewNotifierEngine",
+                "signals": [
+                    {
+                        "access": "public",
+                        "index": 0,
+                        "lineNumber": 22,
+                        "name": "skewed",
+                        "returnType": "void"
+                    }
+                ],
+                "superClasses": [
+                    {
+                        "access": "public",
+                        "name": "QObject"
+                    }
+                ]
+            }
+        ],
+        "inputFile": "ksystemclockskewnotifierengine_p.h",
+        "outputRevision": 69
+    },
+    {
+        "classes": [
+            {
+                "className": "KTextToHTML",
+                "enums": [
+                    {
+                        "alias": "Option",
+                        "isClass": false,
+                        "isFlag": true,
+                        "lineNumber": 31,
+                        "name": "Options",
+                        "values": [
+                            "PreserveSpaces",
+                            "ReplaceSmileys",
+                            "IgnoreUrls",
+                            "HighlightText",
+                            "ConvertPhoneNumbers"
+                        ]
+                    }
+                ],
+                "lineNumber": 19,
+                "namespace": true,
+                "qualifiedClassName": "KTextToHTML"
+            }
+        ],
+        "inputFile": "ktexttohtml.h",
+        "outputRevision": 69
+    }
+]

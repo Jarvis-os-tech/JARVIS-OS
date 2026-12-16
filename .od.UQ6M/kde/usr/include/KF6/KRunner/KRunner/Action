@@ -1,0 +1,1 @@
+#include "krunner/action.h" // IWYU pragma: export

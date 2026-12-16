@@ -1,0 +1,13 @@
+
+prefix=/usr
+exec_prefix=${prefix}
+libdir=${prefix}/lib
+includedir=${prefix}/include/KWayland
+
+Name: KWaylandClient
+Description: Qt-style API to interact with the wayland-client API
+URL: https://www.kde.org/
+Version: 6.8.3
+Libs: -L${prefix}/lib -lKWaylandClient
+Cflags: -I${prefix}/include/KWayland 
+Requires: Qt6Gui

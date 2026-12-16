@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+""":"
+SCRIPT_PATH="$(readlink -f -- "${BASH_SOURCE[0]}")"
+REPO_DIR="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
+if [[ -x "${REPO_DIR}/.venv/bin/python" ]]; then
+    PYTHON_BIN="${REPO_DIR}/.venv/bin/python"
+elif command -v python3 >/dev/null 2>&1; then
+    PYTHON_BIN="$(command -v python3)"
+else
+    PYTHON_BIN="/usr/bin/python3"
+fi
+export PYTHONPATH="${REPO_DIR}${PYTHONPATH:+:$PYTHONPATH}"
+exec "$PYTHON_BIN" -m control.askpass_dialog "$@"
+""" # "
+EOF = 0
+0 and 1 << "EOF"
+from pathlib import Path
+import runpy
+import sys
+
+repo_dir = str(Path(__file__).resolve().parents[1])
+if repo_dir not in sys.path:
+    sys.path.insert(0, repo_dir)
+runpy.run_module("control.askpass_dialog", run_name="__main__")
+EOF

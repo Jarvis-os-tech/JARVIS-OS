@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "skills": [
+    {
+      "name": "start_task",
+      "description": "Start a background task with 1-30 sequential steps using enabled JARVIS tools. Steps stop on failure or an unverified result. Task-control recursion and actions requiring interactive confirmation are rejected. The response contains a task id for progress and cancellation.",
+      "adapter": "task.start",
+      "parameters_json_schema": {
+        "type": "object",
+        "properties": {
+          "description": {"type": "string", "description": "Short description of the user's requested task."},
+          "plan_json": {"type": "string", "description": "JSON string, e.g. [{\"tool\":\"get_system_information\",\"args\":{\"section\":\"memory\"}}]. Use exact tool names and args objects, not arguments or nested strings. Contract envelopes require task and steps with read-only metadata. No workspace content reads."}
+        },
+        "required": ["description", "plan_json"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "task_status",
+      "description": "Get progress and per-step results for a background task by its id.",
+      "adapter": "task.status",
+      "parameters_json_schema": {
+        "type": "object",
+        "properties": {"task_id": {"type": "string"}},
+        "required": ["task_id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_tasks",
+      "description": "List current and recently completed background tasks and their progress.",
+      "adapter": "task.list",
+      "parameters_json_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "cancel_task",
+      "description": "Request cancellation of a background task; the current file operation may finish, then remaining steps stop.",
+      "adapter": "task.cancel",
+      "parameters_json_schema": {
+        "type": "object",
+        "properties": {"task_id": {"type": "string"}},
+        "required": ["task_id"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

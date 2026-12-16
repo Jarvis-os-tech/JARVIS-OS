@@ -1,0 +1,13 @@
+prefix=/usr
+exec_prefix=${prefix}
+bindir=${prefix}/lib/qt6/bin
+libexecdir=${prefix}/lib/qt6
+libdir=${prefix}/lib
+includedir=${prefix}/include/qt6
+
+Name: Qt6 ShaderTools
+Description: Qt ShaderTools module
+Version: 6.12.1
+Libs: -L${libdir} -lQt6ShaderTools
+Cflags: -I${includedir}/QtShaderTools -I${includedir} -DQT_SHADERTOOLS_LIB
+Requires: Qt6Core Qt6Gui

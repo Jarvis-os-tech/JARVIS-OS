@@ -1,0 +1,20 @@
+[Unit]
+Description=JARVIS OS System-Wide Speech Bus (D-Bus, Hardware, Systemd, Shell)
+After=pipewire.service wireplumber.service jarvis-voice.service
+Wants=jarvis-voice.service
+
+[Service]
+Type=simple
+ExecStart=%h/.local/share/jarvis-runtime/current/bin/os-speaker
+WorkingDirectory=%h/.local/share/jarvis-runtime/current
+Environment="PYTHONPATH=%h/.local/share/jarvis-runtime/current"
+Environment="PYTHONUNBUFFERED=1"
+Nice=5
+Restart=always
+RestartSec=3
+KillMode=mixed
+TimeoutStopSec=5
+
+[Install]
+Alias=jarvis-os-speaker.service
+WantedBy=default.target

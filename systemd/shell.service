@@ -1,6 +1,7 @@
 [Unit]
 Description=JARVIS Live Shell
 ConditionEnvironment=HYPRLAND_INSTANCE_SIGNATURE
+ConditionEnvironment=!XDG_SESSION_DESKTOP=JARVIS-DE
 After=graphical-session.target pipewire.service
 PartOf=graphical-session.target
 

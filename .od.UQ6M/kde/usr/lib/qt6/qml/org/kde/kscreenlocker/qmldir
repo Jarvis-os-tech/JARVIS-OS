@@ -1,0 +1,5 @@
+module org.kde.kscreenlocker
+typeinfo kscreenlocker_greet.qmltypes
+prefer :/qt/qml/org/kde/kscreenlocker/
+depends QtQuick
+

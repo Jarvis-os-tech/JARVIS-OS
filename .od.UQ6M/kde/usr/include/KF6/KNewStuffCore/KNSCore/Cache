@@ -1,0 +1,2 @@
+// Forwarding header, use by: #include <KNSCore/Cache>
+#include "cache.h" // IWYU pragma: export

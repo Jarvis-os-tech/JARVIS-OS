@@ -38,7 +38,7 @@ if [[ $(tty) == /dev/tty1 ]]; then
                 [[ -n "$instance" ]] || continue
                 export HYPRLAND_INSTANCE_SIGNATURE="$instance"
                 hyprctl layers >"$HOME/layers.txt"
-                if grep -q 'jarvis-core' "$HOME/layers.txt"; then
+                if grep -q 'jarvis-session-bar' "$HOME/layers.txt"; then
                     sleep 8
                     qs log --path /usr/lib/jarvis-de/shell.qml >"$HOME/shell.log" 2>&1 || true
                     grim "$HOME/desktop.png" || exit 1
@@ -63,6 +63,7 @@ echo 'jarvis:jarvis' | chroot /target chpasswd
 chroot /target chown jarvis:jarvis /home/jarvis/.bash_profile
 echo jarvis-preview >/target/etc/hostname
 chroot /target systemctl enable NetworkManager.service
+chroot /target systemctl enable bluetooth.service
 sync
 echo JARVIS_INSTALL_COMPLETE
 poweroff -f

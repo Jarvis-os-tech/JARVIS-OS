@@ -1,0 +1,17 @@
+[Unit]
+Description=JARVIS local workspace awareness
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+WorkingDirectory=%h/.local/share/jarvis-runtime/current
+ExecStart=%h/.local/share/jarvis-runtime/venv/bin/python -m kernel.workspace_observer run
+Environment=PYTHONPATH=%h/.local/share/jarvis-runtime/current
+Environment=XDG_RUNTIME_DIR=%t
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=graphical-session.target

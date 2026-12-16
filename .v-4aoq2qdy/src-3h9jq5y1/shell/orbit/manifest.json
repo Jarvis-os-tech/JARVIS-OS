@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "omarchy-ai.orbit",
+  "name": "JARVIS Aura Orbit",
+  "version": "2.1.0",
+  "description": "Real-time CPU/RAM Telemetry & Aura Field voice orbit for JARVIS.",
+  "kinds": ["panel"],
+  "keepLoaded": true,
+  "entryPoints": {"panel": "OrbitOverlay.qml"}
+}

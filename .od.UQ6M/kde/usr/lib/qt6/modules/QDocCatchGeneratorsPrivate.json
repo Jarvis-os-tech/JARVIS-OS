@@ -1,0 +1,21 @@
+{
+    "schema_version": 3,
+    "name": "QDocCatchGeneratorsPrivate",
+    "repository": "qttools",
+    "version": "6.12.1",
+    "internal": true,
+    "platforms": [
+        {
+            "name": "Linux",
+            "version": null,
+            "compiler_id": "GNU",
+            "compiler_version": "16.2.1",
+            "targets": [
+                {
+                    "architecture": "x86_64",
+                    "abi": "x86_64-little_endian-lp64"
+                }
+            ]
+        }
+    ]
+}

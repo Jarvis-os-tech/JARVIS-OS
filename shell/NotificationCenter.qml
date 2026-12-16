@@ -13,6 +13,8 @@ Scope {
 
     property bool active: false
     property bool historyOpen: false
+    property bool silenced: false
+    onSilencedChanged: if (silenced) banner = null
     property var recent: []
     property var banner: null
     property var occupiedBounds: []
@@ -32,6 +34,7 @@ Scope {
             recent = recent.slice(0, 16)
             for (const item of evicted) item.dismiss()
         }
+        if (silenced) return
         banner = notification
         bannerTimer.restart()
     }
@@ -68,7 +71,7 @@ Scope {
         implicitWidth: Math.max(1, Math.min(360, screen ? screen.width - 32 : 360))
         implicitHeight: center.historyOpen ? Math.min(460, screen ? screen.height - 32 : 460)
             : Math.min(230, notificationContent.implicitHeight + 20)
-        exclusionMode: ExclusionMode.Ignore
+        exclusionMode: ExclusionMode.Normal
         WlrLayershell.namespace: "jarvis-notifications"
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
