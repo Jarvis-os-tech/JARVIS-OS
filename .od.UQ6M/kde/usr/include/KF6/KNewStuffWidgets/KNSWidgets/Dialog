@@ -1,2 +1,0 @@
-// Forwarding header, use by: #include <KNSWidgets/Dialog>
-#include "dialog.h" // IWYU pragma: export

@@ -1,7 +1,0 @@
-module org.kde.kholidays
-linktarget kholidaysdeclarativeplugin
-plugin kholidaysdeclarativeplugin
-classname KHolidaysDeclarativePlugin
-typeinfo kholidaysdeclarativeplugin.qmltypes
-prefer :/qt/qml/org/kde/kholidays/
-

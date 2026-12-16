@@ -1,2 +1,0 @@
-// Forwarding header, use by: #include <KNSCore/ProvidersModel>
-#include "providersmodel.h" // IWYU pragma: export

@@ -12,19 +12,15 @@ trap 'rm -rf -- "$stage"' EXIT
 cd "$stage"
 mkdir -p medium/{jarvis,boot/grub} image ram/{bin,dev,proc,sys,run,newroot,usr/bin,usr/lib}
 cp --reflink=auto --sparse=always "$guest/desktop.raw" image/root.ext4
-# Run before any profile retained on a JARVIS_HOME disk from an older ISO.
 cat >live-profile <<'PROFILE'
-if [ "$USER" = jarvis ] && [ "$(tty)" = /dev/tty1 ]; then
-    export JARVIS_LIVE_ISO=1
-    exec /usr/bin/jarvis-de >>"$HOME/jarvis-session.log" 2>&1
+if [[ $(tty) == /dev/tty1 ]]; then
+    exec start-hyprland -- -c /opt/voice-os/hyprland.lua >>"$HOME/jarvis-session.log" 2>&1
 fi
 PROFILE
-chmod 644 live-profile
 debugfs -w -R 'rm /home/jarvis/.bash_profile' image/root.ext4
-debugfs -w -R 'write live-profile /etc/profile.d/zz-jarvis-live.sh' image/root.ext4
-debugfs -w -R 'set_inode_field /etc/profile.d/zz-jarvis-live.sh uid 0' image/root.ext4
-debugfs -w -R 'set_inode_field /etc/profile.d/zz-jarvis-live.sh gid 0' image/root.ext4
-debugfs -R 'cat /etc/profile.d/zz-jarvis-live.sh' image/root.ext4 | cmp live-profile -
+debugfs -w -R 'write live-profile /home/jarvis/.bash_profile' image/root.ext4
+debugfs -w -R 'set_inode_field /home/jarvis/.bash_profile uid 1000' image/root.ext4
+debugfs -w -R 'set_inode_field /home/jarvis/.bash_profile gid 1000' image/root.ext4
 cp "$guest/vmlinuz" medium/boot/vmlinuz
 cmp medium/boot/vmlinuz "/usr/lib/modules/$kver/vmlinuz"
 "$here/voice/stage" "$PWD/image/voice-os"
@@ -39,7 +35,7 @@ done
 modules="ram/usr/lib/modules/$kver"
 mkdir -p "$modules"
 cp "/usr/lib/modules/$kver"/modules.{builtin,builtin.modinfo,order} "$modules/"
-for module in isofs squashfs loop ext4 overlay sr_mod sd_mod ata_piix ahci xhci_pci usb_storage uas virtio_pci virtio_scsi virtio_blk; do
+for module in isofs squashfs loop overlay sr_mod sd_mod ata_piix ahci xhci_pci usb_storage uas virtio_scsi; do
     modprobe --show-depends -S "$kver" "$module" | awk '$1=="insmod"{print $2}'
 done | sort -u >drivers
 while read -r driver; do

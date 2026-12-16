@@ -10,7 +10,7 @@ Voice-first personal AI operating system for Linux. Built on Omarchy (Arch), run
 | **Control / Tasks** | Working (responses, codex providers) | `jarvis task`, `jarvis say`, `control/cli.py` |
 | **Memory** | Working (SQLite + vector) | `memory/store.py`, `memory/retrieval.py` |
 | **Kernel** | `/dev/jarvis` ioctl aligned | `kernel/jarvis_dev.py` |
-| **Desktop** | [JARVIS Live Shell](shell/README.md) on Hyprland | `bin/jarvis-de`, `shell.qml` |
+| **Shell** | Quickshell + Hyprland | `bin/jarvis-de`, `shell.qml` |
 | **Skills** | 25 desktop capabilities | `skills/skills.py` |
 
 ## Repository Structure
@@ -38,11 +38,6 @@ JARVIS-OS/
 └── youtube_brain/      # YouTube analysis module
 
 ## Quick Start
-
-For the full desktop, run `packaging/build-jarvis-de`, install the resulting
-Arch package, then choose **JARVIS Desktop** at login. The VM and live image
-use this session by default. Running `bin/jarvis-de` *inside* another Hyprland
-session adds the HUD only. The voice runtime below is separate.
 
 ```bash
 # From repository root

@@ -190,19 +190,14 @@ async def main():
         browser = await asyncio.create_subprocess_exec(
             str(BASE / 'chromium/chromium'), '--ozone-platform=wayland',
             '--user-data-dir=' + str(SETTINGS / 'setup-browser'), '--no-first-run',
-            '--password-store=basic', '--autoplay-policy=no-user-gesture-required', '--app=' + ORIGIN, env=env)
-        confirmed = asyncio.create_task(finished.wait())
-        closed = asyncio.create_task(browser.wait())
+            '--password-store=basic', '--autoplay-policy=no-user-gesture-required', '--kiosk', ORIGIN, env=env)
         try:
-            await asyncio.wait((confirmed, closed), return_when=asyncio.FIRST_COMPLETED)
+            await finished.wait()
+            await asyncio.create_subprocess_exec('qs', '-p', str(BASE / 'Desktop.qml'))
         finally:
-            confirmed.cancel()
-            if not closed.done():
-                with contextlib.suppress(ProcessLookupError):
-                    browser.terminate()
-            await closed
-    if finished.is_set():
-        os.execv(str(BASE / 'onboard'), [str(BASE / 'onboard')])
+            browser.terminate()
+            await browser.wait()
+    os.execv(str(BASE / 'onboard'), [str(BASE / 'onboard')])
 
 
 if __name__ == '__main__':

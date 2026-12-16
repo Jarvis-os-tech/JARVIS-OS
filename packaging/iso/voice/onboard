@@ -37,5 +37,5 @@ echo "Welcome to your own personal OS."
 fi
 cd "$base/runtime"
 export GOOGLE_GENAI_API_VERSION=v1beta
-export PYTHONPATH="$PWD:/usr/lib/jarvis-de:$base/site" PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$PWD:$base/site" PYTHONDONTWRITEBYTECODE=1
 exec "$base/python/bin/python3" -m voice run

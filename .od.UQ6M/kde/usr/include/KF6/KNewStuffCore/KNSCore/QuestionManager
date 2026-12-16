@@ -1,2 +1,0 @@
-// Forwarding header, use by: #include <KNSCore/QuestionManager>
-#include "questionmanager.h" // IWYU pragma: export

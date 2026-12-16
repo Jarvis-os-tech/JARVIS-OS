@@ -18,8 +18,7 @@ if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
     if [[ -n "${JARVIS_DE_LAUNCHER_PID:-}" ]]; then exec "$root/bin/live-setup"; fi
     launch=("$root/bin/live-setup")
 else
-    export JARVIS_DE_ROOT="$root" XDG_SESSION_DESKTOP=JARVIS-DE
-    export XDG_CURRENT_DESKTOP=Hyprland XDG_SESSION_TYPE=wayland
+    export XDG_SESSION_DESKTOP=JARVIS-DE
     launch=(start-hyprland -- -c "$root/display_server/hypr/jarvis-desktop.lua")
 fi
 

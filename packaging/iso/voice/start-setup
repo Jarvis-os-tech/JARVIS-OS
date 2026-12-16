@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
 base=/opt/voice-os
-exec >>"$HOME/jarvis-setup.log" 2>&1
-settings="$HOME/.config/jarvis-voice"
-if [[ -s "$settings/env" && -s "$settings/profile.json" ]] && jq -e '.initialized == true' "$settings/profile.json" >/dev/null; then
-    exec "$base/onboard"
-fi
 export PYTHONPATH="$base/site:$base/runtime" PYTHONDONTWRITEBYTECODE=1
-exec "$base/python/bin/python3" "$base/setup.py"
+exec "$base/python/bin/python3" "$base/setup.py" >>"$HOME/jarvis-setup.log" 2>&1

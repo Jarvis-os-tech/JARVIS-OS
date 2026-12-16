@@ -8,7 +8,7 @@ mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t tmpfs tmpfs /run
 mkdir -p /run/live/media /run/live/image /run/live/lower /run/live/changes
-for module in isofs squashfs loop ext4 overlay sr_mod sd_mod ata_piix ahci xhci_pci usb_storage uas virtio_pci virtio_scsi virtio_blk; do
+for module in isofs squashfs loop overlay sr_mod sd_mod ata_piix ahci xhci_pci usb_storage uas virtio_scsi; do
     modprobe "$module" || true
 done
 for attempt in $(seq 1 40); do

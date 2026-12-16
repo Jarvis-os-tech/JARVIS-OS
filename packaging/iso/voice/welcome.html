@@ -7,9 +7,9 @@
 <style>
   :root { --void:#02050a; --arc:#5cc8ff; --ice:#e6f4ff; --spark:#ffb454; --dim:#5b7a90; --line:#16293a; --bad:#ff7a7a; }
   * { box-sizing:border-box; margin:0; }
-  html,body { min-height:100%; background:var(--void); color:var(--ice);
+  html,body { height:100%; background:var(--void); color:var(--ice); overflow:hidden;
     font-family:Inter,"Segoe UI",system-ui,sans-serif; }
-  body { min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3vh; padding:3vh 5vw;
+  body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3vh; padding:3vh 5vw;
     background:radial-gradient(circle at 50% 38%, rgba(92,200,255,.10), transparent 55%); }
 
   .reactor { position:relative; width:min(44vmin,360px); aspect-ratio:1; transition:width 1.2s cubic-bezier(.2,.8,.2,1); flex:none; }
@@ -71,7 +71,6 @@
       <button class="go" id="keyGo" type="submit">Connect</button>
       <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Get a Gemini API key</a>
     </form>
-    <button type="button" onclick="window.close()">Use the desktop without voice</button>
   </div>
 <script>
 const $ = id => document.getElementById(id);

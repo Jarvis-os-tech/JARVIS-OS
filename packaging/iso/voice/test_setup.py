@@ -45,17 +45,11 @@ class SetupTests(unittest.TestCase):
 
     def test_local_page_and_socket_boundary(self):
         async def check():
-            ready = asyncio.Event()
-            closed = asyncio.Event()
-            async def wait():
-                ready.set()
-                await closed.wait()
-            with patch.object(setup.asyncio, 'create_subprocess_exec', new_callable=AsyncMock) as process, \
-                 patch.object(setup.os, 'execv') as run_voice:
-                process.return_value = N(terminate=closed.set, wait=wait)
+            with patch.object(setup.asyncio, 'create_subprocess_exec', new_callable=AsyncMock) as process:
+                process.return_value = N(terminate=lambda: None, wait=AsyncMock(return_value=0))
                 server = asyncio.create_task(setup.main())
                 try:
-                    await asyncio.wait_for(ready.wait(), 2)
+                    await asyncio.sleep(.1)
                     reader, writer = await asyncio.open_connection('127.0.0.1', 8878)
                     writer.write(b'GET / HTTP/1.1\r\nHost: 127.0.0.1:8878\r\nConnection: close\r\n\r\n')
                     await writer.drain()
@@ -70,27 +64,11 @@ class SetupTests(unittest.TestCase):
                     async with connect('ws://127.0.0.1:8878/voice', origin=setup.ORIGIN) as ws:
                         await ws.send(json.dumps({'key': 'invalid'}))
                         self.assertEqual(json.loads(await ws.recv())['state'], 'error')
-                    with patch.object(setup, 'conversation', return_value=True):
-                        async with connect('ws://127.0.0.1:8878/voice', origin=setup.ORIGIN) as ws:
-                            await ws.send(json.dumps({'key': 'AIza' + 'x' * 20}))
-                            await ws.wait_closed()
-                    await asyncio.wait_for(server, 2)
-                    process.assert_awaited_once()
-                    self.assertTrue(closed.is_set())
-                    run_voice.assert_called_once_with(str(setup.BASE / 'onboard'), [str(setup.BASE / 'onboard')])
                 finally:
                     server.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
                         await server
         asyncio.run(check())
-
-    def test_closing_setup_without_a_key_does_not_start_voice(self):
-        with patch.object(setup.asyncio, 'create_subprocess_exec', new_callable=AsyncMock) as process, \
-             patch.object(setup.os, 'execv') as run_voice:
-            process.return_value = N(wait=AsyncMock(return_value=0))
-            asyncio.run(asyncio.wait_for(setup.main(), 2))
-            process.assert_awaited_once()
-            run_voice.assert_not_called()
 
     def test_voice_turns_and_confirmed_profile(self):
         class Context:

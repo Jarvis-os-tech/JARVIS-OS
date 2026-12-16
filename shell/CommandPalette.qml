@@ -12,19 +12,14 @@ PanelWindow {
     property string feedback: ""
     property bool busy: false
     property var stage
-    property bool ownsSession: false
-    property string initialQuery: ""
-    property string pendingAction: ""
-    readonly property bool sessionMenu: ownsSession && lowerQuery === "session"
     readonly property string query: command.text.trim()
     readonly property string lowerQuery: query.toLowerCase()
     readonly property bool reservedCommand: /^(ask|windows|lock|log|confirm|show|audio|device|media|clear|dismiss|pin|unpin|notifications)(\s|$)/.test(lowerQuery)
-        || (ownsSession && ["session", "restart", "shut down"].includes(lowerQuery))
     readonly property bool appSearch: !query || lowerQuery === "apps" || lowerQuery === "applications"
         || !reservedCommand
     readonly property bool windowSearch: query.toLowerCase() === "windows" || query.toLowerCase().startsWith("windows ")
-    readonly property var matches: stage && appSearch ? stage.findApps(lowerQuery.startsWith("open ") ? query.slice(5) : ["apps", "applications", "open"].includes(lowerQuery) ? "" : query, stage.applications.length) : []
-    readonly property var windows: stage && windowSearch ? stage.listWindows().filter(window => window.title.toLowerCase().includes(query.slice(8).toLowerCase())) : []
+    readonly property var matches: stage && appSearch ? stage.findApps(lowerQuery.startsWith("open ") ? query.slice(5) : ["apps", "applications", "open"].includes(lowerQuery) ? "" : query) : []
+    readonly property var windows: stage && windowSearch ? stage.listWindows().filter(window => window.title.toLowerCase().includes(query.slice(8).toLowerCase())).slice(0, 8) : []
     readonly property var resultKeys: appSearch ? matches.map(app => app.id) : windows.map(window => window.address)
     property string selectedKey: ""
     onQueryChanged: selectedKey = ""
@@ -40,7 +35,6 @@ PanelWindow {
         const next = index === -1 ? (step > 0 ? 0 : resultKeys.length - 1)
             : Math.max(0, Math.min(resultKeys.length - 1, index + step))
         selectedKey = resultKeys[next]
-        results.positionViewAtIndex(next, ListView.Contain)
         return true
     }
 
@@ -64,17 +58,12 @@ PanelWindow {
     implicitWidth: Math.max(1, Math.min(560, screen ? screen.width - 32 : 560))
     implicitHeight: fields.implicitHeight + 36
     color: "transparent"
-    exclusionMode: root.ownsSession ? ExclusionMode.Normal : ExclusionMode.Ignore
+    exclusionMode: ExclusionMode.Ignore
     WlrLayershell.namespace: "jarvis-command-palette"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 
-    onBackingWindowVisibleChanged: if (backingWindowVisible) {
-        if (sessionMenu) closeButton.forceActiveFocus()
-        else command.forceActiveFocus()
-    }
-    onSessionMenuChanged: if (sessionMenu && backingWindowVisible) closeButton.forceActiveFocus()
-    onPendingActionChanged: if (pendingAction && backingWindowVisible && sessionMenu) closeButton.forceActiveFocus()
+    onBackingWindowVisibleChanged: if (backingWindowVisible) command.forceActiveFocus()
 
     Rectangle {
         anchors.fill: parent
@@ -101,7 +90,7 @@ PanelWindow {
 
                 Text {
                     Layout.fillWidth: true
-                    text: root.sessionMenu ? qsTr("Session") : root.windowSearch ? qsTr("Windows") : root.ownsSession ? qsTr("Applications & commands") : qsTr("HUD commands")
+                    text: qsTr("HUD commands")
                     color: "#F5F9FF"
                     font.pixelSize: 19
                     font.weight: Font.DemiBold
@@ -110,7 +99,6 @@ PanelWindow {
                 }
 
                 Widgets.ActionButton {
-                    id: closeButton
                     objectName: "palette-close"
                     text: qsTr("Close")
                     implicitHeight: 32
@@ -120,13 +108,11 @@ PanelWindow {
 
             RowLayout {
                 Layout.fillWidth: true
-                visible: !root.sessionMenu
                 spacing: 8
 
                 TextField {
                     id: command
                     objectName: "palette-command"
-                    text: root.initialQuery
                     Layout.fillWidth: true
                     Layout.preferredHeight: 44
                     focus: true
@@ -161,7 +147,7 @@ PanelWindow {
 
             GridLayout {
                 Layout.fillWidth: true
-                columns: root.width >= 480 && root.screen?.height < 500 ? 4 : 2
+                columns: 2
                 visible: !root.query
                 Repeater {
                     model: [
@@ -180,55 +166,33 @@ PanelWindow {
                 }
             }
 
-            GridLayout {
-                Layout.fillWidth: true
-                visible: root.sessionMenu && !root.pendingAction
-                columns: 2
-                Repeater {
-                    model: ["Lock session", "Log out", "Restart", "Shut down"]
-                    Widgets.ActionButton {
-                        required property string modelData
-                        Layout.fillWidth: true
-                        text: modelData
-                        enabled: !root.busy
-                        onClicked: root.submitted(modelData)
-                    }
+            Repeater {
+                model: root.matches
+                Widgets.ActionButton {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    text: modelData.name
+                    enabled: !root.busy
+                    primary: root.selectedKey === modelData.id
+                    onClicked: root.appRequested(modelData.id)
                 }
             }
-            Widgets.ActionButton {
-                Layout.fillWidth: true
-                visible: !!root.pendingAction
-                text: qsTr("Confirm %1").arg(root.pendingAction)
-                onClicked: root.submitted("confirm " + root.pendingAction)
-            }
-            Text {
-                visible: root.windowSearch && !root.windows.length
-                color: "#C4D6DE"
-                text: qsTr("No matching windows")
-            }
-            ListView {
-                id: results
-                Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(count * 50 - 6, Math.max(46, (root.screen?.height ?? 720) - 330), 294)
-                visible: count > 0
-                clip: true
-                spacing: 6
-                model: root.appSearch ? root.matches : root.windows
-                ScrollBar.vertical: ScrollBar {}
-                delegate: RowLayout {
+
+            Repeater {
+                model: root.windows
+                RowLayout {
                     id: windowRow
-                    width: results.width - 12
                     required property var modelData
+                    Layout.fillWidth: true
                     Widgets.ActionButton {
                         Layout.fillWidth: true
-                        Layout.minimumWidth: 0
                         enabled: !root.busy
-                        primary: root.selectedKey === (windowRow.modelData.address || windowRow.modelData.id)
-                        text: windowRow.modelData.title || windowRow.modelData.name
-                        onClicked: root.appSearch ? root.appRequested(windowRow.modelData.id) : root.windowRequested("focus", windowRow.modelData.address)
+                        primary: root.selectedKey === windowRow.modelData.address
+                        text: windowRow.modelData.title.length > 52 ? windowRow.modelData.title.slice(0, 51) + "…" : windowRow.modelData.title
+                        Accessible.name: "Focus " + windowRow.modelData.title
+                        onClicked: root.windowRequested("focus", windowRow.modelData.address)
                     }
                     Widgets.ActionButton {
-                        visible: root.windowSearch
                         enabled: !root.busy
                         text: windowRow.modelData.parked ? "Restore" : "Park"
                         Accessible.name: text + " " + windowRow.modelData.title

@@ -1,2 +1,0 @@
-// Forwarding header, use by: #include <KNSCore/QuestionListener>
-#include "questionlistener.h" // IWYU pragma: export

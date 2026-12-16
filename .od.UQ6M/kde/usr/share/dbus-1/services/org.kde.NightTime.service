@@ -1,4 +1,0 @@
-[D-BUS Service]
-Name=org.kde.NightTime
-Exec=/usr/lib/knighttimed
-SystemdService=plasma-knighttimed.service

@@ -1,4 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-
-exec /usr/lib/jarvis-de/bin/jarvis-de "$@"

@@ -1,2 +1,0 @@
-// Forwarding header, use by: #include <KNSCore/Transaction>
-#include "transaction.h" // IWYU pragma: export
