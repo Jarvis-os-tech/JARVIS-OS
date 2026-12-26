@@ -2,7 +2,9 @@
 
 Working design · 2026-11-22
 
-The existing JARVIS theme and the standalone Hyprland entry share the same Arc Reactor, widget engine, rails, and palette. Use Omarchy to develop and test individual workflows. A standalone session is ready when the workflows below also work from login through logout on the target hardware.
+The existing JARVIS theme and native shell integrate with the owner's current Omarchy session. Keep Omarchy's session ownership; a standalone session is not the current release goal.
+
+**Scope note:** The interaction details below are earlier design proposals. The PRD and [Omarchy-to-JARVIS Voice OS roadmap](../OMARCHY_TO_JARVIS_ISO_ROADMAP.md) govern current scope and standing-grant behavior; runtime approval prompts and standalone-session work are not current requirements.
 
 ## Desktop features
 

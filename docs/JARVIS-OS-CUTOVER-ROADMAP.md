@@ -1,11 +1,13 @@
-# JARVIS OS Cutover Roadmap (Live Override → Packaging → VM → ISO → Boot)
+# Historical Cutover Roadmap (Superseded)
 
-**Date:** 2026-12-02  
-**Status:** Actionable Execution Plan  
-**Prerequisite Spec:** [OMARCHY-OVERRIDE-REQUIREMENTS.md](OMARCHY-OVERRIDE-REQUIREMENTS.md)  
-**Validation Companion:** [DEPLOYMENT-AND-VM-VALIDATION.md](DEPLOYMENT-AND-VM-VALIDATION.md)
+**Date:** 2026-12-02
+**Status:** Historical standalone-session and ISO proposal; not an active execution plan.
+**Current plan:** [Omarchy to JARVIS Voice OS Roadmap](OMARCHY_TO_JARVIS_ISO_ROADMAP.md).
 
-This roadmap sequences the transition from an Omarchy-hosted overlay into a standalone, deeply integrated **JARVIS OS** in the required order: **re-optimize & override live here → build Arch packages → validate inside isolated KVM VM → build bootable ISO → test ISO boot & bare-metal install**.
+This document preserves an earlier proposal to replace Omarchy ownership and build a standalone JARVIS OS image. The current goal is to add a reliable voice-first JARVIS layer to the existing Omarchy session. Do not execute the cutover or ISO steps below as current requirements.
+
+**Prerequisite spec:** [OMARCHY-OVERRIDE-REQUIREMENTS.md](OMARCHY-OVERRIDE-REQUIREMENTS.md) (historical).
+**Validation companion:** [DEPLOYMENT-AND-VM-VALIDATION.md](DEPLOYMENT-AND-VM-VALIDATION.md) (historical).
 
 ---
 

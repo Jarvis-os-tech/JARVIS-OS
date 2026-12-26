@@ -1,6 +1,6 @@
-# JARVIS OS with Ryoku — build scope for review
+# Historical Ryoku/ISO Build Proposal (Superseded)
 
-Status: proposed scope awaiting user corrections. This document describes the intended finished system. It does not claim that integration or release testing is complete.
+**Status:** Historical concept only. The current product is an additive voice-first JARVIS integration in the existing Omarchy session. Do not use the ISO, Ryoku, login replacement, or standalone-install steps below as current requirements; see [the Voice OS roadmap](../OMARCHY_TO_JARVIS_ISO_ROADMAP.md) and the product PRD.
 
 ## What we are building
 

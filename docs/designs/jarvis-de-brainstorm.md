@@ -4,7 +4,7 @@ Working hypothesis for Gopi · 2026-11-22
 
 ## Product
 
-A complete voice-first desktop built from the existing JARVIS theme shell. The Arc Reactor shows whether JARVIS is listening and working. Widgets show the results and controls relevant to the current task. Hyprland still runs real apps when people need their full interfaces. Omarchy is the first test host. The eventual standalone session is a later release milestone.
+A complete voice-first desktop built from the existing JARVIS theme shell. The Arc Reactor shows whether JARVIS is listening and working. Widgets show results and controls for the current task. Hyprland runs real applications. The product integrates with the existing Omarchy session; a standalone session or ISO is not a release goal.
 
 The attached plan.pdf is a saved research conversation containing competing proposals and example commands. It informs this analysis. Its kernel claims, latency numbers, configuration syntax, and installation snippets have not been adopted as verified requirements.
 

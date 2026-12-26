@@ -1683,7 +1683,7 @@ def validate_roadmap_rubric(
     check_live_host: bool = True,
     extra_host_allowlist: set[str] | None = None,
 ) -> ValidationResult:
-    """Validate docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md against the full R2 engineering rubric."""
+    """Validate docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md against the Omarchy voice-OS rubric."""
     roadmap = repo_root / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md"
     if not roadmap.is_file():
         return ValidationResult(False, ["Missing docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md"])
@@ -1724,44 +1724,30 @@ def validate_roadmap_rubric(
         if not re.search(rf"(?:`{re.escape(sub)}/?`|\b{re.escape(sub)}/)", text):
             errors.append(f"Roadmap omits repo subsystem path token '{sub}/' or '`{sub}`'")
 
-    # 2. All 11 Omarchy 4.5.0 OS integration layers
+    # 2. Omarchy integration surfaces remain owned by the installed platform
     omarchy_layers: list[tuple[str, tuple[str, ...]]] = [
         ("Layer 1: Kernel & /dev/jarvis ABI", ("/dev/jarvis", "jarvis.h", "99-jarvis.rules")),
         ("Layer 2: Bootloader, Initramfs & Splash", ("limine", "mkinitcpio", "plymouth")),
         ("Layer 3: Display Manager & Session Entry", ("sddm", "uwsm", "wayland-sessions")),
         ("Layer 4: OS Identity & Branding", ("os-release", "omarchy")),
-        ("Layer 5: Compositor & Window Mgmt", ("hypr", "bootstrap.lua")),
+        ("Layer 5: Compositor & Window Management", ("hypr", "bootstrap.lua")),
         ("Layer 6: Desktop Shell, Bar, OSD & Launcher", ("quickshell", "shell.json")),
         ("Layer 7: Theming & Retinting", ("omarchy-theme-set", "themed", ".tpl")),
-        ("Layer 8: Audio, Dictation & Voice", ("wireplumber", "voxtype", "superwhisper")),
-        ("Layer 9: System/User Daemons & Self-Healing", ("systemd", "omarchy-healer")),
+        ("Layer 8: Audio, Dictation & Voice", ("wireplumber", "OMA")),
+        ("Layer 9: System/User Daemons & Supervision", ("systemd", "service")),
         ("Layer 10: Security, Policy, Firewall & Storage", ("ufw", "polkit", "snapper", "luks")),
-        ("Layer 11: Updates, Migrations & Provisioning", ("omarchy-update", "omarchy-provision")),
+        ("Layer 11: Updates, Migrations & Provisioning", ("omarchy-update", "provisioning")),
     ]
     for layer_name, markers in omarchy_layers:
-        if not any(m in low for m in markers):
-            errors.append(f"Roadmap omits {layer_name} (expected one of {markers})")
-        elif layer_name.startswith(("Layer 2", "Layer 8", "Layer 10")):
-            # Ensure multi-component layers cover core keywords (not just 1 word)
-            if layer_name.startswith("Layer 2") and not ("limine" in low and "mkinitcpio" in low and "plymouth" in low):
-                errors.append("Roadmap Layer 2 must cover all three: limine, mkinitcpio, and plymouth")
-            if layer_name.startswith("Layer 8") and not ("wireplumber" in low and ("voxtype" in low or "superwhisper" in low)):
-                errors.append("Roadmap Layer 8 must cover wireplumber and dictation (voxtype or superwhisper)")
-            if layer_name.startswith("Layer 10") and not (("polkit" in low) and ("snapper" in low or "luks" in low)):
-                errors.append("Roadmap Layer 10 must cover polkit and storage/snapshot security (snapper/luks)")
+        if not all(marker.lower() in low for marker in markers):
+            errors.append(f"Roadmap omits {layer_name} (expected all of {markers})")
 
-    # 3. All 6 Standalone ISO pipeline stages
-    iso_stages: list[tuple[str, tuple[str, ...]]] = [
-        ("ISO Stage 1: archiso profile", ("archiso", "profiledef.sh", "airootfs")),
-        ("ISO Stage 2: offline pacman mirror & Python wheelhouse/venv", ("omarchy-base.packages", "offline", "wheel")),
-        ("ISO Stage 3: custom Arch packages", ("linux-jarvisos", "jarvis-os-")),
-        ("ISO Stage 4: bare-metal Btrfs/LUKS2/Limine/Snapper installer", ("btrfs", "luks", "snapper")),
-        ("ISO Stage 5: first-boot provisioning", ("omarchy-provision", "setup.py")),
-        ("ISO Stage 6: CI/KVM OVMF validation", ("qemu", "ovmf")),
-    ]
-    for stage_name, markers in iso_stages:
-        if not any(m in low for m in markers):
-            errors.append(f"Roadmap omits {stage_name} (expected marker from {markers})")
+    if "standalone boot media and iso work are not product goals" not in low:
+        errors.append("Roadmap must explicitly keep standalone boot media and ISO work out of product scope")
+    if "oma remains the owner of microphone capture, playback, and echo cancellation" not in low:
+        errors.append("Roadmap must preserve OMA as the single voice transport owner")
+    if "no runtime approval prompts" not in low:
+        errors.append("Roadmap must define the standing-grant policy without runtime approval prompts")
 
     # 4. Concrete phases (>=5), dependencies, verification criteria, acyclic DAG
     phases = parse_roadmap_phases(text)

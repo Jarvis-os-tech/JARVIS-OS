@@ -1,11 +1,12 @@
-# Omarchy Override & Sole-Controller Requirements (`JARVIS OS`)
+# Historical Omarchy Override Requirements (Superseded)
 
-**Date:** 2026-12-02  
-**Status:** Verified Audit & Requirements Specification (Pre-Implementation)  
-**Scope:** Replacing Omarchy runtime ownership with JARVIS OS as the sole desktop and OS controller across live host, Arch packaging, KVM VM builds, and bootable ISOs.
+**Date:** 2026-12-02
+**Status:** Historical audit and standalone-OS proposal; not current product requirements.
+**Current product authority:** [`/home/gopi/Jarvis/docs/prd.md`](../../Jarvis/docs/prd.md).
+**Current integration plan:** [Omarchy to JARVIS Voice OS Roadmap](OMARCHY_TO_JARVIS_ISO_ROADMAP.md).
 
+This document records an earlier proposal to replace Omarchy runtime ownership. Current scope is an additive, reversible voice-first integration that preserves Omarchy's session and facility owners. Its override, login-manager, standalone-session, and ISO steps are not approved implementation requirements.
 > **Attribution & License Notice:** Preserve upstream notices per `LICENSE` and `PROVENANCE.json`, including **CSE-OS by CSE-OS Contributors, adapted from Founder OS by Adam M. Adamek (Impact Brussels ASBL)**, `omarchy-voice` (MIT), and applicable desktop component licenses.  
-> **Note on Workflow Tooling:** `egm@egm` is not installed in this environment (`~/.claude/plugins/cache/` is absent), so this specification was produced via multi-agent codebase and sandbox host audits.
 
 ---
 

@@ -1021,3 +1021,11 @@ Sources: `kernel/workspace_observer.py`, `tests/test_workspace_awareness_voice.p
 A typed tool loop sends the entire conversation again. Check the original workspace snapshot before every send, including after another tool runs. A request for terminal text does not authorize screen OCR, and missing active-window geometry must never widen a capture to the whole display.
 
 Sources: `control/planner.py`, `control/nlu.py`, `tests/test_control/test_workspace_consent.py`, `tests/test_skills/test_awareness.py`.
+
+## 2026-12-26 — Keep JARVIS voice-OS integration host-first
+
+Outcome: aligned the product plan around adding a voice-first JARVIS layer to the existing Omarchy session. Reclassified standalone-session and ISO plans as historical proposals.
+
+Lesson: separate the user-visible product goal from old packaging proposals. Preserve Omarchy's session ownership and make integration reversible; use physical-host voice acceptance as the release gate.
+
+Sources: `Jarvis/docs/prd.md`, `JARVIS-OS/docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md`, `JARVIS-OS/docs/designs/agentic-os-architecture.md`.

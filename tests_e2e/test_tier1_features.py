@@ -512,8 +512,7 @@ def test_t1_f11_issue_inventory_active_paths_exist(repo_root: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# F12: Whole-OS & Standalone ISO Roadmap (5 cases)
-# ---------------------------------------------------------------------------
+# F12: Omarchy Voice OS Roadmap (5 cases)
 
 def test_t1_f12_roadmap_exists_and_nonempty(repo_root: Path) -> None:
     rm = repo_root / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md"
@@ -542,11 +541,13 @@ def test_t1_f12_roadmap_covers_all_11_omarchy_layers(repo_root: Path) -> None:
     assert not layer_errors, "\n".join(layer_errors)
 
 
-def test_t1_f12_roadmap_covers_all_6_iso_stages(repo_root: Path) -> None:
+def test_t1_f12_roadmap_excludes_standalone_iso_goal(repo_root: Path) -> None:
+    rm = repo_root / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md"
+    text = rm.read_text(encoding="utf-8").lower()
+    assert "standalone boot media and iso work are not product goals" in text
+    assert "### phase 10: iso" not in text
     res = validate_roadmap_rubric(repo_root)
-    iso_errors = [e for e in res.errors if "ISO Stage" in e]
-    assert not iso_errors, "\n".join(iso_errors)
-    assert (repo_root / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").is_file()
+    assert not [e for e in res.errors if "standalone" in e.lower() or "iso" in e.lower()]
 
 
 def test_t1_f12_roadmap_phases_dag_and_zero_placeholders(repo_root: Path) -> None:

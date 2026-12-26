@@ -1,11 +1,12 @@
-# Deployment, Packaging, ISO & VM Validation Guide
+# Historical Deployment, Packaging & VM Validation Audit (Superseded)
 
-**Date:** 2026-12-02  
-**Status:** Pre-Flight Validation Audit (Verified Against Current Repo & Host)  
-**Companion Docs:** [OMARCHY-OVERRIDE-REQUIREMENTS.md](OMARCHY-OVERRIDE-REQUIREMENTS.md) · [JARVIS-OS-CUTOVER-ROADMAP.md](JARVIS-OS-CUTOVER-ROADMAP.md)
+**Date:** 2026-12-02
+**Status:** Historical audit; host observations and findings require revalidation.
+**Current plan:** [Omarchy to JARVIS Voice OS Roadmap](OMARCHY_TO_JARVIS_ISO_ROADMAP.md).
 
-This document catalogs every verified blocker, stale path, and safety hazard across JARVIS OS deployment, release, packaging, VM, and ISO scripts—along with safe dry-run and isolation procedures before building a new ISO.
+This document preserves earlier package, VM, and ISO findings. The active product goal is to convert the existing Omarchy desktop into a voice-first JARVIS experience, not to build or install a standalone ISO. Do not treat the steps below as current tasks; recheck any finding against the current source and host before reuse.
 
+**Historical companion docs:** [OMARCHY-OVERRIDE-REQUIREMENTS.md](OMARCHY-OVERRIDE-REQUIREMENTS.md) · [JARVIS-OS-CUTOVER-ROADMAP.md](JARVIS-OS-CUTOVER-ROADMAP.md)
 ---
 
 ## 1. Critical Blockers Found in Current Pipeline

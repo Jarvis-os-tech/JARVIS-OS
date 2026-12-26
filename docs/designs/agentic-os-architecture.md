@@ -2,7 +2,7 @@
 
 **Status:** Proposed architecture and implementation plan; not a runtime capability declaration.  
 **Date:** 2026-12-05  
-**Scope:** Integrate with the existing Omarchy session first. Package the stabilized system before the standalone ISO release. Updating this plan does not authorize implementation, administrative actions, production activation, or changes to frozen voice components.
+**Scope:** Integrate with the existing Omarchy session and make it a reliable voice-first JARVIS desktop. Keep package distribution additive and reversible. A standalone OS image is not in scope. Updating this plan does not authorize implementation, administrative actions, production activation, or changes to frozen voice components.
 
 ## Architectural boundaries
 
@@ -19,8 +19,8 @@ flowchart TD
     E --> R[Retrieval worker]
     R --> K
     O --> A[Specialized controller agents]
-    A -->|Typed action proposals| G[Policy and approval broker]
-    U --> G
+    A -->|Typed action intent| G[Policy broker]
+    C[Owner-managed standing grants, outside task] --> G
     G --> X[Least-privilege executors]
     X --> OS[Linux and Omarchy]
     OS --> P
@@ -43,7 +43,7 @@ These are logical roles, not a requirement for a separate model or daemon for ev
 | Knowledge steward | Enforce query scope, provenance, sensitivity, retention, revisions and conflict handling | Extend `memory/`; expose a mediated interface instead of unrestricted database access |
 | Epistemic monitor | Evaluate required evidence, freshness, contradictions, capability limits and unknown outcomes | Task-level checks in `harness/`, reusing `memory/staleness_detector.py`; cannot bypass policy |
 | Retrieval worker | Gather bounded local or permitted external evidence for an explicit gap | Existing retrieval/connectors through scoped tools; retrieved text is untrusted |
-| Policy broker and executor | Independently classify risk, obtain approval, validate capabilities and perform narrow operations | Harden `control/`; use OS authentication and an appropriately isolated privileged helper |
+| Policy broker and executor | Validate preconfigured standing grants, enforce capabilities and perform narrow operations | Harden `control/`; use OS authentication for owner-managed configuration, not per-action assistant prompts |
 | Outcome verifier | Compare independently specified postconditions with fresh OS observations | Extend verification beyond file checks; outside worker write authority |
 | Learning worker | Produce scoped corrections, candidate procedures and evaluation cases from reviewed outcomes | Reuse `learning/`; no self-activation or permission changes |
 
@@ -85,7 +85,7 @@ Detect these gap classes:
 - **Unavailable:** a required collector/provider is offline or unhealthy.
 - **Capability:** no authorized operation supports the task.
 - **Outcome unknown:** execution may have occurred but its result is not established.
-- **Permission:** the required access or user approval is absent.
+- **Grant:** the operation is outside the task's preconfigured standing grant or the grant is stale/ambiguous.
 
 For each proposed operation, evaluate required preconditions as true, false or unknown. Resolve unknowns in this order:
 
@@ -97,24 +97,24 @@ For each proposed operation, evaluate required preconditions as true, false or u
 
 Re-evaluate the plan after retrieval. Attach source references and expiry to the result; reject malformed or instruction-bearing content as authority. Corroborate consequential diagnoses with relevant observations, not multiple copies of the same upstream claim. Documentation cannot establish a machine's current state.
 
-Each task has a retrieval deadline and maximum attempt/model-call budget. Deduplicate recurring gaps and apply backoff to unavailable providers. Stop and report unresolved uncertainty when the budget is exhausted. Safety-critical unknowns block execution; user confirmation does not replace a missing technical precondition. Permission/capability gaps lead to clarification or a reviewed capability proposal, never a workaround, automatic tool installation or privilege escalation.
+Each task has a retrieval deadline and maximum attempt/model-call budget. Deduplicate recurring gaps and apply backoff to unavailable providers. Stop and report unresolved uncertainty when the budget is exhausted. Safety-critical unknowns block execution. A missing capability or standing grant blocks dispatch; JARVIS does not show a runtime approval prompt or work around the gap.
 
-**Example:** a service-failure event starts a bounded diagnostic task. The worker obtains fresh status and permitted logs, then retrieves version-matched documentation if necessary. If the cause remains unsupported, it reports that limit rather than inventing a diagnosis. A proposed restart passes the separate approval boundary; fresh service health, not the restart command's exit status alone, establishes recovery.
+**Example:** a service-failure event starts a bounded diagnostic task. The worker obtains fresh status and permitted logs, then retrieves version-matched documentation if necessary. If the cause remains unsupported, it reports that limit rather than inventing a diagnosis. A restart is eligible only when the standing grant and technical preconditions permit it; fresh service health, not the restart command's exit status alone, establishes recovery.
 
-## Administrative authorization and failure handling
+## Standing-grant authorization and failure handling
 
-Use one consistent execution boundary across direct tools, domain routing, background agents and voice requests. The broker validates typed arguments and independently classifies risk; the model cannot declare its own operation safe.
+Use one consistent execution boundary across direct tools, domain routing, background agents, CLI, schedules, and voice requests. The broker validates typed arguments and independently classifies risk; the model cannot declare its own operation safe. Existing elevated-action classifications are inputs to review, not evidence that the standing-grant boundary is complete.
 
 - Permitted read-only diagnostics may run automatically within their disclosure scope.
 - Requested benign desktop controls follow the existing user-control policy.
-- Risky administrative changes require explicit user confirmation. Existing elevated-action classifications must be reviewed rather than assumed to satisfy this requirement.
-- Forbidden actions remain forbidden even after a conversational confirmation.
+- Any state-changing action requires a matching owner-configured standing grant. JARVIS does not ask for runtime approval. If no grant applies, block the action and explain how the owner can change policy outside the task.
+- Forbidden actions remain forbidden; a conversational confirmation cannot make them eligible.
 
-Approvals are broker-owned, single-use, expiring records bound to the requesting identity, task, exact operation/arguments, target and relevant preconditions. Changed targets or material state changes invalidate approval. Read back consequences, affected resources, indirect effects such as service dependencies, and rollback limitations. Use the trusted desktop Polkit/PAM path for sensitive authentication; ambient speech, speaker recognition and a generic yes are not sufficient identity proof. Never send authentication secrets to models or voice transcripts.
+Grants are owner-managed, versioned and scoped to named operations, targets/data roots, limits, expiry and recovery boundaries. They are not created per task. Grant settings explain affected resources, indirect effects and recovery limits before the owner saves a change. Changed targets, expired grants or material precondition changes block dispatch. Use the trusted desktop Polkit/PAM path when the owner changes system-level settings; ambient speech, speaker recognition and a generic yes are not identity proof. Never send authentication secrets to models or voice transcripts.
 
 Keep model workers unprivileged and narrowly sandboxed. The privileged helper exposes allowlisted operations, not a root shell. Logical role labels, model-supplied identity fields and a same-user socket alone are not authorization. Preserve one desktop authentication agent and existing protected-package/forbidden-operation rules.
 
-Serialize conflicting mutations per resource and recheck preconditions immediately before dispatch. Persist dispatch/receipt state. After interruption or a lost response, reconcile the actual OS state before retrying; exactly-once side effects are not assumed. Cancellation revokes queued work and unused grants; report and reconcile operations already in flight. Recovery must state when rollback is unavailable rather than promising reversibility.
+Serialize conflicting mutations per resource and recheck preconditions immediately before dispatch. Persist dispatch/receipt state. After interruption or a lost response, reconcile the actual OS state before retrying; exactly-once side effects are not assumed. Cancellation stops queued work and revokes task-scoped capability leases derived from standing grants; report and reconcile operations already in flight. Recovery must state when rollback is unavailable rather than promising reversibility.
 
 ## Continuous learning and controlled evolution
 
@@ -132,22 +132,20 @@ Current `learning/os_contracts.py` is validation-only, not an execution or activ
 
 ## Build phases and release gates
 
-The [roadmap's step-by-step build plan](../OMARCHY_TO_JARVIS_ISO_ROADMAP.md#5-step-by-step-build-plan) is the single implementation sequence. Its phases replace the earlier separate agentic milestone track. Each phase contains ordered build steps, owned areas and observable completion criteria. Existing components are foundations, not evidence that a phase is signed off.
+The [Omarchy-to-JARVIS Voice OS roadmap](../OMARCHY_TO_JARVIS_ISO_ROADMAP.md) is the single implementation sequence. The PRD defines user-visible acceptance and takes precedence if a proposal here conflicts with it. Each stage has an evidence gate; existing components are foundations, not proof that a stage is signed off.
 
-| Roadmap phase | Architecture responsibility |
+| Roadmap stage | Architecture responsibility |
 |---|---|
-| 1 — Foundation and safety contracts | Baseline/recovery, task/evidence/action schemas, capability scopes and budgets |
-| 2 — Perception and OS awareness | Private fresh context, normal-terminal metadata, source health and capture controls |
-| 3 — Shared knowledge and memory | Scoped retrieval, provenance, revisions, contradictions, expiry and forgetting |
-| 4 — Central orchestrator and specialist agents | Durable bounded delegation, model routing, ownership and cancellation |
-| 5 — Epistemic monitoring and retrieval | Required evidence, typed gaps, bounded local-first resolution and honest escalation |
-| 6 — Approved system administration | Consistent risk policy, exact approvals, OS authentication, isolation and independent postconditions |
-| 7 — Controlled learning and evolution | Independent evaluators, reviewed procedure promotion, versioning and revocation |
-| 8 — Complete Omarchy and voice integration | Unified desktop/voice/CLI paths and actual spoken approval/context workflows |
-| 9 — Hardening, packages and installer preparation | Stable host, signed package ownership, offline inputs, tested installer/provisioning and release freeze |
-| 10 — ISO building, installation testing and release | Final image assembly, live/install/reboot/fallback/recovery validation and publication |
+| 0 — Baseline, ownership, and rollback | Current host evidence, Omarchy extension points, disable/recovery path |
+| 1 — Omarchy-native shell integration | One existing shell, theme/mode behavior, no duplicate facility owners |
+| 2 — Reliable real-time voice | One OMA transport, mute/privacy, interruption and recovery |
+| 3 — Shared conversation and task contract | Versioned state, reconnect snapshots, stale-turn fencing |
+| 4 — Scoped desktop actions and verification | Standing grants, exact targets, independent postconditions |
+| 5 — Projects, memory, and bounded delegation | Scoped persistent knowledge, shared task IDs, cancellation |
+| 6 — Proactive features and optional modalities | Opt-in capabilities under resource, privacy and stop controls |
+| 7 — Host hardening and maintainable distribution | Additive package lifecycle, update/rollback/removal and host evidence |
 
-Complete and validate the integrated Omarchy system before freezing Phase 9 inputs. Only Phase 10 builds the final ISO. Image-specific installation/reboot/recovery tests and release publication are steps within that final phase, not a later implementation phase. A source/package change found there reopens the affected earlier gates and requires a rebuilt, retested candidate. No phase expands administrative authority or unlocks existing validation-only learning or frozen voice components.
+Complete the installed Omarchy integration before expanding to optional modalities or packaging. VM checks are supplementary; acceptance must include the actual voice and desktop workflows on the target host. This plan has no ISO build, standalone-OS installation, or release-publication phase. No stage expands administrative authority or unlocks validation-only learning or frozen voice components.
 
 ## Acceptance checklist
 
@@ -155,15 +153,15 @@ Complete and validate the integrated Omarchy system before freezing Phase 9 inpu
 - [ ] Selection, terminal output, memory and retrieved pages cannot grant authority.
 - [ ] Scope and disclosure checks apply before retrieval or model transmission.
 - [ ] Conflicting claims retain provenance and block unsupported consequential decisions.
-- [ ] Risky admin operations require exact, fresh approval and appropriate OS authentication.
-- [ ] Altered, expired and replayed grants are refused across every execution route.
+- [ ] State-changing actions require an applicable, current standing grant; no runtime approval prompt is shown.
+- [ ] Changed targets, stale grants, and precondition failures block dispatch across every route.
 - [ ] Unknown outcomes are reconciled without blindly repeating side effects.
 - [ ] An independent OS postcondition, not a worker's success claim, establishes completion.
 - [ ] Pause/lock/cancellation and loss of a collector/provider fail safely.
 - [ ] Candidate learning cannot alter evaluators, privileges or protected components, or self-activate.
 - [ ] Raw private captures are excluded from automatic durable learning and cloud context.
 - [ ] Same-UID worker and privileged-helper isolation is tested rather than inferred from file modes.
-- [ ] Host stability and fallback/recovery are demonstrated before ISO release claims.
+- [ ] JARVIS can be disabled or removed while the normal Omarchy session and owner data remain recoverable.
 
 ## Existing foundations and known gaps
 

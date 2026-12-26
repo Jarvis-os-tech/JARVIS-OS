@@ -368,6 +368,7 @@ Conditional environment-gated tests that **PASS** in the live-host standalone ru
 ### 3. Compatibility & Frozen Roadmap Status
 - The six handoff advisories are covered by ISS-33. `kernel/config.py` still reads legacy `jarvis-oma` configuration with a warning when the canonical file is absent in the selected root. It does not migrate or rewrite user files.
 - `docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md` (reconciled in M5 Tier 2): Architecture/phases/design remain frozen; the `33` M3 `validate_roadmap_rubric` items were resolved (`33 -> 0`) via `tests_e2e/validators.py` parser/table-column alignment and 5 in-place factual line updates (preserving `537` lines).
+- **Scope update (2026-12-26):** The product goal is an additive, voice-first JARVIS integration in the existing Omarchy session, not a standalone ISO. The roadmap and its validator now reflect that direction; the prior ISO rubric result is historical, not current acceptance.
 
 ---
 

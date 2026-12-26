@@ -474,62 +474,52 @@ PKGDEST="$output_dir" makepkg "$@"
 
     # F12: docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md
     (root / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(
-        """# Omarchy 4.5.0 to JARVIS-OS Standalone ISO Roadmap
+        """# Omarchy to JARVIS Voice OS Roadmap
 
-Cross-reference: see `docs/ISSUE_INVENTORY.md` for all R1 defect fixes.
+Standalone boot media and ISO work are not product goals.
+OMA remains the owner of microphone capture, playback, and echo cancellation.
+Standing permissions apply with no runtime approval prompts.
+Cross-reference: see `docs/ISSUE_INVENTORY.md` for historical findings.
 
-## Subsystems Covered
-`voice`, `control`, `memory`, `kernel`, `harness`, `shell`, `widgets`, `connectors`,
-`department_agents`, `skills`, `skill_manifests`, `filesystem`, `learning`,
-`youtube_brain`, `display_server`, `bin`, `systemd`, `scripts`, `config`, `contracts`, `packaging`.
+## Existing source areas
+`voice/`, `control/`, `memory/`, `kernel/`, `harness/`, `shell/`, `widgets/`,
+`connectors/`, `department_agents/`, `skills/`, `skill_manifests/`, `filesystem/`,
+`learning/`, `youtube_brain/`, `display_server/`, `bin/`, `systemd/`, `scripts/`,
+`config/`, `contracts/`, `packaging/`.
 
-## Omarchy 4.5.0 Layers
-1. Kernel `/dev/jarvis`, `/usr/lib/modules/7.3.7-3-jarvisos1.0/build/include/uapi/linux/jarvis.h`, `/etc/udev/rules.d/99-jarvis.rules`
-2. Bootloader/initramfs/splash: `limine`, `mkinitcpio`, `plymouth` (`/etc/default/limine`, `/etc/mkinitcpio.conf`, `/etc/plymouth/plymouthd.conf`)
-3. Display manager: `sddm`, `uwsm`, `/usr/share/omarchy/default/wayland-sessions/omarchy.desktop`
-4. OS identity: `/etc/os-release`, `/usr/share/omarchy/etc-overrides/os-release` branding
-5. Compositor: `hypr`, `/usr/share/omarchy/default/hypr` (`bootstrap.lua`)
-6. Shell & launcher: `quickshell`, `shell.qml`, `owe`
-7. Theming: `/usr/share/omarchy/bin/omarchy-theme-set`, `/usr/share/omarchy/default/themed` `.tpl`
-8. Audio & voice: `wireplumber`, `voxtype`, `superwhisper`
-9. Daemons & healer: `systemd`, `/etc/systemd/system/omarchy-healer.service`
-10. Security & storage: `ufw`, `polkit`, `snapper`, `luks`
-11. Updates & provisioning: `/usr/share/omarchy/bin/omarchy-update`, `omarchy-provision-hardware`, `omarchy-provision-owner`
+## Omarchy integration surfaces
+1. Layer 1: Kernel & /dev/jarvis ABI: `jarvis.h`, `99-jarvis.rules`
+2. Layer 2: Bootloader, Initramfs & Splash: `limine`, `mkinitcpio`, `plymouth`
+3. Layer 3: Display Manager & Session Entry: `sddm`, `uwsm`, wayland-sessions
+4. Layer 4: OS Identity & Branding: `os-release`, Omarchy
+5. Layer 5: Compositor & Window Management: Hyprland, `bootstrap.lua`
+6. Layer 6: Desktop Shell, Bar, OSD & Launcher: Quickshell, `shell.json`
+7. Layer 7: Theming & Retinting: `omarchy-theme-set`, `themed`, `.tpl`
+8. Layer 8: Audio, Dictation & Voice: WirePlumber, OMA
+9. Layer 9: System/User Daemons & Supervision: systemd service ownership
+10. Layer 10: Security, Policy, Firewall & Storage: UFW, Polkit, Snapper, LUKS
+11. Layer 11: Updates, Migrations & Provisioning: `omarchy-update`
 
-## Standalone ISO Pipeline Stages
-- Stage 1: `archiso` `profiledef.sh` and `airootfs`
-- Stage 2: Offline mirror from `/usr/share/omarchy/install/omarchy-base.packages` and Python wheelhouse/venv
-- Stage 3: Custom Arch packages `linux-jarvisos` and `jarvis-os-core`, `jarvis-os-shell`, `jarvis-os-voice`
-- Stage 4: Bare-metal installer with `btrfs`, `luks`, `limine`, `snapper`
-- Stage 5: First-boot `omarchy-provision` unified with `packaging/iso/voice/setup.py`
-- Stage 6: `qemu` KVM + `ovmf` validation
+## Delivery phases
+### Phase 0: Baseline
+**Dependencies:** None.
+**Verification Criteria:** Existing host state and rollback path are recorded.
 
-## Implementation Phases
-### Phase 0–4 Dependency Summary
-All phases follow an acyclic DAG.
+### Phase 1: Shell integration
+**Dependencies:** Phase 0.
+**Verification Criteria:** One JARVIS surface uses the existing Quickshell session.
 
-### Phase 0: Baseline Verification
-- **Dependencies**: None
-- **Verification Criteria**: `.venv/bin/python -m pytest -q` passes.
+### Phase 2: Voice integration
+**Dependencies:** Phase 1.
+**Verification Criteria:** OMA remains the sole capture and playback owner.
 
-### Phase 1: Kernel & Package Split
-- **Dependencies**: P0
-- **Verification Criteria**: `makepkg` builds `linux-jarvisos` and `jarvis-os-*`.
+### Phase 3: Task contract
+**Dependencies:** Phase 2.
+**Verification Criteria:** Reconnect snapshots and stale-turn fencing work.
 
-#### Details for Phase 1
-Sub-details for Phase 1 should not create a duplicate phase node.
-
-### Phase 2: Shell, Theme & Compositor Integration
-- **Dependencies**: Phase 1
-- **Verification Criteria**: Quickshell + Hyprland smoke test passes.
-
-### Phase 3: Bare-Metal Installer & Provisioning
-- **Dependencies**: Phase 1, Phase 2
-- **Verification Criteria**: LUKS2 + Btrfs + Snapper + Limine boot succeeds.
-
-### Phase 4: Standalone Archiso & QEMU OVMF Gate
-- **Dependencies**: Phase 3
-- **Verification Criteria**: QEMU + OVMF ISO boot test passes.
+### Phase 4: Scoped actions
+**Dependencies:** Phase 3.
+**Verification Criteria:** Standing grants and independent readback gate every write.
 """,
         encoding="utf-8",
     )
@@ -931,11 +921,11 @@ def test_self_negative_f11_inventory_missing_issue_placeholder_and_bad_path_caug
 def test_self_negative_f12_roadmap_missing_layer_cyclic_dag_and_hallucination_caught(tmp_path: Path) -> None:
     pos = _build_synthetic_repo(tmp_path / "pos")
 
-    # 1. Missing Omarchy layer & ISO stage (also test Layer 8 missing dictation while wireplumber present)
+    # 1. Missing an Omarchy layer and OMA ownership requirement are rejected.
     bad_cov = _clone_repo(pos, tmp_path / "bad_rm_cov")
     rm1 = bad_cov / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md"
     rm1.write_text(
-        rm1.read_text(encoding="utf-8").replace("plymouth", "bootsplash").replace("ovmf", "bios"),
+        rm1.read_text(encoding="utf-8").replace("plymouth", "bootsplash"),
         encoding="utf-8",
     )
     assert not validate_roadmap_rubric(bad_cov, check_live_host=False).ok
@@ -943,7 +933,10 @@ def test_self_negative_f12_roadmap_missing_layer_cyclic_dag_and_hallucination_ca
     bad_l8 = _clone_repo(pos, tmp_path / "bad_rm_l8")
     rm_l8 = bad_l8 / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md"
     rm_l8.write_text(
-        rm_l8.read_text(encoding="utf-8").replace("voxtype", "dictation").replace("superwhisper", "whisper"),
+        rm_l8.read_text(encoding="utf-8").replace(
+            "OMA remains the owner of microphone capture, playback, and echo cancellation.",
+            "A provider remains the owner of microphone capture, playback, and echo cancellation.",
+        ),
         encoding="utf-8",
     )
     assert not validate_roadmap_rubric(bad_l8, check_live_host=False).ok
@@ -952,7 +945,7 @@ def test_self_negative_f12_roadmap_missing_layer_cyclic_dag_and_hallucination_ca
     bad_dag = _clone_repo(pos, tmp_path / "bad_rm_dag")
     rm2 = bad_dag / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md"
     rm2.write_text(
-        rm2.read_text(encoding="utf-8").replace("- **Dependencies**: P0", "- **Dependencies**: Phase 2"),
+        rm2.read_text(encoding="utf-8").replace("**Dependencies:** Phase 0.", "**Dependencies:** Phase 2.", 1),
         encoding="utf-8",
     )
     assert not validate_roadmap_rubric(bad_dag, check_live_host=False).ok
@@ -971,13 +964,16 @@ def test_self_negative_f12_roadmap_missing_layer_cyclic_dag_and_hallucination_ca
     res3 = validate_roadmap_rubric(bad_path, check_live_host=False)
     assert not res3.ok and len(res3.errors) >= 3
 
-    # 4. Prose-only subsystem word ("we control") without path token must fail, and backticked `TBD` in field must fail
+    # 4. Prose-only subsystem word without a path token and a placeholder must fail.
     bad_prose = _clone_repo(pos, tmp_path / "bad_rm_prose")
     rm4 = bad_prose / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md"
     rm4.write_text(
         rm4.read_text(encoding="utf-8")
-        .replace("`control`,", "we control,")
-        .replace("Quickshell + Hyprland smoke test passes.", "`TBD`"),
+        .replace("`control/`", "we control")
+        .replace(
+            "**Verification Criteria:** Existing host state and rollback path are recorded.",
+            "**Verification Criteria:** TBD",
+        ),
         encoding="utf-8",
     )
     res4 = validate_roadmap_rubric(bad_prose, check_live_host=False)
