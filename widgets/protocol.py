@@ -25,7 +25,7 @@ class ProtocolError(ValueError):
 
 def socket_path() -> Path:
     runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-    return Path(runtime) / "jarvis-hud-preview.sock"
+    return Path(runtime) / "jarvis/widget-events.sock"
 
 
 def _check_data(value, depth=0) -> None:
@@ -68,7 +68,7 @@ def validate_event(event: object) -> dict:
             raise ProtocolError("widget id must be 1–80 letters, numbers, hyphens or underscores")
         if action == "pin_widget" and (payload.keys() - {"pinned"} or not isinstance(payload.get("pinned", True), bool)):
             raise ProtocolError("pin payload may only contain a boolean pinned value")
-        if action in {"dismiss_widget", "restore_widget"} and payload:
+        if action == "dismiss_widget" and payload:
             raise ProtocolError(f"{action} does not take payload fields")
     try:
         _check_data(payload)

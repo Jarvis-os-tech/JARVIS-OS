@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Publish the unified status snapshot for the native desktop shell."""
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from foundation.awareness import readings
+from foundation.status import snapshot
+
+out = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "jarvis" / "status.json"
+out.parent.mkdir(parents=True, exist_ok=True)
+os.chmod(out.parent, 0o700)
+tmp = out.with_suffix(".new")
+
+while True:
+    try:
+        with open(tmp, "w") as f:
+            state = snapshot()
+            state["readings"] = readings()
+            json.dump(state, f, separators=(",", ":"))
+        os.chmod(tmp, 0o600)
+        tmp.replace(out)
+    except OSError:
+        pass
+    time.sleep(1)

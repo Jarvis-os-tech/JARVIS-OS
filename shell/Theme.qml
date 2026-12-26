@@ -1,3 +1,0 @@
-import "."
-
-HudPreview { followOmarchyTheme: true }

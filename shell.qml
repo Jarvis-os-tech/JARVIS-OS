@@ -1,6 +1,7 @@
 import Quickshell
 import "shell" as JarvisShell
 
-JarvisShell.Desktop {
-    ownsSession: Quickshell.env("XDG_SESSION_DESKTOP") === "JARVIS-DE"
+ShellRoot {
+  JarvisShell.VoiceOrb { id: orb; widgetRects: panel.rects }
+  JarvisShell.Widgets { id: panel; readings: orb.status.readings || ({}) }
 }

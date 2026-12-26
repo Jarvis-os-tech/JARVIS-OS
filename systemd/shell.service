@@ -1,16 +1,20 @@
 [Unit]
 Description=JARVIS Live Shell
 ConditionEnvironment=HYPRLAND_INSTANCE_SIGNATURE
-After=graphical-session.target pipewire.service
+After=graphical-session.target jarvis-statusd.service jarvis-widgets.service pipewire.service
+Wants=jarvis-statusd.service jarvis-widgets.service
 PartOf=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/share/jarvis-runtime/current/bin/jarvis-de
-Restart=always
-RestartSec=3
 Environment=QT_QPA_PLATFORM=wayland
 Environment=XDG_RUNTIME_DIR=%t
+ExecCondition=/usr/bin/grep -Fxq jarvis %h/.local/state/omarchy/current/theme.name
+ExecStart=/usr/bin/qs --no-duplicate --path %h/.local/share/jarvis-runtime/current/shell
+Restart=always
+RestartSec=3
+UMask=0077
+SyslogIdentifier=jarvis-shell
 
 [Install]
 Alias=jarvis-shell.service

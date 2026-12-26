@@ -1,0 +1,18 @@
+[Unit]
+Description=JARVIS Unified Status Publisher
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/jarvis-runtime/current
+Environment=PYTHONPATH=%h/.local/share/jarvis-runtime/current
+Environment=XDG_RUNTIME_DIR=%t
+ExecStart=%h/.local/share/jarvis-runtime/venv/bin/python -B %h/.local/share/jarvis-runtime/current/bin/jarvis-statusd
+Restart=always
+RestartSec=2
+UMask=0077
+SyslogIdentifier=jarvis-statusd
+
+[Install]
+WantedBy=graphical-session.target
