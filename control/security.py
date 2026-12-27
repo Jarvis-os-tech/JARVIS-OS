@@ -73,10 +73,20 @@ def dispatch_literal_error(expression):
 
 # Known credential shapes and credentials configured in this process. This is
 # defense in depth; arbitrary private page text is still private log content.
-_CREDENTIAL = re.compile(r"(?i)\b(?:sk-(?:proj-|svcacct-)?[a-z0-9_-]{20,}|gh[pousr]_[a-z0-9]{30,}|github_pat_[a-z0-9_]{40,}|(?:AKIA|ASIA)[A-Z0-9]{16})\b|(?<=Bearer )[a-zA-Z0-9._~-]{16,}")
+_CREDENTIAL = re.compile(
+    r"(?i)(?:-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"
+    r"|\b(?:AIza[0-9A-Za-z_-]{35}|gsk_[0-9A-Za-z_-]{20,}|nvapi-[0-9A-Za-z_-]{20,}"
+    r"|xox[baprs]-[0-9A-Za-z-]{10,}|sk_live_[0-9A-Za-z]{20,}|glpat-[0-9A-Za-z_-]{20,}"
+    r"|sk-(?:proj-|svcacct-)?[a-z0-9_-]{20,}|gh[pousr]_[a-z0-9]{30,}|github_pat_[a-z0-9_]{40,}"
+    r"|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b"
+    r"|(?<=Bearer )[a-zA-Z0-9._~-]{16,})"
+)
 
 def sensitive_name(name):
-    return any(word in name.upper() for word in ('API_KEY', 'TOKEN', 'PASSWORD', 'SECRET', 'AUTHORIZATION'))
+    upper = name.upper()
+    return upper.endswith('_KEY') or any(
+        word in upper for word in ('API_KEY', 'TOKEN', 'PASSWORD', 'SECRET', 'AUTHORIZATION', 'CLIENT_ID', 'CREDENTIAL')
+    )
 
 def redact_text(text):
     import os
@@ -246,6 +256,14 @@ SENSITIVE_ADMIN_ACTIONS: dict[str, int] = {
     "bluetooth.disconnect": 0,
     "bluetooth.trust": 1,
     
+    # External Google Workspace irreversible / send actions
+    "gmail_send_draft": 2,
+    "google.gmail_send_draft": 2,
+    "calendar_delete_event": 2,
+    "google.calendar_delete_event": 2,
+    "calendar_delete_calendar": 2,
+    "google.calendar_delete_calendar": 2,
+
     # System control extension
     "system_control_extension:bluetooth_power": 1,
     "system_control_extension:bluetooth_pair": 1,
@@ -296,6 +314,11 @@ def get_admin_tier(action: str, args: dict | None = None) -> int:
         "process_kill", "wifi_forget", "bt_remove",
     ):
         return TIER_DANGEROUS
+    if action == "execute_domain_tool" and isinstance(args, dict):
+        inner = str(args.get("tool_name") or "").strip()
+        if inner and inner != "execute_domain_tool":
+            inner_args = args.get("arguments") if isinstance(args.get("arguments"), dict) else None
+            return get_admin_tier(inner, inner_args)
     if action.startswith("framework:"):
         inner = action.split(":", 1)[1].strip()
         if inner and not inner.startswith("framework:"):

@@ -1143,3 +1143,11 @@ The active service switched between muted and listening without a validator chan
 Keep early output provisional until the turn is settled, and keep clarification separate from permission to repeat an action. Verify the loaded process before attributing any observation to changed source.
 
 Sources: redacted service and PipeWire observations in `.100x/voice-runtime-baseline.md` and `.100x/voice-runtime-validation.md`, `voice/daemon.py`, `voice/interaction.py`, `contracts/native-voice-core.yaml` (draft).
+
+## 2026-12-28 — Verify workflow approval and cancellation at dispatch
+
+A plan digest identifies reviewed content, not who authorized it. Consume the original control receipt before invoking a workflow and release the executor lock before workers call it. Check the persisted stop epoch after waiting for resources: a fast stop/resume must still fence old work. A late, pending or unverified step must not unlock dependent actions.
+
+The isolated candidate completed a battery → uptime workflow against live sysfs, rejected stale and replayed reviews, and answered through a private voice control socket without opening a microphone. The installed service ran from a separate release. These checks do not establish acoustic acceptance or deployment. In voice tests, provide a final transcript for a positive confirmation and assert provisional speech is denied; never wait indefinitely for a handler that authorization may have rejected.
+
+Sources: `control/dag_workflows.py`, `control/tools.py`, `tests/test_control/test_workflow_safety.py`, `tests/test_daemon.py`, `tests/behavior/test_reliability_approvals.py`, `docs/TEST_REPORT.md`.

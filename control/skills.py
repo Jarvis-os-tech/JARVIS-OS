@@ -9,6 +9,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, ClassVar
 
+from connectors.google_workspace import APPROVAL_TOOLS
+
 from . import to_gemini_tools
 from .config import Config
 from .tools import Executor, model_terminal_output, tools_for
@@ -78,8 +80,8 @@ class ControlSkills:
     async def hold_for_confirmation_with_id(
         self, name: str, args: dict[str, Any],
     ) -> tuple[str, str | None]:
-        if (name not in self._tool_names or name in {'confirm_last', 'cancel_last',
-                                                     'confirm_system_action', 'cancel_system_action', 'read_terminal'}
+        if ((name not in self._tool_names and name not in APPROVAL_TOOLS)
+                or name in {'confirm_last', 'cancel_last', 'confirm_system_action', 'cancel_system_action', 'read_terminal'}
                 or 'confirm_last' not in self._tool_names):
             return "ERROR: Please repeat the full request so it can be transcribed before confirmation.", None
         outcome, approval_id = await self._run(
@@ -427,6 +429,19 @@ class UnifiedSkills:
                 return (json.dumps(res) if isinstance(res, (dict, list)) else str(res)), None
             if name in self._control_names and self.control:
                 return await self.control.execute_with_approval(name, args)
+        # These manifest tools normally go straight to DesktopSkills, outside Executor.policy.
+        target = args.get('tool_name') if name == 'execute_domain_tool' else name
+        if isinstance(target, str) and target in APPROVAL_TOOLS:
+            if not self.control or not self.desktop:
+                return "ERROR: Google actions require the desktop registry and control approval.", None
+            if name == 'execute_domain_tool':
+                target, args = self.desktop.resolve_domain_call(
+                    args.get('domain'), target, args.get('arguments_json'))
+            else:
+                target, args = self.desktop.resolve_domain_call('workspace', target, json.dumps(args))
+            if not all(isinstance(value, str) and value.strip() for value in args.values()):
+                return "ERROR: Google actions require exact non-empty IDs.", None
+            return await self.control.hold_for_confirmation_with_id(target, args)
         if name in self._memory_names:
             return await self._memory_skills.execute(name, args), None
         desktop_status = (name == 'task_status' and self._desktop_task_status

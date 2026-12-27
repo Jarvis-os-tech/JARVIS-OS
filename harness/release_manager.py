@@ -379,13 +379,20 @@ class ReleaseManager:
     def _release_pids(self, timeout: float) -> tuple[int, ...] | None:
         services = self._services
         result = subprocess.run(
-            ["systemctl", "--user", "show", "-p", "Id,ActiveState,MainPID", *services],
+            ["systemctl", "--user", "show", "-p", "Id,ActiveState,MainPID,SubState,Result,ExecMainStatus", *services],
             capture_output=True, text=True, timeout=timeout, check=True,
         )
         root = self.current_link.resolve(strict=True)
         pids = {}
         for block in result.stdout.strip().split("\n\n"):
             unit = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+            if unit.get("Id") == "jarvis-session.service":
+                # The session check is a oneshot with RemainAfterExit, not a daemon.
+                if (unit.get("ActiveState") != "active" or unit.get("SubState") != "exited"
+                        or unit.get("Result") != "success" or unit.get("ExecMainStatus") != "0"):
+                    return None
+                pids[unit["Id"]] = 0
+                continue
             if unit.get("Id") == "jarvis-shell.service":
                 if unit.get("ActiveState") != "active":
                     return None

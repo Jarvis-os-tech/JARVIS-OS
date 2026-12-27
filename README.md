@@ -62,6 +62,14 @@ The mobile companion, pairing, and mobile update service are not included. Exist
 
 `jarvis say 'Run in terminal: pwd'`, `jarvis say 'Type "Hello"'`, and `jarvis say 'Set volume to 35 percent'` run locally through the normal policy checks. Use the colon only for a literal shell command. Terminal output stays in the terminal; a launch receipt does not confirm success. Other requests use the configured planner.
 
+### Reviewed workflows
+
+`jarvis-control workflow review NAME` prints a short-lived plan for a registered workflow. Save it privately, inspect its actions, then run `jarvis-control workflow run NAME --plan REVIEW.json --digest DIGEST` with the reviewed digest. Changing or disabling the workflow invalidates the review. The digest identifies the plan; it is not permission to bypass tool confirmations. Voice requests need a separate owner confirmation. Run steps that need individual confirmation separately.
+
+`jarvis-control workflow stop` blocks further workflow steps across processes using the same state directory. Already dispatched operations may finish. `jarvis-control workflow resume` allows fresh reviews only; it never replays interrupted work.
+
+Gmail draft sends and Calendar deletions require a scoped control confirmation. The standalone desktop connector cannot authorize them. A voice service restart in the same login preserves microphone mute. If the last state was standby, dictation or unreadable, the service starts muted.
+
 ## Optional workspace awareness
 
 The workspace observer samples the focused app, primary selection and attached

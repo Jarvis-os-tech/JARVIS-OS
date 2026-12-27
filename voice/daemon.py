@@ -701,6 +701,8 @@ class LiveVoice:
             if muted:
                 self.microphone_rms = 0.0
                 self.interrupt()
+            if callable(self.broadcast):
+                self.broadcast(self.status())
         return self.muted
 
     async def change_mute(self, muted: bool) -> bool:
@@ -4030,6 +4032,23 @@ async def run(args, key: str):
         await skills.close_agent_jobs()
 
 
+def _startup_muted(config):
+    """A same-login service restart must not reopen a muted microphone."""
+    from .config import STATE_FILE
+    if not config.autostart_listening:
+        return True
+    if not os.environ.get('XDG_RUNTIME_DIR'):
+        return False
+    try:
+        state = json.loads(STATE_FILE.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        return True
+    return (not isinstance(state, dict) or state.get('muted') is not False
+            or state.get('standby') is True or state.get('mode') == 'dictation')
+
+
 async def _run_voice(args, key: str, config, skills):
     model = getattr(args, 'model', None) or config.model
     voice_name = getattr(args, 'voice', None) or config.voice
@@ -4046,7 +4065,7 @@ async def _run_voice(args, key: str, config, skills):
     voice.model = model
     live_keys = live_api_keys(key)
     voice.offline = not live_keys
-    voice.muted = not config.autostart_listening
+    voice.muted = _startup_muted(config)
     await voice.hypr_monitor.refresh_snapshot()
     await voice.hypr_monitor.start()
     await voice.local_speech.start()

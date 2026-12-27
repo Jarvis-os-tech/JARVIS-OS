@@ -8,6 +8,8 @@ import os
 import signal
 from pathlib import Path
 
+from kernel.ipc import same_user_peer
+
 log = logging.getLogger(__name__)
 
 LIMIT = 1024 * 1024
@@ -27,6 +29,8 @@ async def request(operation, arguments):
     except (TimeoutError, OSError):
         return None
     try:
+        if not same_user_peer(writer):
+            return {'ok': False, 'status': 'rejected', 'error': 'Cannot verify API service identity'}
         packet = json.dumps({'operation': operation, 'arguments': arguments}) + '\n'
         if len(packet.encode()) > LIMIT:
             return {'ok': False, 'status': 'rejected', 'error': 'API request is too large'}
@@ -94,6 +98,9 @@ class ApiService:
         self.active = 0
 
     async def handle(self, reader, writer):
+        if not same_user_peer(writer):
+            writer.close()
+            return
         admitted = False
         try:
             raw = await asyncio.wait_for(reader.readline(), 3)

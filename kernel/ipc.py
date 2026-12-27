@@ -5,11 +5,24 @@ import logging
 import os
 import socket
 import stat
+import struct
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 log = logging.getLogger("jarvis.ipc")
+_UCRED = struct.Struct("iII")  # Linux struct ucred: pid, uid, gid
+
+
+def same_user_peer(writer: asyncio.StreamWriter) -> bool:
+    """Authenticate the connected peer, not the socket pathname."""
+    try:
+        peer = writer.get_extra_info("socket")
+        credentials = peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, _UCRED.size)
+        _, uid, _ = _UCRED.unpack(credentials)
+    except (AttributeError, OSError, TypeError, struct.error):
+        return False
+    return uid == os.getuid()
 
 
 def unlink_owned_socket(path: Path, identity) -> None:
@@ -23,6 +36,12 @@ def unlink_owned_socket(path: Path, identity) -> None:
 
 async def start_control_server(callback, path: Path, **kwargs):
     """Bind without asyncio's implicit unlink of an existing live socket."""
+    def accept(reader, writer):
+        if not same_user_peer(writer):
+            writer.close()
+            return
+        return callback(reader, writer)
+
     if path.exists() or path.is_symlink():
         node = path.lstat()
         if not stat.S_ISSOCK(node.st_mode) or node.st_uid != os.getuid():
@@ -48,7 +67,7 @@ async def start_control_server(callback, path: Path, **kwargs):
         path.chmod(0o600)
         sock.listen(socket.SOMAXCONN)
         sock.setblocking(False)
-        return await asyncio.start_unix_server(callback, sock=sock, **kwargs)
+        return await asyncio.start_unix_server(accept, sock=sock, **kwargs)
     except BaseException:
         sock.close()
         raise

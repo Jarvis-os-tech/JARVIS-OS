@@ -1798,8 +1798,8 @@ TOOL_SCHEMAS.append(CAPABILITY_CATALOG_SCHEMA)
 WORKFLOW_DAG_SCHEMA = {
     'name': 'workflow_dag',
     'description': (
-        'Create, review (SHA-256 digest + 120s expiry), execute, register with event triggers, '
-        'and inspect persistent 1-32 action DAG workflows.'
+        'Create or review an expiring workflow. For a registered workflow review by name, '
+        'then run with the returned plan and digest. Execution requires separate owner confirmation.'
     ),
     'input_schema': {
         'type': 'object',
@@ -1815,7 +1815,7 @@ WORKFLOW_DAG_SCHEMA = {
             },
             'plan': {'type': 'object', 'description': 'Existing plan envelope for review/execute.'},
             'approval_digest': {'type': 'string', 'description': 'SHA-256 digest from review.'},
-            'name': {'type': 'string', 'description': 'Workflow name for register/run/unschedule.'},
+            'name': {'type': 'string', 'description': 'Workflow name for register/review/run/unschedule.'},
             'trigger': {'type': 'object', 'description': 'Event trigger spec (manual, after, at, calendar, path, window, usb, network, battery_below, process_exit, service_failure).'},
             'task_id': {'type': 'string', 'description': 'Task ID for status/history/control.'},
             'control_op': {'type': 'string', 'enum': ['status', 'pause', 'resume', 'cancel', 'skip']},
@@ -2267,6 +2267,20 @@ class Executor:
         result, _ = self.call_with_approval(name, args, parallel=parallel)
         return result
 
+    def call_workflow_step(self, name: str, args: dict, cancelled: Callable[[], bool]) -> Result:
+        """Never leave a separately confirmable action behind a failed or stopped plan."""
+        with self._lock:
+            if cancelled():
+                return Result(False, "cancelled")
+            if name == "workflow_dag":
+                return Result(False, "nested workflow dispatch is not allowed")
+            prepared = self._prepare_call(name, args, allow_hold=False)
+            if isinstance(prepared, Result):
+                return prepared
+            if self.parallel_key(name, args) is None:
+                return self._invoke(prepared, args)
+        return self._invoke(prepared, args)
+
     def call_with_approval(
         self, name: str, args: dict, *, parallel: bool = False,
     ) -> tuple[Result, str | None]:
@@ -2311,7 +2325,8 @@ class Executor:
             approval_id = self._pending_id if self._pending_id != previous_id else None
             return result, approval_id
 
-    def _prepare_call(self, name: str, args: dict, *, force_confirmation: bool = False):
+    def _prepare_call(self, name: str, args: dict, *, force_confirmation: bool = False,
+                      allow_hold: bool = True):
         handler = getattr(self, f"_tool_{name}", None)
         if handler is None:
             return Result(False, f"unknown tool {name!r}")
@@ -2339,12 +2354,14 @@ class Executor:
         try:
             if not read_only:
                 self.policy.check(description, tool_name=name, args=args)
-            if force_confirmation:
+            if force_confirmation or (name == "workflow_dag" and args.get("action") in ("execute", "run")):
                 raise NeedsConfirmation(description)
         except Denied as exc:
             self.transcript.append(f"DENIED  {description} ({exc})")
             return Result(False, f"refused: {exc}. Tell the user you will not do that.")
         except NeedsConfirmation:
+            if not allow_hold:
+                return Result(False, "This step needs its own confirmation outside the workflow.")
             if self.pending:
                 held = self.describe(*self.pending)
                 self.transcript.append(f"HOLD    refused second gate; still holding {held}")
@@ -2404,19 +2421,23 @@ class Executor:
             self._lock.release()
 
     def resolve_approval(self, request_id: str, approve: bool) -> Result:
+        if type(approve) is not bool:
+            return Result(False, "Approval must be a boolean")
+        if not isinstance(request_id, str) or not request_id:
+            return Result(False, "This approval is no longer pending")
+        if approve:
+            return self.run_pending(request_id)
         with self._lock:
-            if type(approve) is not bool:
-                return Result(False, "Approval must be a boolean")
             if not self.pending or request_id != self._pending_id:
                 return Result(False, "This approval is no longer pending")
-            if approve:
-                return self.run_pending()
             return Result(True, f"Cancelled: {self.drop_pending()}")
 
-    def run_pending(self) -> Result:
-        """Execute the action the user just confirmed out loud."""
+    def run_pending(self, request_id: str | None = None) -> Result:
+        """Consume the exact held action before executing it."""
         with self._lock:
             item = self.pending
+            if request_id is not None and (not item or request_id != self._pending_id):
+                return Result(False, "This approval is no longer pending")
             if not item:
                 return Result(False, "nothing was waiting for confirmation")
             name, args = item
@@ -2436,10 +2457,10 @@ class Executor:
             self.on_action(name, description)
             if self.config.dry_run and name not in READ_ONLY_TOOLS:
                 return Result(True, f"[dry-run] would run: {description}")
-            try:
-                return handler(**args)
-            except TypeError as exc:
-                return Result(False, f"bad arguments: {exc}")
+            if name != "workflow_dag":
+                return self._invoke(handler, args)
+        # DAG worker threads re-enter this executor for each step.
+        return self._invoke(handler, args)
 
     def drop_pending(self) -> str | None:
         with self._lock:
@@ -3111,14 +3132,11 @@ class Executor:
           process is running under a recognisable name, and logind's LockedHint
           stays "no" — but Omarchy's own shell, which draws the lock, will say.
 
-        Neither check is allowed to be the reason nothing works: if the query
-        does not answer, the capture is attempted anyway.
+        Only an explicit unlocked reply permits capture. Monitor discovery is best effort.
         """
         if self._session_is_locked():
-            return ("the session is locked, so the only thing on screen is the "
-                    "lock screen. Ask the user to unlock it; do not try to read "
-                    "or click through it, and do not report the lock screen as "
-                    "the contents of their desktop.")
+            return ("the session is locked or its lock state could not be verified. "
+                    "Do not read or interact with the screen until it is confirmed unlocked.")
         monitors = self._query_json("monitors")
         if not monitors:
             return None  # cannot tell; let the capture try
@@ -3143,9 +3161,12 @@ class Executor:
         answer along with the errors, which reads as "not locked".
         """
         if not shutil.which("omarchy-shell"):
-            return False
+            return True
         answer = self._shell(["omarchy-shell", "lock", "isLocked"], timeout=4)
-        return answer.ok and answer.output.strip().lower() == "true"
+        if not answer.ok:
+            return True
+        state = answer.output.strip().lower()
+        return state != "false"
 
     def _ocr_words(self, geometry: str, scale: float = 1.0) -> tuple[list[dict], str]:
         """OCR a region into positioned words: [{text, x, y, w, h, conf}, ...].
@@ -5268,6 +5289,21 @@ class Executor:
         }
         return Result(True, json.dumps(payload, ensure_ascii=False))
 
+    def _tool_gmail_send_draft(self, draft_id: str) -> Result:
+        from connectors.google_workspace import gmail_send_draft
+        result = gmail_send_draft(draft_id)
+        return Result(result["success"], json.dumps(result))
+
+    def _tool_calendar_delete_event(self, event_id: str, calendar_id: str = "primary") -> Result:
+        from connectors.google_workspace import calendar_delete_event
+        result = calendar_delete_event(event_id, calendar_id)
+        return Result(result["success"], json.dumps(result))
+
+    def _tool_calendar_delete_calendar(self, calendar_id: str) -> Result:
+        from connectors.google_workspace import calendar_delete_calendar
+        result = calendar_delete_calendar(calendar_id)
+        return Result(result["success"], json.dumps(result))
+
     def _tool_workflow_dag(self, action: str, actions: list | None = None,
                            plan: dict | None = None, approval_digest: str = "",
                            name: str = "", trigger: dict | None = None,
@@ -5285,20 +5321,19 @@ class Executor:
                 reviewed = store.review_plan(created)
                 return Result(True, json.dumps({"plan": created, **reviewed}, ensure_ascii=False))
             if action == "review":
+                if name and plan is None:
+                    return Result(True, json.dumps(store.review_workflow(name), ensure_ascii=False))
                 if not isinstance(plan, dict):
                     return Result(False, "plan object is required for review")
                 return Result(True, json.dumps(store.review_plan(plan), ensure_ascii=False))
             if action == "execute":
-                target_plan = plan
-                digest = approval_digest
-                if target_plan is None and actions is not None:
-                    target_plan = dag_workflows.create_plan(actions, ttl_seconds=ttl_seconds)
-                    digest = store.digest(target_plan)
-                if not isinstance(target_plan, dict):
-                    return Result(False, "plan or actions is required for execute")
-                res = engine.execute_plan(
-                    target_plan, self, approval_digest=digest or None, require_approval=True,
-                )
+                if not isinstance(plan, dict):
+                    return Result(
+                        False,
+                        "plan object and owner approval_digest are required for execute; "
+                        "call action='plan' first and obtain owner approval",
+                    )
+                res = engine.execute_plan(plan, self, approval_digest=approval_digest)
                 return Result(bool(res.get("ok")), json.dumps(res, ensure_ascii=False))
             if action == "status":
                 return Result(True, json.dumps(engine.control("status", task_id), ensure_ascii=False))
@@ -5312,7 +5347,7 @@ class Executor:
                 return Result(True, json.dumps({"workflows": wfs, "count": len(wfs)}, ensure_ascii=False))
             if action == "run":
                 sched = dag_workflows.EventScheduler(store, engine, lambda: self)
-                res = sched.fire(name)
+                res = sched.fire(name, approval_digest, plan=plan)
                 return Result(bool(res.get("ok")), json.dumps(res, ensure_ascii=False))
             if action == "unschedule":
                 res = store.unschedule_workflow(name)

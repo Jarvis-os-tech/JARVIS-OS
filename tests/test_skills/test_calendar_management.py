@@ -98,14 +98,21 @@ class CalendarManagementTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result['success'])
         self.assertEqual(api.call_args.args[2], {'recurrence': [], 'reminders': {'useDefault': False, 'overrides': []}})
 
+    async def test_desktop_delete_requires_control_receipt(self):
+        with patch.object(google, '_api') as api:
+            result = await self.skills.execute('calendar_delete_event', {'event_id': 'a/b'})
+        self.assertFalse(result['success'])
+        self.assertEqual(result['status'], 'blocked')
+        api.assert_not_called()
+
     async def test_delete_uses_exact_id_and_preserves_api_errors(self):
         with patch.object(google, '_api', return_value={}) as api:
-            result = await self.skills.execute('calendar_delete_event', {'event_id': 'a/b'})
+            result = google.calendar_delete_event('a/b')
         self.assertTrue(result['deleted'])
         self.assertEqual(api.call_args.args[0], 'DELETE')
         self.assertTrue(api.call_args.args[1].endswith('/events/a%2Fb'))
         with patch.object(google, '_api', return_value={'error': 'HTTP 403'}):
-            result = await self.skills.execute('calendar_delete_event', {'event_id': 'a/b'})
+            result = google.calendar_delete_event('a/b')
         self.assertFalse(result['success'])
         self.assertNotIn('deleted', result)
 

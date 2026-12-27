@@ -30,6 +30,8 @@ DESTRUCTIVE_TOOL_NAMES = frozenset({
     'uninstall_app', 'execute_system_command', 'modify_system_config',
     'manage_system_service', 'privileged_exec', 'shutdown_system',
     'restart_system', 'lock_screen',
+    'gmail_send_draft', 'calendar_delete_event', 'calendar_delete_calendar',
+    'google.gmail_send_draft', 'google.calendar_delete_event', 'google.calendar_delete_calendar',
 })
 
 
@@ -38,9 +40,14 @@ def requires_confirmation(action_or_command: str, arguments: dict | None = None)
     if not action_or_command or not isinstance(action_or_command, str):
         return False
     normalized = action_or_command.strip()
+    args = arguments if isinstance(arguments, dict) else {}
+    if normalized == 'execute_domain_tool':
+        inner = args.get('tool_name')
+        if isinstance(inner, str) and inner.strip() and inner.strip() != 'execute_domain_tool':
+            inner_args = args.get('arguments') if isinstance(args.get('arguments'), dict) else {}
+            return requires_confirmation(inner, inner_args)
     if normalized in DESTRUCTIVE_TOOL_NAMES:
         return True
-    args = arguments or {}
     action = str(args.get('action', ''))
     if action in {'shutdown', 'reboot', 'poweroff', 'restart', 'suspend', 'hibernate', 'lock_screen'}:
         return True

@@ -14,7 +14,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from .security import validate_package_removal
+from .security import child_env, redact_text, validate_package_removal
 
 log = logging.getLogger('jarvis.privileged')
 
@@ -33,7 +33,8 @@ def _resolve_askpass_bin() -> Path:
 
 ASKPASS_BIN = _resolve_askpass_bin()
 SPEAK_SOCK = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "jarvis-voice-speak.sock"
-CONTROL_SOCK = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "jarvis" / "control.sock"
+_STATE_HOME = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
+CONTROL_SOCK = Path(os.environ.get("XDG_RUNTIME_DIR", _STATE_HOME)) / "jarvis" / "control.sock"
 
 CRITICAL_SYSTEM_SERVICES = frozenset({
     "dbus.service",
@@ -73,19 +74,39 @@ def speak_explanation(text: str) -> None:
                 log.debug("Speech socket error on %s: %s", sock_path, err)
 
 
-def set_voice_listening_paused(paused: bool) -> None:
-    """Signal JARVIS voice IPC to pause/resume microphone capture while typing password."""
-    if not CONTROL_SOCK.exists():
-        return
-    req = json.dumps({"command": "set_mute", "muted": bool(paused)}) + "\n"
+def _voice_mute_request(request: dict[str, Any]) -> bool | None:
+    """Read a complete control reply; desktop context can make status several KiB."""
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.settimeout(0.5)
             s.connect(str(CONTROL_SOCK))
-            s.sendall(req.encode())
-            _ = s.recv(1024)
-    except OSError as err:
-        log.debug("Failed toggling voice mute on %s: %s", CONTROL_SOCK, err)
+            s.sendall((json.dumps(request) + "\n").encode())
+            with s.makefile("rb") as stream:
+                line = stream.readline(1024 * 1024)
+        if not line.endswith(b"\n"):
+            return None
+        data = json.loads(line.decode("utf-8"))
+        if isinstance(data, dict) and data.get("status") == "ok" and type(data.get("muted")) is bool:
+            return data["muted"]
+    except (OSError, ValueError) as err:
+        log.debug("Voice mute IPC failed on %s: %s", CONTROL_SOCK, err)
+    return None
+
+
+def get_voice_listening_muted() -> bool | None:
+    """Query current voice mute state; returns None when unavailable."""
+    return _voice_mute_request({"command": "status"})
+
+
+def set_voice_listening_paused(paused: bool) -> bool:
+    """Return whether the voice daemon acknowledged the requested mute state."""
+    return _voice_mute_request({"command": "set_mute", "muted": paused}) is paused
+
+
+def _pause_for_askpass() -> bool:
+    """Only a confirmed transition from unmuted gives us permission to resume."""
+    was_muted = get_voice_listening_muted()
+    return set_voice_listening_paused(True) is True and was_muted is False
 
 
 def build_btrfs_snapshot_command(target_cmd: list[str]) -> list[str]:
@@ -96,7 +117,7 @@ def build_btrfs_snapshot_command(target_cmd: list[str]) -> list[str]:
         'snapper -c root create -d "jarvis-pre-$(date +%Y%m%d%H%M%S)" -t pre || true; '
         'elif [ -d /.snapshots ]; then '
         'btrfs subvolume snapshot -r / "/.snapshots/jarvis-pre-$(date +%Y%m%d%H%M%S)" 2>/dev/null || true; '
-        'fi; '
+        'fi </dev/null; '
         f'exec {escaped_target}'
     )
     return ["bash", "-c", batch_script]
@@ -106,7 +127,9 @@ def run_privileged_action(
     command: list[str],
     reason: str = "Administrative privileges are required for this action.",
     destructive: bool = False,
-    timeout: float = 300.0
+    timeout: float = 300.0,
+    *,
+    input_text: str | None = None,
 ) -> dict[str, Any]:
     """Execute a command with root privileges using SUDO_ASKPASS, voice explanations,
     listening suppression, and automated safety snapshots.
@@ -121,19 +144,14 @@ def run_privileged_action(
         speak_explanation(reason)
 
     # Step B: Pause microphone listening during typing to prevent VAD false triggers
-    set_voice_listening_paused(True)
+    resume_listening = _pause_for_askpass()
 
     try:
         # Step C: Prepare command batch (prepending Btrfs snapshot if destructive)
         final_cmd = build_btrfs_snapshot_command(command) if destructive else command
 
-        # Step D: Execute via sudo -A with desktop environment recovery
-        env = dict(os.environ)
-        try:
-            from kernel.desktop_session import recover_desktop_environment
-            env.update(recover_desktop_environment(env))
-        except (ImportError, OSError, RuntimeError, ValueError) as e:
-            log.debug("Could not recover desktop environment for sudo: %s", e)
+        # Step D: Execute via sudo -A with sanitized desktop environment
+        env = child_env()
         if ASKPASS_BIN.exists():
             env["SUDO_ASKPASS"] = str(ASKPASS_BIN)
         env["JARVIS_SUDO_REASON"] = reason
@@ -143,6 +161,7 @@ def run_privileged_action(
 
         proc = subprocess.run(
             full_argv,
+            input=input_text,
             env=env,
             capture_output=True,
             text=True,
@@ -155,7 +174,7 @@ def run_privileged_action(
         if ok:
             log.info("Privileged action succeeded: %s", cmd_str)
         else:
-            log.warning("Privileged action failed (code %d): %s", proc.returncode, output)
+            log.warning("Privileged action failed (code %d): %s", proc.returncode, redact_text(output))
             if proc.returncode == 1 and not output:
                 output = "Authentication cancelled or timed out."
 
@@ -171,11 +190,12 @@ def run_privileged_action(
         log.warning("Privileged action timed out after %ds: %s", timeout, cmd_str)
         return {"ok": False, "output": f"Command timed out after {timeout} seconds", "code": 124}
     except (OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError) as exc:
-        log.error("Privileged execution error: %s", exc)
+        log.error("Privileged execution error: %s", redact_text(str(exc)))
         return {"ok": False, "output": str(exc), "code": 1}
     finally:
-        # Step B resume: Resume microphone listening immediately after dialog dismisses
-        set_voice_listening_paused(False)
+        # Step B resume: Restore prior mute state after dialog dismisses
+        if resume_listening:
+            set_voice_listening_paused(False)
 
 
 # --- Full-Range System Tool Handlers ---
@@ -303,17 +323,12 @@ def execute_manage_packages(
         if not res["ok"] and any("target not found" in res["output"].lower() for _ in [1]):
             log.info("Pacman could not find target, attempting unprivileged yay for %s", clean_pkgs)
             cmd_yay = ["yay", "-S", "--noconfirm", "--needed", *clean_pkgs]
-            env_yay = dict(os.environ)
-            try:
-                from kernel.desktop_session import recover_desktop_environment
-                env_yay.update(recover_desktop_environment(env_yay))
-            except (ImportError, OSError, RuntimeError, ValueError) as e:
-                log.debug("Could not recover desktop environment for yay: %s", e)
+            env_yay = child_env()
             if ASKPASS_BIN.exists():
                 env_yay["SUDO_ASKPASS"] = str(ASKPASS_BIN)
             env_yay["JARVIS_SUDO_REASON"] = spk_reason
             env_yay["JARVIS_SUDO_CMD"] = " ".join(cmd_yay)
-            set_voice_listening_paused(True)
+            resume_listening = _pause_for_askpass()
             try:
                 proc_yay = subprocess.run(cmd_yay, env=env_yay, capture_output=True, text=True, timeout=300, check=False)
                 return {
@@ -324,7 +339,8 @@ def execute_manage_packages(
             except (OSError, subprocess.SubprocessError) as yay_err:
                 return {"ok": False, "output": f"yay execution failed: {yay_err}", "code": 1}
             finally:
-                set_voice_listening_paused(False)
+                if resume_listening:
+                    set_voice_listening_paused(False)
         return res
 
     elif action == "update_system":
@@ -396,8 +412,41 @@ def execute_manage_system_service(
     else:
         # State-modifying actions require sudo
         spk_reason = reason or f"I need administrator access to {action} {unit}."
-        destructive = (action in ("stop", "disable"))
+        destructive = (action in ("stop", "disable", "mask"))
         return run_privileged_action(["systemctl", action, unit], reason=spk_reason, destructive=destructive)
+
+
+# Run the same file transaction on either side of sudo. Keep content out of argv,
+# and stage both files next to the target so each rename stays on one filesystem.
+_CONFIG_UPDATE = r'''
+set -eu
+trap 'echo "Configuration update failed" >&2' ERR
+cd -P -- "$1"
+test "$PWD" = "$1"
+target=./$2
+backup=$target.jarvis.bak
+test ! -L "$target"
+test ! -L "$backup"
+if test -e "$backup"; then test -f "$backup"; fi
+stage=$(mktemp -d ./.jarvis-update.XXXXXXXX)
+trap 'rm -rf -- "$stage"' EXIT
+if test -e "$target"; then
+    test -f "$target"
+    test -w "$target"
+    cp -PT --preserve=mode,ownership,timestamps -- "$target" "$stage/backup"
+    test ! -L "$stage/backup"
+    test -f "$stage/backup"
+    if test "$3" = append; then cat "$stage/backup" > "$stage/content"; fi
+fi
+cat >> "$stage/content"
+if test -f "$stage/backup"; then
+    cp --attributes-only --preserve=mode,ownership -- "$stage/backup" "$stage/content"
+    mv -fT -- "$stage/backup" "$backup"
+elif test "$4" = system; then
+    chmod 644 "$stage/content"
+fi
+mv -fT -- "$stage/content" "$target"
+'''
 
 
 def execute_modify_system_config(
@@ -407,58 +456,33 @@ def execute_modify_system_config(
     append: bool = False
 ) -> dict[str, Any]:
     """Safely back up and modify user or system configurations."""
-    raw_path = str(path).strip()
-    target_path = Path(os.path.expanduser(raw_path)).resolve()
-    is_system = str(target_path).startswith("/etc") or not os.access(target_path.parent, os.W_OK)
+    try:
+        raw_path = str(path).strip()
+        if not raw_path or not isinstance(patch_or_content, str):
+            raise ValueError("Expected a configuration file path and text content")
+        target_path = Path(raw_path).expanduser().absolute()
+        if not target_path.name or ".." in target_path.parts:
+            raise ValueError("Expected a configuration file path")
+        backup_path = target_path.with_name(f"{target_path.name}.jarvis.bak")
+        if target_path.resolve() != target_path or backup_path.is_symlink():
+            raise ValueError("Configuration and backup paths must not contain symlinks")
 
-    # 1. Automatic backup for user-space configs
-    backup_path = target_path.with_name(f"{target_path.name}.jarvis.bak")
-    if target_path.exists() and not is_system:
-        try:
-            import shutil
-            shutil.copy2(target_path, backup_path)
-        except OSError as err:
-            log.warning("Could not create backup of %s: %s", target_path, err)
-
-    # 2. Write modification
-    if not is_system:
-        try:
-            target_path.parent.mkdir(parents=True, exist_ok=True)
-            mode = "a" if append else "w"
-            with open(target_path, mode, encoding="utf-8") as f:
-                f.write(patch_or_content)
-            return {"ok": True, "output": f"Successfully updated {target_path} (backup at {backup_path.name})", "code": 0}
-        except (OSError, UnicodeError, ValueError) as exc:
-            return {"ok": False, "output": f"Failed writing {target_path}: {exc}", "code": 1}
-    else:
-        # Write to temporary file, then copy via privileged action
-        import tempfile
-        spk_reason = reason or f"I need administrator access to modify system configuration {target_path}."
-        with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as tmp:
-            tmp_name = tmp.name
-            if append and target_path.exists():
-                try:
-                    tmp.write(target_path.read_text(encoding="utf-8", errors="ignore"))
-                except (OSError, UnicodeError) as exc:
-                    log.debug("Could not read existing system config %s: %s", target_path, exc)
-            tmp.write(patch_or_content)
-
-        try:
-            # Atomic single privileged execution for backup, copy, and permission set
-            batch_cmd = (
-                f"(test -f {shlex.quote(str(target_path))} && cp -a {shlex.quote(str(target_path))} {shlex.quote(str(backup_path))} || true) && "
-                f"cp {shlex.quote(tmp_name)} {shlex.quote(str(target_path))} && "
-                f"chmod 644 {shlex.quote(str(target_path))}"
-            )
-            res = run_privileged_action(["bash", "-c", batch_cmd], reason=spk_reason, destructive=True)
-            if res["ok"]:
-                res["output"] = f"Successfully modified {target_path} (backup at {backup_path.name})"
-            return res
-        finally:
-            try:
-                os.unlink(tmp_name)
-            except OSError:
-                pass
+        parent = target_path.parent
+        is_system = str(target_path).startswith("/etc") or not os.access(parent, os.W_OK)
+        command = ["bash", "-c", _CONFIG_UPDATE, "jarvis-config", str(parent), target_path.name,
+                   "append" if append else "replace", "system" if is_system else "user"]
+        if is_system:
+            spk_reason = reason or f"I need administrator access to modify system configuration {target_path}."
+            res = run_privileged_action(command, reason=spk_reason, destructive=True, input_text=patch_or_content)
+        else:
+            proc = subprocess.run(command, input=patch_or_content, capture_output=True,
+                                  encoding="utf-8", env={"PATH": os.defpath}, check=False)
+            res = {"ok": proc.returncode == 0, "output": proc.stderr.strip(), "code": proc.returncode}
+        if res["ok"]:
+            res["output"] = f"Successfully updated {target_path}"
+        return res
+    except (OSError, RuntimeError, ValueError) as exc:
+        return {"ok": False, "output": f"Failed writing configuration: {exc}", "code": 1}
 
 
 def execute_general_command(
@@ -480,7 +504,7 @@ def execute_general_command(
             "code": 1,
         }
     proc = subprocess.run(["/usr/bin/setpriv", "--no-new-privs", "--", "bash", "-c", cmd_str],
-                          capture_output=True, text=True, timeout=120, check=False)
+                          env=child_env(), capture_output=True, text=True, timeout=120, check=False)
     return {
         "ok": proc.returncode == 0,
         "output": (proc.stdout + proc.stderr).strip(),

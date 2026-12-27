@@ -430,6 +430,27 @@ async def test_stalled_transcribed_turn_requests_one_reply_without_filler(monkey
     assert voice._reply_recovery_active and voice._waiting
 
 
+@pytest.mark.parametrize('autostart,prior,expected', [
+    (True, None, False),
+    (True, '{"muted": true}', True),
+    (True, '{"muted": false}', False),
+    (False, '{"muted": false}', True),
+    (True, '{"muted": false, "standby": true}', True),
+    (True, '{"muted": false, "mode": "dictation"}', True),
+    (True, '{"muted": 0}', True),
+    (True, '{', True),
+])
+def test_restart_respects_microphone_consent(tmp_path, monkeypatch, autostart, prior, expected):
+    from voice import config, daemon
+
+    path = tmp_path / 'state.json'
+    monkeypatch.setenv('XDG_RUNTIME_DIR', str(tmp_path))
+    monkeypatch.setattr(config, 'STATE_FILE', path)
+    if prior is not None:
+        path.write_text(prior)
+    assert daemon._startup_muted(config.Config(autostart_listening=autostart)) is expected
+
+
 @pytest.mark.asyncio
 async def test_production_setup_attaches_memory_and_drains_on_exit(tmp_path, monkeypatch):
     from google.genai import types
@@ -823,8 +844,9 @@ async def test_voice_can_answer_another_turn_while_linkedin_draft_runs(monkeypat
 
 
 @pytest.mark.parametrize("name", ["confirm_last", "confirm_system_action"])
+@pytest.mark.parametrize("finished", [False, True])
 @pytest.mark.asyncio
-async def test_spoken_confirmation_needs_matching_transcript_and_new_turn(name):
+async def test_spoken_confirmation_needs_matching_transcript_and_new_turn(name, finished):
     from voice.daemon import LiveVoice
     from voice.playback import Playback
 
@@ -840,7 +862,8 @@ async def test_spoken_confirmation_needs_matching_transcript_and_new_turn(name):
     voice._reply_authorized = True
     voice._confirmation_approval_id = "captured-approval"
     session = SimpleNamespace(send_tool_response=AsyncMock())
-    voice._user_text = 'confirm'
+    await voice.handle(SimpleNamespace(server_content=SimpleNamespace(
+        input_transcription=SimpleNamespace(text='confirm', finished=True))), session)
     voice._confirmation_gate_turn = voice.gate.accepted_turns
 
     await voice.handle_tools(SimpleNamespace(function_calls=[
@@ -850,10 +873,16 @@ async def test_spoken_confirmation_needs_matching_transcript_and_new_turn(name):
     skills.execute.assert_not_awaited()
 
     voice.gate.accepted_turns += 1
+    voice._user_text = ''
+    await voice.handle(SimpleNamespace(server_content=SimpleNamespace(
+        input_transcription=SimpleNamespace(text='confirm', finished=finished))), session)
     await voice.handle_tools(SimpleNamespace(function_calls=[
         SimpleNamespace(id='new-turn', name=name, args={'heard_phrase': 'confirm'})
     ]), session)
-    skills.confirm_approval.assert_awaited_once_with('confirm', 'captured-approval')
+    if finished:
+        skills.confirm_approval.assert_awaited_once_with('confirm', 'captured-approval')
+    else:
+        skills.confirm_approval.assert_not_awaited()
     skills.execute.assert_not_awaited()
 
 
@@ -881,6 +910,7 @@ async def test_confirmation_dispatch_uses_bounded_tool_runner(monkeypatch):
     voice._confirmation_approval_id = 'original-receipt'
     voice._confirmation_gate_turn = 0
     voice.gate.accepted_turns = 1
+    voice._input_finished = True
     voice._user_text = 'yes'
     monkeypatch.setattr('voice.daemon.tool_timeout', lambda *_: 0.01)
     session = SimpleNamespace(send_tool_response=AsyncMock())
@@ -890,7 +920,7 @@ async def test_confirmation_dispatch_uses_bounded_tool_runner(monkeypatch):
     ]), session)
 
     response = session.send_tool_response.call_args.kwargs['function_responses'][0].response
-    assert await started.wait()
+    assert started.is_set()
     await asyncio.sleep(0)
     assert cancelled.is_set()
     assert response['status'] == 'unknown'
@@ -1643,6 +1673,7 @@ async def test_unbound_tool_hold_cannot_borrow_control_approval():
     executor.pending_approval.assert_not_called()
     voice.gate.accepted_turns += 1
     voice._user_text = "confirm"
+    voice._input_finished = True
     await voice.handle_tools(SimpleNamespace(function_calls=[
         SimpleNamespace(id="reject-unbound", name="confirm_last", args={"heard_phrase": "confirm"}),
     ]), session)
@@ -1737,6 +1768,7 @@ async def test_confirmation_does_not_block_voice_loop_on_executor_lock():
     voice = LiveVoice(Playback("default"), skills=UnifiedSkills(control_skills=control))
     voice._reply_authorized = True
     voice._user_text = "confirm"
+    voice._input_finished = True
     voice._confirmation_approval_id = approval_id
     session = SimpleNamespace(send_tool_response=AsyncMock())
     try:

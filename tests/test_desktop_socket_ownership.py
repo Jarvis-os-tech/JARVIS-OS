@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 
 import pytest
 
@@ -25,6 +26,29 @@ async def test_core_second_server_preserves_running_socket(tmp_path):
         await writer.wait_closed()
     finally:
         await first.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('kind', ['core', 'voice', 'speak'])
+async def test_foreign_peer_is_closed_before_sending_a_command(tmp_path, monkeypatch, kind):
+    primary = tmp_path / 'control.sock'
+    speak = tmp_path / 'speak.sock'
+    monkeypatch.setattr(ipc, 'SPEAK_SOCKET_PATH', speak)
+    monkeypatch.setenv('XDG_RUNTIME_DIR', str(tmp_path))
+    server = JarvisIPCServer(primary) if kind == 'core' else ipc.ControlServer(primary)
+    await server.start()
+    try:
+        # Keep the real kernel credentials; change only the expected UID.
+        other_uid = os.getuid() ^ 1
+        monkeypatch.setattr(os, 'getuid', lambda: other_uid)
+        reader, writer = await asyncio.open_unix_connection(str(speak if kind == 'speak' else primary))
+        try:
+            assert await asyncio.wait_for(reader.read(1), 1) == b''
+        finally:
+            writer.close()
+            await writer.wait_closed()
+    finally:
+        await server.close()
 
 
 @pytest.mark.asyncio

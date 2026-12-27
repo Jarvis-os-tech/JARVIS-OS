@@ -41,6 +41,7 @@ SCOPES = (
     "https://www.googleapis.com/auth/tasks",
     DRIVE_READ_SCOPE,
 )
+APPROVAL_TOOLS = frozenset({"gmail_send_draft", "calendar_delete_event", "calendar_delete_calendar"})
 TOOLS = frozenset({
     "gmail_search", "gmail_read", "gmail_create_draft", "gmail_send_draft",
     "gmail_list_labels", "calendar_list_events", "calendar_get_event",
@@ -891,7 +892,6 @@ _DISPATCH = {
     "gmail_search": lambda a: gmail_search(a.get("query", ""), a.get("max_results", 10)),
     "gmail_read": lambda a: gmail_read(a["message_id"]),
     "gmail_create_draft": lambda a: gmail_create_draft(a["to"], a["subject"], a["body"], a.get("cc", "")),
-    "gmail_send_draft": lambda a: gmail_send_draft(a["draft_id"]),
     "gmail_list_labels": lambda a: gmail_list_labels(),
     "calendar_list_events": lambda a: calendar_list_events(a.get("calendar_id", "primary"), a.get("max_results", 10), a.get("time_min"), a.get("time_max"), a.get("query")),
     "calendar_get_event": lambda a: calendar_get_event(a["event_id"], a.get("calendar_id", "primary")),
@@ -899,11 +899,9 @@ _DISPATCH = {
     "calendar_list_calendars": lambda a: calendar_list_calendars(),
     "calendar_current_time": lambda a: calendar_current_time(a.get("time_zone", "Asia/Kolkata")),
     "calendar_update_event": lambda a: calendar_update_event(**a),
-    "calendar_delete_event": lambda a: calendar_delete_event(a["event_id"], a.get("calendar_id", "primary")),
     "calendar_add_attachment": lambda a: calendar_add_attachment(a["event_id"], a["file_url"], a.get("title"), a.get("calendar_id", "primary")),
     "calendar_check_availability": lambda a: calendar_check_availability(**a),
     "calendar_create_calendar": lambda a: calendar_create_calendar(**a),
-    "calendar_delete_calendar": lambda a: calendar_delete_calendar(a["calendar_id"]),
     "tasks_list_lists": lambda a: tasks_list_lists(),
     "tasks_list_tasks": lambda a: tasks_list_tasks(a.get("list_id", "@default")),
     "tasks_create_task": lambda a: tasks_create_task(a["title"], a.get("list_id", "@default")),
@@ -922,6 +920,9 @@ _DISPATCH = {
 async def dispatch(tool, arguments):
     if tool not in TOOLS:
         raise ValueError(f"Google tool is not allowlisted: {tool}")
+    if tool in APPROVAL_TOOLS:
+        return {"success": False, "status": "blocked",
+                "error": "Use JARVIS control to obtain approval for this exact Google action."}
     try:
         result = await asyncio.to_thread(_DISPATCH[tool], arguments)
         if "error" in result and "success" not in result:

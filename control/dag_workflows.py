@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import hypr_native
+from .outcomes import classify_result
 
 log = logging.getLogger("jarvis.dag")
 
@@ -127,15 +128,15 @@ class DAGAction:
         if not isinstance(args, dict):
             raise WorkflowError(f"args on action {aid} must be an object")
         exec_cfg = raw.get("execution") if isinstance(raw.get("execution"), dict) else {}
-        depends_on = list(exec_cfg.get("depends_on", raw.get("depends_on", [])))
-        resource_keys = list(exec_cfg.get("resource_keys", raw.get("resource_keys", [])))
-        timeout_ms = int(exec_cfg.get("timeout_ms", raw.get("timeout_ms", 15000)))
+        depends_on = exec_cfg.get("depends_on", raw.get("depends_on", []))
+        resource_keys = exec_cfg.get("resource_keys", raw.get("resource_keys", []))
+        timeout_ms = exec_cfg.get("timeout_ms", raw.get("timeout_ms", 15000))
         when = exec_cfg.get("when", raw.get("when"))
         if not isinstance(depends_on, list) or len(depends_on) > 32 or not all(isinstance(d, str) and _ID_RE.fullmatch(d) for d in depends_on):
             raise WorkflowError(f"invalid depends_on on action {aid}")
         if not isinstance(resource_keys, list) or len(resource_keys) > 16 or not all(isinstance(k, str) and _ID_RE.fullmatch(k) for k in resource_keys):
             raise WorkflowError(f"invalid resource_keys on action {aid}")
-        if not 1 <= timeout_ms <= 300_000:
+        if type(timeout_ms) is not int or not 1 <= timeout_ms <= 300_000:
             raise WorkflowError(f"timeout_ms out of bounds on action {aid}")
         if when is not None:
             if (
@@ -203,7 +204,7 @@ def create_plan(
     ttl_seconds: int = DEFAULT_PLAN_TTL_SECONDS,
 ) -> dict[str, Any]:
     """Build a bounded, expiring 1-32 action DAG plan envelope."""
-    if not 1 <= int(ttl_seconds) <= MAX_PLAN_TTL_SECONDS:
+    if type(ttl_seconds) is not int or not 1 <= ttl_seconds <= MAX_PLAN_TTL_SECONDS:
         raise WorkflowError(f"ttl_seconds must be 1..{MAX_PLAN_TTL_SECONDS}")
     parsed = validate_dag(actions)
     tid = task_id or f"wf-{uuid.uuid4().hex[:16]}"
@@ -283,8 +284,23 @@ class WorkflowStore:
         return hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
 
     def review_plan(self, plan: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(plan, dict) or plan.get("schema_version") != 1:
+            raise WorkflowError("invalid_plan")
+        for key in ("task_id", "request_id", "idempotency_key"):
+            if not isinstance(plan.get(key), str) or not _ID_RE.fullmatch(plan[key]):
+                raise WorkflowError(f"invalid_{key}")
         actions = validate_dag(plan.get("actions", []))
-        deadline = int(plan.get("deadline_ms", 0))
+        if "workflow_name" in plan:
+            name = plan["workflow_name"]
+            if not isinstance(name, str) or not _ID_RE.fullmatch(name):
+                raise WorkflowError("invalid_workflow_name")
+            wf = self.get_workflow(name)
+            if (not wf or not wf["enabled"] or wf["digest"] != plan.get("workflow_revision")
+                    or wf["plan"]["actions"] != plan["actions"]):
+                raise WorkflowError("workflow_changed_or_disabled")
+        deadline = plan.get("deadline_ms")
+        if type(deadline) is not int:
+            raise WorkflowError("invalid_deadline")
         remaining_ms = deadline - _now_ms()
         if remaining_ms <= 0:
             raise WorkflowError("plan_expired")
@@ -299,6 +315,14 @@ class WorkflowStore:
             "expires_in_seconds": round(remaining_ms / 1000, 2),
             "actions": [a.to_dict() for a in actions],
         }
+
+    def review_workflow(self, name: str) -> dict[str, Any]:
+        wf = self.get_workflow(name)
+        if not wf or not wf["enabled"]:
+            raise WorkflowError("unknown_or_disabled_workflow")
+        plan = create_plan(wf["plan"]["actions"])
+        plan.update(workflow_name=name, workflow_revision=wf["digest"])
+        return {"plan": plan, **self.review_plan(plan)}
 
     def history(self, task_id: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
         with self._connect() as db:
@@ -456,15 +480,14 @@ class DAGEngine:
         executor: Any,
         *,
         approval_digest: str | None = None,
-        require_approval: bool = True,
     ) -> dict[str, Any]:
-        stopped, _ = self.store.policy()
+        stopped, epoch = self.store.policy()
         if stopped:
             raise WorkflowError("emergency_stop")
 
         reviewed = self.store.review_plan(plan)
         expected_digest = reviewed["digest"]
-        if require_approval and approval_digest != expected_digest:
+        if approval_digest != expected_digest:
             raise WorkflowError("approval_required: SHA-256 plan digest mismatch or missing")
 
         task_id = str(plan["task_id"])
@@ -474,6 +497,7 @@ class DAGEngine:
 
         now = _now_ms()
         with self.store._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             prev = db.execute(
                 "SELECT status FROM executions WHERE idempotency_key=? OR task_id=?",
                 (idem_key, task_id),
@@ -497,25 +521,37 @@ class DAGEngine:
         results: dict[str, dict[str, Any]] = {}
         pending = {a.action_id: a for a in actions}
 
+        def cancelled() -> bool:
+            # A stop followed by a resume must not revive already queued work.
+            if not cancel_ev.is_set() and self.store.policy() != (False, epoch):
+                cancel_ev.set()
+            return cancel_ev.is_set()
+
         def run_one(action: DAGAction) -> dict[str, Any]:
-            while pause_ev.is_set() and not cancel_ev.is_set():
-                time.sleep(0.05)
-            if cancel_ev.is_set() or self.store.policy()[0]:
-                return {"action_id": action.action_id, "status": "cancelled", "ok": False, "output": "cancelled"}
-            if action.action_id in skip_set:
-                return {"action_id": action.action_id, "status": "skipped", "ok": True, "output": "skipped by operator"}
             locks = [self._get_resource_lock(k) for k in sorted(set(action.resource_keys))]
             for lk in locks:
                 lk.acquire()
             started = time.monotonic()
             try:
-                res = executor.call(action.tool, action.args, parallel=True)
+                while pause_ev.is_set() and not cancelled():
+                    cancel_ev.wait(0.05)
+                if cancelled():
+                    return {"action_id": action.action_id, "status": "cancelled", "ok": False, "output": "cancelled"}
+                if action.action_id in skip_set:
+                    return {"action_id": action.action_id, "status": "skipped", "ok": True, "output": "skipped by operator"}
+                started = time.monotonic()
+                res = executor.call_workflow_step(action.tool, action.args, cancelled)
                 elapsed_ms = round((time.monotonic() - started) * 1000)
+                if elapsed_ms > action.timeout_ms:
+                    return {"action_id": action.action_id, "tool": action.tool, "status": "timed_out",
+                            "ok": False, "output": "Deadline exceeded; verify effects before retrying.",
+                            "duration_ms": elapsed_ms}
+                outcome = classify_result(res.as_tool_result())
                 return {
                     "action_id": action.action_id,
                     "tool": action.tool,
-                    "status": "succeeded" if res.ok else "failed",
-                    "ok": bool(res.ok),
+                    "status": "succeeded" if outcome.completed else outcome.status,
+                    "ok": outcome.completed,
                     "output": res.output,
                     "duration_ms": elapsed_ms,
                 }
@@ -550,7 +586,7 @@ class DAGEngine:
                             continue
                         del pending[aid]
 
-                        if cancel_ev.is_set() or self.store.policy()[0]:
+                        if cancelled():
                             results[aid] = {"action_id": aid, "status": "cancelled", "ok": False, "output": "cancelled"}
                             continue
 
@@ -581,7 +617,7 @@ class DAGEngine:
                     if running:
                         time.sleep(0.02)
 
-            if cancel_ev.is_set():
+            if cancelled():
                 overall = "cancelled"
             elif all(r.get("ok") for r in results.values()):
                 overall = "succeeded"
@@ -620,15 +656,10 @@ class EventScheduler:
         self._threads: dict[str, threading.Thread] = {}
         self._lock = threading.Lock()
 
-    def fire(self, name: str) -> dict[str, Any]:
-        wf = self.store.get_workflow(name)
-        if not wf:
-            raise WorkflowError(f"unknown workflow {name!r}")
-        if not wf["enabled"]:
-            raise WorkflowError(f"workflow {name!r} is disabled")
-        plan = create_plan(wf["plan"]["actions"], ttl_seconds=DEFAULT_PLAN_TTL_SECONDS)
-        digest = self.store.digest(plan)
-        result = self.engine.execute_plan(plan, self.executor_factory(), approval_digest=digest, require_approval=True)
+    def fire(self, name: str, approval_digest: str | None = None, *, plan: dict | None = None) -> dict[str, Any]:
+        if not isinstance(plan, dict) or plan.get("workflow_name") != name or not approval_digest:
+            raise WorkflowError("approval_required: review the named workflow before running it")
+        result = self.engine.execute_plan(plan, self.executor_factory(), approval_digest=approval_digest)
         self.store.update_workflow_status(name, result["status"])
         return result
 

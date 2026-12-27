@@ -202,6 +202,22 @@ def test_update_cannot_discard_active_history(release_history, code):
 def service_status(voice_pid, voice_state='active'):
     return f'Id=jarvis-voice.service\nMainPID={voice_pid}\nActiveState={voice_state}\n'
 
+@pytest.mark.parametrize("state,result,code,expected", [
+    ("exited", "success", 0, (0,)),
+    ("start", "success", 0, None),
+    ("exited", "exit-code", 1, None),
+    ("exited", "success", 1, None),
+])
+def test_session_check_requires_successful_oneshot(tmp_path, state, result, code, expected):
+    manager = ReleaseManager(tmp_path)
+    manager.current_link.symlink_to(Path.cwd())
+    manager._services = ("jarvis-session.service",)
+    output = ("Id=jarvis-session.service\nActiveState=active\nMainPID=0\n"
+              f"SubState={state}\nResult={result}\nExecMainStatus={code}\n")
+    with patch('harness.release_manager.subprocess.run', return_value=subprocess.CompletedProcess([], 0, output)):
+        assert manager._release_pids(1) == expected
+
+
 
 @pytest.mark.parametrize('state', ['failed', 'activating', 'inactive'])
 def test_health_rejects_unhealthy_services(tmp_path, state):

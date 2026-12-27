@@ -64,7 +64,8 @@ async def test_explicit_task_inspection_presents_detached_approval_without_execu
         actuator.assert_not_called()
 
         voice.gate.accepted_turns += 1
-        voice._user_text = 'yes'
+        voice._user_text = ''
+        await voice.handle(NS(server_content=NS(input_transcription=NS(text='yes', finished=True))), session)
         confirmed = await call('confirm-inspected', 'confirm_last', {'heard_phrase': 'yes'})
         assert confirmed['ok']
         actuator.assert_called_once_with(command='reboot')

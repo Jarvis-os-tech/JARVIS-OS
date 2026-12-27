@@ -116,8 +116,14 @@ def main(argv: list[str] | None = None) -> int:
     wf_reg.add_argument('spec', type=Path)
     wf_reg.add_argument('--trigger', default='{"kind":"manual"}')
     wf_actions.add_parser('list', help='List registered workflows')
+    wf_review = wf_actions.add_parser('review', help='Prepare an expiring plan for a registered workflow')
+    wf_review.add_argument('name')
+    wf_actions.add_parser('stop', help='Stop further workflow steps and invalidate prior reviews')
+    wf_actions.add_parser('resume', help='Allow newly reviewed workflows; never replay old work')
     wf_run = wf_actions.add_parser('run', help='Run a registered workflow')
     wf_run.add_argument('name')
+    wf_run.add_argument('--plan', required=True, type=Path, help='Saved workflow review')
+    wf_run.add_argument('--digest', required=True, help='Digest of the plan you reviewed')
     wf_unsched = wf_actions.add_parser('unschedule', help='Disable a registered workflow')
     wf_unsched.add_argument('name')
     wf_hist = wf_actions.add_parser('history', help='Inspect DAG workflow execution history')
@@ -166,6 +172,11 @@ def main(argv: list[str] | None = None) -> int:
     intent_p.add_argument('text', nargs='+')
     intent_p.add_argument('--exec', dest='do_exec', action='store_true', help='Execute the resolved command via Executor')
     args = parser.parse_args(argv)
+    if args.command == 'workflow' and args.wf_action in ('stop', 'resume'):
+        from .dag_workflows import WorkflowStore
+        stopped, epoch = WorkflowStore().emergency_stop(args.wf_action == 'stop')
+        print(json.dumps({'stopped': stopped, 'epoch': epoch}))
+        return 0
     try:
         voice_config = load()
         config = control_config(voice_config)
@@ -376,10 +387,17 @@ def main(argv: list[str] | None = None) -> int:
                 reviewed = store.review_plan(plan)
                 print(json.dumps({'plan': plan, **reviewed}, indent=2))
                 return 0
-            if args.wf_action == 'execute':
+            if args.wf_action == 'review':
+                print(json.dumps(store.review_workflow(args.name), indent=2))
+                return 0
+            if args.wf_action in ('execute', 'run'):
                 raw = json.loads(args.plan.read_text(encoding='utf-8'))
                 plan = raw['plan'] if isinstance(raw, dict) and 'plan' in raw else raw
-                res = engine.execute_plan(plan, Executor(config), approval_digest=args.digest, require_approval=True)
+                if args.wf_action == 'run':
+                    sched = dag_workflows.EventScheduler(store, engine, lambda: Executor(config))
+                    res = sched.fire(args.name, args.digest, plan=plan)
+                else:
+                    res = engine.execute_plan(plan, Executor(config), approval_digest=args.digest)
                 print(json.dumps(res, indent=2))
                 return 0 if res.get('ok') else 1
             if args.wf_action == 'register':
@@ -391,11 +409,6 @@ def main(argv: list[str] | None = None) -> int:
             if args.wf_action == 'list':
                 print(json.dumps({'workflows': store.list_workflows()}, indent=2))
                 return 0
-            if args.wf_action == 'run':
-                sched = dag_workflows.EventScheduler(store, engine, lambda: Executor(config))
-                res = sched.fire(args.name)
-                print(json.dumps(res, indent=2))
-                return 0 if res.get('ok') else 1
             if args.wf_action == 'unschedule':
                 res = store.unschedule_workflow(args.name)
                 print(json.dumps(res, indent=2))

@@ -71,7 +71,7 @@ def test_dag_workflows_expiry_cycle_when_and_triggers(tmp_path):
     review = store.review_plan(plan)
 
     class FakeExec:
-        def call(self, tool, args, *, parallel=False):
+        def call_workflow_step(self, tool, args, cancelled):
             return Result(True, json.dumps({"ok": True, "tool": tool}))
 
     with pytest.raises(dag_workflows.WorkflowError, match="approval_required"):

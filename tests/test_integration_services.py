@@ -115,6 +115,28 @@ async def test_real_service_socket_routes_health_and_rejects_unknown(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_untrusted_api_listener_receives_no_payload_or_local_retry(monkeypatch, tmp_path):
+    path = tmp_path / 'control.sock'
+    monkeypatch.setattr(service, 'socket_path', lambda: path)
+    execute = AsyncMock()
+    monkeypatch.setattr(service, 'dispatch_local', execute)
+    received = asyncio.get_running_loop().create_future()
+
+    async def listener(reader, writer):
+        received.set_result(await reader.readline())
+        writer.close()
+
+    server = await asyncio.start_unix_server(listener, str(path))
+    async with server:
+        other_uid = os.getuid() ^ 1
+        monkeypatch.setattr(os, 'getuid', lambda: other_uid)
+        result = await api.search('example')
+        assert result['status'] == 'rejected'
+        assert await asyncio.wait_for(received, 1) == b''
+        execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_missing_service_allows_local_execution(monkeypatch):
     monkeypatch.setattr(service, 'request', AsyncMock(return_value=None))
     execute = AsyncMock(return_value={'ok': True})
@@ -134,19 +156,14 @@ async def test_uncertain_service_result_never_replays_locally(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_service_saturation_is_rejected_before_dispatch(monkeypatch):
+async def test_service_saturation_is_rejected_before_dispatch(monkeypatch, tmp_path):
     broker = service.ApiService()
     broker.active = 2
-    reader = asyncio.StreamReader()
-    reader.feed_data(b'{"operation":"call","arguments":{}}\n')
-    class Writer:
-        data = b''
-        def write(self, data): self.data += data
-        async def drain(self): pass
-        def close(self): pass
-    writer = Writer()
+    path = tmp_path / 'control.sock'
+    monkeypatch.setattr(service, 'socket_path', lambda: path)
     execute = AsyncMock()
     monkeypatch.setattr(service, 'dispatch_local', execute)
-    await broker.handle(reader, writer)
-    assert json.loads(writer.data)['status'] == 'unavailable'
+    server = await asyncio.start_unix_server(broker.handle, str(path))
+    async with server:
+        assert (await service.request('call', {}))['status'] == 'unavailable'
     execute.assert_not_awaited()

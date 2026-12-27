@@ -1,8 +1,10 @@
 """Unit tests for privileged execution, core OS package denylist protection,
 and full-range system tools.
 """
+import io
+import json
 import subprocess
-from unittest.mock import DEFAULT, MagicMock, patch
+from unittest.mock import DEFAULT, MagicMock, call, patch
 
 import pytest
 
@@ -74,9 +76,10 @@ def test_build_btrfs_snapshot_command():
 
 
 @patch("control.privileged.subprocess.run")
-@patch("control.privileged.set_voice_listening_paused")
+@patch("control.privileged.get_voice_listening_muted", return_value=False)
+@patch("control.privileged.set_voice_listening_paused", return_value=True)
 @patch("control.privileged.speak_explanation")
-def test_run_privileged_action_normal(mock_speak, mock_pause, mock_run):
+def test_run_privileged_action_normal(mock_speak, mock_pause, _status, mock_run):
     mock_run.return_value = MagicMock(returncode=0, stdout="Success output", stderr="")
     
     res = run_privileged_action(
@@ -88,16 +91,36 @@ def test_run_privileged_action_normal(mock_speak, mock_pause, mock_run):
     assert res["ok"] is True
     assert res["output"] == "Success output"
     mock_speak.assert_called_once_with("Restarting bluetooth service")
-    # Verify microphone paused and unpaused
-    assert mock_pause.call_count == 2
-    mock_pause.assert_any_call(True)
-    mock_pause.assert_any_call(False)
+    assert mock_pause.call_args_list == [call(True), call(False)]
+
+
+@pytest.mark.parametrize("status,ack,restore", [
+    ({"status": "ok", "muted": False, "desktop_context": "x" * 5000}, {"status": "ok", "muted": True}, True),
+    ({"status": "error", "muted": False}, {"status": "ok", "muted": True}, False),
+    ({"status": "ok", "muted": 0}, {"status": "ok", "muted": True}, False),
+    ({"status": "ok", "muted": False}, {"status": "ok", "muted": False}, False),
+    ({"status": "ok", "muted": False}, {"error": "mute not available"}, False),
+])
+def test_askpass_only_restores_a_confirmed_voice_transition(status, ack, restore):
+    replies = [status, ack, {"status": "ok", "muted": False}]
+    with patch("control.privileged.socket.socket") as factory, \
+            patch("control.privileged.child_env", return_value={}), \
+            patch("control.privileged.subprocess.run", return_value=subprocess.CompletedProcess([], 0, "", "")):
+        sock = factory.return_value.__enter__.return_value
+        sock.makefile.side_effect = [io.BytesIO((json.dumps(reply) + "\n").encode()) for reply in replies]
+        run_privileged_action(["true"], reason="")
+        requests = [json.loads(c.args[0]) for c in sock.sendall.call_args_list]
+        expected = [{"command": "status"}, {"command": "set_mute", "muted": True}]
+        if restore:
+            expected.append({"command": "set_mute", "muted": False})
+        assert requests == expected
 
 
 @patch("control.privileged.subprocess.run")
+@patch("control.privileged.get_voice_listening_muted", return_value=None)
 @patch("control.privileged.set_voice_listening_paused")
 @patch("control.privileged.speak_explanation")
-def test_run_privileged_action_destructive_triggers_snapshot(mock_speak, mock_pause, mock_run):
+def test_run_privileged_action_destructive_triggers_snapshot(mock_speak, mock_pause, _status, mock_run):
     mock_run.return_value = MagicMock(returncode=0, stdout="Uninstalled", stderr="")
     
     res = run_privileged_action(
@@ -433,7 +456,8 @@ def test_execute_manage_packages_install_flag_filtering_and_yay_fallback():
     # When pacman fails with 'target not found', fallback to unprivileged yay with SUDO_ASKPASS
     with patch("control.privileged.run_privileged_action") as mock_pacman, \
          patch("control.privileged.subprocess.run") as mock_yay, \
-         patch("control.privileged.set_voice_listening_paused"):
+         patch("control.privileged.get_voice_listening_muted", return_value=None), \
+         patch("control.privileged.set_voice_listening_paused", return_value=True) as pause:
         
         mock_pacman.return_value = {"ok": False, "output": "error: target not found: custom-aur-pkg", "code": 1}
         mock_yay.return_value = MagicMock(returncode=0, stdout="Installed from AUR", stderr="")
@@ -441,6 +465,7 @@ def test_execute_manage_packages_install_flag_filtering_and_yay_fallback():
         res = execute_manage_packages("install", ["custom-aur-pkg"])
         assert res["ok"] is True
         assert "Installed from AUR" in res["output"]
+        pause.assert_called_once_with(True)
 
         # Confirm yay was called unprivileged directly without sudo
         yay_cmd = mock_yay.call_args[0][0]
@@ -449,23 +474,106 @@ def test_execute_manage_packages_install_flag_filtering_and_yay_fallback():
         assert "custom-aur-pkg" in yay_cmd
 
 
-def test_execute_modify_system_config_batches_privileged_commands():
-    with patch("control.privileged.run_privileged_action") as mock_priv:
-        mock_priv.return_value = {"ok": True, "output": "Updated", "code": 0}
-        
-        res = execute_modify_system_config(
-            path="/etc/sysctl.d/99-jarvis-test.conf",
-            patch_or_content="vm.swappiness=20\n",
-            reason="Tuning swappiness"
-        )
-        assert res["ok"] is True
-        mock_priv.assert_called_once()
-        call_cmd = mock_priv.call_args[0][0]
-        # Verify single batched bash -c command with backup, cp, and chmod
-        assert call_cmd[0] == "bash"
-        assert call_cmd[1] == "-c"
-        assert ".jarvis.bak" in call_cmd[2]
-        assert "chmod 644" in call_cmd[2]
+def _update_config(target, *, system, append=False, before_batch=None):
+    def run_without_sudo(command, *, reason, destructive, input_text):
+        assert command[:2] == ["bash", "-c"] and destructive
+        assert command[4] == str(target.parent)
+        if before_batch:
+            before_batch()
+        proc = subprocess.run(command, input=input_text, capture_output=True, text=True, check=False)
+        return {"ok": proc.returncode == 0, "output": proc.stderr, "code": proc.returncode}
+
+    with patch("control.privileged.os.access", return_value=not system), \
+            patch("control.privileged.run_privileged_action", side_effect=run_without_sudo) as privileged:
+        result = execute_modify_system_config(str(target), "new\n", append=append)
+        if result["ok"]:
+            assert privileged.call_count == int(system)
+        return result
+
+
+def test_new_system_config_uses_default_mode_without_backup(tmp_path):
+    target = tmp_path / "config"
+    result = _update_config(target, system=True)
+    assert result["ok"], result
+    assert target.read_text() == "new\n"
+    assert target.stat().st_mode & 0o777 == 0o644
+    assert list(tmp_path.iterdir()) == [target]
+
+
+@pytest.mark.parametrize("system", [False, True])
+@pytest.mark.parametrize("append", [False, True])
+def test_config_update_preserves_mode_and_backs_up_exact_bytes(tmp_path, system, append):
+    target = tmp_path / "test 'configuration' $HOME"
+    backup = tmp_path / f"{target.name}.jarvis.bak"
+    target.write_bytes(b"old\xff\n")
+    target.chmod(0o640)
+    backup.write_bytes(b"older\n")
+    result = _update_config(target, system=system, append=append)
+    assert result["ok"], result
+    assert target.read_bytes() == (b"old\xff\nnew\n" if append else b"new\n")
+    assert backup.read_bytes() == b"old\xff\n"
+    assert target.stat().st_mode & 0o777 == backup.stat().st_mode & 0o777 == 0o640
+
+
+@pytest.mark.parametrize("system", [False, True])
+def test_config_backup_failure_leaves_original_untouched(tmp_path, system):
+    # An ordinary target can fit even when its backup exceeds NAME_MAX.
+    target = tmp_path / ("x" * 255)
+    target.write_text("old")
+    result = _update_config(target, system=system)
+    assert not result["ok"]
+    assert target.read_text() == "old"
+    assert list(tmp_path.iterdir()) == [target]
+
+
+@pytest.mark.parametrize("which", ["target", "backup"])
+def test_config_symlink_is_refused_before_authentication(tmp_path, which):
+    target = tmp_path / "config"
+    victim = tmp_path / "victim"
+    victim.write_text("untouched")
+    link = target if which == "target" else tmp_path / "config.jarvis.bak"
+    link.symlink_to(victim)
+    with patch("control.privileged.os.access", return_value=False), \
+            patch("control.privileged.run_privileged_action") as privileged:
+        assert not execute_modify_system_config(str(target), "new")["ok"]
+        privileged.assert_not_called()
+    assert link.is_symlink() and victim.read_text() == "untouched"
+
+
+@pytest.mark.parametrize("which", ["target", "backup"])
+def test_config_rechecks_symlinks_after_authentication(tmp_path, which):
+    target = tmp_path / "config"
+    target.write_text("old")
+    victim = tmp_path / "victim"
+    victim.write_text("untouched")
+    link = target if which == "target" else tmp_path / "config.jarvis.bak"
+
+    def swap():
+        link.unlink(missing_ok=True)
+        link.symlink_to(victim)
+
+    result = _update_config(target, system=True, before_batch=swap)
+    assert not result["ok"]
+    assert link.is_symlink() and victim.read_text() == "untouched"
+    if which == "backup":
+        assert target.read_text() == "old"
+
+
+def test_config_rechecks_parent_after_authentication(tmp_path):
+    parent = tmp_path / "configs"
+    parent.mkdir()
+    old_parent = tmp_path / "original"
+    target = parent / "config"
+    target.write_text("old")
+
+    def swap():
+        parent.rename(old_parent)
+        parent.symlink_to(old_parent, target_is_directory=True)
+
+    result = _update_config(target, system=True, before_batch=swap)
+    assert not result["ok"]
+    assert target.read_text() == "old"
+    assert not (parent / "config.jarvis.bak").exists()
 
 
 def test_jarvis_askpass_graceful_exit_without_display():
@@ -577,16 +685,106 @@ def test_general_command_cannot_open_an_unrestricted_privileged_shell(command, r
         privileged.assert_not_called()
 
 
-def test_nonprivileged_shell_disables_setuid_privilege_escalation():
+def test_nonprivileged_shell_disables_setuid_privilege_escalation(monkeypatch):
+    monkeypatch.setenv("COMPOSIO_MCP_KEY", "ck_synthetic_secret_1234567890")
+    monkeypatch.setenv("GEMINI_API_KEY", "AIzaSySyntheticTestKey123456789012345")
     with patch("control.privileged.subprocess.run",
                return_value=MagicMock(returncode=0, stdout="ok", stderr="")) as run:
         result = execute_general_command("printf ok")
         assert result["ok"] is True
-        run.assert_called_once_with(
-            ["/usr/bin/setpriv", "--no-new-privs", "--", "bash", "-c", "printf ok"],
-            capture_output=True, text=True, timeout=120,
-            check=False,
+        run.assert_called_once()
+        args, kwargs = run.call_args
+        assert args[0] == ["/usr/bin/setpriv", "--no-new-privs", "--", "bash", "-c", "printf ok"]
+        assert kwargs["capture_output"] is True
+        assert kwargs["text"] is True
+        assert kwargs["timeout"] == 120
+        assert kwargs["check"] is False
+        assert "COMPOSIO_MCP_KEY" not in kwargs["env"]
+        assert "GEMINI_API_KEY" not in kwargs["env"]
+
+
+def test_security_redaction_and_destructive_google_gates():
+    from control import dag_workflows, execution_policy, security
+    from control.tools import Executor
+
+    # Google destructive tools require confirmation directly and via execute_domain_tool
+    for tool_name in (
+        "gmail_send_draft",
+        "calendar_delete_event",
+        "calendar_delete_calendar",
+        "google.gmail_send_draft",
+        "google.calendar_delete_event",
+        "google.calendar_delete_calendar",
+    ):
+        assert security.get_admin_tier(tool_name) == security.TIER_DANGEROUS
+        assert execution_policy.requires_confirmation(tool_name) is True
+        assert security.get_admin_tier("execute_domain_tool", {"tool_name": tool_name}) == security.TIER_DANGEROUS
+        assert execution_policy.requires_confirmation("execute_domain_tool", {"tool_name": tool_name}) is True
+
+    # Expanded credential shapes redact properly
+    samples = [
+        "AIza" + "A" * 35,
+        "gsk_" + "B" * 24,
+        "nvapi-" + "C" * 24,
+        "xoxb-" + "1234567890-abcdef",
+        "sk_live_" + "D" * 24,
+        "glpat-" + "E" * 24,
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signature123456",
+        "-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----",
+    ]
+    for sample in samples:
+        assert security.redact_text(sample) == "[redacted]", sample
+
+    # sensitive_name strips MCP/custom *_KEY vars from child_env
+    assert security.sensitive_name("COMPOSIO_MCP_KEY") is True
+    assert security.sensitive_name("CUSTOM_VOICE_KEY") is True
+    assert security.sensitive_name("PATH") is False
+
+    # workflow_dag execute rejects actions without explicit plan + approval_digest
+    res = Executor(Config())._tool_workflow_dag(
+        action="execute",
+        actions=[{"action_id": "s1", "tool": "system_query", "args": {"topic": "uptime"}}],
+    )
+    assert res.ok is False
+    assert "plan object and owner approval_digest" in res.output
+
+    # mask is treated as destructive (pre-change Btrfs snapshot)
+    with patch("control.privileged.run_privileged_action", return_value={"ok": True, "output": "", "code": 0}) as priv:
+        execute_manage_system_service("dummy", "mask", "system")
+        assert priv.call_args.kwargs["destructive"] is True
+
+    # _session_is_locked fails closed when omarchy-shell is missing or errors
+    ex = Executor(Config())
+    with patch("control.tools.shutil.which", return_value=None):
+        assert ex._session_is_locked() is True
+    with patch("control.tools.shutil.which", return_value="/usr/bin/omarchy-shell"), \
+            patch.object(ex, "_shell", return_value=MagicMock(ok=False, output="")):
+        assert ex._session_is_locked() is True
+    with patch("control.tools.shutil.which", return_value="/usr/bin/omarchy-shell"), \
+            patch.object(ex, "_shell", return_value=MagicMock(ok=True, output="false\n")):
+        assert ex._session_is_locked() is False
+
+    # EventScheduler.fire refuses unapproved execution
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory() as td:
+        store = dag_workflows.WorkflowStore(Path(td) / "wf.sqlite")
+        store.register_workflow(
+            "no_self_sign",
+            [{"action_id": "s1", "tool": "system_query", "args": {"topic": "uptime"}}],
+            {"kind": "manual"},
         )
+        sched = dag_workflows.EventScheduler(store, dag_workflows.DAGEngine(store), lambda: ex)
+        with pytest.raises(dag_workflows.WorkflowError, match="approval_required"):
+            sched.fire("no_self_sign")
+
+    # run_privileged_action preserves already-muted mic state
+    with patch("control.privileged.subprocess.run", return_value=MagicMock(returncode=0, stdout="", stderr="")), \
+            patch("control.privileged.speak_explanation"), \
+            patch("control.privileged.get_voice_listening_muted", return_value=True), \
+            patch("control.privileged.set_voice_listening_paused") as pause:
+        run_privileged_action(["systemctl", "restart", "bluetooth"])
+        pause.assert_called_once_with(True)
 
 
 @pytest.mark.parametrize("code", [1, 126])
@@ -594,6 +792,7 @@ def test_sudo_authentication_denial_never_reports_success_or_retries(code):
     with patch("control.privileged.subprocess.run",
                return_value=MagicMock(returncode=code, stdout="", stderr="")) as run, \
             patch("control.privileged.speak_explanation"), \
+            patch("control.privileged.get_voice_listening_muted", return_value=None), \
             patch("control.privileged.set_voice_listening_paused"):
         result = run_privileged_action(["systemctl", "start", "disposable-test.service"])
         assert result["ok"] is False
@@ -606,8 +805,10 @@ def test_privileged_timeout_is_a_failure_and_is_not_replayed():
     with patch("control.privileged.subprocess.run",
                side_effect=subprocess.TimeoutExpired("sudo", 1)) as run, \
             patch("control.privileged.speak_explanation"), \
-            patch("control.privileged.set_voice_listening_paused"):
+            patch("control.privileged.get_voice_listening_muted", return_value=False), \
+            patch("control.privileged.set_voice_listening_paused", return_value=True) as pause:
         result = run_privileged_action(["systemctl", "start", "disposable-test.service"], timeout=1)
         assert result["ok"] is False
         assert result["code"] == 124
         run.assert_called_once()
+        assert pause.call_args_list == [call(True), call(False)]
