@@ -50,15 +50,26 @@ def _voice_reply() -> dict | None:
 def _voice_state(reply: dict | None) -> str:
     if reply is None:
         return "offline"
-    if reply.get("muted"):
-        return "muted"
     state = str(reply.get("state") or reply.get("connection_state") or "").lower()
-    if reply.get("connected") or state in ("live", "ready", "listening", "speaking", "standby"):
-        return "live"
+    mic = reply.get("microphone") or {}
+    if reply.get("muted") or state == "muted":
+        return "muted"
+    if mic.get("muted") or state == "microphone_muted":
+        return "mic muted"
+    if mic.get("volume_percent") == 0 or mic.get("issue") or state == "microphone_silent":
+        return "mic error"
+    if reply.get("standby") or state == "standby":
+        if reply.get("local_wake"):
+            return "local wake"
+        return "error" if reply.get("error") else "standby"
+    if state == "offline":
+        return "offline"
     if state == "connecting":
         return "connecting"
     if reply.get("error") or state == "error":
         return "error"
+    if reply.get("connected") is True:
+        return "live"
     return "offline"
 
 

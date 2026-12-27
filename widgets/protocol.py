@@ -1,4 +1,4 @@
-"""Bounded NDJSON messages for the local widget preview socket."""
+"""Bounded NDJSON frames for native widget events and publisher requests."""
 
 from __future__ import annotations
 
@@ -13,14 +13,12 @@ MAX_PAYLOAD_DEPTH = 12
 WIDGET_ACTIONS = frozenset({
     "spawn_widget", "update_widget", "pin_widget", "dismiss_widget", "restore_widget",
 })
-VOICE_ACTION = "set_voice_state"
-VOICE_STATES = frozenset({"idle", "standby", "listening", "thinking", "working", "speaking"})
 WIDGET_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
 UNSAFE_KEYS = frozenset({"__proto__", "constructor", "prototype"})
 
 
 class ProtocolError(ValueError):
-    """An incoming or outgoing message violates the preview protocol."""
+    """An incoming or outgoing message violates the widget protocol."""
 
 
 def socket_path() -> Path:
@@ -51,25 +49,29 @@ def _check_data(value, depth=0) -> None:
 def validate_event(event: object) -> dict:
     """Validate an event's shape and return it without mutating its payload."""
     if not isinstance(event, dict) or event.keys() - {"action", "id", "payload"}:
-        raise ProtocolError("event must be an object with action, optional id and optional payload")
+        raise ProtocolError("event must contain an action, widget id and optional payload")
     action = event.get("action")
-    if not isinstance(action, str) or (action not in WIDGET_ACTIONS and action != VOICE_ACTION):
+    if not isinstance(action, str) or action not in WIDGET_ACTIONS:
         raise ProtocolError("unknown widget action")
     payload = event.get("payload", {})
     if not isinstance(payload, dict):
         raise ProtocolError("payload must be an object")
-    if action == VOICE_ACTION:
-        state = payload.get("state")
-        if "id" in event or payload.keys() != {"state"} or not isinstance(state, str) or state not in VOICE_STATES:
-            raise ProtocolError("voice event requires a valid payload.state and no widget id")
-    else:
-        widget_id = event.get("id")
-        if not isinstance(widget_id, str) or WIDGET_ID.fullmatch(widget_id) is None:
-            raise ProtocolError("widget id must be 1–80 letters, numbers, hyphens or underscores")
-        if action == "pin_widget" and (payload.keys() - {"pinned"} or not isinstance(payload.get("pinned", True), bool)):
+    widget_id = event.get("id")
+    if not isinstance(widget_id, str) or WIDGET_ID.fullmatch(widget_id) is None:
+        raise ProtocolError("widget id must be 1–80 letters, numbers, hyphens or underscores")
+    if action == "pin_widget":
+        if payload.keys() - {"pinned"} or not isinstance(payload.get("pinned", True), bool):
             raise ProtocolError("pin payload may only contain a boolean pinned value")
-        if action == "dismiss_widget" and payload:
-            raise ProtocolError(f"{action} does not take payload fields")
+    elif action == "dismiss_widget":
+        if payload:
+            raise ProtocolError("dismiss_widget does not take payload fields")
+    else:
+        if payload.keys() - {"kind", "title", "data", "revision", "reopen", "expires_seconds", "presentation"}:
+            raise ProtocolError("unexpected widget payload field")
+        if action != "update_widget" and not isinstance(payload.get("kind"), str):
+            raise ProtocolError("widget kind required")
+        if not isinstance(payload.get("data"), dict):
+            raise ProtocolError("widget data must be an object")
     try:
         _check_data(payload)
     except UnicodeEncodeError as exc:

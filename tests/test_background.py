@@ -2,7 +2,7 @@
 import asyncio
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -148,51 +148,242 @@ async def test_task_notices_survive_adapter_restart_and_watches_retry(tmp_path, 
         await second.close()
 
 
-@pytest.mark.parametrize('status, times', [
-    ('unverified', [0, 1, 2, 3, 4]),
-    ('running', [0, 1, 7, 8, 9]),
-    ('pending', [0, 7, 8, 9]),
-])
-def test_terminal_watch_and_execution_do_not_read_prior_scrollback(monkeypatch, status, times):
+@pytest.mark.parametrize('command', ['echo private', 'C-c', ';', 'echo reboot'])
+def test_terminal_owned_window_does_not_read_or_type_into_original_pane(monkeypatch, command):
     from control.tools import Executor, Result
 
     executor = Executor(ControlConfig(tasks_enabled=False))
-    pane = {'target': '%1', 'idle': True}
-    monkeypatch.setattr(executor, '_resolve_pane', lambda _: (pane, ''))
-    monkeypatch.setattr(executor, '_ensure_visible_session', lambda: (pane, ''))
-    monkeypatch.setattr(executor, '_tmux', lambda *args: Result(True, 'private output'))
-    observed = dict(pane, idle=status != 'running')
-    monkeypatch.setattr(executor, '_tmux_panes', lambda: [observed])
-    clock = Mock()
-    clock.monotonic.side_effect = times
-    monkeypatch.setattr('control.tools.time', clock)
-    capture = Mock(return_value=Result(True, 'private scrollback'))
+    original = {'id': '%1', 'session_id': '$1', 'path': '/tmp', 'attached': True}
+    identity = ('0x1', 42, '%1')
+    new_identity = ('0x1', 42, '%2')
+    foreground = Mock(side_effect=[(identity, ''), (identity, ''), (new_identity, ''), (new_identity, '')])
+    monkeypatch.setattr(executor, '_foreground_terminal', foreground)
+    monkeypatch.setattr(executor, '_tmux_panes', lambda: [original])
+    calls = []
+    def tmux(*args):
+        calls.append(args)
+        if args[0] == 'list-clients':
+            return Result(True, '$1\t' + ('%1' if len(calls) == 1 else '%2'))
+        if args[0] == 'new-window':
+            return Result(True, '%2')
+        return Result(True, '')
+    monkeypatch.setattr(executor, '_tmux', tmux)
+    capture = Mock()
     monkeypatch.setattr(executor, '_capture_pane', capture)
-    assert classify_result(executor._tool_watch_terminal().as_tool_result()).status == 'failed'
-    result = executor.call('run_in_terminal', {'command': 'echo private'})
+    result, approval = executor.call_with_approval('run_in_terminal', {'command': command})
+    assert bool(approval) == (command == 'echo reboot')
+    if approval:
+        assert not result.ok and not calls
+        result = executor.resolve_approval(approval, True)
     receipt = json.loads(result.output)
-    assert receipt['target'] == '%1' and receipt['dispatched'] is True
+    assert receipt['status'] == 'pending' and receipt['target'] == '%2'
     assert 'private' not in result.output
-    outcome = classify_result(result.as_tool_result())
-    assert outcome.status == status and not outcome.completed
-    if status == 'unverified':
-        executor.watch('%1', seen_busy=True)
-    observed['idle'] = True
+    assert not any(args[0] in ('send-keys', 'capture-pane') for args in calls)
+    launch = next(args for args in calls if args[0] == 'new-window')
+    assert launch[-1] == (r'\;' if command == ';' else command)
+    assert launch[launch.index('-c') + 1] == '/tmp'
+    capture.assert_not_called()
+    assert executor._watches['%2']['owned']
+
+
+def test_terminal_rejects_shared_session_before_creating_window(monkeypatch):
+    from control.tools import Executor, Result
+
+    executor = Executor(ControlConfig(tasks_enabled=False))
+    identity = ('0x1', 42, '%1')
+    monkeypatch.setattr(executor, '_foreground_terminal', lambda: (identity, ''))
+    monkeypatch.setattr(executor, '_tmux_panes', lambda: [{
+        'id': '%1', 'session_id': '$1', 'path': '/tmp', 'attached': True,
+    }])
+    send = Mock(return_value=Result(True, '$1\t%1\n$1\t%2'))
+    monkeypatch.setattr(executor, '_tmux', send)
+    assert not executor.call('run_in_terminal', {'command': 'true'}).ok
+    assert all(call.args[0] != 'new-window' for call in send.call_args_list)
+
+
+@pytest.mark.parametrize('changed_at', ['new-window', 'approval'])
+def test_terminal_focus_change_prevents_owned_command_execution(monkeypatch, changed_at):
+    from control.tools import Executor, Result
+
+    executor = Executor(ControlConfig(tasks_enabled=False))
+    original = {'id': '%1', 'session_id': '$1', 'path': '/tmp', 'attached': True}
+    first, owned, other = ('0x1', 42, '%1'), ('0x1', 42, '%2'), ('0x9', 9, '%9')
+    identities = [first, first, other] if changed_at == 'new-window' else [first, first, owned, other]
+    monkeypatch.setattr(executor, '_foreground_terminal', Mock(side_effect=[(x, '') for x in identities]))
+    monkeypatch.setattr(executor, '_tmux_panes', lambda: [original])
+    calls = []
+    def tmux(*args):
+        calls.append(args)
+        if args[0] == 'list-clients':
+            return Result(True, '$1\t' + ('%1' if len(calls) == 1 else '%2'))
+        if args[0] == 'new-window':
+            return Result(True, '%2')
+        return Result(True, '')
+    monkeypatch.setattr(executor, '_tmux', tmux)
+    assert not executor.call('run_in_terminal', {'command': 'echo hello'}).ok
+    auth = [args for args in calls if args[0] == 'set-option' and '@jarvis_approved' in args]
+    if changed_at == 'new-window':
+        assert not auth
+    else:
+        assert len(auth) == 2 and '-wu' in auth[1]
+    assert calls[-1][0:2] == ('wait-for', '-S')
+
+
+def test_terminal_confirmation_and_denial_precede_window_creation(monkeypatch):
+    from control.tools import Executor
+
+    executor = Executor(ControlConfig(tasks_enabled=False))
+    foreground = Mock(return_value=(None, 'no terminal'))
+    monkeypatch.setattr(executor, '_foreground_terminal', foreground)
+    assert not executor.call('run_in_terminal', {'command': 'sudo whoami'}).ok
+    result, approval = executor.call_with_approval('run_in_terminal', {'command': 'echo reboot', 'target': '%1'})
+    assert not result.ok and approval
+    foreground.assert_not_called()
+    assert not executor.resolve_approval(approval, True).ok
+    foreground.assert_called_once()
+
+
+def test_terminal_opens_and_verifies_a_fresh_session_when_none_is_focused(monkeypatch):
+    from control.tools import Executor, Result
+
+    executor = Executor(ControlConfig(tasks_enabled=False))
+    monkeypatch.setattr('control.tools.uuid.uuid4', lambda: SimpleNamespace(hex='unique'))
+    monkeypatch.setattr('control.tools.shutil.which', lambda _: '/usr/bin/tmux')
+    monkeypatch.setattr(executor, '_screen_unavailable', lambda: None)
+    old, new = ('0x1', 42, '%1'), ('0x1', 42, '%2')
+    monkeypatch.setattr(executor, '_foreground_terminal', Mock(side_effect=[
+        (None, 'not a terminal'), (old, ''), (old, ''), (new, ''), (new, '')]))
+    pane = {'id': '%1', 'session': 'jarvis-unique', 'session_id': '$1', 'path': '/tmp', 'attached': True}
+    monkeypatch.setattr(executor, '_tmux_panes', lambda: [pane])
+    launch = Mock(return_value=Result(True, 'started'))
+    monkeypatch.setattr(executor, '_shell', launch)
+    calls = []
+    def tmux(*args):
+        calls.append(args)
+        if args[0] == 'list-clients':
+            return Result(True, '$1\t' + ('%1' if len(calls) == 1 else '%2'))
+        if args[0] == 'new-window':
+            return Result(True, '%2')
+        return Result(True, '')
+    monkeypatch.setattr(executor, '_tmux', tmux)
+    with patch('control.tools.time.sleep') as sleep:
+        assert executor.call('run_in_terminal', {'command': 'echo hello'}).ok
+    sleep.assert_not_called()
+    assert launch.call_args.args[0] == [
+        'omarchy-launch-terminal', '--', 'tmux', 'new-session', '-s', 'jarvis-unique']
+
+
+@pytest.mark.parametrize('command', ['echo hi\rwhoami', 'echo hi\x1b[A', 'echo hi\tthere'])
+def test_terminal_rejects_control_characters_before_launch(monkeypatch, command):
+    from control.tools import Executor
+
+    executor = Executor(ControlConfig(tasks_enabled=False))
+    send = Mock()
+    monkeypatch.setattr(executor, '_tmux', send)
+    assert not executor.call('run_in_terminal', {'command': command}).ok
+    send.assert_not_called()
+
+
+def test_owned_terminal_watch_waits_for_pane_exit_without_reading_output(monkeypatch):
+    from control.tools import Executor
+
+    executor = Executor(ControlConfig(tasks_enabled=False))
+    pane = {'id': '%2', 'idle': True, 'dead': False}
+    monkeypatch.setattr(executor, '_tmux_panes', lambda: [pane])
+    capture = Mock()
+    monkeypatch.setattr(executor, '_capture_pane', capture)
+    executor.watch('%2', owned=True)
+    assert executor.poll_watches() == []
+    pane['dead'] = True
     job, = executor.poll_watches()
-    assert not job['vanished'] and 'tail' not in job
+    assert job['owned'] and not job['vanished']
+    assert executor.poll_watches() == []
     capture.assert_not_called()
 
 
-def test_terminal_send_failure_is_not_a_pending_command(monkeypatch):
+def test_owned_terminal_notice_does_not_claim_success_or_idle(monkeypatch):
+    control = ControlSkills(ControlConfig(tasks_enabled=False))
+    try:
+        monkeypatch.setattr(control.executor, 'poll_watches', lambda: [{
+            'owned': True, 'vanished': False, 'timed_out': False,
+            'tail': 'private synthetic output',
+        }])
+        event, = control._background_events()
+        assert 'terminal command ended' in event['text']
+        assert 'success or failure is unknown' in event['text']
+        assert 'private' not in event['text']
+    finally:
+        control._worker.shutdown(wait=True)
+
+
+def test_owned_terminal_executes_in_isolated_tmux_without_touching_draft(tmp_path, monkeypatch):
+    import os
+    import shlex
+    import shutil
+    import subprocess
+    import time
     from control.tools import Executor, Result
 
+    if not shutil.which('tmux'):
+        pytest.skip('tmux is not installed')
+    socket = str(tmp_path.parent.parent / f'tmux-{os.getpid()}')
+    def tmux(*args):
+        return subprocess.run(['tmux', '-S', socket, *args], capture_output=True, text=True, check=True).stdout.strip()
+    try:
+        subprocess.run(['tmux', '-f', '/dev/null', '-S', socket, 'new-session', '-d', '-x', '80', '-y', '24', '-s',
+                        'test', '-c', str(tmp_path), '/bin/bash', '--noprofile', '--norc'],
+                       check=True, capture_output=True)
+        original = tmux('display-message', '-p', '-t', 'test', '#{pane_id}')
+        tmux('send-keys', '-l', '-t', original, 'user-unsubmitted-draft')
+        session = tmux('display-message', '-p', '-t', 'test', '#{session_id}')
+        executor = Executor(ControlConfig(tasks_enabled=False))
+        real_panes = executor._tmux_panes
+        def isolated_tmux(*args):
+            if args[0] == 'list-clients':
+                return Result(True, session + '\t' + tmux('display-message', '-p', '-t', 'test', '#{pane_id}'))
+            return executor._shell(['tmux', '-S', socket, *args], limit=1 << 20)
+        def panes():
+            result = real_panes()
+            for pane in result:
+                pane['attached'] = True
+            return result
+        monkeypatch.setattr(executor, '_tmux', isolated_tmux)
+        monkeypatch.setattr(executor, '_tmux_panes', panes)
+        monkeypatch.setattr(executor, '_foreground_terminal', lambda: (
+            ('0x1', 42, tmux('display-message', '-p', '-t', 'test', '#{pane_id}')), ''))
+        marker = tmp_path / 'result'
+        command = f'printf private-output; printf complete > {shlex.quote(str(marker))}'
+        result = executor.call('run_in_terminal', {'command': command})
+        assert result.ok
+        receipt = json.loads(result.output)
+        assert receipt['target'] != original and 'private-output' not in result.output
+        deadline = time.monotonic() + 3
+        while not marker.exists() and time.monotonic() < deadline:
+            time.sleep(.02)
+        assert marker.read_text() == 'complete'
+        assert 'user-unsubmitted-draft' in tmux('capture-pane', '-p', '-t', original)
+        assert 'private-output' in tmux('capture-pane', '-p', '-t', receipt['target'])
+        jobs = []
+        while not jobs and time.monotonic() < deadline:
+            jobs = executor.poll_watches()
+            if not jobs:
+                time.sleep(.02)
+        assert len(jobs) == 1 and jobs[0]['owned'] and not jobs[0]['vanished']
+    finally:
+        subprocess.run(['tmux', '-S', socket, 'kill-server'], capture_output=True, check=False)
+
+
+def test_terminal_identity_comes_from_focused_window_client(monkeypatch):
+    from control.tools import Executor
+
     executor = Executor(ControlConfig(tasks_enabled=False))
-    pane = {'target': '%1', 'idle': True}
-    monkeypatch.setattr(executor, '_ensure_visible_session', lambda: (pane, ''))
-    monkeypatch.setattr(executor, '_tmux', lambda *args: Result(False, 'send failed'))
-    result = executor.call('run_in_terminal', {'command': 'true'})
-    assert classify_result(result.as_tool_result()).status == 'failed'
-    assert executor.poll_watches() == []
+    monkeypatch.setattr(executor, '_screen_unavailable', lambda: None)
+    monkeypatch.setattr(executor, '_window_geometry', lambda _: (
+        {'address': '0x1', 'pid': 42, 'class': 'foot'}, ''))
+    attached = Mock(return_value='%7')
+    monkeypatch.setattr('kernel.workspace_observer._attached_pane', attached)
+    assert executor._foreground_terminal() == (('0x1', 42, '%7'), '')
+    attached.assert_called_once_with(42)
 
 
 @pytest.mark.asyncio

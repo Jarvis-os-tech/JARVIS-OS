@@ -1,0 +1,249 @@
+"""CLI for memory.proactive: local proactive sources, slots, and durable card inbox."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sqlite3
+import sys
+import time
+from pathlib import Path
+from zoneinfo import ZoneInfoNotFoundError
+
+from .attention import QuietHours
+from .runtime import ProactiveRuntime, default_root
+from .sources import SourceRevoked
+
+
+def _print(value) -> None:
+    print(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False), flush=True)
+
+
+def _quiet(args):
+    raw = getattr(args, "quiet_hours", "")
+    if not raw:
+        return None
+    return QuietHours.parse(raw, getattr(args, "timezone", "UTC") or "UTC")
+
+
+def _publishes(args) -> bool:
+    if args.command in {"add", "checkpoint", "snooze", "complete", "cancel", "ack", "sync-legacy"}:
+        return True
+    if args.command == "goal":
+        return args.goal_command in {"add", "checkpoint"}
+    if args.command == "slot":
+        return args.slot_command == "add"
+    if args.command == "source":
+        return args.source_command in {"add", "enable", "disable", "ingest", "ingest-all"}
+    return False
+
+
+def _serve(runtime: ProactiveRuntime, args) -> int:
+    quiet = _quiet(args)
+    interval = args.interval
+    while True:
+        runtime.sync_legacy_followups()
+        for source in runtime.source_list():
+            if source["enabled"]:
+                try:
+                    runtime.source_ingest(source["source_id"])
+                except (SourceRevoked, ValueError, OSError, sqlite3.Error):
+                    continue
+        try:
+            ids = runtime.tick(quiet=quiet, desktop_notify=args.desktop_notify)
+        except (OSError, sqlite3.Error) as error:
+            print(f"jarvis proactive: {error}", file=sys.stderr, flush=True)
+            ids = []
+        if ids:
+            _print(ids)
+        time.sleep(interval)
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="jarvis-memory proactive", description=__doc__)
+    parser.add_argument("--root", type=Path, help="override Jarvis proactive state directory")
+    parser.add_argument("--runtime-dir", type=Path, help="override runtime directory for proactive.json")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    add = commands.add_parser("add", help="create or reuse a goal and schedule a checkpoint slot")
+    add.add_argument("goal")
+    add.add_argument("--due", required=True, type=str)
+    add.add_argument("--checkpoint", default="")
+    add.add_argument("--grace-minutes", type=int, default=120)
+    add.add_argument("--goal-id")
+
+    checkpoint = commands.add_parser("checkpoint", help="save a fresh checkpoint on a goal or pending slot")
+    checkpoint.add_argument("id")
+    checkpoint.add_argument("text")
+
+    snooze = commands.add_parser("snooze", help="reschedule a pending slot or snooze a card")
+    snooze.add_argument("id")
+    snooze.add_argument("--due", required=True, type=str)
+
+    for name in ("complete", "cancel"):
+        past = "completed" if name == "complete" else "canceled"
+        child = commands.add_parser(name, help=f"mark a goal, slot or card {past}")
+        child.add_argument("id")
+
+    for name in ("ack", "show"):
+        child = commands.add_parser(name)
+        child.add_argument("id")
+
+    for name in ("inbox", "history", "pause", "resume", "stop", "status", "source-list", "sync-legacy", "publish"):
+        commands.add_parser(name)
+
+    ledger = commands.add_parser("ledger")
+    ledger.add_argument("--limit", type=int, default=100)
+
+    goal = commands.add_parser("goal")
+    goal_commands = goal.add_subparsers(dest="goal_command", required=True)
+    ga = goal_commands.add_parser("add")
+    ga.add_argument("id")
+    ga.add_argument("title")
+    ga.add_argument("--folder")
+    ga.add_argument("--checkpoint", default="")
+    gs = goal_commands.add_parser("show")
+    gs.add_argument("id")
+    gc = goal_commands.add_parser("checkpoint")
+    gc.add_argument("id")
+    gc.add_argument("text")
+
+    slot = commands.add_parser("slot")
+    slot_commands = slot.add_subparsers(dest="slot_command", required=True)
+    sa = slot_commands.add_parser("add")
+    sa.add_argument("goal_id")
+    sa.add_argument("--due", required=True, type=str)
+    sa.add_argument("--checkpoint", default="")
+    sa.add_argument("--prompt", default="")
+    sa.add_argument("--grace-minutes", type=int, default=120)
+    ss = slot_commands.add_parser("show")
+    ss.add_argument("id")
+
+    for command in ("tick", "serve"):
+        child = commands.add_parser(command)
+        child.add_argument("--quiet-hours", default=os.getenv("JARVIS_PROACTIVE_QUIET_HOURS", ""))
+        child.add_argument("--timezone", default=os.getenv("JARVIS_PROACTIVE_TIMEZONE", "UTC"))
+        child.add_argument("--desktop-notify", action="store_true")
+        if command == "serve":
+            child.add_argument("--interval", type=int, default=15)
+        else:
+            child.add_argument("--now", type=str, help="set a test clock (aware ISO timestamp)")
+
+    source = commands.add_parser("source")
+    source_commands = source.add_subparsers(dest="source_command", required=True)
+    src_add = source_commands.add_parser("add")
+    src_add.add_argument("id")
+    src_add.add_argument("--kind", required=True, choices=("calendar", "checkpoint"))
+    src_add.add_argument("--path", required=True)
+    src_add.add_argument("--scope", default="{}", help="JSON scope object")
+    src_add.add_argument("--enable", action="store_true", help="opt in immediately")
+    for name in ("enable", "disable", "show"):
+        child = source_commands.add_parser(name)
+        child.add_argument("id")
+    src_ingest = source_commands.add_parser("ingest")
+    src_ingest.add_argument("id")
+    src_ingest.add_argument("--now", type=str)
+    source_commands.add_parser("list")
+    source_commands.add_parser("ingest-all")
+
+    args = parser.parse_args(argv)
+    try:
+        root = args.root if args.root is not None else default_root()
+        runtime = ProactiveRuntime(root, runtime_dir=args.runtime_dir)
+        command = args.command
+        if command == "add":
+            title = args.goal
+            goal_id = args.goal_id or "goal-" + hashlib.sha256(title.encode()).hexdigest()[:8]
+            try:
+                existing = runtime.get_goal(goal_id)
+            except ValueError:
+                runtime.add_goal(goal_id, title, checkpoint=args.checkpoint)
+            else:
+                if existing["status"] != "open":
+                    raise ValueError("goal is not open")
+                if args.checkpoint and existing["checkpoint"] != args.checkpoint:
+                    runtime.set_checkpoint(goal_id, args.checkpoint)
+            value = runtime.add_slot(goal_id, args.due, checkpoint="", grace_minutes=args.grace_minutes)
+        elif command == "checkpoint":
+            value = runtime.checkpoint(args.id, args.text)
+        elif command == "snooze":
+            value = runtime.reschedule(args.id, args.due)["item"]
+        elif command in ("complete", "cancel"):
+            value = getattr(runtime, command)(args.id)["item"]
+        elif command == "ack":
+            value = runtime.ack(args.id)
+        elif command == "show":
+            value = runtime.show(args.id)
+        elif command == "inbox":
+            value = runtime.inbox()
+        elif command == "history":
+            value = runtime.history()
+        elif command == "pause":
+            value = runtime.pause()
+        elif command == "resume":
+            value = runtime.resume()
+        elif command == "stop":
+            value = runtime.stop_all()
+        elif command == "status":
+            value = {**runtime.control_state(), "inbox": len(runtime.inbox()), "sources": len(runtime.source_list())}
+        elif command == "ledger":
+            value = runtime.store.ledger_entries(args.limit)
+        elif command == "sync-legacy":
+            value = {"imported": runtime.sync_legacy_followups()}
+        elif command == "publish":
+            value = runtime.publish()
+        elif command == "source-list":
+            value = runtime.source_list()
+        elif command == "goal":
+            if args.goal_command == "add":
+                value = runtime.add_goal(args.id, args.title, folder=args.folder, checkpoint=args.checkpoint)
+            elif args.goal_command == "show":
+                value = runtime.get_goal(args.id)
+            else:
+                value = runtime.set_checkpoint(args.id, args.text)
+        elif command == "slot":
+            if args.slot_command == "add":
+                value = runtime.add_slot(args.goal_id, args.due, checkpoint=args.checkpoint, prompt=args.prompt, grace_minutes=args.grace_minutes)
+            else:
+                with runtime.store.connect() as db:
+                    value = runtime._slot(runtime._slot_row(db, args.id))
+        elif command == "tick":
+            value = runtime.tick(args.now, _quiet(args), desktop_notify=args.desktop_notify)
+        elif command == "serve":
+            if not 1 <= args.interval <= 300:
+                raise ValueError("interval must be 1–300 seconds")
+            return _serve(runtime, args)
+        elif command == "source":
+            if args.source_command == "add":
+                try:
+                    scope = json.loads(args.scope)
+                except (ValueError, RecursionError):
+                    raise ValueError("scope must be valid JSON") from None
+                value = runtime.source_add(args.id, args.kind, args.path, scope=scope, enabled=args.enable)
+            elif args.source_command == "list":
+                value = runtime.source_list()
+            elif args.source_command == "enable":
+                value = runtime.source_enable(args.id)
+            elif args.source_command == "disable":
+                value = runtime.source_disable(args.id)
+            elif args.source_command == "show":
+                value = next((item for item in runtime.source_list() if item["source_id"] == args.id), None)
+                if value is None:
+                    raise ValueError("unknown source ID")
+            elif args.source_command == "ingest":
+                value = runtime.source_ingest(args.id, args.now)
+            else:
+                value = [runtime.source_ingest(item["source_id"]) for item in runtime.source_list() if item["enabled"]]
+        if _publishes(args):
+            runtime.publish()
+        _print(value)
+        return 0
+    except KeyboardInterrupt:
+        return 0
+    except (OSError, PermissionError, ValueError, ZoneInfoNotFoundError, sqlite3.Error) as error:
+        parser.exit(2, f"jarvis proactive: {error}\n")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

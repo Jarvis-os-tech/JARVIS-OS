@@ -7,11 +7,23 @@ MONITOR_SERVICE="jarvis-monitor.service"
 SCRIPT_PATH="$(readlink -f -- "${BASH_SOURCE[0]}")"
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
 
-if [[ -f "${SCRIPT_DIR}/.env" ]]; then
-    set -a
+if [[ -f "${SCRIPT_DIR}/bin/_env.sh" ]]; then
     # shellcheck disable=SC1091
-    source "${SCRIPT_DIR}/.env"
-    set +a
+    source "${SCRIPT_DIR}/bin/_env.sh"
+    if [[ -f "${SCRIPT_DIR}/.env" ]]; then
+        jarvis_load_env "${SCRIPT_DIR}/.env"
+    else
+        jarvis_load_env "${XDG_CONFIG_HOME:-$HOME/.config}/jarvis-voice/.env"
+    fi
+fi
+
+# Consolidated Python interpreter selection using XDG_DATA_HOME and JARVIS_LIVE
+PYTHON="${XDG_DATA_HOME:-${JARVIS_LIVE:-$HOME/.local/share}}/jarvis-runtime/venv/bin/python"
+if [[ ! -x "$PYTHON" ]]; then
+    PYTHON="${SCRIPT_DIR}/.venv/bin/python"
+fi
+if [[ ! -x "$PYTHON" ]]; then
+    PYTHON=python3
 fi
 
 show_help() {
@@ -22,10 +34,13 @@ Usage:
   jarvis restart       Restart the JARVIS services
   jarvis disable       Disable and stop the JARVIS services
   jarvis enable        Enable and start the JARVIS services
+  jarvis setup         Configure optional provider keys privately
+  jarvis check         Check offline audio dependencies and configuration
   jarvis status        Show service status and live voice metrics
   jarvis start         Start the JARVIS services
   jarvis stop          Stop the JARVIS services
   jarvis logs [-f]     View JARVIS systemd logs
+  jarvis session [cmd] Check or recover session workers (status|check|start|stop|recover)
   jarvis monitor [cmd] System vitals & alerts (check|test-voice|test-audio|status|logs)
   jarvis listen [cmd]  Control voice listening (toggle|start|stop|cancel|confirm)
   jarvis standby       Enter private local standby (Hey Jarvis wakes)
@@ -36,7 +51,6 @@ Usage:
   jarvis vision [cmd]  Camera start, inspect, status or stop
   jarvis say [text]    Typed request to the configured planner
   jarvis browser [goal] Run a bounded Gemini Decision browser task
-  jarvis pair          Generate QR code to pair mobile companion app
   jarvis connect [app] Connect an external platform (e.g. github, slack, notion, spotify)
   jarvis platforms     List all connected external platforms
   jarvis history [N]   View continuous conversation history
@@ -59,6 +73,13 @@ EOF
 cmd="${1:-}"
 
 case "$cmd" in
+    setup)
+        shift || true
+        exec "$PYTHON" "$SCRIPT_DIR/foundation/setup.py" "$@"
+        ;;
+    check)
+        exec "$SCRIPT_DIR/bin/jarvis-voice" --check
+        ;;
     drone)
         shift || true
         echo "The drone has been replaced by the JARVIS orbit in the desktop shell."
@@ -86,8 +107,7 @@ case "$cmd" in
         ;;
     disable|disanble)
         echo "Disabling JARVIS services..."
-        systemctl --user disable --now "$SERVICE" 2>/dev/null || true
-        systemctl --user disable --now "$MONITOR_SERVICE" 2>/dev/null || true
+        systemctl --user disable --now "$SERVICE" "$MONITOR_SERVICE"
         echo "JARVIS services disabled and stopped."
         ;;
     enable)
@@ -164,6 +184,10 @@ case "$cmd" in
         shift || true
         journalctl --user -u "$SERVICE" "$@"
         ;;
+    session)
+        shift || true
+        exec "${SCRIPT_DIR}/bin/jarvis-session" "$@"
+        ;;
     listen)
         shift || true
         if [[ -x "${SCRIPT_DIR}/bin/jarvis-voice" ]]; then
@@ -196,56 +220,26 @@ case "$cmd" in
             exec jarvis-voice send "$@"
         fi
         ;;
-    pair)
-        shift || true
-        if [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
-            exec "${SCRIPT_DIR}/.venv/bin/python" "${SCRIPT_DIR}/scripts/jarvis_pair.py" "$@"
-        else
-            exec python3 "${SCRIPT_DIR}/scripts/jarvis_pair.py" "$@"
-        fi
-        ;;
     connect)
         shift || true
-        if [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
-            exec "${SCRIPT_DIR}/.venv/bin/python" "${SCRIPT_DIR}/scripts/connect_composio.py" connect "$@"
-        else
-            exec python3 "${SCRIPT_DIR}/scripts/connect_composio.py" connect "$@"
-        fi
+        exec "$PYTHON" "${SCRIPT_DIR}/scripts/connect_composio.py" connect "$@"
         ;;
     platforms)
         shift || true
-        if [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
-            exec "${SCRIPT_DIR}/.venv/bin/python" "${SCRIPT_DIR}/scripts/connect_composio.py" list "$@"
-        else
-            exec python3 "${SCRIPT_DIR}/scripts/connect_composio.py" list "$@"
-        fi
+        exec "$PYTHON" "${SCRIPT_DIR}/scripts/connect_composio.py" list "$@"
         ;;
     history)
         shift || true
         export PYTHONPATH="${SCRIPT_DIR}:${PYTHONPATH:-}"
-        if [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
-            exec "${SCRIPT_DIR}/.venv/bin/python" -m memory history "$@"
-        else
-            exec python3 -m memory history "$@"
-        fi
+        exec "$PYTHON" -m memory history "$@"
         ;;
     memory)
         shift || true
         export PYTHONPATH="${SCRIPT_DIR}:${PYTHONPATH:-}"
-        if [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
-            exec "${SCRIPT_DIR}/.venv/bin/python" -m memory "$@"
-        else
-            exec python3 -m memory "$@"
-        fi
+        exec "$PYTHON" -m memory "$@"
         ;;
     update)
         shift || true
-        PYTHON="python3"
-        if [[ -x "${HOME}/.local/share/jarvis-runtime/venv/bin/python" ]]; then
-            PYTHON="${HOME}/.local/share/jarvis-runtime/venv/bin/python"
-        elif [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
-            PYTHON="${SCRIPT_DIR}/.venv/bin/python"
-        fi
         if [[ "${1:-}" == "--check" || "${1:-}" == "check" ]]; then
             exec "$PYTHON" "${SCRIPT_DIR}/scripts/jarvis_release.py" check
         else
@@ -254,95 +248,41 @@ case "$cmd" in
         ;;
     rollback)
         shift || true
-        PYTHON="python3"
-        if [[ -x "${HOME}/.local/share/jarvis-runtime/venv/bin/python" ]]; then
-            PYTHON="${HOME}/.local/share/jarvis-runtime/venv/bin/python"
-        elif [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
-            PYTHON="${SCRIPT_DIR}/.venv/bin/python"
-        fi
         exec "$PYTHON" "${SCRIPT_DIR}/scripts/jarvis_release.py" rollback "$@"
         ;;
     releases|release)
         shift || true
-        PYTHON="python3"
-        if [[ -x "${HOME}/.local/share/jarvis-runtime/venv/bin/python" ]]; then
-            PYTHON="${HOME}/.local/share/jarvis-runtime/venv/bin/python"
-        elif [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
-            PYTHON="${SCRIPT_DIR}/.venv/bin/python"
-        fi
         exec "$PYTHON" "${SCRIPT_DIR}/scripts/jarvis_release.py" list "$@"
         ;;
     mode)
         shift || true
-        PYTHON="python3"
-        if [[ -x "${HOME}/.local/share/jarvis-runtime/venv/bin/python" ]]; then
-            PYTHON="${HOME}/.local/share/jarvis-runtime/venv/bin/python"
-        elif [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
-            PYTHON="${SCRIPT_DIR}/.venv/bin/python"
-        fi
         exec "$PYTHON" "${SCRIPT_DIR}/scripts/jarvis_mode.py" "$@"
         ;;
     shutdown|poweroff)
         shift || true
-        PYTHON="python3"
-        if [[ -x "${HOME}/.local/share/jarvis-runtime/venv/bin/python" ]]; then
-            PYTHON="${HOME}/.local/share/jarvis-runtime/venv/bin/python"
-        elif [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
-            PYTHON="${SCRIPT_DIR}/.venv/bin/python"
-        fi
         exec "$PYTHON" "${SCRIPT_DIR}/scripts/jarvis_power.py" shutdown "$@"
         ;;
     reboot)
         shift || true
-        PYTHON="python3"
-        if [[ -x "${HOME}/.local/share/jarvis-runtime/venv/bin/python" ]]; then
-            PYTHON="${HOME}/.local/share/jarvis-runtime/venv/bin/python"
-        elif [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
-            PYTHON="${SCRIPT_DIR}/.venv/bin/python"
-        fi
         exec "$PYTHON" "${SCRIPT_DIR}/scripts/jarvis_power.py" restart "$@"
         ;;
     lock)
         shift || true
-        PYTHON="python3"
-        if [[ -x "${HOME}/.local/share/jarvis-runtime/venv/bin/python" ]]; then
-            PYTHON="${HOME}/.local/share/jarvis-runtime/venv/bin/python"
-        elif [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
-            PYTHON="${SCRIPT_DIR}/.venv/bin/python"
-        fi
         exec "$PYTHON" "${SCRIPT_DIR}/scripts/jarvis_power.py" lock "$@"
         ;;
     power)
         shift || true
-        PYTHON="python3"
-        if [[ -x "${HOME}/.local/share/jarvis-runtime/venv/bin/python" ]]; then
-            PYTHON="${HOME}/.local/share/jarvis-runtime/venv/bin/python"
-        elif [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
-            PYTHON="${SCRIPT_DIR}/.venv/bin/python"
-        fi
         exec "$PYTHON" "${SCRIPT_DIR}/scripts/jarvis_power.py" "$@"
         ;;
     heal)
         shift || true
-        PYTHON="python3"
-        if [[ -x "${HOME}/.local/share/jarvis-runtime/venv/bin/python" ]]; then
-            PYTHON="${HOME}/.local/share/jarvis-runtime/venv/bin/python"
-        elif [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
-            PYTHON="${SCRIPT_DIR}/.venv/bin/python"
-        fi
         export PYTHONPATH="${SCRIPT_DIR}:${PYTHONPATH:-}"
         exec "$PYTHON" "${SCRIPT_DIR}/scripts/jarvisctl.py" heal "$@"
         ;;
     bridge)
         shift || true
-        PYTHON="python3"
-        if [[ -x "${HOME}/.local/share/jarvis-runtime/venv/bin/python" ]]; then
-            PYTHON="${HOME}/.local/share/jarvis-runtime/venv/bin/python"
-        elif [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
-            PYTHON="${SCRIPT_DIR}/.venv/bin/python"
-        fi
         export PYTHONPATH="${SCRIPT_DIR}:${PYTHONPATH:-}"
-        exec "$PYTHON" -m control.bridge "$@"
+        exec "$PYTHON" "${SCRIPT_DIR}/scripts/jarvisctl.py" "$@"
         ;;
     control|task|vision|say|doctor|browser)
         control_cmd="$cmd"

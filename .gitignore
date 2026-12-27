@@ -31,6 +31,7 @@ graphify-out/
 
 
 /packaging/dist/
+/control/native/hypr/target/
 
 # Local verification worktrees, screenshots and reports
 /.ci-verify/

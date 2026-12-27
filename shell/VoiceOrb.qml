@@ -96,9 +96,10 @@ PanelWindow {
   function stateColor(state) {
     switch (state) {
       case "live": case "ready": return "#59ede3"
-      case "muted": return "#d1baff"
+      case "local wake": case "standby": return "#80caff"
+      case "muted": case "mic muted": return "#d1baff"
       case "connecting": return "#ffd58a"
-      case "error": case "offline": return "#ff808a"
+      case "mic error": case "error": case "offline": return "#ff808a"
       default: return "#9bafb9"
     }
   }

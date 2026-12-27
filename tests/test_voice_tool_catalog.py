@@ -25,7 +25,14 @@ async def test_voice_catalog_keeps_native_controls_and_specialist_discovery():
             'audio_list_devices', 'audio_set_device', 'control_display', 'screen_record',
             'recent_files', 'enter_standby', 'open_input_bar', 'control_vision_mode',
             'parse_command_values', 'discover_domain_tools', 'execute_domain_tool', 'jarvis_follow_up',
+            'show_openui',
         } <= names
+        assert 'run_in_terminal' in names
+        assert 'show_widget' not in names and 'show_widget' in all_names
+        moves = await skills.execute('discover_domain_tools', {'domain': 'desktop', 'query': 'move_window_to_workspace'})
+        assert 'move_window_to_workspace' in {item['name'] for item in json.loads(moves)['tools']}
+        widget = await skills.execute('discover_domain_tools', {'domain': 'core', 'query': 'show_widget'})
+        assert 'show_widget' in {item['name'] for item in json.loads(widget)['tools']}
         # Overlapping legacy aliases are deduplicated from live_declarations but still executable
         for legacy in ('launch_app', 'web_search', 'open_page', 'remember', 'send_shortcut',
                        'file_operation', 'read_clipboard', 'write_clipboard', 'set_volume',
@@ -40,5 +47,10 @@ async def test_voice_catalog_keeps_native_controls_and_specialist_discovery():
         prompt = build_instruction([{'function_declarations': skills.live_declarations}])
         assert 'SPECIALIST CAPABILITIES' in prompt
         assert 'Do not perform discovery for an already attached everyday control' in prompt
+        assert 'Keep ordinary conversation and routine action results in speech' in prompt
+        assert 'when the user asks for an on-screen visual' in prompt
+        assert 'Do not add a second result card' in prompt
+        openui = next(tool for tool in skills.live_declarations if tool['name'] == 'show_openui')
+        assert 'Do not use it for routine spoken replies' in openui['description']
     finally:
         await skills.close_agent_jobs()

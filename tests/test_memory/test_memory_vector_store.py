@@ -63,6 +63,30 @@ class VectorStoreTests(unittest.TestCase):
         results[0]["scope"] = "mutated"
         self.assertEqual(store.search("facts", [1, 0], provider.identity)[0]["scope"], "fact")
 
+    def test_partial_sync_filters_before_ranking_and_preserves_other_vectors(self):
+        store = VectorStore(self.path)
+        provider = FakeProvider()
+        store.sync("facts", [{"id": "a", "text": "east"}], provider)
+        store.sync("facts", [{"id": "b", "text": "north"}], provider, prune=False)
+        filtered = store.search("facts", [1, 0], provider.identity, limit=1, allowed_ids={"b"})
+        self.assertEqual([item["id"] for item in filtered], ["b"])
+        self.assertEqual([item["id"] for item in store.search("facts", [1, 0], provider.identity)], ["a", "b"])
+
+    def test_provider_runs_without_lock_and_cannot_restore_concurrently_deleted_row(self):
+        store = VectorStore(self.path)
+        provider = FakeProvider()
+        store.sync("facts", [{"id": "a", "text": "east"}], provider)
+
+        def embed(texts):
+            with sqlite3.connect(self.path, timeout=0) as writer:
+                writer.execute("DELETE FROM vectors WHERE namespace='facts'")
+            return [[0, 1] for _ in texts]
+
+        provider.embed = embed
+        with self.assertRaisesRegex(sqlite3.OperationalError, "changed during embedding"):
+            store.sync("facts", [{"id": "a", "text": "north"}], provider)
+        self.assertEqual(store.search("facts", [0, 1], provider.identity), [])
+
     def test_model_and_dimension_mismatch_do_not_search(self):
         provider = FakeProvider("model-a", 2)
         store = VectorStore(self.path)

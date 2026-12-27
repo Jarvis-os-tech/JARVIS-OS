@@ -234,7 +234,7 @@ def test_t3_f7_f6_contracts_task_event_js_and_hud_preview_qml(repo_root: Path) -
 
     contract_js = (repo_root / "widgets/TaskEventContract.js").read_text(encoding="utf-8")
     assert contract_js == generated()
-    assert "../widgets/backend.py" in (repo_root / "shell/HudPreview.qml").read_text(encoding="utf-8")
+    assert "/.local/bin/jarvis-widgets" in (repo_root / "shell/Widgets.qml").read_text(encoding="utf-8")
 
 
 def test_t3_f8_f6_install_sh_populates_systemd_and_importable_runtime(
@@ -365,16 +365,16 @@ def test_t3_f10_f7_f8_build_jarvis_de_bundles_canonical_shell_widgets_systemd_bi
     """F10 + F7 + F8: stage the live shell, widgets, lock, user unit and licensing."""
     run_build_jarvis_de_dry_run(repo_root, tmp_path).assert_ok()
     session = tmp_path / "extracted/session"
-    for rel in ("bin/jarvis-de", "bin/live-setup", "bin/jarvis-lock", "display_server/hypr/lock.conf",
-                "display_server/hypr/jarvis-desktop.lua", "systemd/jarvis-shell.service", "shell.qml",
-                "shell/launch.sh", "shell/qmldir", "shell/Desktop.qml", "shell/Theme.qml",
+    for rel in ("bin/jarvis-de", "scripts/install_widget_plugin.py", "bin/jarvis-lock", "display_server/hypr/lock.conf",
+                "systemd/jarvis-shell.service", "shell.qml", "widgets/manifest.json",
+                "widgets/ui/VoiceOrb.qml", "widgets/ui/Widgets.qml",
                 "widgets/Widgets.qml", "LICENSE", "ATTRIBUTION.md"):
         assert (session / rel).is_file(), f"Missing {rel} in staged tarball"
     validate_shell_plugin_consistency(session).assert_ok()
 
 
 def test_t3_f10_f6_iso_voice_setup_and_test_setup(repo_root: Path, isolated_env: dict[str, str]) -> None:
-    """F10 + F6: ISO voice scripts pass static checks and packaging/iso/voice/test_setup.py passes."""
+    """F10 + F6: ISO voice scripts pass static checks and packaging/historical/iso/voice/test_setup.py passes."""
     validate_packaging_vm_iso(repo_root).assert_ok()
     env = dict(isolated_env)
     env.update(
@@ -386,7 +386,7 @@ def test_t3_f10_f6_iso_voice_setup_and_test_setup(repo_root: Path, isolated_env:
         }
     )
     proc = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "packaging/iso/voice/test_setup.py"],
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "packaging/historical/iso/voice/test_setup.py"],
         check=False,
         cwd=repo_root,
         env=env,

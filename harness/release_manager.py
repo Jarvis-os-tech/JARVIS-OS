@@ -48,6 +48,7 @@ class ReleaseManager:
         self.venv_dir = self.root_dir / "venv"
         self.data_dir = self.root_dir / "data"
         self.logs_dir = self.root_dir / "logs"
+        self._services = ("jarvis-voice.service",)
 
     def init_directories(self) -> None:
         """Ensure all required runtime directories exist."""
@@ -330,10 +331,27 @@ class ReleaseManager:
         return items
 
     def _restart_services(self) -> None:
-        """Fail explicitly if either service cannot be restarted."""
+        """Keep the same service selection on activation and recovery."""
         subprocess.run(["systemctl", "--user", "daemon-reload"], check=True, timeout=10)
+        if not self._services:
+            candidates = sorted(p.name for p in (self.current_link / "systemd").glob("jarvis-*.service"))
+            if not candidates:
+                raise RuntimeError("Release has no user service definitions")
+            listing = subprocess.run(
+                ["systemctl", "--user", "show", "-p", "Id,ActiveState,UnitFileState", *candidates],
+                capture_output=True, text=True, check=True, timeout=10)
+            selected = []
+            for block in listing.stdout.strip().split("\n\n"):
+                unit = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+                if unit.get("Id") in candidates and (
+                        unit.get("ActiveState") in {"active", "activating", "reloading"}
+                        or unit.get("UnitFileState") in {"enabled", "enabled-runtime"}):
+                    selected.append(unit["Id"])
+            if not selected:
+                raise RuntimeError("No active or enabled JARVIS services to verify")
+            self._services = tuple(selected)
         subprocess.run(
-            ["systemctl", "--user", "restart", "jarvis-voice.service", "jarvis-device-bridge.service"],
+            ["systemctl", "--user", "restart", *self._services],
             check=True,
             timeout=30,
         )
@@ -353,12 +371,13 @@ class ReleaseManager:
                     status = json.loads(response.readline(65536))
             return isinstance(status, dict) and (
                 status.get('connected') is True or status.get('standby') is True
+                or status.get('state') == 'offline' and status.get('connected') is False
             )
         except (OSError, ValueError):
             return False
 
-    def _release_pids(self, timeout: float) -> tuple[int, int] | None:
-        services = ("jarvis-voice.service", "jarvis-device-bridge.service")
+    def _release_pids(self, timeout: float) -> tuple[int, ...] | None:
+        services = self._services
         result = subprocess.run(
             ["systemctl", "--user", "show", "-p", "Id,ActiveState,MainPID", *services],
             capture_output=True, text=True, timeout=timeout, check=True,
@@ -367,6 +386,19 @@ class ReleaseManager:
         pids = {}
         for block in result.stdout.strip().split("\n\n"):
             unit = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+            if unit.get("Id") == "jarvis-shell.service":
+                if unit.get("ActiveState") != "active":
+                    return None
+                from widgets.environment import omarchy_environment
+                reply = subprocess.run(["omarchy-shell", "jarvis-canvas", "status"],
+                                       env=omarchy_environment(), check=True, timeout=timeout,
+                                       capture_output=True, text=True)
+                panel = json.loads(reply.stdout)
+                if (not isinstance(panel, dict) or panel.get("ok") is not True
+                        or panel.get("release") != str(root / "widgets")):
+                    return None
+                pids[unit["Id"]] = 0
+                continue
             pid = int(unit.get("MainPID", "0"))
             if unit.get("ActiveState") != "active" or pid <= 0:
                 return None
@@ -375,7 +407,7 @@ class ReleaseManager:
             pids[unit.get("Id")] = pid
         if set(pids) != set(services):
             return None
-        return pids[services[0]], pids[services[1]]
+        return tuple(pids[name] for name in services)
 
     def verify_health(self, timeout: float = 5.0) -> bool:
         """Require stable processes from this release and a reply from their voice socket."""
@@ -390,7 +422,8 @@ class ReleaseManager:
                 pids = self._release_pids(min(2.0, remaining))
                 if pids is not None:
                     remaining = deadline - time.monotonic()
-                    if remaining <= 0 or not self._voice_ready(min(1.0, remaining), pids[0]):
+                    if remaining <= 0 or ("jarvis-voice.service" in self._services and
+                            not self._voice_ready(min(1.0, remaining), pids[self._services.index("jarvis-voice.service")])):
                         pids = None
             except (OSError, ValueError, subprocess.SubprocessError):
                 pids = None
@@ -472,13 +505,14 @@ class ReleaseManager:
         old_previous = self.previous_link.resolve() if self.previous_link.exists() else None
         if expected_current is not None and old_current != Path(expected_current).resolve():
             raise RuntimeError('Active release changed; prepare again')
+        self._services = ()
         try:
             if old_current and old_current != target:
                 self._set_link(self.previous_link, old_current)
             self._set_link(self.current_link, target)
             self._restart_services()
             if not self.verify_health(timeout=timeout):
-                raise RuntimeError("Health probe failed for voice or device bridge")
+                raise RuntimeError("Health probe failed for selected JARVIS services")
         except Exception as activation_error:
             # Restore BOTH pointers, including the earlier rollback target.
             self._set_link(self.current_link, old_current)

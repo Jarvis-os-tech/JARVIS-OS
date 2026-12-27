@@ -91,3 +91,6 @@ async def test_capture_eof_is_a_failure_not_a_successful_wake():
     await controller.request()
     with pytest.raises(WakeWordUnavailable, match='microphone stream ended'):
         await controller.listen_for_wake_word(stream)
+    assert controller.engaged and not controller.active
+    controller.wake()
+    assert not controller.engaged

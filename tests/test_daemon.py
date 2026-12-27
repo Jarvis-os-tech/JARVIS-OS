@@ -39,6 +39,13 @@ def test_live_config_dynamic_capabilities_with_tools():
     assert 'CURRENT ATTACHED OS TOOLS (2 available)' in config['system_instruction']
 
 
+def test_live_config_keeps_phone_requests_off_pc_desktop():
+    from voice.daemon import live_config
+    instruction = live_config()['system_instruction']
+    assert 'Never substitute a PC desktop action for a phone-targeted request' in instruction
+    assert 'telephony tools remain available' in instruction
+
+
 def test_live_voice_status():
     from voice.daemon import LiveVoice
     from voice.playback import Playback
@@ -1287,7 +1294,7 @@ async def test_nlu_gate_intercepts_unwanted_pairing_and_intrusive_tools():
     assert len(sent_responses) == 1
     resp = sent_responses[0].response
     assert resp['status'] == 'conversational_intent_required'
-    assert 'The user did NOT command to open or scan the pairing QR code' in resp['error']
+    assert 'Phone companion pairing is unavailable' in resp['error']
 
 
 def test_hyprland_monitor_and_session_context_ring_buffer_and_deictic():

@@ -368,9 +368,10 @@ def _find_config_file() -> Path | None:
     else:
         config_home = Path(xdg_config or Path.home() / '.config')
 
-    canonical = config_home / 'jarvis'
+    voice = config_home / 'jarvis-voice'
     legacy = config_home / 'jarvis-oma'
-    roots = [canonical, legacy]
+    canonical = voice
+    roots = [voice, legacy]
     if not install_home and not xdg_config:
         roots.append(Path('.'))
 

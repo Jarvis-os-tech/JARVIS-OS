@@ -199,7 +199,7 @@ class Config:
     base_url: str = ""
 
     # --- gemini ------------------------------------------------------------
-    gemini_planner_model: str = "gemini-3.5-flash"
+    gemini_planner_model: str = "gemini-3.5-flash-lite"
     gemini_api_key_env: str = "GEMINI_API_KEY"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     gemini_max_turns: int = 12

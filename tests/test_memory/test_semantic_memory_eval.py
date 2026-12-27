@@ -191,6 +191,40 @@ class SemanticMemoryAcceptanceTests(unittest.TestCase):
         memory.clear()
         self.assertFalse(_find_text(memory.recall("Which legume food must I avoid?"), "peanut"))
 
+    def test_filtered_recall_only_embeds_eligible_sources_and_keeps_other_vectors(self):
+        provider = FakeEmbeddingProvider()
+        memory = self.bridge(provider, structured_capture=False)
+        memory.start()
+        memory.remember("I prefer coffee.", category="preferences")
+        memory.remember("The coffee shop opens early.", scope="project:cafe")
+        memory.record_exchange("Coffee on desktop", "", device="pc")
+        memory.record_exchange("Coffee on mobile", "", device="mobile")
+        document = self.root / "coffee.txt"
+        document.write_text("Coffee in a document.", encoding="utf-8")
+        memory.index_document(document)
+
+        query = "What about espresso?"
+        preferences = memory.recall(query, category="preferences")
+        self.assertEqual([row["text"] for row in preferences["memories"]], ["I prefer coffee."])
+        self.assertEqual(provider.calls, ["I prefer coffee.", query])
+        provider.calls.clear()
+        mobile = memory.recall(query, category="conversations", device="mobile")
+        self.assertEqual([row["device"] for row in mobile["conversation"]], ["mobile"])
+        self.assertEqual(provider.calls, ["Coffee on mobile", query])
+
+        full = memory.recall(query, scope="project:cafe")
+        self.assertTrue(_find_text(full, "coffee shop"))
+        self.assertEqual(len(full["conversation"]), 2)
+        self.assertTrue(full["documents"])
+        provider.calls.clear()
+        restricted = memory.recall(query, device="pc")
+        self.assertFalse(_find_text(restricted, "coffee shop"))
+        self.assertEqual([row["device"] for row in restricted["conversation"]], ["pc"])
+        preferences = memory.recall(query, category="preferences", scope="project:cafe")
+        self.assertEqual([row["text"] for _, _, row in _all_results(preferences)], ["I prefer coffee."])
+        memory.recall(query, scope="project:cafe")
+        self.assertEqual(provider.calls, [query] * 3)
+
     def test_unavailable_provider_degrades_to_lexical_retrieval(self):
         memory = self.bridge(FakeEmbeddingProvider(unavailable=True))
         memory.remember("My preferred language is Telugu.")

@@ -23,6 +23,46 @@ def completed():
     return NS(server_content=NS(turn_complete=True))
 
 
+@pytest.mark.asyncio
+async def test_stalled_tool_answer_after_preamble_recovers_once_without_extending_deadline(monkeypatch):
+    instance = voice()
+    instance._session = NS(send_client_content=AsyncMock())
+    instance._reply_started = True
+    instance._tool_answer_pending = True
+    instance._reply_wait_started_at = instance._last_progress = 10
+    instance._user_text = 'What is the volume?'
+    instance.resume_handle = 'old'
+    clock = NS(now=18)
+    monkeypatch.setattr('voice.daemon.time', NS(monotonic=lambda: clock.now))
+    with monkeypatch.context() as scoped:
+        scoped.setattr('voice.daemon.asyncio.sleep', AsyncMock(
+            side_effect=[None, None, asyncio.CancelledError]))
+        with pytest.raises(asyncio.CancelledError):
+            await instance.monitor_response()
+    instance._session.send_client_content.assert_awaited_once()
+    assert instance._reply_recovery_active and instance._last_progress == 10
+    clock.now = 29
+    monkeypatch.setattr('voice.daemon.asyncio.sleep', AsyncMock(side_effect=[None, asyncio.CancelledError]))
+    with pytest.raises(ConnectionError, match='Please repeat'):
+        await instance.monitor_response()
+    assert instance.resume_handle is None
+
+
+@pytest.mark.asyncio
+async def test_post_tool_audio_wins_while_stall_recovery_waits():
+    instance = voice()
+    instance._reply_started = instance._tool_answer_pending = True
+    session = NS(send_client_content=AsyncMock())
+    async with instance.send_lock:
+        recovery = asyncio.create_task(instance._recover_empty_reply(session, stalled=True))
+        await asyncio.sleep(0)
+        await instance.handle(NS(server_content=NS(model_turn=NS(parts=[
+            NS(inline_data=NS(data=bytes(960)))]))))
+    assert not await recovery
+    session.send_client_content.assert_not_awaited()
+    assert instance.player.queued_bytes == 960
+
+
 def test_bundled_feedback_contains_bounded_non_silent_pcm():
     root = Path(__file__).resolve().parents[1]
     assets = root / 'voice/assets' if (root / 'voice/assets').exists() else root / 'voice_layer/assets'

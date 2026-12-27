@@ -19,6 +19,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 try:
     from .native_cards import line_chart, objects, view as native_view
@@ -39,11 +40,6 @@ DEFAULT_EXPIRY = 120
 WIDGET_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
 WORKSPACE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
-KINDS = frozenset({
-    "workspace", "view", "text", "metric", "list", "actions", "form",
-    "choices", "table", "chart", "progress", "image",
-    "live",
-})
 FIELDS = {
     "live": {"meters"},
     "workspace": {"brief", "files", "ideas", "plan", "tasks", "revision", "reopen"},
@@ -51,12 +47,17 @@ FIELDS = {
     "actions": {"buttons"}, "form": {"fields", "submit"},
     "choices": {"prompt", "target_kind", "items", "cancel_label"},
     "text": {"text", "actions"}, "qr": {"content"},
+    "pip": {"path", "caption", "actions"},
+    "3d": {"script", "caption", "actions"},
     "image": {"path", "caption", "actions"},
     "table": {"columns", "rows"},
     "chart": {"labels", "values", "unit", "mode", "points"},
     "progress": {"text", "value", "maximum", "actions"},
     "view": {"state", "computed", "layout", "width"},
 }
+KINDS = frozenset(FIELDS)
+NATIVE_KINDS = KINDS - {"3d"}
+COMPILED_KINDS = {"view", "text", "table", "chart", "progress", "image", "pip", "live"}
 
 
 def compact(value):
@@ -126,6 +127,8 @@ def finite_number(value):
 
 
 def _actions(data):
+    if not isinstance(data["actions"], list) or len(data["actions"]) > 16:
+        raise ValueError("Too many actions")
     result = []
     for item in data["actions"]:
         if not isinstance(item, dict):
@@ -133,17 +136,67 @@ def _actions(data):
         result.append({
             "label": string(item.get("label", ""), 40),
             "action": string(item.get("action", ""), 40),
-            "prompt": string(item.get("prompt", item.get("action", "")), 100),
+            **({"prompt": string(item["prompt"], 100)} if "prompt" in item else {}),
             "primary": bool(item.get("primary", False)),
         })
     return result
 
 
-def validate(kind: str, data: dict) -> dict:
-    if kind not in KINDS or not isinstance(data, dict) or set(data) - FIELDS.get(kind, set()):
+def _qr_image(content):
+    try:
+        import qrcode
+    except ImportError as error:
+        raise ValueError("The qrcode package is required for QR widgets") from error
+    if not string(content, 2953).strip():
+        raise ValueError("QR content cannot be empty")
+    try:
+        image = qrcode.make(content)
+    except qrcode.exceptions.DataOverflowError as error:
+        raise ValueError("Content exceeds QR capacity") from error
+    with tempfile.NamedTemporaryFile(dir=runtime_dir(), prefix="qr-", suffix=".png",
+                                     delete=False) as output:
+        path = Path(output.name)
+        try:
+            image.save(output, format="PNG")
+        except OSError:
+            path.unlink(missing_ok=True)
+            raise
+    return {"source": path.as_uri(), "caption": ""}
+
+
+def _legacy_3d(title, data):
+    if __package__:
+        from .three_compiler import compile_3d
+    else:
+        from three_compiler import compile_3d
+    if not isinstance(data.get("script"), str) or not data["script"].strip():
+        raise ValueError("3D widget requires a Three.js script")
+    caption = string(data.get("caption", ""), 1000)
+    actions = _actions(data) if "actions" in data else []
+    result = compile_3d(data["script"], title)
+    if not result["valid"]:
+        raise ValueError("3D script error: " + result["error"])
+    model = result["model_path"]
+    result.update(caption=caption, actions=[
+        {"label": "Inspect 3D", "action": "inspect_3d:" + model, "primary": True},
+        {"label": "Export GLB", "action": "export_glb:" + model, "primary": False},
+        *actions,
+    ])
+    return result
+
+
+def validate(kind: str, data: dict, *, compiled=False) -> dict:
+    if kind not in (COMPILED_KINDS if compiled else NATIVE_KINDS) or not isinstance(data, dict):
         raise ValueError("Unsupported widget kind or data")
+    fields = FIELDS[kind]
+    if compiled and kind in ("image", "pip"):
+        fields = {"source", "caption", "actions"}
+    if data.keys() - fields:
+        raise ValueError("Unexpected widget fields")
     if len(compact(data).encode("utf-8")) > MAX_DATA_BYTES:
         raise ValueError("Widget data exceeds 48 KiB")
+    if kind == "qr":
+        return _qr_image(data.get("content"))
     if kind == "live":
         meters = data.get("meters")
         if (not isinstance(meters, list) or not 1 <= len(meters) <= 5
@@ -160,20 +213,24 @@ def validate(kind: str, data: dict) -> dict:
     if kind == "text":
         out = {"text": string(data.get("text", ""), 8000)}
         if "actions" in data:
-            if not isinstance(data["actions"], list) or len(data["actions"]) > 16:
-                raise ValueError("Too many actions")
             out["actions"] = _actions(data)
         return out
-    if kind == "image":
-        path = Path(string(data.get("path"), 4096)).expanduser().resolve(strict=True)
-        if not path.is_file() or path.suffix.lower() not in IMAGE_SUFFIXES:
+    if kind in ("image", "pip"):
+        if compiled:
+            source = string(data.get("source"), MAX_DATA_BYTES)
+            path = Path(unquote(urlsplit(source).path))
+            if not path.is_absolute() or path.as_uri() != source or path.resolve() != path:
+                raise ValueError("Expected a local image URI")
+            info = path.stat()
+        else:
+            path = Path(string(data.get("path"), 4096)).expanduser().resolve(strict=True)
+            info = path.stat()
+        if not stat.S_ISREG(info.st_mode) or path.suffix.lower() not in IMAGE_SUFFIXES:
             raise ValueError("Choose a local supported image file")
-        if path.stat().st_size > 128 * 1024 * 1024:
+        if info.st_size > 128 * 1024 * 1024:
             raise ValueError("Image exceeds the 128 MiB widget limit")
         out = {"source": path.as_uri(), "caption": string(data.get("caption", ""), 1000)}
         if "actions" in data:
-            if not isinstance(data["actions"], list) or len(data["actions"]) > 16:
-                raise ValueError("Too many actions")
             out["actions"] = _actions(data)
         return out
     if kind == "table":
@@ -211,8 +268,6 @@ def validate(kind: str, data: dict) -> dict:
         return line_chart(result) if mode == "line" else result
     result = {"text": string(data.get("text", ""), 1000)}
     if "actions" in data:
-        if not isinstance(data["actions"], list) or len(data["actions"]) > 16:
-            raise ValueError("Too many actions")
         result["actions"] = _actions(data)
     if "value" in data:
         maximum = finite_number(data.get("maximum", 100))
@@ -225,25 +280,53 @@ def validate(kind: str, data: dict) -> dict:
     return result
 
 
-def make_widget(kind, title, data, *, widget_id="", expires_seconds=DEFAULT_EXPIRY,
-                revision=0, reopen=False, presentation="floating"):
+def _check_options(kind, title, widget_id, expires_seconds, revision, reopen):
+    string(title, 160)
     if type(revision) is not int or not 0 <= revision <= 2**53 - 1 or type(reopen) is not bool:
         raise ValueError("Invalid revision or reopen flag")
-    if presentation not in ("canvas", "floating"):
-        raise ValueError("Presentation must be canvas or floating")
     if type(expires_seconds) is not int or not 0 <= expires_seconds <= 86400:
         raise ValueError("Expiry must be 0–86400 seconds; zero retains the card")
-    widget_id = widget_id or "widget-" + uuid.uuid4().hex[:16]
+    pattern = WORKSPACE_ID if kind == "workspace" else WIDGET_ID
+    if not isinstance(widget_id, str) or not pattern.fullmatch(widget_id):
+        raise ValueError("Invalid widget ID")
     if widget_id == "jarvis_tasks" or widget_id.startswith("jtask_"):
         raise ValueError("Task card IDs are reserved for task events")
-    if not WIDGET_ID.fullmatch(widget_id):
-        raise ValueError("Invalid widget ID")
-    clean = validate(kind, data)
+
+
+def make_widget(kind, title, data, *, widget_id="", expires_seconds=DEFAULT_EXPIRY,
+                revision=0, reopen=False, presentation="floating"):
+    """The explicit Python API also accepts trusted, local Three.js scripts."""
+    if presentation not in ("canvas", "floating"):
+        raise ValueError("Presentation must be canvas or floating")
+    if widget_id == "":
+        widget_id = "widget-" + uuid.uuid4().hex[:16]
+    _check_options(kind, title, widget_id, expires_seconds, revision, reopen)
+    if kind == "3d":
+        if not isinstance(data, dict) or data.keys() - FIELDS[kind]:
+            raise ValueError("Unexpected widget fields")
+        if len(compact(data).encode()) > MAX_DATA_BYTES:
+            raise ValueError("Widget data exceeds 48 KiB")
+        clean = _legacy_3d(title, data)
+    else:
+        clean = validate(kind, data)
     compiled_kind = "view" if kind in {"metric", "list", "actions", "form", "choices"} or (
         kind == "chart" and data.get("mode") == "line") else kind
-    return {"id": widget_id, "kind": compiled_kind, "title": string(title, 160),
+    if kind == "qr":
+        compiled_kind = "image"
+    if kind == "workspace":
+        if revision and clean["revision"] and revision != clean["revision"]:
+            raise ValueError("Conflicting workspace revisions")
+        clean["revision"] = revision = revision or clean["revision"]
+        clean["reopen"] = reopen = reopen or clean["reopen"]
+    return {"id": widget_id, "kind": compiled_kind, "title": title,
             "data": clean, "floating": presentation == "floating",
             "expires_seconds": expires_seconds, "revision": revision, "reopen": reopen}
+
+
+def make_native_widget(kind, title, data, **options):
+    if kind not in NATIVE_KINDS:
+        raise ValueError("Unsupported native widget kind")
+    return make_widget(kind, title, data, **options)
 
 
 def _digest(widget):
@@ -254,21 +337,20 @@ def _key(identifier):
     return "id:" + identifier
 
 
-def _compatible_state(spec, previous):
+def _compatible_state(spec, previous, existing):
     """Keep local edits only for fields that still exist with the same value type."""
     state = dict((spec or {}).get("state") or {})
-    kept = {}
+    defaults = existing["data"].get("state", {}) if existing else {}
     for key, value in state.items():
-        if isinstance(previous, dict) and key in previous and type(previous[key]) is type(value):
+        if (isinstance(previous, dict) and key in previous and type(previous[key]) is type(value)
+                and previous[key] != defaults.get(key)):
             candidate = {**state, key: previous[key]}
             try:
                 validate_view({**spec, "state": candidate})
             except ValueError:
                 continue
             state[key] = previous[key]
-            if previous[key] != value:
-                kept[key] = previous[key]
-    return state, kept
+    return state
 
 
 def _choice_node(node, index):
@@ -309,12 +391,18 @@ def _validate_state(state):
             not isinstance(item, str) or not WIDGET_ID.fullmatch(item) for item in interacting):
         raise ValueError("Invalid saved widget session")
     ids = set()
+    missing = set()
     for item in state["widgets"]:
-        if not isinstance(item, dict) or not WIDGET_ID.fullmatch(str(item.get("id", ""))) or item["id"] in ids:
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str) or item["id"] in ids:
             raise ValueError("Invalid saved widget")
         ids.add(item["id"])
         try:
-            validate(item["kind"], item["data"])
+            _check_options(item["kind"], item["title"], item["id"], 0, item["revision"], False)
+            validate(item["kind"], item["data"], compiled=True)
+        except FileNotFoundError:
+            # Runtime images can disappear at logout. Do not lose unrelated cards.
+            missing.add(item["id"])
+            continue
         except (ValueError, TypeError, KeyError, OSError) as error:
             raise ValueError("Invalid saved widget content") from error
         if item.get("workspace") and (not WORKSPACE_ID.fullmatch(item["workspace"])
@@ -325,6 +413,8 @@ def _validate_state(state):
             raise ValueError("Invalid saved widget flags")
         if type(item.get("expires_at")) not in (int, float) or item["expires_at"] < 0:
             raise ValueError("Invalid saved widget expiry")
+    if missing:
+        state["widgets"] = [item for item in state["widgets"] if item["id"] not in missing]
     for marker in state["dismissed"].values():
         if (not isinstance(marker, dict) or type(marker.get("revision")) is not int
                 or marker["revision"] < 0 or not isinstance(marker.get("workspace"), str)
@@ -392,7 +482,7 @@ class WidgetStore:
             self.expiry_paused = False
             self.session_error = ""
             self.session_saved = True
-        except (OSError, ValueError, UnicodeError, json.JSONDecodeError) as error:
+        except (OSError, ValueError, TypeError, KeyError, RecursionError, OverflowError) as error:
             # Never overwrite a corrupt or unsupported saved session.
             self.state = _blank_state()
             self.interacting = set()
@@ -404,7 +494,6 @@ class WidgetStore:
 
     def save(self):
         if self.session_error:
-            self._publish()
             return
         try:
             _atomic_write(self.path, compact(self.state))
@@ -413,6 +502,7 @@ class WidgetStore:
         except (OSError, ValueError) as error:
             self.session_saved = False
             self.session_error = "Cannot save widget session: " + str(error)
+            raise ValueError(self.session_error) from error
         self._publish()
 
     def _prune_expired(self, now_ms: int | None = None):
@@ -461,21 +551,49 @@ class WidgetStore:
         }
         try:
             _atomic_write(self.snapshot, compact(snapshot))
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError) as error:
+            self.session_error = "Cannot publish widget snapshot: " + str(error)
+            raise ValueError(self.session_error) from error
         return snapshot
 
     def show(self, kind, title, data, *, widget_id="", revision=0, reopen=False,
              expires_seconds=DEFAULT_EXPIRY, presentation="floating", now_ms=None):
-        if not self.session_loaded:
-            self.load()
+        candidate = make_native_widget(kind, title, data, widget_id=widget_id,
+                                       expires_seconds=expires_seconds, revision=revision,
+                                       reopen=reopen, presentation=presentation)
+        return self._present(candidate, now_ms)
+
+    def present(self, candidate):
+        """Accept an already compiled Python card, never a script or raw widget input."""
+        kind = candidate["kind"]
+        _check_options(kind, candidate["title"], candidate["id"], candidate["expires_seconds"],
+                       candidate["revision"], candidate["reopen"])
+        if type(candidate["floating"]) is not bool:
+            raise ValueError("Invalid presentation")
+        data = candidate["data"]
+        if kind == "workspace":
+            panels = data["panels"]
+            if (data["revision"] != candidate["revision"] or data["reopen"] != candidate["reopen"]
+                    or not isinstance(panels, list) or not 1 <= len(panels) <= len(SECTIONS)):
+                raise ValueError("Invalid workspace")
+            sections = set()
+            for panel in panels:
+                if (not isinstance(panel, dict) or panel.keys() != {"section", "view"}
+                        or panel["section"] not in SECTIONS or panel["section"] in sections):
+                    raise ValueError("Invalid workspace panel")
+                sections.add(panel["section"])
+                validate("view", panel["view"], compiled=True)
+        else:
+            validate(kind, data, compiled=True)
+        return self._present(candidate)
+
+    def _present(self, candidate, now_ms=None):
         if self.session_error:
             return {"ok": False, "error": self.session_error}
         now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
         self._prune_expired(now_ms)
-        candidate = make_widget(kind, title, data, widget_id=widget_id,
-                                expires_seconds=expires_seconds, revision=revision,
-                                reopen=reopen, presentation=presentation)
+        if self.session_error:
+            return {"ok": False, "error": self.session_error}
         if candidate["kind"] == "workspace":
             return self._show_workspace(candidate, now_ms)
         return self._show_one(candidate, now_ms)
@@ -493,9 +611,11 @@ class WidgetStore:
         if revision and previous and revision == previous["revision"] and previous["digest"] != digest:
             raise ValueError("Widget revision conflict; increment revision for changed content")
         existing = next((item for item in self.state["widgets"] if item["id"] == widget["id"]), None)
+        if self.state["workspaces"].get(key) or (existing and existing.get("workspace")) or (marker and marker["workspace"]):
+            raise ValueError("This ID belongs to a workspace")
         if not existing and len(self.state["widgets"]) >= MAX_WIDGETS:
             raise ValueError("Close a widget before adding more")
-        state, kept = _compatible_state(widget["data"], self.state["drafts"].get(widget["id"]))
+        state = _compatible_state(widget["data"], self.state["drafts"].get(widget["id"]), existing)
         record = {
             "id": widget["id"], "kind": widget["kind"], "title": widget["title"],
             "data": widget["data"], "pinned": existing["pinned"] if existing else False,
@@ -508,8 +628,8 @@ class WidgetStore:
             self.state["widgets"][self.state["widgets"].index(existing)] = record
         else:
             self.state["widgets"].append(record)
-        if widget["kind"] == "view" or kept:
-            self.state["drafts"][widget["id"]] = {**state, **kept}
+        if widget["kind"] == "view":
+            self.state["drafts"][widget["id"]] = state
         else:
             self.state["drafts"].pop(widget["id"], None)
         if revision:
@@ -536,7 +656,9 @@ class WidgetStore:
             panel_key = _key(panel_id)
             marker = self.state["dismissed"].get(panel_key)
             if (self.state["workspaces"].get(panel_key) or self.state["versions"].get(panel_key)
-                    or (marker and not marker["workspace"])):
+                    or (marker and not marker["workspace"])
+                    or any(item["id"] == panel_id and item.get("workspace") != widget["id"]
+                           for item in self.state["widgets"])):
                 raise ValueError("Workspace panel ID belongs to an ordinary widget")
         if old and old["revision"] and revision < old["revision"]:
             return {"ok": True, "status": "stale", "id": widget["id"], "mounted": 0, "visible": 0}
@@ -544,23 +666,16 @@ class WidgetStore:
             return {"ok": True, "status": "dismissed", "id": widget["id"], "mounted": 0, "visible": 0}
         if old and revision and revision == old["revision"] and old["digest"] != digest:
             raise ValueError("Workspace revision conflict; increment revision for changed content")
-        self.state["workspaces"][group_key] = {
-            "revision": revision or (old["revision"] if old else 0),
-            "digest": digest, "closed": False,
-        }
-        if data["reopen"]:
-            for panel in data["panels"]:
-                panel_id = panel.get("id") or widget["id"] + "__" + panel["section"]
-                panel_key = _key(panel_id)
-                marker = self.state["dismissed"].get(panel_key)
-                if marker and revision > marker["revision"]:
-                    self.state["dismissed"].pop(panel_key, None)
+        reopening = []
         incoming = []
         pinned = {item["id"] for item in self.state["widgets"] if item["pinned"]}
         for panel in data["panels"]:
             panel_id = panel.get("id") or widget["id"] + "__" + panel["section"]
             panel_key = _key(panel_id)
-            if self.state["dismissed"].get(panel_key):
+            marker = self.state["dismissed"].get(panel_key)
+            if marker and data["reopen"] and revision > marker["revision"]:
+                reopening.append(panel_key)
+            elif marker:
                 continue
             incoming.append({
                 "id": panel_id, "kind": "view", "title": widget["title"],
@@ -572,10 +687,20 @@ class WidgetStore:
         others = [item for item in self.state["widgets"] if item.get("workspace") != widget["id"]]
         if len(others) + len(incoming) > MAX_WIDGETS:
             raise ValueError("Close a workspace before adding more")
+        self.state["workspaces"][group_key] = {
+            "revision": revision or (old["revision"] if old else 0),
+            "digest": digest, "closed": False,
+        }
+        for key in reopening:
+            del self.state["dismissed"][key]
+        existing = {w["id"]: w for w in self.state["widgets"] if w.get("workspace") == widget["id"]}
         for item in incoming:
-            state, _ = _compatible_state(item["data"], self.state["drafts"].get(item["id"]))
-            self.state["drafts"][item["id"]] = state
+            previous = existing.pop(item["id"], None)
+            self.state["drafts"][item["id"]] = _compatible_state(
+                item["data"], self.state["drafts"].get(item["id"]), previous)
             self.state["versions"].pop(_key(item["id"]), None)
+        for removed in existing:
+            self.state["drafts"].pop(removed, None)
         self.state["widgets"] = others + incoming
         self.state["lastActive"] = incoming[0]["id"] if incoming else ""
         self.save()
@@ -584,27 +709,35 @@ class WidgetStore:
                 "mounted": len(incoming),
                 "visible": sum(1 for item in visible if item.get("workspace") == widget["id"])}
 
+    def _dismiss(self, item):
+        identifier = item["id"]
+        workspace = item.get("workspace", "")
+        self.state["dismissed"][_key(identifier)] = {"revision": item["revision"], "workspace": workspace}
+        self.state["widgets"].remove(item)
+        self.state["drafts"].pop(identifier, None)
+        self.interacting.discard(identifier)
+        self.state["interacting"] = sorted(self.interacting)
+        if self.state.get("lastActive") == identifier:
+            self.state["lastActive"] = self.latest_id()
+        if workspace and not any(w.get("workspace") == workspace for w in self.state["widgets"]):
+            group = self.state["workspaces"].get(_key(workspace))
+            if group:
+                group["closed"] = True
+
     def manage(self, identifier, action, *, index=None, dismiss_after=False, values=None):
         if not self.session_loaded:
             self.load()
         if self.session_error:
             return {"ok": False, "error": self.session_error}
         self._prune_expired()
+        if identifier == "":
+            identifier = self.latest_id()
         item = next((w for w in self.state["widgets"] if w["id"] == identifier), None)
         if item is None:
             raise ValueError("Widget not found")
-        key = _key(identifier)
         revision = item.get("revision", 0)
         if action == "dismiss":
-            self.state["dismissed"][key] = {"revision": revision, "workspace": item.get("workspace", "")}
-            self.state["widgets"].remove(item)
-            self.state["drafts"].pop(identifier, None)
-            self.interacting.discard(identifier)
-            self.state["interacting"] = sorted(self.interacting)
-            if item.get("workspace"):
-                group = self.state["workspaces"].get(_key(item["workspace"]))
-                if group:
-                    group["closed"] = True
+            self._dismiss(item)
         elif action == "pin":
             item["pinned"] = True
         elif action == "unpin":
@@ -617,12 +750,16 @@ class WidgetStore:
             item["floating"] = False
         elif action == "focus":
             self.state["lastActive"] = identifier
+        elif action == "state" and values is None:
+            return {"ok": True, "id": identifier, "action": action, "revision": revision,
+                    "state": copy.deepcopy(self.state["drafts"].get(identifier, {}))}
         elif action == "state":
             if item["kind"] != "view":
                 raise ValueError("Only view widgets have local state")
             base = (item["data"].get("state") or {})
-            incoming = values if isinstance(values, dict) else {}
-            if set(incoming) - set(base) or any(type(incoming[k]) is not type(base[k]) for k in incoming):
+            incoming = values
+            if (not isinstance(incoming, dict) or set(incoming) - set(base)
+                    or any(type(incoming[k]) is not type(base[k]) for k in incoming)):
                 raise ValueError("Invalid widget state")
             candidate = {**base, **incoming}
             validate_view({**item["data"], "state": candidate})
@@ -630,6 +767,8 @@ class WidgetStore:
         elif action == "select":
             if item["kind"] != "view" or type(index) is not int or not 1 <= index <= 9:
                 raise ValueError("Selecting a choice requires an integer index 1–9")
+            if type(dismiss_after) is not bool:
+                raise ValueError("Dismiss must be boolean")
             choice = _choice_node(item["data"].get("layout"), index)
             if not choice:
                 raise ValueError("Choice not found")
@@ -640,7 +779,8 @@ class WidgetStore:
                           "selected_label": choice["label"]}
             self.state["drafts"][identifier] = next_state
             if dismiss_after:
-                return self.manage(identifier, "dismiss")
+                result = self.manage(identifier, "dismiss")
+                return {**result, "action": action, "state": next_state, "dismissed": True}
         else:
             raise ValueError("Unknown widget action")
         self.save()
@@ -671,9 +811,14 @@ class WidgetStore:
                 "mounted": len(self.state["widgets"])}
 
     def clear(self, keep_pinned=True):
-        for item in list(self.state["widgets"]):
+        if self.session_error:
+            return {"ok": False, "error": self.session_error}
+        before = len(self.state["widgets"])
+        for item in reversed(self.state["widgets"]):
             if not keep_pinned or not item["pinned"]:
-                self.manage(item["id"], "dismiss")
+                self._dismiss(item)
+        if before != len(self.state["widgets"]):
+            self.save()
         return {"ok": True, "retained": len(self.state["widgets"])}
 
     def clear_all(self):
@@ -688,6 +833,11 @@ class WidgetStore:
         _atomic_write(self.request, compact(payload))
         return {"ok": True, "status": "saved", "handled": False, "widget_id": widget_id}
 
+    def latest_id(self):
+        active = self.state.get("lastActive", "")
+        item = max(self.state["widgets"], key=lambda w: (w["id"] == active, w["updated_at"]), default=None)
+        return item["id"] if item else ""
+
     def status(self):
         visible = self.visible_widgets()
         visible_ids = {item["id"] for item in visible}
@@ -695,8 +845,9 @@ class WidgetStore:
                 "mounted": len(self.state["widgets"]), "visible": len(visible),
                 "paused": self.expiry_paused,
                 "sessionSaved": self.session_saved, "sessionError": self.session_error,
-                "active_widget_id": self.state.get("lastActive", ""),
+                "active_widget_id": self.latest_id(),
                 "widgets": [{"id": item["id"], "title": item["title"], "kind": item["kind"],
+                             "revision": item.get("revision", 0),
                              "pinned": item["pinned"], "visible": item["id"] in visible_ids,
                              "state": copy.deepcopy(self.state["drafts"].get(item["id"], {}))}
                             for item in self.state["widgets"]]}

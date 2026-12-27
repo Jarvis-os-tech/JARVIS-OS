@@ -44,14 +44,14 @@ CANONICAL_VOICE_TOOLS = frozenset({
     'get_system_information', 'control_vision_mode',
     # Apps, windows & workspaces
     'open_application', 'close_app', 'manage_app_stage', 'manage_window',
-    'switch_workspace', 'move_window_to_workspace',
+    'switch_workspace', 'run_in_terminal',
     # Input, clipboard & screen awareness
     'type_text', 'press_key', 'clipboard', 'inspect_screen', 'open_input_bar',
     # Filesystem
     'list_files', 'read_file', 'search_files', 'recent_files', 'move_path', 'trash_path',
     # Web, memory, orchestration & widgets
     'internet_search', 'open_website', 'remember_memory', 'recall_memory',
-    'start_task', 'list_tasks', 'jarvis_follow_up', 'show_widget', 'manage_widget',
+    'start_task', 'list_tasks', 'jarvis_follow_up', 'show_openui', 'manage_widget',
     # Knowledge domains
     'yt_brain_search', 'yt_brain_get', 'yt_brain_topics', 'yt_brain_status',
 })

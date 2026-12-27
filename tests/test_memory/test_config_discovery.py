@@ -44,7 +44,8 @@ def test_new_config_wins_then_legacy_falls_back(readers, tmp_path, monkeypatch, 
     config_home = tmp_path / 'xdg' if xdg else Path.home() / '.config'
     if xdg:
         monkeypatch.setenv('XDG_CONFIG_HOME', str(config_home))
-    new = config_home / 'jarvis' / ('config.' + suffix)
+    # Primary config is now jarvis-voice, legacy is jarvis-oma
+    new = config_home / 'jarvis-voice' / ('config.' + suffix)
     old = config_home / 'jarvis-oma' / ('config.json' if suffix == 'toml' else 'config.toml')
     new_vault, old_vault = tmp_path / 'new-vault', tmp_path / 'old-vault'
     write_config(old, old_vault)
@@ -54,9 +55,9 @@ def test_new_config_wins_then_legacy_falls_back(readers, tmp_path, monkeypatch, 
     previous = old.read_bytes()
     new.unlink()
     assert readers() == (str(old_vault), str(old_vault))
-    assert str(config_home / 'jarvis' / old.name) in caplog.text
+    assert str(config_home / 'jarvis-voice' / old.name) in caplog.text
     assert old.read_bytes() == previous
-    assert not (config_home / 'jarvis' / old.name).exists()
+    assert not (config_home / 'jarvis-voice' / old.name).exists()
 
 
 @pytest.mark.parametrize('install', [False, True])
@@ -87,7 +88,7 @@ def test_kernel_keeps_local_config_when_root_overrides_are_empty(readers, tmp_pa
 
 def test_explicit_config_and_vault_override_discovery(readers, tmp_path, monkeypatch):
     discovered_vault = tmp_path / 'discovered-vault'
-    write_config(Path.home() / '.config/jarvis/config.toml', discovered_vault)
+    write_config(Path.home() / ".config/jarvis-voice/config.toml", discovered_vault)
     explicit = Path.home() / 'explicit.json'
     explicit_vault = tmp_path / 'explicit-vault'
     write_config(explicit, explicit_vault)
@@ -100,7 +101,7 @@ def test_explicit_config_and_vault_override_discovery(readers, tmp_path, monkeyp
 
 
 def test_missing_explicit_config_does_not_use_other_vault(readers, tmp_path, monkeypatch):
-    write_config(Path.home() / '.config/jarvis/config.toml', tmp_path / 'other-vault')
+    write_config(Path.home() / ".config/jarvis-voice/config.toml", tmp_path / "other-vault")
     monkeypatch.setenv('JARVIS_CONFIG', str(tmp_path / 'missing.toml'))
     kernel_vault, department_vault = readers()
     assert kernel_vault == ''

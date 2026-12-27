@@ -32,10 +32,8 @@ else
     INSTALL_DIR="$(mktemp -d "$RELEASES_DIR/install.XXXXXXXX")"
     FRESH_INSTALL=1
     runtime_packages=()
-    for package in kernel control voice memory harness shell shell.qml widgets mobile department_agents display_server youtube_brain voice_layer jarvis_memory jarvis_control skills \
-                   jarvis_framework jarvis_plugins \
-                   core connectors filesystem orchestration proactive audio ui \
-                   plugins skill_manifests quickshell scripts learning contracts configs departments packaging bin systemd; do
+    for package in kernel control voice memory harness shell shell.qml widgets department_agents display_server youtube_brain skills \
+                   jarvis_framework jarvis_plugins foundation connectors filesystem skill_manifests scripts learning contracts config bin systemd; do
         # Only copy existing directories to support both lean checkouts and legacy structures
         if [[ -e "$REPO_DIR/$package" ]]; then
             runtime_packages+=("$package")
@@ -48,7 +46,7 @@ else
         --exclude='packaging/dist' --exclude='*.raw' \
         -cf - "${runtime_packages[@]}" | tar -C "$INSTALL_DIR" -xf -
     cp "$REPO_DIR/agent.py" "$REPO_DIR/agent_orchestrator.py" "$REPO_DIR/task_runner.py" "$INSTALL_DIR/"
-    cp "$REPO_DIR/requirements.txt" "$REPO_DIR/requirements-dev.txt" "$REPO_DIR/config.toml.example" "$INSTALL_DIR/"
+    cp "$REPO_DIR/requirements.txt" "$INSTALL_DIR/"
     if [[ -f "$REPO_DIR/sitecustomize.py" ]]; then cp "$REPO_DIR/sitecustomize.py" "$INSTALL_DIR/"; fi
     cp "$REPO_DIR/LICENSE" "$REPO_DIR/PROVENANCE.json" "$INSTALL_DIR/"
 fi
@@ -77,13 +75,7 @@ fi
 
 # Finish config setup before making a fresh runtime reachable.
 if [[ ! -f "$CONFIG_DIR/config.toml" ]]; then
-    if [[ -f "$REPO_DIR/config/config.toml.example" ]]; then
-        cp "$REPO_DIR/config/config.toml.example" "$CONFIG_DIR/config.toml"
-    elif [[ -f "$REPO_DIR/configs/config.toml.example" ]]; then
-        cp "$REPO_DIR/configs/config.toml.example" "$CONFIG_DIR/config.toml"
-    elif [[ -f "$REPO_DIR/config.toml.example" ]]; then
-        cp "$REPO_DIR/config.toml.example" "$CONFIG_DIR/config.toml"
-    fi
+    cp "$REPO_DIR/config/config.toml.example" "$CONFIG_DIR/config.toml"
 fi
 
 if [[ "$FRESH_INSTALL" == 1 ]]; then
@@ -143,6 +135,12 @@ try:
 except ImportError:
     from orchestration.task_events import CONTRACT
 import learning
+if fresh:
+    from foundation.awareness import readings
+    from foundation.status import snapshot
+    from widgets.publisher import run
+    if not all(callable(entry) for entry in (readings, snapshot, run)):
+        raise SystemExit('Desktop publishers are not callable')
 
 if not CONTRACT:
     raise SystemExit("Task event contract is empty")
@@ -174,7 +172,9 @@ fi
 if [[ -L "$RUNTIME_ROOT/venv" && ! -e "$RUNTIME_ROOT/venv" ]]; then
     rm -f "$RUNTIME_ROOT/venv"
 fi
+NEW_VENV=0
 if [[ ! -e "$RUNTIME_ROOT/venv" && ! -L "$RUNTIME_ROOT/venv" ]]; then
+    NEW_VENV=1
     if [[ -d "$INSTALL_DIR/.venv" ]]; then
         ln -s "$(readlink -f "$INSTALL_DIR/.venv")" "$RUNTIME_ROOT/venv"
     elif [[ -x "$PYTHON_BIN" ]]; then
@@ -182,32 +182,9 @@ if [[ ! -e "$RUNTIME_ROOT/venv" && ! -L "$RUNTIME_ROOT/venv" ]]; then
     fi
 fi
 
-# An explicit checkout launcher is a pin, not an old runtime link to overwrite.
-for bin_path in "$CURRENT_LINK/bin/jarvis" "$CURRENT_LINK/bin"/jarvis-*; do
-    [[ -e "$bin_path" ]] || continue
-    destination="$BIN_DIR/$(basename "$bin_path")"
-    if [[ -e "$destination" || -L "$destination" ]]; then
-        if [[ ! "$destination" -ef "$bin_path" ]]; then
-            echo "Keeping existing launcher: $destination" >&2
-        fi
-        continue
-    fi
-    ln -sT "$bin_path" "$destination"
-done
-
-# Never install new service definitions over an older or customized runtime.
-for svc_path in "$INSTALL_DIR/systemd"/jarvis-*.service; do
-    [[ -f "$svc_path" ]] || continue
-    destination="$SERVICE_DIR/$(basename "$svc_path")"
-    if [[ -e "$destination" || -L "$destination" ]]; then
-        if ! cmp -s "$svc_path" "$destination"; then
-            echo "Keeping existing service: $destination" >&2
-        fi
-        continue
-    fi
-    cp -L "$svc_path" "$destination"
-done
-systemctl --user daemon-reload
+"$PYTHON_BIN" -I "$REPO_DIR/scripts/installation.py" install "$RUNTIME_ROOT" "$BIN_DIR" "$SERVICE_DIR" \
+    "$INSTALL_DIR" "$FRESH_INSTALL" "$NEW_VENV"
+if [[ -z "${JARVIS_INSTALL_HOME:-}" ]]; then systemctl --user daemon-reload; fi
 
 echo "Installed to $INSTALL_DIR"
 echo "CLIs available at: ~/.local/bin/jarvis, ~/.local/bin/jarvis-voice, ~/.local/bin/jarvis-memory, ~/.local/bin/jarvis-control, and ~/.local/bin/jarvis-monitor"

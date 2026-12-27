@@ -138,7 +138,6 @@ class IntentCategory(enum.Enum):
     CONVERSATIONAL = "conversational"
     SYSTEM_CONTROL = "system_control"
     PHONE_CONTROL = "phone_control"
-    PHONE_PAIRING = "phone_pairing"
     WEB_SEARCH = "web_search"
     STANDBY = "standby"
     MEMORY = "memory"
@@ -198,11 +197,6 @@ class NLUEngine:
         (r'\b(gaana chalao|song play karo|play karo)\b', 'media_play'),
     ]
 
-    # Explicit phone pairing triggers (must be explicit intent, not just mentioning "connection")
-    PAIRING_TRIGGERS: ClassVar[list[str]] = [
-        r'\b(pair (my |the )?phone|open (the )?qr( code)?|show (the )?qr( code)?|connect phone via qr|pairing qr|pairing widget)\b',
-        r'\b(start pairing|scan qr|display qr)\b',
-    ]
 
 
     # System control triggers
@@ -336,16 +330,6 @@ class NLUEngine:
                     suggested_action=action,
                 )
 
-        # 3. Check Explicit Phone Pairing Request
-        is_explicit_pairing = any(re.search(pat, lower) for pat in cls.PAIRING_TRIGGERS)
-        if is_explicit_pairing:
-            return NLUResult(
-                raw_text=text,
-                normalized_text=normalized,
-                category=IntentCategory.PHONE_PAIRING,
-                confidence=0.95,
-                suggested_action="phone_pair",
-            )
 
         # 4. Check JARVIS Mode Intent (test mode / production mode / mode status)
         if re.search(r'\b(activate (the )?test(ing)? mode|switch to (the )?test(ing)? mode|enter test(ing)? mode|test(ing)? mode|dev mode|switch to (the )?dev(elopment)? mode)\b', lower):
@@ -568,16 +552,15 @@ class NLUEngine:
                     'type_text', 'press_key', 'send_shortcut', 'set_volume', 'set_brightness',
                     'switch_workspace', 'manage_window', 'focus_window', 'omarchy_cli', 'omarchy_help'}
         if targets == {'phone'} and tool_name in pc_tools:
-            return False, 'The user explicitly targeted the phone. Use phone_control; do not act on the PC.'
+            return False, 'The user explicitly targeted the phone; do not act on the PC.'
         if tool_name == 'type_text':
             raw_text = (arguments.get('text') if isinstance(arguments, dict) else '')
-            if isinstance(raw_text, str) and len(raw_text) <= 256:
-                lower_user = (user_text or '').casefold()
-                # Require an unambiguous literal typing request in the current transcript
-                if not (re.search(r'\btype\b', lower_user) and
-                        (raw_text.casefold() in lower_user or raw_text in (user_text or ''))):
-                    return False, ('Literal typing requires an explicit "type" request in the current turn; '
-                                   'model may not substitute or translate the spoken text.')
+            lower_user = (user_text or '').casefold()
+            # Require the requested literal, even when it is longer than a short utterance.
+            if not (isinstance(raw_text, str) and raw_text and re.search(r'\btype\b', lower_user)
+                    and raw_text.casefold() in lower_user):
+                return False, ('Literal typing requires an explicit "type" request in the current turn; '
+                               'model may not substitute or translate the spoken text.')
             if not user_text and tool_name != 'phone_pair':
                 return True, ""
 
@@ -731,16 +714,8 @@ class NLUEngine:
 
         analysis = cls.analyze(user_text)
 
-        # Guard 1: Block phone_pair if user did NOT explicitly request pairing or QR display
-        if tool_name == 'phone_pair' and analysis.category != IntentCategory.PHONE_PAIRING:
-            log.info('NLU Gate blocked %s: user intent is %s ("%s")',
-                     tool_name, analysis.category.value, user_text)
-            return False, (
-                f"The user did NOT command to open or scan the pairing QR code. "
-                f"Their statement was: '{user_text}'. "
-                f"Please answer their inquiry or troubleshoot their connection status conversationally "
-                f"without opening the pairing widget."
-            )
+        if tool_name == 'phone_pair':
+            return False, 'Phone companion pairing is unavailable.'
 
         # Guard 2: Block media or contact tools when asking conversational questions (e.g. "Hum kya kare ringtone")
         if analysis.is_conversational_inquiry and analysis.category == IntentCategory.CONVERSATIONAL:
@@ -881,6 +856,123 @@ class NLUEngine:
 
         log.info("Confirmation decision AMBIGUOUS: '%s'", heard_phrase)
         return ConfirmationDecision.AMBIGUOUS
+
+    @classmethod
+    def resolve_local_command(cls, text: str) -> tuple[str, dict[str, Any]] | None:
+        """Deterministically resolve unambiguous PC control/query commands to (tool, args)."""
+        if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
+            return None
+        from .command_values import parse_control_command
+
+        parsed = parse_control_command(text)
+        if parsed and parsed[0] == "system_control":
+            return parsed
+
+        clean = " ".join(cls.normalize_text(text).casefold().strip().rstrip(".!?").split())
+        clean = re.sub(r"^(?:(?:hey|ok|okay)\s+)?jarvis[,\s]+", "", clean)
+        clean = re.sub(r"^(?:please\s+)", "", clean)
+
+        # Volume & mute
+        if m := re.fullmatch(r"(?:turn\s+(?:the\s+)?)?volume\s+(up|down)(?:\s+(?:by\s+)?(\d{1,2})\s*%?)?", clean):
+            delta = int(m[2]) if m[2] else 5
+            return "system_control", {"action": "volume_adjust", "value": delta if m[1] == "up" else -delta}
+        if m := re.fullmatch(r"(?:increase|raise|turn up|decrease|lower|reduce|turn down)\s+(?:the\s+)?volume(?:\s+by\s+(\d{1,2})\s*%?)?", clean):
+            delta = int(m[1]) if m[1] else 5
+            up = clean.startswith(("increase", "raise", "turn up"))
+            return "system_control", {"action": "volume_adjust", "value": delta if up else -delta}
+        if clean in ("volume status", "check volume", "get volume", "what is the volume", "what's the volume"):
+            return "system_control", {"action": "volume_get"}
+        if re.fullmatch(r"mute(?:\s+(?:the\s+)?(?:audio|sound|volume|speaker|output))?", clean):
+            return "system_control", {"action": "mute_set", "enabled": True}
+        if re.fullmatch(r"unmute(?:\s+(?:the\s+)?(?:audio|sound|volume|speaker|output))?", clean):
+            return "system_control", {"action": "mute_set", "enabled": False}
+        if clean in ("mute status", "is audio muted"):
+            return "system_control", {"action": "mute_get"}
+
+        # Brightness
+        if m := re.fullmatch(r"(?:turn\s+(?:the\s+)?)?brightness\s+(up|down)(?:\s+(?:by\s+)?(\d{1,2})\s*%?)?", clean):
+            delta = int(m[2]) if m[2] else 5
+            return "system_control", {"action": "brightness_adjust", "value": delta if m[1] == "up" else -delta}
+        if m := re.fullmatch(r"(?:increase|raise|decrease|lower|reduce)\s+(?:the\s+)?brightness(?:\s+by\s+(\d{1,2})\s*%?)?", clean):
+            delta = int(m[1]) if m[1] else 5
+            up = clean.startswith(("increase", "raise"))
+            return "system_control", {"action": "brightness_adjust", "value": delta if up else -delta}
+        if clean in ("brightness status", "check brightness", "get brightness", "what is the brightness", "what's the brightness"):
+            return "system_control", {"action": "brightness_get"}
+
+        # Workspaces & windows
+        if clean in ("active workspace", "current workspace", "workspace status", "what workspace am i on"):
+            return "system_control", {"action": "workspace_get"}
+        if clean in ("previous workspace", "back workspace", "workspace back"):
+            return "system_control", {"action": "workspace_back"}
+        if clean in ("list windows", "open windows", "show windows"):
+            return "hypr_query", {"kind": "clients"}
+        if clean in ("list monitors", "list displays", "show displays", "show monitors"):
+            return "hypr_query", {"kind": "monitors"}
+        if clean in ("list workspaces", "show workspaces"):
+            return "hypr_query", {"kind": "workspaces"}
+        if clean in ("active window", "current window"):
+            return "hypr_query", {"kind": "activewindow"}
+        if m := re.fullmatch(r"focus\s+([a-z0-9._ -]{1,64})", clean):
+            return "system_control", {"action": "window_focus", "target": m[1].strip()}
+        if clean in ("center window", "center active window"):
+            return "system_control", {"action": "window_center"}
+        if clean in ("float window", "toggle float", "float active window"):
+            return "system_control", {"action": "window_toggle_float"}
+        if clean in ("fullscreen", "fullscreen window", "toggle fullscreen"):
+            return "system_control", {"action": "window_fullscreen"}
+
+        # Audio devices & packages
+        if clean in ("list audio sinks", "audio sinks", "list speakers", "list output devices"):
+            return "framework_execute", {"tool": "audio.sinks", "args": {}}
+        if clean in ("list audio sources", "audio sources", "list microphones", "list input devices"):
+            return "framework_execute", {"tool": "audio.sources", "args": {}}
+        if clean in ("list audio devices", "audio devices"):
+            return "system_query", {"topic": "audio"}
+        if m := re.fullmatch(r"(?:search|find)\s+(?:for\s+)?package\s+([a-z0-9@._+-]{1,64})", clean):
+            return "manage_packages", {"action": "search", "packages": [m[1]]}
+
+        # Toggles & media
+        if clean in ("nightlight status", "night light status"):
+            return "system_control", {"action": "nightlight_get"}
+        if clean in ("enable night light", "turn on night light", "night light on"):
+            return "system_control", {"action": "nightlight_set", "enabled": True}
+        if clean in ("disable night light", "turn off night light", "night light off"):
+            return "system_control", {"action": "nightlight_set", "enabled": False}
+        if clean in ("dnd status", "do not disturb status"):
+            return "system_control", {"action": "dnd_get"}
+        if clean in ("enable dnd", "enable do not disturb", "dnd on"):
+            return "system_control", {"action": "dnd_set", "enabled": True}
+        if clean in ("disable dnd", "disable do not disturb", "dnd off"):
+            return "system_control", {"action": "dnd_set", "enabled": False}
+        if clean in ("media status", "what is playing", "now playing"):
+            return "system_control", {"action": "media_status"}
+        if clean in ("play media", "play music", "resume media"):
+            return "system_control", {"action": "media_play"}
+        if clean in ("pause media", "pause music"):
+            return "system_control", {"action": "media_pause"}
+        if clean in ("next track", "next song", "skip track"):
+            return "system_control", {"action": "media_next"}
+        if clean in ("previous track", "previous song"):
+            return "system_control", {"action": "media_previous"}
+
+        # Network, Bluetooth, Processes, Screenshot, System Info
+        if clean in ("wifi status", "network status"):
+            return "system_control_extension", {"action": "network_status"}
+        if clean in ("scan wifi", "wifi scan", "scan for wifi"):
+            return "system_control_extension", {"action": "wifi_scan"}
+        if clean in ("bluetooth status", "bt status"):
+            return "system_control_extension", {"action": "bt_status"}
+        if clean in ("list processes", "top processes", "running processes"):
+            return "system_control_extension", {"action": "process_list"}
+        if clean in ("take a screenshot", "take screenshot", "full screenshot", "screenshot"):
+            return "system_control_extension", {"action": "screenshot_full"}
+        if clean in ("read screen", "ocr screen", "read the screen"):
+            return "read_screen", {"target": "screen"}
+        for topic in ("memory", "disk", "battery", "uptime", "os", "temperature", "time", "audio"):
+            if clean in (topic, f"{topic} status", f"check {topic}", f"system {topic}"):
+                return "system_query", {"topic": topic}
+        return None
 
 
 if __name__ == "__main__":

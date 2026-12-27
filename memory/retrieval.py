@@ -34,7 +34,7 @@ def _tokens(text):
     return re.findall(r"[^\W_]+(?:[._][^\W_]+)*(?:\+\+|#)?", normalized, re.UNICODE)
 
 
-def recall_with_evidence(query, ranked):
+def recall_with_evidence(query, ranked, *, allow_semantic=False):
     """Abstain on slot and keyword lookups without enough matching evidence."""
     tokens = _tokens(query)
     if not tokens:
@@ -62,12 +62,24 @@ def recall_with_evidence(query, ranked):
         return required & words
 
     if attribute:
-        return [item for item in ranked if (matched := coverage(item)) and terms[-1] in matched
-                and (len(required) == 1 or len(matched) >= 2)
-                and 2 * len(matched) >= len(required)]
-    if any(2 * len(coverage(item)) >= len(required) for item in ranked):
+        return [item for item in ranked if (
+            ((matched := coverage(item)) and terms[-1] in matched
+             and (len(required) == 1 or len(matched) >= 2)
+             and 2 * len(matched) >= len(required))
+            or (allow_semantic and _has_semantic_evidence(item, attribute=True))
+        )]
+    if any(2 * len(coverage(item)) >= len(required) or (allow_semantic and _has_semantic_evidence(item)) for item in ranked):
         return ranked
     return []
+
+
+def _has_semantic_evidence(item, *, attribute=False):
+    provenance = item.get("provenance")
+    channels = provenance.get("channels") if isinstance(provenance, dict) else None
+    if not (channels and "semantic" in channels):
+        return False
+    score = item.get("semantic_score") or 0
+    return score >= 0.72 if attribute else score > 0
 
 
 def _timestamp(candidate):

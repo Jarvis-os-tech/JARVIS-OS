@@ -148,6 +148,29 @@ def test_typed_planner_uses_only_requested_current_output(attached_pane, monkeyp
     assert executor.call('read_terminal', {'target': 'Work:1.1'}).output == 'other pane'
 
 
+@pytest.mark.parametrize('wrapped', [False, True])
+@pytest.mark.parametrize('text,allowed', [
+    ('Please type "hello world" in my editor', True),
+    ('Please type "something else" in my editor', False),
+])
+def test_typed_planner_requires_the_requested_literal(monkeypatch, wrapped, text, allowed):
+    config = Config()
+    monkeypatch.setenv(config.api_key_env, 'test-only')
+    monkeypatch.setattr(planner, '_system_prompt', lambda _: '')
+    name = 'execute_domain_tool' if wrapped else 'type_text'
+    args = domain('type_text', {'text': 'hello world'}) if wrapped else {'text': 'hello world'}
+    call = {'id': 'type', 'function': {'name': name, 'arguments': json.dumps(args)}}
+    monkeypatch.setattr(planner, '_chat', Mock(side_effect=[
+        {'choices': [{'message': {'tool_calls': [call]}}]},
+        {'choices': [{'message': {'content': 'finished'}}]},
+    ]))
+    executor = Executor(config)
+    executor.call = Mock(return_value=Result(True, 'dispatched'))
+    turn = planner.Planner(config, executor).think(text)
+    assert executor.call.called is allowed
+    assert ('Literal typing requires' in turn.reply) is not allowed
+
+
 def test_typed_prompt_uses_only_allowlisted_metadata(attached_pane, monkeypatch):
     config = Config()
     monkeypatch.setenv(config.api_key_env, 'test-only')

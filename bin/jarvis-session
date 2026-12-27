@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# bin/jarvis-session — Check and recover core JARVIS desktop session workers
+set -euo pipefail
+
+ctl=(systemctl --user)
+unit=jarvis-session.service
+workers=(
+    jarvis-voice.service
+    jarvis-os-bridge.service
+    jarvis-statusd.service
+    jarvis-widgets.service
+    jarvis-followups.service
+    jarvis-awareness.service
+)
+if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+    workers+=(jarvis-shell.service)
+fi
+extra_workers=(
+    jarvis-monitor.service
+    jarvis-api-agent.service
+    jarvis-cli-agent.service
+)
+
+check() {
+    local worker status=0
+    for worker in "${workers[@]}"; do
+        if ! "${ctl[@]}" is-active --quiet "$worker"; then
+            echo "$worker is not active" >&2
+            status=1
+        fi
+    done
+    return "$status"
+}
+
+unit_installed() {
+    "${ctl[@]}" list-unit-files "$1" --no-legend 2>/dev/null | grep -Fq "$1"
+}
+
+case "${1:-status}" in
+    check)
+        check
+        ;;
+    start|stop)
+        exec "${ctl[@]}" "$1" "$unit"
+        ;;
+    status)
+        "${ctl[@]}" show -p Id -p ActiveState -p UnitFileState "$unit" "${workers[@]}" "${extra_workers[@]}"
+        if "${ctl[@]}" is-active --quiet "$unit"; then
+            check
+        fi
+        ;;
+    recover)
+        for worker in "${workers[@]}"; do
+            if "${ctl[@]}" is-active --quiet "$worker"; then
+                continue
+            fi
+            if "${ctl[@]}" is-failed --quiet "$worker"; then
+                "${ctl[@]}" reset-failed "$worker"
+            fi
+            "${ctl[@]}" start "$worker"
+            "${ctl[@]}" is-active --quiet "$worker"
+            printf 'Restored %s\n' "$worker"
+        done
+        if unit_installed "$unit" && ! "${ctl[@]}" is-active --quiet "$unit"; then
+            if "${ctl[@]}" is-failed --quiet "$unit"; then
+                "${ctl[@]}" reset-failed "$unit"
+            fi
+            "${ctl[@]}" start "$unit"
+            "${ctl[@]}" is-active --quiet "$unit"
+            printf 'Restored %s\n' "$unit"
+        fi
+        check
+        echo 'Session workers active.'
+        ;;
+    *)
+        echo 'Usage: jarvis session [status|start|stop|check|recover]' >&2
+        exit 2
+        ;;
+esac

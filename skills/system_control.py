@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import signal
+import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -346,295 +347,149 @@ async def _subprocess_exec_bytes(*args: str, input_bytes: bytes | None = None, t
         return -1, b"", b"command timed out"
 
 
-def _is_descendant_pid(ancestor_pid: int, candidate_pid: int) -> bool:
-    if ancestor_pid <= 0 or candidate_pid <= 0:
-        return False
-    cur = candidate_pid
-    for _ in range(8):
-        if cur == ancestor_pid:
-            return True
-        if cur <= 1:
-            return False
-        stat_path = Path(f"/proc/{cur}/stat")
-        try:
-            raw = stat_path.read_text(encoding="utf-8", errors="ignore")
-            rparen = raw.rfind(")")
-            if rparen == -1:
-                return False
-            fields = raw[rparen + 2:].split()
-            ppid = int(fields[1]) if len(fields) > 1 else 0
-        except (OSError, ValueError):
-            return False
-        if ppid <= 0 or ppid == cur:
-            return False
-        cur = ppid
-    return False
-
-
-async def _find_tmux_pane_for_window(window: dict[str, Any] | None) -> str | None:
-    if not isinstance(window, dict) or type(window.get("pid")) is not int:
-        return None
-    tmux = shutil.which("tmux")
-    if not tmux or Path(tmux).name != "tmux":
-        return None
-    code, out_b, _ = await _subprocess_exec_bytes(tmux, "list-panes", "-a", "-F", "#{pane_pid}\t#{pane_id}\t#{pane_active}", timeout=2.0)
-    if code != 0 or not out_b:
-        return None
-    term_pid = int(window["pid"])
-    fallback_pane = None
-    for line in out_b.decode("utf-8", errors="replace").splitlines():
-        parts = line.split("\t")
-        if len(parts) < 2 or not parts[0].isdigit():
-            continue
-        if _is_descendant_pid(term_pid, int(parts[0])):
-            pane_id = parts[1].strip()
-            if len(parts) > 2 and parts[2].strip() == "1":
-                return pane_id
-            if fallback_pane is None:
-                fallback_pane = pane_id
-    return fallback_pane
-
-
-async def _capture_tmux_pane(pane_id: str) -> str | None:
-    tmux = shutil.which("tmux")
-    if not tmux or Path(tmux).name != "tmux":
-        return None
-    code, out_b, _ = await _subprocess_exec_bytes(tmux, "capture-pane", "-p", "-t", pane_id, "-S", "-40", timeout=2.0)
-    if code != 0:
-        return None
-    return out_b.decode("utf-8", errors="replace")
-
-
-def _text_present_delta(expected_text: str, before: str | None, after: str | None) -> bool:
-    if after is None:
-        return False
-    lines = [ln.strip() for ln in expected_text.splitlines() if ln.strip()]
-    needle = re.sub(r"\s+", " ", (lines[-1] if lines else expected_text).strip()).casefold()
-    if len(needle) < 2:
-        return False
-    if len(needle) > 48:
-        needle = needle[-48:]
-    after_norm = re.sub(r"\s+", " ", after).casefold()
-    if before is None:
-        return needle in after_norm
-    before_norm = re.sub(r"\s+", " ", before).casefold()
-    return after_norm.count(needle) > before_norm.count(needle)
-
-
-async def _ocr_window_snapshot(window: dict[str, Any] | None) -> str | None:
-    if not isinstance(window, dict):
-        return None
-    at = window.get("at")
-    size = window.get("size")
-    if not (isinstance(at, list) and len(at) == 2 and isinstance(size, list) and len(size) == 2):
-        return None
-    if any(type(v) not in (int, float) for v in (*at, *size)) or size[0] <= 0 or size[1] <= 0:
-        return None
-    grim = shutil.which("grim")
-    tesseract = shutil.which("tesseract")
-    if not (grim and tesseract and Path(grim).name == "grim" and Path(tesseract).name == "tesseract"):
-        return None
-    import tempfile
-    geom = f"{int(at[0])},{int(at[1])} {int(size[0])}x{int(size[1])}"
-    tmp_path = None
-    try:
-        with tempfile.NamedTemporaryFile(prefix="jarvis-type-ocr-", suffix=".png", delete=False) as tf:
-            tmp_path = tf.name
-        code, _, _ = await _subprocess_exec_bytes(grim, "-g", geom, tmp_path, timeout=2.5)
-        if code != 0:
-            return None
-        code, out_b, _ = await _subprocess_exec_bytes(tesseract, tmp_path, "stdout", "--psm", "6", timeout=3.5)
-        if code != 0:
-            return None
-        return out_b.decode("utf-8", errors="replace")
-    except OSError:
-        return None
-    finally:
-        if tmp_path:
-            try:
-                Path(tmp_path).unlink(missing_ok=True)
-            except OSError:
-                pass
-
-
 async def type_text(text: str, target_window: str | None = None, press_enter: bool = False) -> dict[str, Any]:
-    """Type text into the focused window or specified target window using wtype or verified clipboard paste.
+    """Deliver literal text to the selected foreground window without reading its contents."""
+    from skills import ground_truth, modal_healing
 
-    If target_window is provided, focuses and verifies the target window before
-    dispatching keystrokes. Uses clipboard paste for multi-line text, non-ASCII,
-    and Electron/browser windows, and attempts non-destructive readback via tmux
-    pane capture or window OCR when available.
-    """
     if not text:
         return {"status": "error", "message": "no text provided"}
+    if "\0" in text:
+        return {"status": "error", "message": "text contains an unsupported NUL character"}
 
-    wtype = shutil.which("wtype")
-    if not wtype:
-        return {"status": "error", "message": "wtype is not installed"}
-
-    clean_text = text.rstrip("\r\n")
-    if not clean_text:
-        return {"status": "error", "message": "no text provided"}
-
-    focused_window_info = None
+    context = ground_truth.ACTION_TARGET.get()
     if target_window:
-        focused, reason, win_info = await _focus_window_target(target_window)
+        focused, reason, target = await _focus_window_target(target_window)
         if not focused:
             return {"status": "error", "message": reason}
-        focused_window_info = win_info
-    from skills import ground_truth
-    focused, reason = await ground_truth.ensure_dispatch_focus()
+    else:
+        target = context["window"] if context else await _query_active_window()
+    if ground_truth.window_identity(target) is None:
+        return {"status": "blocked", "verified": False, "dispatched": False,
+                "message": "foreground window identity unavailable"}
+
+    async def check_focus(*, allow_healing: bool = True) -> tuple[bool, str]:
+        if context and allow_healing:
+            return await ground_truth.ensure_dispatch_focus()
+        active = await _query_active_window()
+        dialog = modal_healing.classify_dialog(active) if active else None
+        if dialog and dialog.requires_user_auth:
+            return False, "authentication prompt requires the user"
+        return (True, "exact target is focused") if ground_truth.same_window(target, active) else (
+            False, "focus changed before input dispatch")
+
+    focused, reason = await check_focus()
     if not focused:
-        return {'status': 'blocked', 'verified': False, 'dispatched': False, 'message': reason}
+        return {"status": "blocked", "verified": False, "dispatched": False, "message": reason}
 
-    action_ctx = ground_truth.ACTION_TARGET.get()
-    active = focused_window_info or (action_ctx.get("window") if isinstance(action_ctx, dict) else None)
-    if active is None:
-        hypr_bin = shutil.which("hyprctl")
-        if (
-            "\n" in clean_text
-            or not clean_text.isascii()
-            or (hypr_bin and Path(hypr_bin).name == "hyprctl")
-            or hasattr(_query_active_window, "assert_awaited")
-        ):
-            active = await _query_active_window()
+    app_class = str(target.get("class", "")).casefold()
+    is_terminal = any(term == app_class if term == "st" else term in app_class
+                      for term in _TERMINAL_CLASSES)
+    if is_terminal and press_enter:
+        return {"status": "blocked", "verified": False, "dispatched": False,
+                "message": "Return is blocked in terminals because the existing input is unknown"}
+    if is_terminal and any(ord(char) < 32 or ord(char) == 127 for char in text):
+        return {"status": "blocked", "verified": False, "dispatched": False,
+                "message": "control characters cannot be safely pasted into a terminal"}
+    use_paste = (any(not char.isprintable() or not char.isascii() for char in text)
+                 or len(text) > 10000 or app_class.startswith("chrome-")
+                 or any(cls in app_class for cls in _PASTE_PREFERRED_CLASSES))
+    keyboard = str(Path(__file__).resolve().parent.parent / "control" / "wayland_keyboard.py")
+    try:
+        payload = text.encode("utf-8")
+    except UnicodeEncodeError:
+        return {"status": "error", "message": "text is not valid Unicode"}
+    method = "clipboard_paste" if use_paste else "typed"
 
-    app_class = str((active or {}).get("class", "")).casefold()
-    is_terminal = any(term in app_class for term in _TERMINAL_CLASSES)
-    is_paste_app = any(cls in app_class for cls in _PASTE_PREFERRED_CLASSES)
-
-    wl_copy = shutil.which("wl-copy")
-    has_real_wl_copy = bool(wl_copy and Path(wl_copy).name == "wl-copy")
-    if not wl_copy or not has_real_wl_copy:
-        use_paste = False
-    else:
-        use_paste = bool("\n" in clean_text or not clean_text.isascii() or is_paste_app)
-
-    # Optional pre-action readback snapshots (only when exact window info and real readback tools exist)
-    pane_id = await _find_tmux_pane_for_window(active) if (active and is_terminal) else None
-    before_pane = await _capture_tmux_pane(pane_id) if pane_id else None
-    before_ocr = (
-        await _ocr_window_snapshot(active)
-        if (pane_id is None and active and action_ctx is not None and len(clean_text.strip()) >= 3)
-        else None
-    )
-
-    method = "typed"
-    if use_paste:
-        wl_paste = shutil.which("wl-paste")
-        has_real_wl_paste = bool(wl_paste and Path(wl_paste).name == "wl-paste")
-        if not wl_paste or not has_real_wl_paste:
-            return {"status": "error", "message": "wl-paste not available"}
-        prev_clipboard: bytes | None = None
-        if has_real_wl_paste and (is_paste_app or not clean_text.isascii() or "\n" in clean_text):
-            rc_prev, prev_bytes, _ = await _subprocess_exec_bytes(wl_paste, "--no-newline", "--type", "text/plain", timeout=2.0)
-            if rc_prev == 0 and prev_bytes:
-                prev_clipboard = prev_bytes
-
+    async def dispatch(*args: str, input_bytes: bytes | None = None) -> bool:
         try:
-            assert wl_copy is not None
-            proc = await asyncio.create_subprocess_exec(
-                wl_copy,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
-                env=_desktop_env(),
-            )
-            await asyncio.wait_for(proc.communicate(clean_text.encode("utf-8")), timeout=5)
-            if proc.returncode != 0:
-                return {"status": "error", "verified": False, "dispatched": False,
-                        "message": "clipboard copy failed; no paste or Return key was sent"}
-        except (TimeoutError, OSError):
-            return {"status": "error", "message": "failed to copy text to clipboard"}
-        if has_real_wl_paste:
-            assert wl_paste is not None
-            rc_chk, chk_bytes, _ = await _subprocess_exec_bytes(wl_paste, "--no-newline", "--type", "text/plain", timeout=2.0)
-            if rc_chk == 0 and chk_bytes and chk_bytes != clean_text.encode("utf-8"):
-                return {"status": "error", "verified": False, "dispatched": False,
-                        "message": "clipboard verification mismatch; aborted paste to prevent wrong text"}
+            code, _, _ = await _subprocess_exec_bytes(*args, input_bytes=input_bytes, timeout=_TIMEOUT)
+            return code == 0
+        except OSError:
+            return False
 
-        argv = [wtype, "-M", "ctrl"] + (["-M", "shift"] if is_terminal else []) + ["-k", "v"]
-        argv += (["-m", "shift"] if is_terminal else []) + ["-m", "ctrl"]
-        focused, reason = await ground_truth.ensure_dispatch_focus()
-        if not focused:
-            return {'status': 'blocked', 'verified': False, 'dispatched': False, 'message': reason}
-        code, _, stderr = await _run_command(*argv)
-        if code != 0:
-            return {"status": "error", "message": f"paste keypress failed: {stderr}"}
-        method = "clipboard_paste"
+    if use_paste:
+        wl_copy, wl_paste = shutil.which("wl-copy"), shutil.which("wl-paste")
+        if not wl_copy or not wl_paste:
+            return {"status": "error", "message": "clipboard tools are required for literal text"}
+        paste_started = False
+        try:
+            rc, formats, error = await _subprocess_exec_bytes(wl_paste, "--list-types", timeout=2.0)
+            if rc != 0 and b"Nothing is copied" not in error:
+                return {"status": "error", "message": "could not inspect clipboard formats"}
+            if rc != 0:
+                formats = b""
+            plain = {b"text/plain", b"text/plain;charset=utf-8", b"UTF8_STRING", b"TEXT", b"STRING"}
+            if any(kind not in plain for kind in formats.splitlines()):
+                return {"status": "error", "message": "clipboard contains rich or binary data; refusing to replace it"}
+            previous = None
+            if formats:
+                rc, previous, _ = await _subprocess_exec_bytes(
+                    wl_paste, "--no-newline", "--type", "text/plain", timeout=2.0)
+                if rc != 0 or len(previous) > 1_000_000:
+                    return {"status": "error", "message": "could not preserve clipboard"}
+            async def paste() -> dict[str, Any] | None:
+                nonlocal paste_started
+                if not await dispatch(wl_copy, "--", input_bytes=payload):
+                    return {"status": "error", "verified": False, "dispatched": False,
+                            "message": "clipboard copy failed; no paste or Return key was sent"}
+                rc, current, _ = await _subprocess_exec_bytes(
+                    wl_paste, "--no-newline", "--type", "text/plain", timeout=2.0)
+                if rc != 0 or current != payload:
+                    return {"status": "error", "verified": False, "dispatched": False,
+                            "message": "clipboard verification failed; no paste or Return key was sent"}
+                focused, reason = await check_focus()
+                if not focused:
+                    return {"status": "blocked", "verified": False, "dispatched": False, "message": reason}
+                paste_started = True
+                if not await dispatch(sys.executable, keyboard, "CTRL SHIFT" if is_terminal else "CTRL", "v"):
+                    return {"status": "error", "verified": False, "partial": True,
+                            "message": "paste delivery failed or was interrupted; inspect the application before retrying"}
+                await asyncio.sleep(0.15)
+                return None
 
-        if press_enter:
-            await asyncio.sleep(0.03)
-            focused, reason = await ground_truth.ensure_dispatch_focus()
-            if not focused:
-                return {'status': 'unverified_effect', 'verified': False, 'message': reason,
-                        'fallback': 'use_accessibility_or_cli'}
-            code, _, _ = await _run_command(wtype, "-k", "Return")
-            if code != 0:
-                return {"status": "error", "verified": False, "dispatched": True,
-                        "partial": True,
-                        "message": "Text input completed, but pressing Return failed; check the application before retrying."}
-        if prev_clipboard is not None:
-            await asyncio.sleep(0.15)
-            assert wl_copy is not None
-            await _subprocess_exec_bytes(wl_copy, "--", input_bytes=prev_clipboard, timeout=2.5)
+            restore_failed = False
+            try:
+                result = await paste()
+            finally:
+                rc, current, _ = await _subprocess_exec_bytes(
+                    wl_paste, "--no-newline", "--type", "text/plain", timeout=2.0)
+                if rc != 0:
+                    restore_failed = True
+                elif current == payload:
+                    if previous is None:
+                        restore_failed = not await dispatch(wl_copy, "--clear")
+                    else:
+                        restore_failed = not await dispatch(wl_copy, "--", input_bytes=previous)
+            if restore_failed:
+                return {"status": "error", "verified": False, "dispatched": paste_started,
+                        "partial": paste_started,
+                        "message": "Clipboard restoration failed; the typed text may remain on the clipboard. Inspect the application before retrying."}
+            if result is not None:
+                return result
+        except OSError:
+            return {"status": "error", "verified": False, "dispatched": paste_started,
+                    "partial": paste_started,
+                    "message": "Clipboard operation failed; clipboard contents may have changed. Inspect the application before retrying."}
     else:
-        code, _, stderr = await _run_command(wtype, "--", clean_text)
-        if code != 0:
-            return {"status": "error", "message": f"wtype typing failed: {stderr}"}
+        focused, reason = await check_focus()
+        if not focused:
+            return {"status": "blocked", "verified": False, "dispatched": False, "message": reason}
+        if not await dispatch(sys.executable, keyboard, "--text", input_bytes=payload):
+            return {"status": "error", "verified": False, "partial": True,
+                    "message": "text delivery failed or was interrupted; inspect the application before retrying"}
 
-        if press_enter:
-            focused, reason = await ground_truth.ensure_dispatch_focus()
-            if not focused:
-                return {'status': 'unverified_effect', 'verified': False, 'message': reason,
-                        'fallback': 'use_accessibility_or_cli'}
-            code, _, _ = await _run_command(wtype, "-k", "Return")
-            if code != 0:
-                return {"status": "error", "verified": False, "dispatched": True,
-                        "partial": True,
-                        "message": "Text input completed, but pressing Return failed; check the application before retrying."}
+    focused, reason = await check_focus(allow_healing=False)
+    if not focused:
+        return {"status": "unverified_effect", "verified": False, "dispatched": True,
+                "partial": True, "message": reason, "fallback": "use_accessibility_or_cli"}
+    if press_enter:
+        if not await dispatch(sys.executable, keyboard, "", "Return"):
+            return {"status": "error", "verified": False, "dispatched": True, "partial": True,
+                    "message": "Text input completed, but pressing Return failed; check the application before retrying."}
 
-    # Post-action physical readback verification when available
-    if pane_id:
-        for delay in (0.06, 0.12):
-            await asyncio.sleep(delay)
-            after_pane = await _capture_tmux_pane(pane_id)
-            if _text_present_delta(clean_text, before_pane, after_pane):
-                return {
-                    "status": "effect_observed",
-                    "verified": True,
-                    "method": method,
-                    "length": len(clean_text),
-                    "target_window": target_window,
-                    "evidence": {
-                        "source": "tmux_capture_pane",
-                        "pane_id": pane_id,
-                        "observed_at": datetime.now(UTC).isoformat(),
-                    },
-                }
-    elif before_ocr is not None and active:
-        await asyncio.sleep(0.12)
-        after_ocr = await _ocr_window_snapshot(active)
-        if _text_present_delta(clean_text, before_ocr, after_ocr):
-            return {
-                "status": "effect_observed",
-                "verified": True,
-                "method": method,
-                "length": len(clean_text),
-                "target_window": target_window,
-                "evidence": {
-                    "source": "window_ocr_readback",
-                    "address": active.get("address"),
-                    "observed_at": datetime.now(UTC).isoformat(),
-                },
-            }
-
-    return {
-        "status": "success",
-        "method": method,
-        "length": len(clean_text),
-        "target_window": target_window,
-    }
+    return {"status": "unverified_effect", "verified": False, "dispatched": True,
+            "message": "Input was dispatched, but the application effect was not verified.",
+            "method": method, "length": len(text), "target_window": target_window}
 
 
 async def press_key(key: str, modifiers: str | list[str] | None = None, target_window: str | None = None) -> dict[str, Any]:

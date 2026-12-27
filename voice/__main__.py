@@ -39,6 +39,7 @@ def _systemd_command(action: str) -> int:
 
 def _ipc_command(args):
     """Send a command to the running daemon via its control socket."""
+    import json
     import socket
 
     from .config import SOCKET_PATH
@@ -70,7 +71,6 @@ def _ipc_command(args):
             print(f'{args.command} requires a text message or --file to send to JARVIS', file=sys.stderr)
             return 1
         if file_path:
-            import json
             resolved_file = os.path.abspath(os.path.expanduser(file_path))
             cmd = json.dumps({
                 'command': 'send_input',
@@ -99,7 +99,15 @@ def _ipc_command(args):
                     raise ValueError('IPC reply exceeds 1 MiB')
                 if b'\n' in chunk:
                     break
-        print(b''.join(chunks).decode().split('\n', 1)[0])
+        line = b''.join(chunks).decode().split('\n', 1)[0]
+        if args.command != 'status':
+            reply = json.loads(line)
+            if not isinstance(reply, dict):
+                raise ValueError('invalid IPC reply')
+            if reply.get('error') or reply.get('status') == 'error' or reply.get('ok') is False:
+                print(line, file=sys.stderr)
+                return 1
+        print(line)
         return 0
     except (OSError, TimeoutError, ValueError, UnicodeError) as e:
         print(f'IPC error: {e}', file=sys.stderr)

@@ -15,7 +15,6 @@ import urllib.request
 import wave
 
 import numpy as np
-import scipy.signal
 
 log = logging.getLogger("jarvis.fish_speaker")
 
@@ -132,7 +131,8 @@ class FishAudioClient:
             g = math.gcd(24000, in_rate)
             up, down = 24000 // g, in_rate // g
 
-        resampled = scipy.signal.resample_poly(samples, up, down).astype(np.int16)
+        from scipy.signal import resample_poly
+        resampled = resample_poly(samples, up, down).astype(np.int16)
         return resampled.tobytes()
 
     async def synthesize_pcm24k(
@@ -211,7 +211,7 @@ class FishAudioClient:
                     raw_samples = np.frombuffer(frames, dtype=np.int16)
                     frames = raw_samples.reshape(-1, channels).mean(axis=1).astype(np.int16).tobytes()
 
-                pcm_24k = self._resample_to_24k(frames, rate)
+                pcm_24k = frames if rate == 24000 else await asyncio.to_thread(self._resample_to_24k, frames, rate)
                 self._last_error = None
                 log.info("Fish Audio synthesized %d bytes at 24 kHz", len(pcm_24k))
                 return pcm_24k

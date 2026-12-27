@@ -1029,3 +1029,69 @@ Outcome: aligned the product plan around adding a voice-first JARVIS layer to th
 Lesson: separate the user-visible product goal from old packaging proposals. Preserve Omarchy's session ownership and make integration reversible; use physical-host voice acceptance as the release gate.
 
 Sources: `Jarvis/docs/prd.md`, `JARVIS-OS/docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md`, `JARVIS-OS/docs/designs/agentic-os-architecture.md`.
+
+## 2026-12-26 — Verify ownership at the point of change
+
+An older phone observation cannot replace a newer preference, and an old worker's stop result cannot finish a newer attempt. Apply the same rule when uninstalling: compare installed files and links against the installation receipt, not a filename prefix.
+
+Sources: `tests/test_memory/test_companion_memory.py`, `tests/test_control/test_task_provider_availability.py`, `tests/test_installation.py`.
+
+## 2026-12-27 — Retire a companion without deleting history
+
+Remove the companion transport and its entry points together. Keep existing device-tagged conversation history and deletion support so retiring a client does not erase user data.
+
+Sources: `memory/bridge.py`, `scripts/install.sh`, `control/nlu.py`.
+
+## 2026-12-27 — Separate input delivery from screen observation
+
+Typing or executing a command does not authorize reading terminal scrollback or taking screenshots. Report dispatch separately from a verified application effect, and do not submit an existing terminal's unknown input buffer.
+
+Sources: `control/tools.py`, `skills/system_control.py`, `tests/test_background.py`.
+
+## 2026-12-27 — Keep typed planner credentials aligned with voice
+
+When the control provider is not explicitly configured, use the voice provider and its key; a default OpenAI planner can make `jarvis say` unusable on a Gemini-only setup. Keep the provider-specific model default current and cover both inference and explicit override.
+
+Sources: `voice/config.py`, `control/config.py`, `tests/test_config.py`.
+
+## 2026-12-27 — Measure action dispatch separately from provider speech
+
+The CLI imported SciPy before planning even when no audio needed resampling. Exact local requests can use the normal executor and its policy without building a provider prompt. For Live turns, a spoken preamble before a tool result is not the final answer. A speech-only recovery must not restart the silence deadline or repeat the action.
+
+Sources: `control/planner.py`, `tests/test_control/test_cli_config.py`, `voice/fish_speaker.py`, `tests/test_reply_guard.py`.
+
+## 2026-12-27 — Show verified voice task results without extra prompting
+
+Expose the visual result tool in the first voice tool batch, then render a result card after a tool-backed or local action completes. Do not claim success for pending or unverified actions, duplicate a card the model already showed, or copy private screen and terminal reads into an unsolicited card. Verify through the active shell, not only unit tests.
+
+Sources: `voice/daemon.py`, `harness/tool_tiers.py`, `tests/test_auto_openui_result.py`, `tests/test_voice_tool_catalog.py`.
+
+## 2026-12-27 — Keep behavior contracts aligned with collected tests
+
+When behavior tests are renamed or removed, stale node IDs make the gate fail before the contracts run. Update selectors to existing tests, then run the full gate. A result card meant to survive until user dismissal needs zero expiry, not merely a long timeout; verify both future-time pruning and explicit dismissal.
+
+Sources: `tests/behavior/contracts.json`, `scripts/behavior_gate.py`, `voice/daemon.py`, `widgets/store.py`, `tests/test_native_widget_session.py`.
+
+## 2026-12-27 — Keep spoken answers out of visual cards by default
+
+Use speech for ordinary replies and routine action results. Create a widget only for an explicit on-screen request, or when the model chooses a visual because structured data benefits from one.
+
+Sources: `voice/daemon.py`, `skill_manifests/widgets.json`, `tests/test_auto_openui_result.py`, `tests/test_voice_tool_catalog.py`.
+
+## 2026-12-27 — Verify model-generated visuals through the live bridge
+
+Test model-generated UI through the active voice tool, compiler, store revision, and shell visibility. Tool acceptance alone can hide unsupported component names or a stale widget revision. Read the aggregate CPU line from `/proc/stat`; per-core rows can exceed a small whole-file limit.
+
+Sources: `voice/daemon.py`, `widgets/openui_bridge.py`, `skills/system_information.py`, `tests/test_openui_bridge.py`.
+
+## 2026-12-27 — Prove the production adapter reaches the native store
+
+An OpenUI function receipt can be mocked while its real adapter never writes a card. Exercise the adapter through the parser and actual widget store, then verify the live shell snapshot separately.
+
+Sources: `skills/domains/widgets.py`, `widgets/openui_bridge.py`, `tests/test_openui_bridge.py`.
+
+## 2026-12-27 — Separate VUI goals from conflicting desktop proposals
+
+Keep useful requirements such as voice/visual separation, barge-in, and state return. Treat a copied architecture transcript as input, not approval: reconcile compositor, shell, and credential proposals against the active host roadmap and existing owners.
+
+Sources: `integrations/openui-gui/text.txt`, `docs/guides/OPENUI-VUI-INTEGRATION.md`, `docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md`.

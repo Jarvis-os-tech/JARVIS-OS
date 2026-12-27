@@ -8,7 +8,8 @@
         "tests/test_workspace_observer.py::test_interactive_shell_lifecycle_preserves_prompt_status",
         "tests/test_workspace_observer.py::test_pane_change_discards_output",
         "tests/test_workspace_observer.py::test_multiple_attached_clients_cannot_identify_the_active_pane",
-        "tests/test_background.py::test_terminal_watch_and_execution_do_not_read_prior_scrollback",
+        "tests/test_background.py::test_terminal_owned_window_does_not_read_or_type_into_original_pane",
+        "tests/test_background.py::test_owned_terminal_watch_waits_for_pane_exit_without_reading_output",
         "tests/test_workspace_awareness_voice.py::test_revocation_before_worker_delivery",
         "tests/test_workspace_awareness_voice.py::test_pane_changes_during_final_probe",
         "tests/test_daemon.py::test_attachment_waiting_to_send_cannot_inherit_intervening_speech",
@@ -83,12 +84,12 @@
       "tests": [
         "tests/test_cli_release_commands.py::test_update_does_not_report_offline_as_current",
         "tests/test_release_switching.py::test_update_cannot_discard_active_history",
-        "tests/test_release_switching.py::test_health_rejects_other_release_even_when_both_active",
+        "tests/test_release_switching.py::test_health_rejects_other_release_even_when_active",
         "tests/test_release_switching.py::test_health_checks_voice_socket_owner",
         "tests/test_release_switching.py::test_crash_loop_does_not_pass_sustained_health",
         "tests/test_release_switching.py::test_health_requires_sustained_activity",
-        "tests/behavior/test_gate_enforcement.py::test_fingerprint_tracks_live_shell_entry",
-        "tests/test_live_session_startup.py::test_marked_backend_fails_closed_without_runtime_authority"
+        "tests/test_release_switching.py::test_active_services_without_responding_voice_are_unhealthy",
+        "tests/behavior/test_gate_enforcement.py::test_fingerprint_tracks_live_shell_entry"
       ]
     },
     {
@@ -106,7 +107,7 @@
         "tests/behavior/test_command_parsing.py::test_golden_local_control_commands",
         "tests/behavior/test_command_parsing.py::test_values_keep_unicode_offsets_signs_fractions_and_multiple_values",
         "tests/behavior/test_command_parsing.py::test_protected_content_is_never_rewritten_or_extracted",
-        "tests/behavior/test_command_parsing.py::test_quoted_instructions_cannot_trigger_standby_or_pairing",
+        "tests/behavior/test_command_parsing.py::test_quoted_instructions_cannot_trigger_standby",
         "tests/behavior/test_command_parsing.py::test_nlu_exposes_control_evidence_without_rewriting_words",
         "tests/behavior/test_command_parsing.py::test_model_arguments_must_match_spoken_control_value",
         "tests/behavior/test_command_parsing.py::test_temporal_values_use_explicit_anchor_and_dedupe_spans",
@@ -208,7 +209,9 @@
         "tests/behavior/test_task_events.py::test_presentation_failure_cannot_turn_admission_into_a_retryable_failure",
         "tests/behavior/test_task_events.py::test_generated_consumer_schema_is_current",
         "tests/behavior/test_task_events.py::test_generic_widgets_cannot_forge_task_cards",
-        "tests/behavior/test_task_events.py::test_javascript_consumer_rejects_stale_events_and_unverified_success"
+        "tests/behavior/test_task_events.py::test_javascript_consumer_rejects_stale_events_and_unverified_success",
+        "tests/behavior/test_task_panel.py::test_native_panel_uses_valid_bounded_view_and_revision_fences",
+        "tests/behavior/test_task_session.py::test_session_round_trip_preserves_task_revision_conflicts"
       ]
     },
     {

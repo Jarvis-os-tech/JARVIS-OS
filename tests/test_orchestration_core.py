@@ -9,8 +9,6 @@ Tests:
 """
 from __future__ import annotations
 
-import json
-import subprocess
 import sys
 
 import pytest
@@ -405,26 +403,17 @@ async def test_desktop_skills_delegate_team_and_status(tmp_path):
 # ==============================================================================
 
 @pytest.mark.asyncio
-async def test_evolution_proposals_have_distinct_cards_and_bounded_shell_calls(monkeypatch):
+async def test_evolution_proposals_have_distinct_native_cards(monkeypatch, tmp_path):
     from widgets import backend
 
-    calls = []
-
-    def blocked_shell(command, *args, **kwargs):
-        if command and len(command) > 1 and command[1] == "list":
-            return subprocess.CompletedProcess(command, 0, stdout="[]", stderr="")
-        timeout = kwargs.get("timeout", 2)
-        calls.append((json.loads(command[-1]), timeout))
-        raise subprocess.TimeoutExpired(command[0], timeout)
-
-    monkeypatch.setattr(backend.shutil, 'which', lambda command, path=None: '/usr/bin/' + command)
-    monkeypatch.setattr(backend.subprocess, 'run', blocked_shell)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     job_ids = ('a' * 32, 'b' * 32)
     for job_id in job_ids:
         await _emit_hud_proposal({'id': job_id, 'goal': 'Update tests', 'diff': '+ changed'})
 
-    assert [card['id'] for card, _ in calls] == [f'evolution-{job_id}' for job_id in job_ids]
-    assert all(0 < timeout <= 4 for _, timeout in calls)
+    cards = backend.shell_call("status")["widgets"]
+    assert {card["id"] for card in cards} == {f"evolution-{job_id}" for job_id in job_ids}
 
 
 def test_evolution_manager_initialization_and_sandbox(tmp_path):

@@ -1,0 +1,17 @@
+[Unit]
+Description=JARVIS desktop session
+PartOf=graphical-session.target
+Wants=jarvis-voice.service jarvis-os-bridge.service jarvis-statusd.service jarvis-widgets.service jarvis-followups.service jarvis-awareness.service jarvis-shell.service
+After=graphical-session.target jarvis-statusd.service jarvis-widgets.service jarvis-shell.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=%h/.local/share/jarvis-runtime/current/bin/jarvis-session check
+TimeoutStartSec=20
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target

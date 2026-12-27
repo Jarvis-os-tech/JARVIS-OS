@@ -1044,9 +1044,17 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         
         return await self._execute_validated(name, arguments)
 
+    _NAMED_SYSTEM_INFO_HANDLERS = {
+        'manage_packages_install': '_adapter_manage_packages_install',
+        'manage_packages_remove': '_adapter_manage_packages_remove',
+        'manage_appimage_extract': '_adapter_manage_appimage_extract',
+        'manage_appimage_info': '_adapter_manage_appimage_info',
+    }
+
     async def _execute_validated(self, name, arguments):
         adapter = self._skills[name]['adapter']
-        handler = getattr(self, self.ADAPTERS[adapter])
+        handler_name = self._NAMED_SYSTEM_INFO_HANDLERS.get(name, self.ADAPTERS[adapter])
+        handler = getattr(self, handler_name)
         try:
             from skills.action_verification import verify_adapter_action
             return await verify_adapter_action(
@@ -2632,6 +2640,26 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         from skills.system_information import get_system_information
         return await get_system_information(section=section, detail=detail, limit=limit)
 
+    async def _adapter_manage_packages_install(self, package_name):
+        from skills.system_information import manage_packages_install
+        return await manage_packages_install(package_name=package_name)
+
+    async def _adapter_manage_packages_remove(self, package_name):
+        from skills.system_information import manage_packages_remove
+        return await manage_packages_remove(package_name=package_name)
+
+    async def _adapter_manage_appimage_extract(self, appimage_path, target_dir=None, create_desktop_entry=True):
+        from skills.system_information import manage_appimage_extract
+        return await manage_appimage_extract(
+            appimage_path=appimage_path,
+            target_dir=target_dir,
+            create_desktop_entry=create_desktop_entry,
+        )
+
+    async def _adapter_manage_appimage_info(self, appimage_path):
+        from skills.system_information import manage_appimage_info
+        return await manage_appimage_info(appimage_path=appimage_path)
+
     async def _adapter_get_system_control_status(self, category='all'):
         return await system_control.get_control_status(category=category)
 
@@ -2909,7 +2937,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         if activate and requested is not None:
             requested.set()
         if self._phone is None:
-            from mobile.phone import PhoneConnector
+            from control.phone import PhoneConnector
             self._phone = PhoneConnector()
         return self._phone
 

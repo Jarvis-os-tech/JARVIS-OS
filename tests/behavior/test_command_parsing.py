@@ -42,9 +42,9 @@ def test_protected_content_is_never_rewritten_or_extracted(raw):
     assert number_slots(raw) == []
 
 
-def test_quoted_instructions_cannot_trigger_standby_or_pairing():
+def test_quoted_instructions_cannot_trigger_standby():
     for text in ['Type "go to sleep"', 'Type "pair my phone"', 'Explain `enter standby`']:
-        assert NLUEngine.analyze(text).category not in {IntentCategory.STANDBY, IntentCategory.PHONE_PAIRING}
+        assert NLUEngine.analyze(text).category != IntentCategory.STANDBY
         assert not NLUEngine.validate_tool_intent('enter_standby', {}, text)[0]
 
 

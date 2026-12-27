@@ -3,15 +3,104 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
-try:
+if __package__:
     from . import protocol, store
-except ImportError:
+    from .environment import omarchy_environment
+    from .store import FIELDS, KINDS, make_native_widget, make_widget
+else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import protocol
     import store
+    from environment import omarchy_environment
+    from store import FIELDS, KINDS, make_native_widget, make_widget
+
+__all__ = ["FIELDS", "KINDS", "apply_event", "main", "make_native_widget", "make_widget", "shell_call"]
+
+_CONTROLS = {"open", "close", "input", "closeInput", "showTasks",
+             "showSystem", "showAudio", "showDevices", "showMedia"}
+
+
+def _canvas(method, *arguments):
+    env = omarchy_environment()
+    command = shutil.which("omarchy-shell", path=env.get("PATH"))
+    if not command and env.get("OMARCHY_PATH"):
+        command = str(Path(env["OMARCHY_PATH"]) / "bin/omarchy-shell")
+    if not command:
+        raise RuntimeError("omarchy-shell is not installed")
+    try:
+        process = subprocess.run([command, "jarvis-canvas", method, *arguments],
+                                 env=env, capture_output=True, text=True, timeout=3, check=False)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError("Cannot reach the JARVIS canvas") from error
+    if process.returncode or len(process.stdout) > 1024 * 1024:
+        raise RuntimeError("JARVIS canvas request failed")
+    try:
+        result = json.loads(process.stdout)
+    except (ValueError, RecursionError) as error:
+        raise RuntimeError("Invalid JARVIS canvas response") from error
+    if not isinstance(result, dict) or result.get("ok") is not True:
+        message = result.get("error") if isinstance(result, dict) else None
+        raise RuntimeError(message or "JARVIS canvas rejected the request")
+    return result
+
+
+def shell_call(method, payload=None):
+    """Persist cards locally. Only operations owned by the UI require a live shell."""
+    if method in _CONTROLS:
+        return _canvas("control", method)
+    if method == "uiStatus":
+        return _canvas("status")
+    if payload is None:
+        payload = {}
+    if not isinstance(payload, dict):
+        raise RuntimeError("Expected a widget request object")
+    if method in ("taskEvents", "desktop"):
+        batch = store.compact(payload)
+        if len(batch.encode()) > 128 * 1024 - 1:
+            raise RuntimeError("Canvas request exceeds the IPC limit")
+        return _canvas(method, batch)
+    if method not in ("present", "manage", "clear", "clearAll", "status", "move"):
+        raise RuntimeError("Unknown widget method")
+
+    try:
+        if method == "move" or method == "manage" and payload.get("action") == "move":
+            identifier = payload.get("id", "")
+            if identifier == "":
+                with store.locked_store() as manager:
+                    manager.prune()
+                    if manager.session_error:
+                        raise RuntimeError(manager.session_error)
+                    identifier = manager.latest_id()
+            x, y = store.finite_number(payload["x"]), store.finite_number(payload["y"])
+            if not store.WIDGET_ID.fullmatch(identifier) or not (0 <= x <= 1 and 0 <= y <= 1):
+                raise ValueError("Move requires a widget ID and coordinates from 0 to 1")
+            return _canvas("move", identifier, str(x), str(y))
+
+        with store.locked_store() as manager:
+            if manager.session_error:
+                raise RuntimeError(manager.session_error)
+            if method == "present":
+                result = manager.present(payload)
+                result["persisted"] = result.get("status") == "presented"
+            elif method == "manage":
+                result = manager.manage(payload.get("id", ""), payload["action"],
+                                        index=payload.get("index"), dismiss_after=payload.get("dismiss", True),
+                                        values=payload.get("state"))
+            elif method == "status":
+                manager.prune()
+                result = manager.status()
+            else:
+                result = manager.clear_all() if method == "clearAll" else manager.clear()
+            if manager.session_error or not manager.session_saved or not result.get("ok"):
+                raise RuntimeError(manager.session_error or result.get("error") or "Widget request failed")
+            return result
+    except (OSError, ValueError, KeyError, TypeError, OverflowError) as error:
+        raise RuntimeError(str(error)) from error
 
 
 def _read_json_arg(raw, file_path: Path | None = None, *, limit: int = 65536):
@@ -31,24 +120,24 @@ def _read_json_arg(raw, file_path: Path | None = None, *, limit: int = 65536):
 def apply_event(event: dict, manager: store.WidgetStore) -> dict:
     protocol.validate_event(event)
     action, identifier, payload = event["action"], event["id"], event.get("payload", {})
-    if action in ("spawn_widget", "update_widget"):
+    if action in ("spawn_widget", "update_widget", "restore_widget"):
+        current = {}
+        if action == "update_widget":
+            current = next((w for w in manager.state["widgets"] if w["id"] == identifier), {})
+        kind = payload.get("kind", current.get("kind"))
+        if not kind:
+            raise ValueError("Widget kind required")
         return manager.show(
-            payload["kind"], payload.get("title", "JARVIS"), payload.get("data", {}),
+            kind, payload.get("title", current.get("title", "JARVIS")), payload.get("data", {}),
             widget_id=identifier, revision=payload.get("revision", 0),
-            reopen=payload.get("reopen", False),
+            reopen=action == "restore_widget" or payload.get("reopen", False),
             expires_seconds=payload.get("expires_seconds", store.DEFAULT_EXPIRY),
-            presentation=payload.get("presentation", "floating"),
+            presentation=payload.get("presentation", "floating" if current.get("floating", True) else "canvas"),
         )
     if action == "pin_widget":
         return manager.manage(identifier, "pin" if payload.get("pinned", True) else "unpin")
     if action == "dismiss_widget":
         return manager.manage(identifier, "dismiss")
-    if action == "restore_widget":
-        return manager.show(
-            payload["kind"], payload.get("title", "JARVIS"), payload.get("data", {}),
-            widget_id=identifier, revision=payload.get("revision", 0), reopen=True,
-            expires_seconds=payload.get("expires_seconds", store.DEFAULT_EXPIRY),
-        )
     raise ValueError("Unsupported widget event")
 
 
@@ -57,7 +146,7 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     show = sub.add_parser("show", help="create or update a validated widget")
-    show.add_argument("kind", choices=sorted(store.KINDS))
+    show.add_argument("kind", choices=sorted(store.NATIVE_KINDS))
     show.add_argument("--title", default="JARVIS")
     source = show.add_mutually_exclusive_group(required=True)
     source.add_argument("--data", help="JSON payload")
@@ -102,8 +191,12 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.command == "event" and args.frame is None:
         args.frame = sys.stdin.readline(protocol.MAX_EVENT_BYTES + 1)
-    with store.locked_store() as manager:
-        return _dispatch(args, manager)
+    try:
+        with store.locked_store() as manager:
+            return _dispatch(args, manager)
+    except (OSError, ValueError) as error:
+        print(store.compact({"ok": False, "error": str(error)}))
+        return 1
 
 
 def _dispatch(args, manager):
@@ -121,8 +214,9 @@ def _dispatch(args, manager):
             result = manager.manage(args.id, args.action, index=args.index,
                                     dismiss_after=args.dismiss, values=values)
         elif args.command == "event":
-            result = apply_event(protocol.decode_event(args.frame.encode("utf-8")), manager)
+            result = apply_event(protocol.decode_frame(args.frame.encode("utf-8")), manager)
         elif args.command == "status":
+            manager.prune()
             result = manager.status()
         elif args.command == "snapshot":
             snapshot = manager._publish()
@@ -154,8 +248,7 @@ def _dispatch(args, manager):
             raise ValueError(manager.session_error)
         print(store.compact(result))
         return 0 if result.get("ok") is not False else 1
-    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError,
-            protocol.ProtocolError) as error:
+    except (OSError, ValueError, TypeError, KeyError, RecursionError, OverflowError) as error:
         print(store.compact({"ok": False, "error": str(error)}))
         return 1
 

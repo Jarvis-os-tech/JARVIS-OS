@@ -48,6 +48,27 @@ def test_load_env_sets_key(tmp_path, monkeypatch):
     load_env()
     assert os.environ.get('GEMINI_API_KEY') == 'test-key-12345'
 
+@pytest.mark.parametrize('consent,mode,enabled', [
+    ('', 0o600, False), ('JARVIS_LIVE=0\n', 0o600, False),
+    ('JARVIS_LIVE=1\n', 0o644, False), ('JARVIS_LIVE=1\n', 0o600, True),
+])
+def test_setup_keys_require_private_file_and_its_own_live_consent(tmp_path, monkeypatch, consent, mode, enabled):
+    from foundation import setup
+    from voice import config
+    from voice.recovery import live_api_keys
+
+    monkeypatch.setattr(setup, '__file__', str(tmp_path / 'install/foundation/setup.py'))
+    monkeypatch.setattr(config, '__file__', str(tmp_path / 'install/voice/config.py'))
+    monkeypatch.setattr(os, 'environ', {'XDG_CONFIG_HOME': str(tmp_path), 'JARVIS_LIVE': '1'})
+    path = tmp_path / 'jarvis/keys'
+    path.parent.mkdir(mode=0o700)
+    path.write_text(f'GEMINI_API_KEY_2=synthetic-voice\nGROQ_API_KEY=synthetic-other\n{consent}')
+    path.chmod(mode)
+    config.load_env()
+    assert live_api_keys(None) == (('synthetic-voice',) if enabled else ())
+    assert ('GROQ_API_KEY' in os.environ) is enabled
+
+
 def test_runtime_paths():
     from voice.config import RUNTIME_DIR, SOCKET_PATH, STATE_FILE
     assert RUNTIME_DIR.name == 'jarvis'
@@ -132,6 +153,17 @@ model = "synthetic-vision"
     assert 'custom-danger' in control.confirm_patterns
     assert len(control.confirm_patterns) > 1
 
+
+
+def test_control_planner_follows_gemini_voice_by_default():
+    from voice.config import Config as VoiceConfig, control_config
+
+    voice = VoiceConfig(tasks_enabled=False, vision_enabled=False)
+    control = control_config(voice)
+    assert control.provider == "gemini"
+    assert control.gemini_planner_model == "gemini-3.5-flash-lite"
+    assert control_config(VoiceConfig(
+        tasks_enabled=False, vision_enabled=False, control={"provider": "openai"})).provider == "openai"
 
 def test_invalid_control_settings_fail_before_startup():
     import pytest

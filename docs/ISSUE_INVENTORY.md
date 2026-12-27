@@ -1,5 +1,7 @@
 # JARVIS-OS Verified Issue Inventory (`R1` / `F11`)
 
+> Historical results, not a current release sign-off. Standalone packaging is archived; the active desktop entry is the Omarchy panel in `widgets/Widgets.qml`.
+
 > Attribution preserved: **JARVIS-OS by JARVIS-OS Contributors, adapted from Founder OS by Adam M. Adamek (Impact Brussels ASBL)**.
 
 ## Scope & Host Integrity Statement
@@ -7,11 +9,11 @@
 This inventory covers the baseline audit (`ISS-01` through `ISS-24`), stabilization and cleanup (`ISS-25` through `ISS-30`), and findings reproduced during handoff closeout (`ISS-31` through `ISS-33`). The last three IDs describe current findings, not recovered results from the interrupted audit.
 
 - **Host OS Boundary**: All fixes (`M1`, `M2`, `RemTests`, `M2B`, and `M3` Stage 1 `F10`) were implemented strictly within `/home/gopi/JARVIS-OS`, with zero host OS mutations outside `/home/gopi/JARVIS-OS`. Host runtime state integrity was verified before and after remediation via `sha256sum ~/.local/state/jarvis/orchestrator_state.json` = `0ae854cb1fca9b4258262745f47f6606d1fb671980e1f9fd2038d886782b6d82`.
-- **Test Isolation Requirement on Host**: Running `tests/` or `packaging/iso/voice/test_setup.py` on this host requires `PIPEWIRE_REMOTE=/nonexistent PULSE_SERVER=/nonexistent JACK_NO_START_SERVER=1` (or an isolated `XDG_RUNTIME_DIR`) to prevent PortAudio/PipeWire `futex_wait` stalls when `tests/conftest.py:15` or `packaging/iso/voice/setup.py:12` imports `sounddevice`.
+- **Test Isolation Requirement on Host**: Running `tests/` or `packaging/historical/iso/voice/test_setup.py` on this host requires `PIPEWIRE_REMOTE=/nonexistent PULSE_SERVER=/nonexistent JACK_NO_START_SERVER=1` (or an isolated `XDG_RUNTIME_DIR`) to prevent PortAudio/PipeWire `futex_wait` stalls when `tests/conftest.py:15` or `packaging/historical/iso/voice/setup.py:12` imports `sounddevice`.
 - **Verified Post-M2B / Post-F10 Baseline**:
   - Core unit test suite (`pytest -p no:cacheprovider -q --tb=short`): `2954 passed, 22 skipped, 48 warnings, 164 subtests passed`
   - Department suites (`pytest -p no:cacheprovider -q --tb=short department_agents/*/tests/`): `54 passed, 45 warnings, 3 subtests passed`
-  - ISO voice setup suite (`pytest -p no:cacheprovider -q packaging/iso/voice/test_setup.py --tb=short`): `5 passed`
+  - ISO voice setup suite (`pytest -p no:cacheprovider -q packaging/historical/iso/voice/test_setup.py --tb=short`): `5 passed`
   - Behavior gate (`scripts/behavior_gate.py`): `199 passed` across `17` contracts in `tests/behavior/contracts.json` (`source_unchanged: true`)
   - Memory quality evaluation (`scripts/evaluate_memory.py`): `quality_passed: true`, `regressions: []`, `provider_identity: "static-test:8"`
   - E2E self-validation (`tests_e2e/test_self_validation.py`): `18 passed`
@@ -28,8 +30,8 @@ This inventory covers the baseline audit (`ISS-01` through `ISS-24`), stabilizat
 | ISS-04 | HIGH | M1 (`F2`) | `voice/` (`LiveVoice` confirmation & context) | FIXED & VERIFIED |
 | ISS-05 | HIGH | M1 (`F4`) | `scripts/behavior_gate.py` & parsing deps | FIXED & VERIFIED |
 | ISS-06 | HIGH | M1 (`F5`) | `bin/askpass` & `control/privileged.py` | FIXED & VERIFIED |
-| ISS-07 | HIGH | M3-S1 (`F10`) | `packaging/iso/voice/` | FIXED & VERIFIED |
-| ISS-08 | HIGH | M3-S1 (`F10`) | `packaging/build-jarvis-de` & `packaging/vm/` | FIXED & VERIFIED |
+| ISS-07 | HIGH | M3-S1 (`F10`) | `packaging/historical/iso/voice/` | FIXED & VERIFIED |
+| ISS-08 | HIGH | M3-S1 (`F10`) | `packaging/build-jarvis-de` & `packaging/historical/vm/` | FIXED & VERIFIED |
 | ISS-09 | HIGH | M2 (`F7`) | Post-refactor paths (`skills/`, `scripts/`, `widgets/`) | FIXED & VERIFIED |
 | ISS-10 | HIGH | M2 (`F7`) | `shell/` QML relative paths & launcher | FIXED & VERIFIED |
 | ISS-11 | HIGH | M2 (`F8`) + M2B | `systemd/`, `scripts/`, `shell/`, `voice/` path leaks | FIXED & VERIFIED |
@@ -44,7 +46,7 @@ This inventory covers the baseline audit (`ISS-01` through `ISS-24`), stabilizat
 | ISS-20 | MEDIUM | M1 (`F6`) | `control/cli.py`, `control/__main__.py`, `voice/echo_cancel.py` | FIXED & VERIFIED |
 | ISS-21 | LOW | M2 (`F9`) | `AGENTS.md` & `CLAUDE.md` identity/sync | FIXED & VERIFIED |
 | ISS-22 | LOW | M2 (`F9`) | Repository root stray status/flag files | FIXED & VERIFIED |
-| ISS-23 | LOW | M2 (`F9`) + M2B | `README.md`, `shell/README.md`, `widgets/README.md` | FIXED & VERIFIED |
+| ISS-23 | LOW | M2 (`F9`) + M2B | `README.md`, shell/README.md (historical), widgets/README.md (historical) | FIXED & VERIFIED |
 | ISS-24 | LOW | M1 (`F6`) | `memory/skills.py` deprecation & `jarvis-oma` defaults | FIXED & VERIFIED |
 | ISS-25 | HIGH | RemTests | `skills/`, `voice/`, `harness/`, `tests/test_orchestration_core.py` | FIXED & VERIFIED |
 | ISS-26 | MEDIUM | M2 (`F15`) | `deadcodes/` triage, restoration & deletion | FIXED & VERIFIED |
@@ -108,36 +110,36 @@ This inventory covers the baseline audit (`ISS-01` through `ISS-24`), stabilizat
 - **Implemented Fix**: Rewrote `bin/askpass` as a valid bash+Python polyglot delegating to `control.askpass_dialog` (with `bin/jarvis-askpass` symlinked to `askpass`), implemented Qt/GTK/CLI/Tk fallback with `0.25s` `_is_wayland_reachable` / `_is_x11_reachable` socket probes (`control/askpass_dialog.py:389-458`) returning exit code `1` cleanly when headless, and added `_resolve_askpass_bin()` (`JARVIS_ASKPASS_PATH` -> `shutil.which("jarvis-askpass")` -> repo `bin/jarvis-askpass`) in `control/privileged.py:22-35`.
 - **Verification**: `bash -n bin/askpass bin/jarvis-askpass` -> exit `0`; `env -u WAYLAND_DISPLAY DISPLAY=:999 timeout 3 bin/askpass` -> exit `1` in `<0.4s`; `validate_askpass_and_privileged` -> `ok=True`.
 
-### ISS-07: Broken Legacy Paths & Python 3.13 References in `packaging/iso/voice/`
+### ISS-07: Broken Legacy Paths & Python 3.13 References in `packaging/historical/iso/voice/`
 - **Severity**: HIGH
 - **Milestone**: M3-S1 (`F10`)
-- **Affected Files**: `packaging/iso/voice/stage:1-54`, `packaging/iso/voice/onboard` (lines `23`, `41`), `packaging/iso/voice/start-setup:5`, `packaging/iso/voice/hyprland.lua:1-9`, `packaging/iso/voice/setup.py:196`, `packaging/iso/voice/Desktop.qml:1-2`, `packaging/iso/voice/KeySetup.qml`, `packaging/iso/voice/test_setup.py`
-- **Observed Evidence**: `packaging/iso/voice/stage` referenced removed `upstream/ryoku`, `ui/*`, `voice_layer`, `python3.13`, and `ui/ada`; `packaging/iso/voice/onboard` invoked `python3.13 -m voice_layer run` and `ui/KeySetup.qml`; `packaging/iso/voice/start-setup` invoked `python3.13`; `packaging/iso/voice/Desktop.qml` imported `"jarvis_shell"`; `packaging/iso/voice/setup.py` referenced removed `ui/Desktop.qml`; `packaging/iso/voice/hyprland.lua` loaded missing `resize.lua`.
-- **Implemented Fix**: Updated `packaging/iso/voice/Desktop.qml:1` (`import "shell"`), `packaging/iso/voice/setup.py:196` (`BASE / 'Desktop.qml'`), `packaging/iso/voice/hyprland.lua:1-9` (removed `resize.lua`, used `/opt/voice-os/Desktop.qml` and `hl.dsp.window.drag()`/`resize()`), `packaging/iso/voice/onboard` lines `23` and `41` (`KeySetup.qml`, `python3 -m voice run`), `packaging/iso/voice/start-setup:5` (`python3`), and `packaging/iso/voice/stage:1-54` (staged `Desktop.qml`/`KeySetup.qml`/`shell/`/`widgets/`/`LICENSE`/`shell/ada/`, resolved `JARVIS_RUNTIME_DIR` & `JARVIS_VENV` dynamically via `sys.base_prefix`/`purelib` with `/usr/bin/python3` wrappers).
-- **Verification**: `bash -n packaging/iso/voice/{stage,onboard,start-setup,projects}` -> exit `0`; `pytest -p no:cacheprovider -q packaging/iso/voice/test_setup.py` -> `5 passed` (exit `0`); isolated `bash packaging/iso/voice/stage <tmp>` -> exit `0` with `0` symlinks and verified staged imports; `validate_packaging_vm_iso` -> `ok=True`.
+- **Affected Files**: `packaging/historical/iso/voice/stage:1-54`, `packaging/historical/iso/voice/onboard` (lines `23`, `41`), `packaging/historical/iso/voice/start-setup:5`, `packaging/historical/iso/voice/hyprland.lua:1-9`, `packaging/historical/iso/voice/setup.py:196`, `packaging/historical/iso/voice/Desktop.qml:1-2`, `packaging/historical/iso/voice/KeySetup.qml`, `packaging/historical/iso/voice/test_setup.py`
+- **Observed Evidence**: `packaging/historical/iso/voice/stage` referenced removed `upstream/ryoku`, `ui/*`, `voice_layer`, `python3.13`, and `ui/ada`; `packaging/historical/iso/voice/onboard` invoked `python3.13 -m voice_layer run` and `ui/KeySetup.qml`; `packaging/historical/iso/voice/start-setup` invoked `python3.13`; `packaging/historical/iso/voice/Desktop.qml` imported `"jarvis_shell"`; `packaging/historical/iso/voice/setup.py` referenced removed `ui/Desktop.qml`; `packaging/historical/iso/voice/hyprland.lua` loaded missing `resize.lua`.
+- **Implemented Fix**: Updated `packaging/historical/iso/voice/Desktop.qml:1` (`import "shell"`), `packaging/historical/iso/voice/setup.py:196` (`BASE / 'Desktop.qml'`), `packaging/historical/iso/voice/hyprland.lua:1-9` (removed `resize.lua`, used `/opt/voice-os/Desktop.qml` and `hl.dsp.window.drag()`/`resize()`), `packaging/historical/iso/voice/onboard` lines `23` and `41` (`KeySetup.qml`, `python3 -m voice run`), `packaging/historical/iso/voice/start-setup:5` (`python3`), and `packaging/historical/iso/voice/stage:1-54` (staged `Desktop.qml`/`KeySetup.qml`/`shell/`/`widgets/`/`LICENSE`/`shell/ada/`, resolved `JARVIS_RUNTIME_DIR` & `JARVIS_VENV` dynamically via `sys.base_prefix`/`purelib` with `/usr/bin/python3` wrappers).
+- **Verification**: `bash -n packaging/historical/iso/voice/{stage,onboard,start-setup,projects}` -> exit `0`; `pytest -p no:cacheprovider -q packaging/historical/iso/voice/test_setup.py` -> `5 passed` (exit `0`); isolated `bash packaging/historical/iso/voice/stage <tmp>` -> exit `0` with `0` symlinks and verified staged imports; `validate_packaging_vm_iso` -> `ok=True`.
 
-### ISS-08: `packaging/build-jarvis-de` Symlink/Collision Defects & `packaging/vm/install-init` Stale QML Path
+### ISS-08: `packaging/build-jarvis-de` Symlink/Collision Defects & `packaging/historical/vm/install-init` Stale QML Path
 - **Severity**: HIGH
 - **Milestone**: M3-S1 (`F10`)
-- **Affected Files**: `packaging/build-jarvis-de:12-18`, `packaging/PKGBUILD`, `packaging/vm/install-init` (lines `43`, `45`, `56`)
-- **Observed Evidence**: `packaging/build-jarvis-de` copied symlinks without targets (`bin/jarvis-de`, `bin/jarvis-theme-setup`, `systemd/jarvis-shell.service`) using `cp --parents -a`, collided on `session/shell`, omitted `bin/theme-setup`, and previously emitted CSE-OS attribution; `packaging/vm/install-init` (lines `43`, `45`, `56`) pointed `qs` at deleted `ui/JarvisTheme.qml`.
-- **Implemented Fix**: Updated `packaging/build-jarvis-de:12-15` to `cp --parents -aL bin/jarvis-de bin/jarvis-theme-setup bin/theme-setup config/omarchy systemd/jarvis-shell.service shell widgets LICENSE "$build_dir/session/"` with required `JARVIS-OS` attribution in `ATTRIBUTION.md`, and updated `packaging/vm/install-init` (lines `43`, `45`, `56`) to `/usr/lib/jarvis-de/shell/Theme.qml`.
+- **Affected Files**: `packaging/build-jarvis-de:12-18`, `packaging/PKGBUILD`, `packaging/historical/vm/install-init` (lines `43`, `45`, `56`)
+- **Observed Evidence**: `packaging/build-jarvis-de` copied symlinks without targets (`bin/jarvis-de`, `bin/jarvis-theme-setup`, `systemd/jarvis-shell.service`) using `cp --parents -a`, collided on `session/shell`, omitted `bin/theme-setup`, and previously emitted CSE-OS attribution; `packaging/historical/vm/install-init` (lines `43`, `45`, `56`) pointed `qs` at deleted `ui/JarvisTheme.qml`.
+- **Implemented Fix**: Updated `packaging/build-jarvis-de:12-15` to `cp --parents -aL bin/jarvis-de bin/jarvis-theme-setup bin/theme-setup config/omarchy systemd/jarvis-shell.service shell widgets LICENSE "$build_dir/session/"` with required `JARVIS-OS` attribution in `ATTRIBUTION.md`, and updated `packaging/historical/vm/install-init` (lines `43`, `45`, `56`) to `/usr/lib/jarvis-de/shell/Theme.qml`.
 - **Verification**: `bash -n packaging/{build-jarvis-de,PKGBUILD,vm/install-init}` -> exit `0`; `run_build_jarvis_de_dry_run` -> `ok=True` (`0` symlinks in tarball, `bin/theme-setup` and `ATTRIBUTION.md` verified); `tests_e2e` F10 tests -> `13 passed` (exit `0`).
 
 ### ISS-09: Post-Refactor File Path Lookups Bypassing `sitecustomize.py`
 - **Severity**: HIGH
 - **Milestone**: M2 (`F7`)
-- **Affected Files**: `skills/gui_control.py:208`, `scripts/mobile_wireless.py:38`, `mobile/phone_control.py`, `widgets/backend.py:274-275`, `scripts/generate_task_event_contract.py:14`, `widgets/TaskEventContract.js`, `shell/Desktop.qml`
+- **Affected Files**: `skills/gui_control.py:208`, `scripts/mobile_wireless.py:38`, `mobile/phone_control.py`, `widgets/backend.py:274-275`, `scripts/generate_task_event_contract.py:14`, `widgets/TaskEventContract.js`, shell/Desktop.qml (historical)
 - **Observed Evidence**: Filesystem path resolutions bypassed `sitecustomize.py` import aliasing and still pointed to deleted pre-refactor paths: `jarvis_control/wayland_pointer.py`, `jarvis_control/phone_control.py`, `ui/JarvisDesktop.qml`, and `ui/jarvis_widgets/TaskEventContract.js`.
-- **Implemented Fix**: Normalized `skills/gui_control.py:208` -> `control/wayland_pointer.py`, `scripts/mobile_wireless.py:38` -> `mobile/phone_control.py`, `widgets/backend.py:274-275` -> `shell/Desktop.qml`, and `scripts/generate_task_event_contract.py:14` -> `widgets/TaskEventContract.js`.
+- **Implemented Fix**: Normalized `skills/gui_control.py:208` -> `control/wayland_pointer.py`, `scripts/mobile_wireless.py:38` -> `mobile/phone_control.py`, `widgets/backend.py:274-275` -> shell/Desktop.qml (historical), and `scripts/generate_task_event_contract.py:14` -> `widgets/TaskEventContract.js`.
 - **Verification**: `validate_post_refactor_paths_and_qml` -> `ok=True`; `tests/test_mobile_updates.py` and isolated `scripts/mobile_wireless.py` probe passed (exit `0`).
 
-### ISS-10: `shell/HudPreview.qml` Relative Path & `bin/shell` / `shell/launch.sh` Target Mismatch
+### ISS-10: shell/HudPreview.qml (historical) Relative Path & `bin/shell` / shell/launch.sh (historical) Target Mismatch
 - **Severity**: HIGH
 - **Milestone**: M2 (`F7`)
-- **Affected Files**: `shell/HudPreview.qml` (lines `445`, `524`, `846`), `bin/shell`, `shell/launch.sh`, `shell/Theme.qml`
-- **Observed Evidence**: `shell/HudPreview.qml` resolved `Quickshell.shellPath("widgets/backend.py")` to nonexistent `shell/widgets/backend.py`, while `bin/shell` and `shell/launch.sh` checked for nonexistent root `shell.qml`.
-- **Implemented Fix**: Updated `shell/HudPreview.qml` (lines `445`, `524`, `846`) to `Quickshell.shellPath("../widgets/backend.py")` and aligned `bin/shell` and `shell/launch.sh` to launch `shell/Theme.qml`.
+- **Affected Files**: shell/HudPreview.qml (historical) (lines `445`, `524`, `846`), `bin/shell`, shell/launch.sh (historical), shell/Theme.qml (historical)
+- **Observed Evidence**: shell/HudPreview.qml (historical) resolved `Quickshell.shellPath("widgets/backend.py")` to nonexistent `shell/widgets/backend.py`, while `bin/shell` and shell/launch.sh (historical) checked for nonexistent root `shell.qml`.
+- **Implemented Fix**: Updated shell/HudPreview.qml (historical) (lines `445`, `524`, `846`) to `Quickshell.shellPath("../widgets/backend.py")` and aligned `bin/shell` and shell/launch.sh (historical) to launch shell/Theme.qml (historical).
 - **Verification**: `validate_post_refactor_paths_and_qml` -> `ok=True`; `bash -n bin/shell shell/launch.sh` -> exit `0`.
 
 ### ISS-11: Hardcoded `/home/g0pi/` & `JARVIS OS` Path Leaks, Invalid QML Property & Systemd `CPUAffinity`
@@ -159,9 +161,9 @@ This inventory covers the baseline audit (`ISS-01` through `ISS-24`), stabilizat
 ### ISS-13: `harness/__init__.py` Absolute Import Breakage & `test_ada_jarvis_frontend.py` Port Collision
 - **Severity**: MEDIUM
 - **Milestone**: M1/M2 (`F6`)
-- **Affected Files**: `harness/__init__.py:12`, `tests/test_installation.py` (lines `52`, `78-80`), `tests/test_ada_jarvis_frontend.py:135`
-- **Observed Evidence**: `harness/__init__.py:12` used absolute `from harness.agent_orchestrator import ...`, breaking `orchestration` alias copies verified by `tests/test_installation.py`, while `tests/test_ada_jarvis_frontend.py` collided on hardcoded port `8977` and auth token during full-suite execution.
-- **Implemented Fix**: Changed `harness/__init__.py:12` to relative `from .agent_orchestrator import AgentOrchestrator, OrchestrationError`; updated `tests/test_ada_jarvis_frontend.py:135` to use dynamic `server.server_port` binding and isolated token state; and restored `tests/test_installation.py` from archived `deadcodes/` back to `tests/`.
+- **Affected Files**: `harness/__init__.py:12`, `tests/test_installation.py` (lines `52`, `78-80`), tests/test_ada_jarvis_frontend.py:135 (historical)
+- **Observed Evidence**: `harness/__init__.py:12` used absolute `from harness.agent_orchestrator import ...`, breaking `orchestration` alias copies verified by `tests/test_installation.py`, while tests/test_ada_jarvis_frontend.py (historical) collided on hardcoded port `8977` and auth token during full-suite execution.
+- **Implemented Fix**: Changed `harness/__init__.py:12` to relative `from .agent_orchestrator import AgentOrchestrator, OrchestrationError`; updated tests/test_ada_jarvis_frontend.py:135 (historical) to use dynamic `server.server_port` binding and isolated token state; and restored `tests/test_installation.py` from archived `deadcodes/` back to `tests/`.
 - **Verification**: `validate_runtime_modules` -> `ok=True`; `pytest -p no:cacheprovider -q tests/test_installation.py tests/test_ada_jarvis_frontend.py` -> passed (exit `0`); `test_t2_f6_harness_copied_as_orchestration_imports_without_harness` and `test_t2_f6_ada_frontend_test_isolated_when_8977_occupied` -> passed (exit `0`).
 
 ### ISS-14: `tests/test_decoupling_verification.py` Checked Legacy `voice_layer/` Bytecode Paths Only
@@ -199,17 +201,17 @@ This inventory covers the baseline audit (`ISS-01` through `ISS-24`), stabilizat
 ### ISS-18: Diverged Dynamic Island Manifests & Duplicate Plugin Directory
 - **Severity**: MEDIUM
 - **Milestone**: M2 (`F9`) + M2B
-- **Affected Files**: `config/omarchy/shell.json:83-134`, `shell/island/manifest.json:1-15`, `shell/island/qmldir:3`, `config/omarchy/plugins/omarchy-dynamic-island`, `widgets/manifest.json`
-- **Observed Evidence**: `shell/island/manifest.json` declared `"id": "omarchy-jarvis-island"`, diverging from a duplicate 47-file copy in `config/omarchy/plugins/omarchy-dynamic-island/`, while `config/omarchy/shell.json` listed missing `"omarchy-ai.teaching"`.
-- **Implemented Fix**: Aligned `shell/island/manifest.json` to `"id": "omarchy-dynamic-island"`, updated `config/omarchy/shell.json` enabled plugins (`omarchy-dynamic-island`, `omarchy-ai.vision-pip`, `jarvis.widgets`, `omarchy-ai.orbit`), replaced the duplicate `config/omarchy/plugins/omarchy-dynamic-island` directory with a relative symlink `../../../shell/island`, removed duplicate `shell/island/Companion.qml`, and updated `shell/island/qmldir:3` to `views/Companion.qml`.
+- **Affected Files**: config/omarchy/shell.json:83-134 (historical), `shell/island/manifest.json:1-15`, `shell/island/qmldir:3`, `config/omarchy/plugins/omarchy-dynamic-island`, `widgets/manifest.json`
+- **Observed Evidence**: `shell/island/manifest.json` declared `"id": "omarchy-jarvis-island"`, diverging from a duplicate 47-file copy in `config/omarchy/plugins/omarchy-dynamic-island/`, while config/omarchy/shell.json (historical) listed missing `"omarchy-ai.teaching"`.
+- **Implemented Fix**: Aligned `shell/island/manifest.json` to `"id": "omarchy-dynamic-island"`, updated config/omarchy/shell.json (historical) enabled plugins (`omarchy-dynamic-island`, `omarchy-ai.vision-pip`, `jarvis.widgets`, `omarchy-ai.orbit`), replaced the duplicate `config/omarchy/plugins/omarchy-dynamic-island` directory with a relative symlink `../../../shell/island`, removed duplicate `shell/island/Companion.qml`, and updated `shell/island/qmldir:3` to `views/Companion.qml`.
 - **Verification**: `validate_shell_plugin_consistency` -> `ok=True`; `run_build_jarvis_de_dry_run` dereferenced the symlink cleanly -> `ok=True`.
 
 ### ISS-19: Widget Plugin & Release Scripts Omitted `widgets/inspector/viewer.html` & `widgets/environment.py`
 - **Severity**: MEDIUM
 - **Milestone**: M2 (`F7`) + M2B
-- **Affected Files**: `scripts/install_widget_plugin.py:40-44`, `scripts/prepare_widget_release.py` (lines `24-33`, `105`, `140`), `widgets/inspector/viewer.html`, `widgets/environment.py`
-- **Observed Evidence**: `scripts/install_widget_plugin.py` copied only top-level widget files (omitting `widgets/inspector/viewer.html`), and `scripts/prepare_widget_release.py` omitted `widgets/environment.py` while failing to prioritize `JARVIS_INSTALL_HOME`.
-- **Implemented Fix**: Updated `scripts/install_widget_plugin.py:40-44` to copy `inspector/`, and updated `scripts/prepare_widget_release.py` (lines `24-33`, `105`, `140`) to copy `widgets/environment.py` and prioritize `JARVIS_INSTALL_HOME` over `XDG_DATA_HOME`.
+- **Affected Files**: `scripts/install_widget_plugin.py:40-44`, scripts/prepare_widget_release.py (historical) (lines `24-33`, `105`, `140`), `widgets/inspector/viewer.html`, `widgets/environment.py`
+- **Observed Evidence**: `scripts/install_widget_plugin.py` copied only top-level widget files (omitting `widgets/inspector/viewer.html`), and scripts/prepare_widget_release.py (historical) omitted `widgets/environment.py` while failing to prioritize `JARVIS_INSTALL_HOME`.
+- **Implemented Fix**: Updated `scripts/install_widget_plugin.py:40-44` to copy `inspector/`, and updated scripts/prepare_widget_release.py (historical) (lines `24-33`, `105`, `140`) to copy `widgets/environment.py` and prioritize `JARVIS_INSTALL_HOME` over `XDG_DATA_HOME`.
 - **Verification**: `test_t2_f7_install_widget_plugin_copies_inspector_viewer` and `test_t3_f7_f9_shell_json_manifests_widget_install_and_inspector` -> passed (exit `0`); isolated `scripts/prepare_widget_release.py --prepare` probe -> exit `0`.
 
 ### ISS-20: Legacy `voice_layer` Module Paths in `control/cli.py` & `voice/echo_cancel.py` + `9bc47f9` Merge Regressions
@@ -239,9 +241,9 @@ This inventory covers the baseline audit (`ISS-01` through `ISS-24`), stabilizat
 ### ISS-23: Removed Legacy `shell/drone/`, `ui/`, `deadcodes/` & `/home/g0pi/` References in READMEs
 - **Severity**: LOW
 - **Milestone**: M2 (`F9`) + M2B
-- **Affected Files**: `README.md`, `shell/README.md`, `widgets/README.md`, `packaging/iso/preview:5`
-- **Observed Evidence**: `README.md` referenced deleted `shell/drone/`, `bin/drone`, `deadcodes/`, and `shell/Shell.qml`; `shell/README.md` referenced deleted `ui/`; `widgets/README.md` contained `/home/g0pi/JARVIS OS`.
-- **Implemented Fix**: Purged deleted `shell/drone/`, `bin/drone`, `deadcodes/`, `shell/Shell.qml`, `ui/`, and `/home/g0pi/JARVIS OS` references across `README.md`, `shell/README.md`, and `widgets/README.md` (`packaging/iso/preview:5` uses `jarvis-voice-os-x86_64.iso`).
+- **Affected Files**: `README.md`, shell/README.md (historical), widgets/README.md (historical), `packaging/historical/iso/preview:5`
+- **Observed Evidence**: `README.md` referenced deleted `shell/drone/`, `bin/drone`, `deadcodes/`, and `shell/Shell.qml`; shell/README.md (historical) referenced deleted `ui/`; widgets/README.md (historical) contained `/home/g0pi/JARVIS OS`.
+- **Implemented Fix**: Purged deleted `shell/drone/`, `bin/drone`, `deadcodes/`, `shell/Shell.qml`, `ui/`, and `/home/g0pi/JARVIS OS` references across `README.md`, shell/README.md (historical), and widgets/README.md (historical) (`packaging/historical/iso/preview:5` uses `jarvis-voice-os-x86_64.iso`).
 - **Verification**: `validate_readme_docs` -> `ok=True`; `validate_no_path_leaks` -> `ok=True`; `test_t2_f9_shell_and_widgets_readmes_clean` and `test_t2_f9_root_readme_no_deleted_drone_or_space_path` -> passed (exit `0`).
 
 ### ISS-24: Python 3.14 `asyncio.iscoroutinefunction` Deprecation Warnings & `jarvis-oma` Default Paths
@@ -267,7 +269,7 @@ This inventory covers the baseline audit (`ISS-01` through `ISS-24`), stabilizat
 ### ISS-26: `deadcodes/` Triage, Selective Restoration & Complete Deletion (`F15`)
 - **Severity**: MEDIUM
 - **Milestone**: M2 (`F15`)
-- **Affected Files**: `scripts/mode.py`, `scripts/ctl.py`, `scripts/pair.py`, `scripts/mobile_wireless.py`, `scripts/prepare_persona_release.py`, `scripts/prepare_widget_release.py`, `tests/test_cli.py`, `tests/test_gemini_decisions.py`, `tests/test_daemon.py`, `tests/test_installation.py`, `tests/test_decoupling_verification.py`, `tests/test_ada_jarvis_frontend.py`, `README.md`
+- **Affected Files**: `scripts/mode.py`, `scripts/ctl.py`, `scripts/pair.py`, `scripts/mobile_wireless.py`, `scripts/prepare_persona_release.py`, scripts/prepare_widget_release.py (historical), `tests/test_cli.py`, `tests/test_gemini_decisions.py`, `tests/test_daemon.py`, `tests/test_installation.py`, `tests/test_decoupling_verification.py`, tests/test_ada_jarvis_frontend.py (historical), `README.md`
 - **Observed Evidence**: Archived `deadcodes/` directory (`46` tracked entries) broke 4 test collection files and 10 CLI/bridge tests (`tests/test_cli_power.py`, `tests/test_cli_release_commands.py`, `tests/test_device_bridge_security.py`, `tests/test_system_monitor_cli.py`, `tests/test_mobile_updates.py`, `tests/test_mode_switching.py`, `tests/test_persona_review_fixes.py`, `tests/test_skills/test_jarvis_mode.py`) while storing 17 trash root status files and obsolete `test_integration.py`.
 - **Implemented Fix**: Restored the 21 required legacy script entries to `scripts/` and 6 active test files to `tests/` (fixing paths and `JARVIS_INSTALL_HOME` precedence), removed the `deadcodes/` entry from `README.md`, discarded the 17 trash status files and obsolete `test_integration.py`, and deleted `/home/gopi/JARVIS-OS/deadcodes` completely (`46` tracked `D` entries in git).
 - **Verification**: `test ! -e /home/gopi/JARVIS-OS/deadcodes` -> exit `0`; `rg -n "deadcodes"` -> zero matches across active codebase; full `tests/` collection -> `0` collection errors.
@@ -291,9 +293,9 @@ This inventory covers the baseline audit (`ISS-01` through `ISS-24`), stabilizat
 ### ISS-29: Trash, Prototype, Duplicate & Obsolete Archive Artifact Cleanup (`F16`)
 - **Severity**: LOW
 - **Milestone**: M2B (`F16`)
-- **Affected Files**: `skills/skills.py:54`, `tests/test_skills/test_system_control.py`, `tests/test_skills/test_system_information_wiring.py:71-76`, `shell/island/qmldir:3`, `config/omarchy/hooks/theme-set.d/20-jarvis-shell-theme.sh:7`, `config/omarchy/plugins/omarchy-dynamic-island`, `docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md` (lines `60`, `67`), `widgets/`
+- **Affected Files**: `skills/skills.py:54`, `tests/test_skills/test_system_control.py`, `tests/test_skills/test_system_information_wiring.py:71-76`, `shell/island/qmldir:3`, config/omarchy/hooks/theme-set.d/20-jarvis-shell-theme.sh:7 (historical), `config/omarchy/plugins/omarchy-dynamic-island`, `docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md` (lines `60`, `67`), `widgets/`
 - **Observed Evidence**: Cluttering trash, obsolete prototypes, and duplicates remained in the repo: deleted root `system_control.py`, deleted 47 duplicate island files in `config/omarchy/plugins/omarchy-dynamic-island/`, deleted 14 unreferenced `shell/Shell.qml` prototype QMLs (`shell/AcousticWaveform.qml`, `shell/AgentsStatusPanel.qml`, `shell/AssistantCard.qml`, `shell/CyberDock.qml`, `shell/LeftNav.qml`, `shell/MemoryPanel.qml`, `shell/NetworkStoragePanel.qml`, `shell/ProgressAvengers.qml`, `shell/QuickActions.qml`, `shell/SciFiPanel.qml`, `shell/SystemOverview.qml`, `shell/TasksPanel.qml`, `shell/TopBar.qml`), deleted `shell/island/Companion.qml`, deleted `config/omarchy/themes/jarvis/preview-unlock.png`, deleted `display_server/desktop/bindings.lua.example`, deleted `department_agents/api_agent/agents.py`, deleted `department_agents/linkedin/references/voice-profile.md` & `department_agents/linkedin/references/story-bank.md`, deleted `control/feedback.py`, deleted `harness/epistemic_monitor.py`, deleted `memory/scripts/register_obsidian_vault.py` & `memory/scripts/sync_obsidian_memory.py`, deleted `scripts/midnight_summary_sync.py`, deleted `jarvis_framework/apis/input.py` & `jarvis_framework/apis/notifications.py`, deleted `skills/manifests` symlink, deleted `PLAN.md`/`REFACTOR.md`/`skills-lock.json`/`main.py`/`api-anything/`, deleted `docs/designs/design_draft.md`, and deleted `docs/archive/`.
-- **Implemented Fix**: Removed root `system_control.py` (updating `skills/skills.py:54` and `tests/test_skills/test_system_control.py` to `from skills import system_control`), replaced duplicate `config/omarchy/plugins/omarchy-dynamic-island/` with relative symlink `../../../shell/island`, updated `tests/test_skills/test_system_information_wiring.py:71-76` to read `skill_manifests/`, patched lines `60` and `67` of `docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md`, and deleted all listed dead/prototype/trash/archive artifacts while preserving all 26 `widgets/` files, `shell/HudPreview.qml` reachable QMLs, and frozen `voice/assets/`.
+- **Implemented Fix**: Removed root `system_control.py` (updating `skills/skills.py:54` and `tests/test_skills/test_system_control.py` to `from skills import system_control`), replaced duplicate `config/omarchy/plugins/omarchy-dynamic-island/` with relative symlink `../../../shell/island`, updated `tests/test_skills/test_system_information_wiring.py:71-76` to read `skill_manifests/`, patched lines `60` and `67` of `docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md`, and deleted all listed dead/prototype/trash/archive artifacts while preserving all 26 `widgets/` files, shell/HudPreview.qml (historical) reachable QMLs, and frozen `voice/assets/`.
 - **Verification**: `.venv/bin/python -m compileall -q` -> exit `0`; `validate_no_broken_symlinks` & `validate_shell_plugin_consistency` -> `ok=True`; `scripts/behavior_gate.py` -> `199 passed`; `scripts/evaluate_memory.py` -> `quality_passed: true`; `tests_e2e/test_self_validation.py` -> `18 passed` (exit `0`).
 
 ### ISS-30: Post-M2B E2E `sitecustomize.py` Reload Interaction, `JARVIS_INSTALL_HOME` Isolation, Contract Count, Root Hygiene & Roadmap Rubric Alignment
@@ -327,7 +329,7 @@ This inventory covers the baseline audit (`ISS-01` through `ISS-24`), stabilizat
 
 ### ISS-33: Desktop identity, runtime roots and voice staging
 - **Severity**: MEDIUM
-- **Affected Files**: `control/bridge/network_control.py`, `control/bridge/bluetooth_control.py`, `jarvis_framework/apis/hyprland.py`, `shell/island/AgentBridge.qml`, `shell/island/views/ApprovalCard.qml`, `harness/hermes_setup.py`, `scripts/prepare_persona_release.py`, `kernel/config.py`, `packaging/iso/voice/stage`, `packaging/iso/voice/projects`
+- **Affected Files**: `control/bridge/network_control.py`, `control/bridge/bluetooth_control.py`, `jarvis_framework/apis/hyprland.py`, `shell/island/AgentBridge.qml`, `shell/island/views/ApprovalCard.qml`, `harness/hermes_setup.py`, `scripts/prepare_persona_release.py`, `kernel/config.py`, `packaging/historical/iso/voice/stage`, `packaging/historical/iso/voice/projects`
 - **Observed Evidence**: Window actions could target the wrong client. The Island showed invented agent details and offered decisions without a working approval channel. Setup tools used hardcoded roots. Voice staging omitted mobile and framework modules and selected Python from the host path.
 - **Implemented Fix**: Address the selected window, display only supplied request data and restrict the card to local dismissal. Use the configured state, data and config roots. Stage runtime dependencies and use the bundled interpreter.
 - **Verification**: `tests/test_control/test_hyprland_client.py`, `tests/widget_canvas/tst_island_approval.qml`, `tests/test_orchestration/test_hermes_setup.py`, `tests/test_persona_review_fixes.py`, `tests/test_memory/test_config_discovery.py` and isolated staged imports. No live compositor or ISO boot is implied.
@@ -361,8 +363,8 @@ Conditional environment-gated tests that **PASS** in the live-host standalone ru
 - `tests/test_decoupling_verification.py` (lines `22`, `40`) — passes on the live host; skips cleanly only when `~/.local/share/jarvis-runtime/current` or `~/.config/systemd/user/jarvis-voice.service` is absent (such as under isolated `HOME`).
 
 ### 2. Host Runtime & Execution Caveats
-- **PipeWire / PortAudio `futex_wait` Isolation**: `tests/conftest.py:15` and `packaging/iso/voice/setup.py:12` import `sounddevice`, which can block on host PipeWire/PortAudio unless `PIPEWIRE_REMOTE=/nonexistent PULSE_SERVER=/nonexistent JACK_NO_START_SERVER=1` (or an isolated `XDG_RUNTIME_DIR`) is exported.
-- **VM / ISO Build Tools**: Full QEMU KVM/OVMF disk creation (`packaging/vm/build`) and Archiso ISO image builds (`packaging/iso/build`) were not executed (`mkarchiso`, `mksquashfs`, `xorriso`, `grub-mkimage`, `mcopy`, `archinstall`, and `calamares` are absent or unexecuted to preserve host immutability).
+- **PipeWire / PortAudio `futex_wait` Isolation**: `tests/conftest.py:15` and `packaging/historical/iso/voice/setup.py:12` import `sounddevice`, which can block on host PipeWire/PortAudio unless `PIPEWIRE_REMOTE=/nonexistent PULSE_SERVER=/nonexistent JACK_NO_START_SERVER=1` (or an isolated `XDG_RUNTIME_DIR`) is exported.
+- **VM / ISO Build Tools**: Full QEMU KVM/OVMF disk creation (`packaging/historical/vm/build`) and Archiso ISO image builds (`packaging/historical/iso/build`) were not executed (`mkarchiso`, `mksquashfs`, `xorriso`, `grub-mkimage`, `mcopy`, `archinstall`, and `calamares` are absent or unexecuted to preserve host immutability).
 - **Live Desktop / Hardware**: Live Hyprland/Wayland compositor rendering, live `systemd --user` restarts, real `/dev/jarvis` root policy writes, and cloud API calls (`GEMINI_API_KEY`) were isolated/mocked.
 
 ### 3. Compatibility & Frozen Roadmap Status
@@ -383,7 +385,7 @@ All verification checks below are non-mutating inside `/home/gopi/JARVIS-OS` (us
 3. **E2E `F10` & `F11` Pytest Suites**:
    - `.venv/bin/python -m pytest -p no:cacheprovider -c pytest.ini -o testpaths=tests_e2e tests_e2e/test_tier1_features.py tests_e2e/test_tier2_boundaries.py tests_e2e/test_tier3_integration.py tests_e2e/test_tier4_acceptance.py -k "f10 or f11 or s5 or s7"` (with `test_t3_f12_f11` isolated for frozen `F12` roadmap) -> `25 passed` (`10` `F11` + `13` `F10` + `1` `s5` + `1` `s7`, exit `0`)
 4. **ISO Voice Setup Unit Suite**:
-   - `.venv/bin/python -m pytest -p no:cacheprovider -q packaging/iso/voice/test_setup.py --tb=short` -> `5 passed` (exit `0`)
+   - `.venv/bin/python -m pytest -p no:cacheprovider -q packaging/historical/iso/voice/test_setup.py --tb=short` -> `5 passed` (exit `0`)
 5. **Full Unit Test Suite & Department Suites**:
    - `.venv/bin/python -m pytest -p no:cacheprovider -q --tb=short` -> `2954 passed, 22 skipped, 48 warnings, 164 subtests passed` (exit `0`)
    - `PYTHONPATH=. .venv/bin/python -m pytest -p no:cacheprovider -q --tb=short department_agents/*/tests/` -> `54 passed, 45 warnings, 3 subtests passed` (exit `0`)

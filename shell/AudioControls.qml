@@ -3,7 +3,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell.Services.Pipewire
-import "../widgets" as Widgets
 
 ColumnLayout {
     id: controls
@@ -48,7 +47,7 @@ ColumnLayout {
                     color: "#A8BFCC"
                 }
 
-                Widgets.ActionButton {
+                ActionButton {
                     text: endpoint.audio && endpoint.audio.muted ? "Unmute" : "Mute"
                     Accessible.name: text + " " + endpoint.modelData.toLowerCase()
                     enabled: !!endpoint.audio

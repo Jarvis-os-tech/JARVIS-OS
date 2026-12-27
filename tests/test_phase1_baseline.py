@@ -159,7 +159,7 @@ def test_new_config_and_data_home_state_are_preserved(sandbox, tmp_path, monkeyp
     data_home = tmp_path / "data"
     monkeypatch.setenv("XDG_DATA_HOME", str(data_home))
     sources = [
-        tmp_path / "config/jarvis/extra-policy.json",
+        tmp_path / "config/jarvis-voice/extra-policy.json",
         data_home / "jarvis-runtime/data/checkpoint.json",
         data_home / "jarvis-oma/memory/graph.json",
     ]

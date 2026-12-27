@@ -226,6 +226,9 @@ class StandbyController:
     async def wait_until_requested(self) -> None:
         await self._requested.wait()
 
+    async def wait_until_wake(self) -> None:
+        await self._wake_event.wait()
+
     def cancel_request(self) -> None:
         self._requested.clear()
 
@@ -294,6 +297,8 @@ class StandbyController:
                 if not frame:
                     raise WakeWordUnavailable('wake microphone stream ended before a wake request')
                 if self.detector.process(frame):
+                    if generation == self.generation:
+                        self._requested.clear()
                     return
                 windows += 1
                 if windows % 250 == 0:
@@ -302,7 +307,6 @@ class StandbyController:
                     self.detector.peak_score = 0.0
         finally:
             self.active = False
-            # An old listener must not erase a newer standby request.
-            if generation == self.generation or not self._requested.is_set():
-                self._requested.clear()
+            # Only a wake match or explicit wake may release privacy standby.
+            if not self._requested.is_set():
                 self._wake_event.clear()

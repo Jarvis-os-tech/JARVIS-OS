@@ -47,6 +47,69 @@ class SileroSpeechDetector:
         self.model.reset_states()
 
 
+def _mel_filterbank(n_fft=512, rate=16000, n_mels=13, fmin=250.0, fmax=4200.0):
+    def hz_to_mel(hz):
+        return 2595.0 * math.log10(1.0 + hz / 700.0)
+
+    def mel_to_hz(mel):
+        return 700.0 * (10.0 ** (mel / 2595.0) - 1.0)
+
+    mels = np.linspace(hz_to_mel(fmin), hz_to_mel(fmax), n_mels + 2)
+    freqs = np.array([mel_to_hz(m) for m in mels])
+    bins = np.floor((n_fft + 1) * freqs / rate).astype(int)
+    fb = np.zeros((n_mels, n_fft // 2 + 1), dtype=np.float32)
+    for m in range(1, n_mels + 1):
+        left, center, right = bins[m - 1], bins[m], bins[m + 1]
+        if center > left:
+            fb[m - 1, left:center] = np.linspace(0.0, 1.0, center - left, endpoint=False)
+        if right > center:
+            fb[m - 1, center:right] = np.linspace(1.0, 0.0, right - center, endpoint=False)
+    return fb
+
+
+_MEL_FB = _mel_filterbank()
+_WINDOW = np.hanning(512).astype(np.float32)
+
+
+def acoustic_features(pcm: bytes):
+    """Return unit-normalized 13-band log-mel vector and median F0 (Hz) for 16 kHz PCM16."""
+    if len(pcm) < 640:
+        return None, None
+    samples = np.frombuffer(pcm, dtype='<i2').astype(np.float32) / 32768.0
+    n = len(samples)
+    if n < 512:
+        samples = np.pad(samples, (0, 512 - n))
+        n = 512
+    step = 256
+    frames = []
+    pitches = []
+    min_lag, max_lag = 44, 213  # ~75 Hz to ~363 Hz at 16 kHz
+    for offset in range(0, n - 511, step):
+        seg = samples[offset:offset + 512]
+        energy = float(seg @ seg)
+        if energy < 1e-4:
+            continue
+        spec = np.abs(np.fft.rfft(seg * _WINDOW)) ** 2
+        mel = np.log1p(_MEL_FB @ spec)
+        frames.append(mel - mel.mean())
+        centered = seg - seg.mean()
+        denom = float(centered @ centered)
+        if denom > 1e-4:
+            ac = np.correlate(centered, centered, mode='full')[511:]
+            peak_lag = int(np.argmax(ac[min_lag:max_lag + 1])) + min_lag
+            if ac[peak_lag] / denom >= 0.35:
+                pitches.append(16000.0 / peak_lag)
+    if not frames:
+        return None, None
+    vec = np.mean(frames, axis=0)
+    norm = float(np.linalg.norm(vec))
+    if not norm or not math.isfinite(norm):
+        return None, None
+    vec = vec / norm
+    pitch = float(np.median(pitches)) if pitches else None
+    return vec, pitch
+
+
 @dataclass(frozen=True)
 class GateFrame:
     pcm: bytes
@@ -57,12 +120,26 @@ class GateFrame:
 
 
 class SpeechTurnGate:
-    def __init__(self, detector=None, trigger_frames=2, silence_frames=30, tail_seconds=.45):
+    def __init__(
+        self,
+        detector=None,
+        trigger_frames=2,
+        silence_frames=30,
+        tail_seconds=.45,
+        reference=None,
+        echo_threshold=.97,
+        onset_threshold=.58,
+        offset_threshold=.30,
+    ):
         self.detector = detector
         self.trigger_frames, self.silence_frames = trigger_frames, silence_frames
         self.tail_seconds = tail_seconds
+        self.reference = reference
+        self.echo_threshold = echo_threshold
+        self.onset_threshold = onset_threshold
+        self.offset_threshold = offset_threshold
         self.active = False
-        self.accepted_turns = self.suppressed_frames = 0
+        self.accepted_turns = self.suppressed_frames = self.suppressed_echo_frames = 0
         self._voiced = self._quiet = 0
         self._hold_until = 0.0
         self._preroll = deque(maxlen=10)
@@ -99,8 +176,14 @@ class SpeechTurnGate:
             if callable(reset):
                 reset()
             self._needs_reset = False
-        samples = struct.unpack('<320h', pcm)
-        energy = sum(x * x for x in samples) / 320
+        samples = np.frombuffer(pcm, dtype='<i2')
+        energy = float(np.square(samples, dtype=np.float32).mean())
+
+        # Residual echo gate: mute near-exact playback copies (not double-talk) before VAD.
+        if energy > 0 and self.reference is not None and self.reference.correlation_8k(samples, now=now) >= self.echo_threshold:
+            pcm = bytes(640)
+            energy = 0.0
+            self.suppressed_echo_frames += 1
 
         # Fix 4: Only skip detector for absolute silence (energy == 0).
         # Low-energy frames still pass through for detector state continuity.
@@ -121,7 +204,7 @@ class SpeechTurnGate:
 
         self.last_probability = score
         if self.active:
-            self._quiet = self._quiet + 1 if score < .25 else 0
+            self._quiet = self._quiet + 1 if score < self.offset_threshold else 0
             if self._quiet >= self.silence_frames:
                 self.active = False
                 self._voiced = self._quiet = 0
@@ -131,7 +214,7 @@ class SpeechTurnGate:
         self._preroll.append(pcm)
         self.peak_unadmitted_probability = max(self.peak_unadmitted_probability, score)
         if fresh_prediction:
-            self._voiced = self._voiced + 1 if score >= .5 else 0
+            self._voiced = self._voiced + 1 if score >= self.onset_threshold else 0
         if self._voiced >= self.trigger_frames:
             self.active = True
             self.accepted_turns += 1
@@ -148,15 +231,52 @@ class PlaybackReference:
         self.samples = deque(maxlen=2400)
         self.pending = b''
         self.updated_at = float('-inf')
+        self._history_8k = (0.0, np.empty(0))
+        self._partial_8k = b''
 
     def add(self, pcm, *, now=None):
+        ts = time.monotonic() if now is None else now
         data = self.pending + pcm
         count = len(data) // 24 * 24
         self.pending = data[count:]
         if count:
             values = np.frombuffer(data[:count], dtype='<i2').astype(np.float32)
             self.samples.extend(values.reshape(-1, 12).mean(axis=1).tolist())
-            self.updated_at = time.monotonic() if now is None else now
+            self.updated_at = ts
+
+        if pcm:
+            updated, history = self._history_8k
+            if ts - updated > 0.5:
+                history = history[:0]
+                self._partial_8k = b''
+            buf = self._partial_8k + pcm
+            size = len(buf) // 6 * 6
+            self._partial_8k = buf[size:]
+            if size:
+                start = max(0, size - 4000 * 6)
+                vals = np.frombuffer(buf, dtype='<i2', offset=start, count=(size - start) // 2)
+                recent = vals.reshape(-1, 3).mean(axis=1)
+                history = np.concatenate((history, recent))[-4000:] if history.size else recent
+            self._history_8k = (ts, history)
+
+    def correlation_8k(self, samples: np.ndarray, *, now=None) -> float:
+        """Match near-copy residual echo across up to 0.5s of playback delay (8 kHz)."""
+        updated, reference = self._history_8k
+        ts = time.monotonic() if now is None else now
+        if len(reference) < len(samples) // 2 or ts - updated > 0.5:
+            return 0.0
+        signal = samples.reshape(-1, 2).mean(axis=1).astype(np.float64)
+        signal -= signal.mean()
+        power = float(signal @ signal)
+        if power <= 0:
+            return 0.0
+        n = len(signal)
+        sums = np.concatenate(([0.0], reference.cumsum()))
+        squares = np.concatenate(([0.0], (reference * reference).cumsum()))
+        variance = squares[n:] - squares[:-n] - (sums[n:] - sums[:-n]) ** 2 / n
+        products = np.correlate(reference, signal, mode='valid')
+        scores = np.abs(products) / np.sqrt(np.maximum(variance, 1) * power)
+        return min(1.0, float(scores.max(initial=0.0)))
 
     def correlation(self, microphone, now):
         if not self.samples:

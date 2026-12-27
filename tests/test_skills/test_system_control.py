@@ -12,39 +12,52 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
         res = await system_control.type_text("")
         self.assertEqual(res["status"], "error")
 
-    @patch("shutil.which", return_value=None)
-    async def test_type_text_missing_wtype(self, _which):
-        res = await system_control.type_text("hello")
-        self.assertEqual(res["status"], "error")
-        self.assertIn("wtype is not installed", res["message"])
-
-    @patch("shutil.which", return_value="/usr/bin/wtype")
-    @patch("skills.system_control._run_command", new_callable=AsyncMock)
-    async def test_type_text_single_line(self, mock_run, _which):
-        mock_run.return_value = (0, "", "")
-        res = await system_control.type_text("hello world")
-        self.assertEqual(res["status"], "success")
+    async def test_type_text_single_line(self):
+        window = {"address": "0x123", "pid": 42, "class": "editor"}
+        with patch.object(system_control, "_query_active_window", AsyncMock(return_value=window)), \
+             patch.object(system_control, "_subprocess_exec_bytes", AsyncMock(return_value=(0, b"", b""))) as run:
+            res = await system_control.type_text("hello world")
+        self.assertEqual(res["status"], "unverified_effect")
+        self.assertTrue(res["dispatched"])
+        self.assertFalse(res["verified"])
         self.assertEqual(res["method"], "typed")
-        mock_run.assert_awaited_once_with("/usr/bin/wtype", "--", "hello world")
+        self.assertEqual(run.await_args.args[-1], "--text")
+        self.assertEqual(run.await_args.kwargs["input_bytes"], b"hello world")
 
-    @patch("shutil.which")
-    @patch("skills.system_control._run_command", new_callable=AsyncMock)
-    async def test_type_text_multi_line_terminal(self, mock_run, mock_which):
-        mock_which.side_effect = lambda cmd, *, path=None: f"/usr/bin/{cmd}"
-        mock_run.side_effect = [
-            (0, json.dumps({"class": "foot"}), ""),
-            (0, "", ""),
-        ]
-        with patch("asyncio.create_subprocess_exec") as mock_exec:
-            proc_mock = AsyncMock()
-            proc_mock.communicate = AsyncMock(return_value=(b"", b""))
-            proc_mock.returncode = 0
-            mock_exec.return_value = proc_mock
-
+    async def test_type_text_requires_clipboard_for_multiline(self):
+        window = {"address": "0x123", "pid": 42, "class": "editor"}
+        with patch.object(system_control, "_query_active_window", AsyncMock(return_value=window)), \
+             patch("shutil.which", return_value=None), \
+             patch.object(system_control, "_subprocess_exec_bytes", AsyncMock()) as run:
             res = await system_control.type_text("line 1\nline 2")
-            self.assertEqual(res["status"], "success")
-            self.assertEqual(res["method"], "clipboard_paste")
-            mock_run.assert_any_await("/usr/bin/wtype", "-M", "ctrl", "-M", "shift", "-k", "v", "-m", "shift", "-m", "ctrl")
+        self.assertEqual(res["status"], "error")
+        run.assert_not_awaited()
+
+    async def test_type_text_stops_when_focus_changes_before_dispatch(self):
+        window = {"address": "0x123", "pid": 42, "class": "editor"}
+        other = {"address": "0x456", "pid": 43, "class": "editor"}
+        with patch.object(system_control, "_query_active_window", AsyncMock(side_effect=[window, window, other])), \
+             patch.object(system_control, "_subprocess_exec_bytes", AsyncMock()) as run:
+            res = await system_control.type_text("hello")
+        self.assertEqual(res["status"], "blocked")
+        run.assert_not_awaited()
+
+    async def test_type_text_stops_return_when_focus_changes(self):
+        window = {"address": "0x123", "pid": 42, "class": "editor"}
+        other = {"address": "0x456", "pid": 43, "class": "editor"}
+        with patch.object(system_control, "_query_active_window", AsyncMock(side_effect=[window, window, window, other])), \
+             patch.object(system_control, "_subprocess_exec_bytes", AsyncMock(return_value=(0, b"", b""))) as run:
+            res = await system_control.type_text("hello", press_enter=True)
+        self.assertEqual(res["status"], "unverified_effect")
+        self.assertTrue(res["partial"])
+        self.assertEqual(run.await_count, 1)
+        self.assertEqual(run.await_args.args[-1], "--text")
+
+    async def test_type_text_nul_is_not_dispatched(self):
+        with patch.object(system_control, "_subprocess_exec_bytes", AsyncMock()) as run:
+            res = await system_control.type_text("hello\0world")
+        self.assertEqual(res["status"], "error")
+        run.assert_not_awaited()
 
     def test_clean_window_target(self):
         self.assertEqual(system_control._clean_window_target("antigravity textbar"), "antigravity")
@@ -54,45 +67,15 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(system_control._clean_window_target("terminal input"), "terminal")
         self.assertEqual(system_control._clean_window_target("textbar"), "")
 
-    @patch("shutil.which", return_value="/usr/bin/wtype")
-    @patch("skills.system_control._run_command", new_callable=AsyncMock)
-    async def test_type_text_with_app_textbar_query(self, mock_run, _which):
-        sample_clients = [
-            {"address": "0x555a", "class": "antigravity", "title": "Analyzing GitHub Repo"}
-        ]
-        sample_active = {"address": "0x555a", "class": "antigravity", "title": "Analyzing GitHub Repo"}
-
-        async def fake_run(*args, **kwargs):
-            if "clients" in args:
-                return (0, json.dumps(sample_clients), "")
-            if "activewindow" in args:
-                return (0, json.dumps(sample_active), "")
-            return (0, "", "")
-
-        mock_run.side_effect = fake_run
-        res = await system_control.type_text("hello antigravity", target_window="antigravity textbar")
-        self.assertEqual(res["status"], "success")
-        self.assertEqual(res["target_window"], "antigravity textbar")
-
-    @patch("shutil.which", return_value="/usr/bin/wtype")
-    @patch("skills.system_control._run_command", new_callable=AsyncMock)
-    async def test_type_text_with_target_window_success(self, mock_run, _which):
-        sample_clients = [
-            {"address": "0x1234", "class": "google-chrome", "title": "Google Chrome"}
-        ]
-        sample_active = {"address": "0x1234", "class": "google-chrome", "title": "Google Chrome"}
-
-        async def fake_run(*args, **kwargs):
-            if "clients" in args:
-                return (0, json.dumps(sample_clients), "")
-            if "activewindow" in args:
-                return (0, json.dumps(sample_active), "")
-            return (0, "", "")
-
-        mock_run.side_effect = fake_run
-        res = await system_control.type_text("hello chrome", target_window="chrome textbar")
-        self.assertEqual(res["status"], "success")
-        self.assertEqual(res["target_window"], "chrome textbar")
+    async def test_type_text_with_named_target(self):
+        window = {"address": "0x555a", "pid": 42, "class": "editor"}
+        with patch.object(system_control, "_focus_window_target", AsyncMock(return_value=(True, "verified_active", window))) as focus, \
+             patch.object(system_control, "_query_active_window", AsyncMock(return_value=window)), \
+             patch.object(system_control, "_subprocess_exec_bytes", AsyncMock(return_value=(0, b"", b""))) as run:
+            res = await system_control.type_text("hello", target_window="editor")
+        self.assertEqual(res["status"], "unverified_effect")
+        focus.assert_awaited_once_with("editor")
+        self.assertEqual(run.await_args.kwargs["input_bytes"], b"hello")
 
     @patch("shutil.which", return_value="/usr/bin/wtype")
     @patch("skills.system_control._run_command", new_callable=AsyncMock)
@@ -112,7 +95,8 @@ class SystemControlUnitTests(unittest.IsolatedAsyncioTestCase):
             return (0, "", "")
 
         mock_run.side_effect = fake_run
-        res = await system_control.type_text("should not type in terminal", target_window="textbar")
+        with patch("skills.modal_healing.heal_window_focus", AsyncMock(return_value={"recovered": False})):
+            res = await system_control.type_text("should not type in terminal", target_window="textbar")
         self.assertEqual(res["status"], "error")
         self.assertIn("Pre-action focus verification failed", res["message"])
         self.assertIn("Blocked keystrokes to prevent typing into the wrong window", res["message"])

@@ -135,7 +135,7 @@ Rectangle {
                     : card.widget.kind === "table" ? tableBody
                     : card.widget.kind === "chart" ? chartBody
                     : card.widget.kind === "progress" ? progressBody
-                    : card.widget.kind === "image" ? imageBody
+                    : ["image", "pip"].includes(card.widget.kind) ? imageBody
                     : textBody
             }
         }

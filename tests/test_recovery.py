@@ -26,6 +26,13 @@ def test_429_repeated_still_enforces_60s():
         decision = recovery.decide(FakeError(429))
     assert decision.delay >= 60.0
 
+def test_second_rate_limited_resume_keeps_floor_when_starting_fresh():
+    recovery = ConnectionRecovery()
+    first = recovery.decide(FakeError(429), attempted_resume=True)
+    second = recovery.decide(FakeError(429), attempted_resume=True)
+    assert first.delay >= 60 and second.delay >= 60
+    assert second.fresh_session and not second.fatal
+
 def test_setup_timeout_retains_resume_handle():
     """Fix 2: setup timeout without session_opened keeps resume context."""
     recovery = ConnectionRecovery(retry_budget=5)

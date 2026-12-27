@@ -287,14 +287,13 @@ def check_and_fix_failed_units(fix: bool = True) -> tuple[list[dict[str, Any]], 
     except (OSError, subprocess.SubprocessError) as exc:
         logging.getLogger(__name__).debug("Could not inspect failed service units: %s", exc)
 
-    # Core JARVIS services health
+    # Core JARVIS services health (only units that exist in systemd/ or user manager)
     core_services = [
         "jarvis-voice.service",
         "jarvis-monitor.service",
-        "jarvis-agent-bus.service",
-        "jarvis-device-bridge.service",
-        "jarvis-widget-hud.service",
-        "jarvis-os-speaker.service",
+        "jarvis-os-bridge.service",
+        "jarvis-statusd.service",
+        "jarvis-widgets.service",
     ]
     for service in core_services:
         try:
@@ -335,26 +334,35 @@ def check_and_fix_systemd_services(project_root: Path, fix: bool = True) -> tupl
     systemd_src = project_root / "systemd"
     user_systemd = Path.home() / ".config/systemd/user"
 
-    # 1. Sync unit files if source exists
+    # 1. Sync unit files if source exists (map <name>.service -> jarvis-<name>.service when symlinked)
     units_synced = 0
+    installed_unit_names: set[str] = set()
     if systemd_src.is_dir():
         user_systemd.mkdir(parents=True, exist_ok=True)
-        for src_file in systemd_src.glob("*.service"):
-            dest_file = user_systemd / src_file.name
+        for src_file in sorted(systemd_src.glob("*.service")):
+            if src_file.is_symlink():
+                continue
+            target_name = src_file.name if src_file.name.startswith("jarvis-") else f"jarvis-{src_file.name}"
+            installed_unit_names.add(target_name)
+            dest_file = user_systemd / target_name
             try:
                 if not dest_file.exists() or src_file.read_bytes() != dest_file.read_bytes():
-                    issues.append({"type": "unit_outdated", "detail": f"Systemd unit {src_file.name} needs update"})
+                    issues.append({"type": "unit_outdated", "detail": f"Systemd unit {target_name} needs update"})
                     if fix:
                         shutil.copy2(src_file, dest_file)
                         units_synced += 1
             except OSError as exc:
                 logging.getLogger(__name__).debug("Could not synchronize systemd unit %s: %s", src_file, exc)
 
-        for src_file in systemd_src.glob("*.timer"):
-            dest_file = user_systemd / src_file.name
+        for src_file in sorted(systemd_src.glob("*.timer")):
+            if src_file.is_symlink():
+                continue
+            target_name = src_file.name if src_file.name.startswith("jarvis-") else f"jarvis-{src_file.name}"
+            installed_unit_names.add(target_name)
+            dest_file = user_systemd / target_name
             try:
                 if not dest_file.exists() or src_file.read_bytes() != dest_file.read_bytes():
-                    issues.append({"type": "timer_outdated", "detail": f"Systemd timer {src_file.name} needs update"})
+                    issues.append({"type": "timer_outdated", "detail": f"Systemd timer {target_name} needs update"})
                     if fix:
                         shutil.copy2(src_file, dest_file)
                         units_synced += 1
@@ -368,16 +376,18 @@ def check_and_fix_systemd_services(project_root: Path, fix: bool = True) -> tupl
         except (OSError, subprocess.SubprocessError) as exc:
             logging.getLogger(__name__).debug("Could not reload systemd user manager: %s", exc)
 
-    # 2. Enable core services and timers so they start on system boot
+    # 2. Enable core services and timers that exist in systemd/ so they start on system boot
     services_to_enable = [
-        "jarvis-voice.service",
-        "jarvis-monitor.service",
-        "jarvis-agent-bus.service",
-        "jarvis-device-bridge.service",
-        "jarvis-widget-hud.service",
-        "jarvis-os-speaker.service",
-        "jarvis-memory-sync.timer",
-        "jarvis-midnight-summary.timer",
+        unit for unit in (
+            "jarvis-voice.service",
+            "jarvis-monitor.service",
+            "jarvis-os-bridge.service",
+            "jarvis-statusd.service",
+            "jarvis-widgets.service",
+            "jarvis-followups.service",
+            "jarvis-awareness.service",
+        )
+        if not installed_unit_names or unit in installed_unit_names
     ]
     for s in services_to_enable:
         try:
@@ -435,7 +445,7 @@ def check_and_fix_permissions_and_bins(project_root: Path, fix: bool = True) -> 
 
     # 3. Symlinks in ~/.local/bin/
     local_bin = Path.home() / ".local/bin"
-    clis = ["jarvis", "jarvis-voice", "jarvis-control", "jarvis-memory", "jarvis-monitor", "jarvis-widgets", "jarvis-widget-hud", "jarvis-vision"]
+    clis = ["jarvis", "jarvis-voice", "jarvis-control", "jarvis-memory", "jarvis-monitor", "jarvis-widgets", "jarvis-vision"]
     if bin_dir.is_dir():
         local_bin.mkdir(parents=True, exist_ok=True)
         for cli_name in clis:
@@ -784,6 +794,12 @@ def report(voice, control, fix: bool = False, temp_only: bool = False, long_only
         else:
             task_key_env = ("NVIDIA_NIM_API_KEY" if task_provider == "nim" else
                             getattr(control, "api_key_env", "OPENAI_API_KEY"))
+            if task_key_env == "OPENAI_API_KEY" and not os.environ.get(task_key_env):
+                gemini_env = getattr(control, "gemini_api_key_env", "GEMINI_API_KEY")
+                if os.environ.get(gemini_env):
+                    task_key_env = gemini_env
+                elif os.environ.get("GROQ_API_KEY"):
+                    task_key_env = "GROQ_API_KEY"
             key = os.environ.get(task_key_env, "")
             check("task credential", key and not key.startswith("PASTE_"), task_key_env)
 

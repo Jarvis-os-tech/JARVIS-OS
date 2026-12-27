@@ -14,7 +14,12 @@ from .embeddings import (
 )
 from .importers import SiblingSessionImporter
 from .knowledge import KnowledgeStore
+from .lifecycle import MemoryLifecycle
+from .manager import MemoryManager
+from .nim_highlights import generate_daily_highlights
 from .paths import DEFAULT_CONFIG_DIR, get_config_dir
+from .policy import redact_secrets, screen_event
+from .proactive import ProactiveRuntime
 from .scanner import InjectionScanner
 from .service_facade import UniversalMemoryService
 from .skills import DesktopSkills, MemorySkills, SkillError
@@ -51,9 +56,12 @@ __all__ = [
     "MemoryBridge",
     "MemoryConfig",
     "MemoryError",
+    "MemoryLifecycle",
+    "MemoryManager",
     "MemorySkills",
     "OllamaEmbeddingProvider",
     "OsRealityDetector",
+    "ProactiveRuntime",
     "SiblingSessionImporter",
     "SkillError",
     "StalenessIssue",
@@ -66,7 +74,10 @@ __all__ = [
     "chunk_text",
     "get_config_dir",
     "get_pending_clarifications",
+    "generate_daily_highlights",
     "load_config",
+    "redact_secrets",
     "resolve_clarification",
     "scan_memory_staleness",
+    "screen_event",
 ]

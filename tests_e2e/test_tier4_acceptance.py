@@ -53,7 +53,7 @@ def test_t4_s1_full_repo_unit_test_suite(repo_root: Path, isolated_env: dict[str
 def test_t4_s2_department_agents_and_iso_voice_test_suites(
     repo_root: Path, isolated_env: dict[str, str]
 ) -> None:
-    """Scenario 2: Department agent test suites and packaging/iso/voice/test_setup.py pass."""
+    """Scenario 2: Department agent test suites and packaging/historical/iso/voice/test_setup.py pass."""
     env = dict(isolated_env)
     env["PYTHONPATH"] = str(repo_root)
     proc = subprocess.run(
@@ -68,7 +68,7 @@ def test_t4_s2_department_agents_and_iso_voice_test_suites(
             "department_agents/api_agent/tests/test_integration.py",
             "department_agents/linkedin/tests/test_department.py",
             "department_agents/memory/tests/test_memory_department.py",
-            "packaging/iso/voice/test_setup.py",
+            "packaging/historical/iso/voice/test_setup.py",
         ],
         check=False,
         cwd=repo_root,

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "jarvis.widgets",
+  "name": "JARVIS",
+  "version": "1.0.0",
+  "description": "Voice status and project cards for the JARVIS theme",
+  "kinds": ["panel"],
+  "keepLoaded": true,
+  "entryPoints": {"panel": "Widgets.qml"}
+}

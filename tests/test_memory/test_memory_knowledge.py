@@ -151,6 +151,14 @@ class KnowledgeStoreTests(unittest.TestCase):
         self.assertEqual(legacy["scope"], "user")
         self.assertEqual(len(legacy["source_hash"]), 64)
 
+    def test_older_proposal_cannot_replace_a_correction(self):
+        active = self.store.upsert("English", key="language")
+        proposal = self.store.propose("French", key="language", observed_at=100)
+        corrected = self.store.correct(active["id"], "Telugu")
+        with self.assertRaisesRegex(ValueError, "predates"):
+            self.store.commit(proposal["id"])
+        self.assertEqual(self.store.list(), [corrected])
+
     def test_proposal_is_not_active_until_committed(self):
         active = self.store.upsert("Old decision", key="launch", authority="user", scope="project:jarvis")
         proposed = self.store.propose("New decision", key="launch", author="codex",
@@ -162,6 +170,8 @@ class KnowledgeStoreTests(unittest.TestCase):
         self.assertEqual(committed["status"], "active")
         self.assertEqual(self.store.get(active["id"])["superseded_by"], committed["id"])
         self.assertEqual(committed["evidence_refs"], ["test:1"])
+        self.store.forget(committed["id"])
+        self.assertEqual(self.store.stats()["revisions"], 0)
 
 
 if __name__ == "__main__":

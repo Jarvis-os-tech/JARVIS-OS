@@ -5,8 +5,6 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Services.Notifications
-import "../widgets" as Widgets
-import "HudModel.js" as Hud
 
 Scope {
     id: center
@@ -39,7 +37,22 @@ Scope {
     function toggleHistory() {
         if (active) historyOpen = !historyOpen
     }
-    readonly property var position: Hud.notificationPlacement(
+    function notificationPlacement(width, height, panelWidth, panelHeight, occupied) {
+        const inset = 16
+        const right = Math.max(inset, width - panelWidth - inset)
+        const bottom = Math.max(inset, height - panelHeight - inset)
+        const corners = [
+            {x: right, y: inset},
+            {x: inset, y: inset},
+            {x: right, y: bottom},
+            {x: inset, y: bottom}
+        ]
+        const free = corners.find(candidate => !(occupied || []).some(rect =>
+            candidate.x < rect.x + rect.width && candidate.x + panelWidth > rect.x &&
+            candidate.y < rect.y + rect.height && candidate.y + panelHeight > rect.y))
+        return free || corners[0]
+    }
+    readonly property var position: notificationPlacement(
         panel.screen ? panel.screen.width : 360,
         panel.screen ? panel.screen.height : 720,
         panel.implicitWidth, panel.implicitHeight, center.occupiedBounds)
@@ -74,8 +87,11 @@ Scope {
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
         color: "transparent"
 
-        HologramSurface {
+        Rectangle {
             anchors.fill: parent
+            radius: 16
+            color: "#06151e"
+            border.color: Qt.alpha("#59ede3", 0.35)
         }
 
         ScrollView {
@@ -100,7 +116,7 @@ Scope {
                         color: "#EAF8FF"
                         font.weight: Font.DemiBold
                     }
-                    Widgets.ActionButton {
+                    ActionButton {
                         text: "Close"
                         onClicked: center.historyOpen = false
                     }
@@ -124,7 +140,7 @@ Scope {
                                 color: "#EAF8FF"
                                 font.weight: Font.DemiBold
                             }
-                            Widgets.ActionButton {
+                            ActionButton {
                                 text: "Dismiss"
                                 implicitHeight: 32
                                 onClicked: row.modelData.dismiss()
@@ -145,7 +161,7 @@ Scope {
                             Layout.fillWidth: true
                             Repeater {
                                 model: (row.modelData.actions || []).slice(0, 2)
-                                Widgets.ActionButton {
+                                ActionButton {
                                     required property var modelData
                                     text: String(modelData.text || "Open").slice(0, 18)
                                     implicitHeight: 32

@@ -7,6 +7,7 @@ import re
 import stat
 import time
 from collections.abc import Callable
+from inspect import isawaitable
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,11 @@ from .config import SOCKET_PATH
 log = logging.getLogger('jarvis.ipc')
 
 SPEAK_SOCKET_PATH = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "jarvis-voice-speak.sock"
+
+
+async def _call(callback, *args):
+    result = callback(*args)
+    return await result if isawaitable(result) else result
 
 
 class ControlServer:
@@ -37,12 +43,11 @@ class ControlServer:
         set_vision_mode_cb: Callable | None = None,
         tools_provider: Callable | None = None,
         tool_call_cb: Callable | None = None,
-        record_memory_cb: Callable | None = None,
-        sync_companion_cb: Callable | None = None,
         speak_cb: Callable | None = None,
         approval_cb: Callable | None = None,
         send_input_cb: Callable | None = None,
         dictation_cb: Callable | None = None,
+        guest_mode_cb: Callable | None = None,
     ):
         self.socket_path = Path(socket_path) if socket_path else SOCKET_PATH
         self.status_provider = status_provider
@@ -61,10 +66,9 @@ class ControlServer:
         self.set_vision_mode_cb = set_vision_mode_cb
         self.tools_provider = tools_provider
         self.tool_call_cb = tool_call_cb
-        self.record_memory_cb = record_memory_cb
-        self.sync_companion_cb = sync_companion_cb
         self.speak_cb = speak_cb
         self.dictation_cb = dictation_cb
+        self.guest_mode_cb = guest_mode_cb
         self._server = None
         self._speak_server = None
         self._owns_speak_socket = False
@@ -202,9 +206,7 @@ class ControlServer:
             writer.close()
 
     async def _control_result(self, callback) -> str:
-        result = callback()
-        if asyncio.iscoroutine(result):
-            result = await result
+        result = await _call(callback)
         return json.dumps({'result': result}) + '\n'
 
     async def _handle_json_command(self, req: dict) -> str:
@@ -218,11 +220,6 @@ class ControlServer:
             if not self.approval_cb:
                 return json.dumps({'ok': False, 'message': 'Approval unavailable'}) + '\n'
             return json.dumps(await self.approval_cb(request_id, approve)) + '\n'
-        if cmd == 'companion_memory':
-            if not self.sync_companion_cb:
-                return json.dumps({'error': 'Continuous memory unavailable'}) + '\n'
-            result = await self.sync_companion_cb(req.get('records', []))
-            return json.dumps(result) + '\n'
         if cmd == 'tools':
             return json.dumps({'device': 'pc', 'tools': self.tools_provider() if self.tools_provider else []}) + '\n'
         if cmd == 'tool_call':
@@ -235,50 +232,6 @@ class ControlServer:
             if 'arguments' in normalized_req and 'args' not in normalized_req:
                 normalized_req['args'] = normalized_req.pop('arguments')
             return json.dumps(await self.tool_call_cb(normalized_req)) + '\n'
-        if cmd == 'sync_memory':
-            records = req.get('records', [])
-            user_text = req.get('user', '').strip()
-            assistant_text = req.get('assistant', '').strip()
-            device = str(req.get('device', 'mobile')).lower().strip() or 'mobile'
-            record_memory_cb = self.record_memory_cb
-            if not record_memory_cb:
-                return json.dumps({'error': 'Memory recording unavailable'}) + '\n'
-
-            async def _save_turn(u: str, a: str) -> None:
-                if not u and not a:
-                    return
-                try:
-                    res = record_memory_cb(u, a, device=device)
-                except TypeError:
-                    res = record_memory_cb(u, a)
-                if asyncio.iscoroutine(res):
-                    await res
-
-
-            if records:
-                current_user = ""
-                current_assistant = ""
-                for r in records:
-                    r_role = r.get('role', '')
-                    r_content = r.get('content', '').strip()
-                    if r_role == 'user':
-                        if current_user or current_assistant:
-                            await _save_turn(current_user, current_assistant)
-                            current_user = ""
-                            current_assistant = ""
-                        current_user = r_content
-                    elif r_role in ('assistant', 'model'):
-                        current_assistant = (current_assistant + " " + r_content).strip() if current_assistant else r_content
-                if current_user or current_assistant:
-                    await _save_turn(current_user, current_assistant)
-                log.info('Ingested %d remote memory records from %s companion', len(records), device)
-                return json.dumps({'status': 'ok', 'saved': True, 'count': len(records)}) + '\n'
-            elif user_text or assistant_text:
-                await _save_turn(user_text, assistant_text)
-                log.info('Ingested remote memory from %s companion (user=%d chars, assistant=%d chars)',
-                         device, len(user_text), len(assistant_text))
-                return json.dumps({'status': 'ok', 'saved': True, 'count': 1}) + '\n'
-            return json.dumps({'status': 'ok', 'saved': False, 'count': 0, 'reason': 'empty_exchange'}) + '\n'
         if cmd == 'get_vision_mode':
             if self.get_vision_mode_cb:
                 mode = self.get_vision_mode_cb()
@@ -308,39 +261,44 @@ class ControlServer:
             return json.dumps({'status': 'ok', **res}) + '\n'
         if cmd == 'status':
             return json.dumps(self.status_provider()) + '\n'
-        if cmd == 'toggle_mute':
-            muted = False
-            if self.toggle_mute_cb:
-                muted = self.toggle_mute_cb()
-                if asyncio.iscoroutine(muted):
-                    muted = await muted
-            return json.dumps({'status': 'ok', 'muted': muted}) + '\n'
-        if cmd == 'set_mute':
-            requested = req.get('muted', True)
-            if self.set_mute_cb:
-                muted = self.set_mute_cb(requested)
-                if asyncio.iscoroutine(muted):
-                    muted = await muted
+        if cmd in ('toggle_mute', 'set_mute'):
+            if cmd == 'toggle_mute':
+                if not self.toggle_mute_cb:
+                    return json.dumps({'error': 'toggle not available'}) + '\n'
+                muted = await _call(self.toggle_mute_cb)
             else:
-                muted = requested
+                requested = req.get('muted', True)
+                if type(requested) is not bool:
+                    return json.dumps({'error': 'muted must be a boolean'}) + '\n'
+                if not self.set_mute_cb:
+                    return json.dumps({'error': 'mute not available'}) + '\n'
+                muted = await _call(self.set_mute_cb, requested)
             return json.dumps({'status': 'ok', 'muted': muted}) + '\n'
         if cmd == 'interrupt':
             if self.interrupt_cb:
                 self.interrupt_cb()
             return json.dumps({'status': 'ok', 'interrupted': True}) + '\n'
-        if cmd == 'standby_toggle':
-            if self.status_provider().get('muted'):
+        if cmd in ('standby', 'standby_toggle'):
+            if cmd == 'standby_toggle' and self.status_provider().get('muted'):
                 return await self._handle_json_command({'command': 'wake'})
-            if not self.standby_toggle_cb:
-                return json.dumps({'error': 'standby toggle unavailable'}) + '\n'
-            result = self.standby_toggle_cb()
-            if asyncio.iscoroutine(result):
-                result = await result
-            if not result.get('standby', True) and self.set_mute_cb:
-                muted = self.set_mute_cb(False)
-                if asyncio.iscoroutine(muted):
-                    await muted
-            return json.dumps(result) + '\n'
+            callback = self.standby_cb if cmd == 'standby' else self.standby_toggle_cb
+            if not callback:
+                return json.dumps({'error': 'standby not available'}) + '\n'
+            try:
+                result = await _call(callback)
+            except (OSError, RuntimeError, ValueError) as error:
+                return json.dumps({'status': 'error', 'error': str(error)}) + '\n'
+            if isinstance(result, dict) and (
+                    result.get('error') or result.get('status') == 'error' or result.get('ok') is False):
+                return json.dumps(result) + '\n'
+            if result is False:
+                return json.dumps({'error': 'standby request rejected'}) + '\n'
+            reply = {'status': 'standby_requested', 'standby': True}
+            if isinstance(result, dict):
+                reply.update(result)
+            if not reply['standby'] and self.set_mute_cb:
+                await _call(self.set_mute_cb, False)
+            return json.dumps(reply) + '\n'
         if cmd in (
             'dictation', 'dictate', 'set_dictation_mode',
             'dictation_start', 'dictation_stop', 'dictation_toggle',
@@ -366,24 +324,30 @@ class ControlServer:
             if not isinstance(res, dict):
                 res = {'active': bool(res)}
             return json.dumps({'status': 'ok', **res}) + '\n'
-        if cmd == 'standby':
-            if self.standby_cb:
-                res = self.standby_cb()
-                if asyncio.iscoroutine(res):
-                    asyncio.create_task(res)
-                return json.dumps({'status': 'ok', 'standby': True}) + '\n'
-            return json.dumps({'error': 'standby not available'}) + '\n'
+        if cmd in ('guest_mode', 'speaker_focus'):
+            if not self.guest_mode_cb:
+                return json.dumps({'error': 'guest mode not available'}) + '\n'
+            if 'enabled' in req:
+                if type(req['enabled']) is not bool:
+                    return json.dumps({'error': 'enabled must be a boolean'}) + '\n'
+                res = await _call(self.guest_mode_cb, req['enabled'], bool(req.get('re_enroll', False)))
+            else:
+                action = str(req.get('action', 'toggle')).strip().lower()
+                if action == 'status':
+                    info = self.status_provider().get('speaker_focus', {'guest_mode': False})
+                    return json.dumps({'status': 'ok', **info}) + '\n'
+                enabled = None if action == 'toggle' else (True if action in ('on', 'enable', 'include') else False if action in ('off', 'disable', 'private') else None)
+                if action not in ('toggle', 'on', 'off', 'enable', 'disable', 'include', 'private'):
+                    return json.dumps({'error': f'invalid guest_mode action: {action}'}) + '\n'
+                res = await _call(self.guest_mode_cb, enabled, bool(req.get('re_enroll', False)))
+            return json.dumps({'status': 'ok', **(res if isinstance(res, dict) else {'guest_mode': bool(res)})}) + '\n'
         if cmd == 'wake':
+            if not self.wake_cb:
+                return json.dumps({'error': 'wake not available'}) + '\n'
+            await _call(self.wake_cb)
             if self.set_mute_cb:
-                muted = self.set_mute_cb(False)
-                if asyncio.iscoroutine(muted):
-                    await muted
-            if self.wake_cb:
-                res = self.wake_cb()
-                if asyncio.iscoroutine(res):
-                    asyncio.create_task(res)
-                return json.dumps({'status': 'ok', 'standby': False}) + '\n'
-            return json.dumps({'error': 'wake not available'}) + '\n'
+                await _call(self.set_mute_cb, False)
+            return json.dumps({'status': 'awake', 'standby': False, 'muted': False}) + '\n'
         if cmd in ('send_input', 'submit_input', 'attach', 'send_file'):
             text = str(req.get('text', '')).strip()
             name = str(req.get('name', '')).strip()
@@ -494,50 +458,22 @@ class ControlServer:
             _, _, sub = rest.partition(' ')
             action = sub.strip().lower() or 'toggle'
             return self._handle_json_command({'command': 'dictation', 'action': action})
+        if command in ('guest_mode', 'speaker_focus') or command.startswith(('guest_mode ', 'speaker_focus ')):
+            _, _, arg = command.partition(' ')
+            return self._handle_json_command({'command': 'guest_mode', 'action': arg.strip().lower() or 'toggle'})
         if command == 'standby toggle':
             return self._handle_json_command({'command': 'standby_toggle'})
         if command in ('standby', 'standby on', 'standby enter', 'listen standby'):
-            if self.standby_cb:
-                res = self.standby_cb()
-                if asyncio.iscoroutine(res):
-                    asyncio.create_task(res)
-                return json.dumps({'standby': True, 'status': 'standby_requested'}) + '\n'
-            return json.dumps({'error': 'standby not available'}) + '\n'
+            return self._handle_json_command({'command': 'standby'})
         if command in ('wake', 'standby off', 'resume'):
-            if self.set_mute_cb:
-                self.set_mute_cb(False)
-            if self.wake_cb:
-                res = self.wake_cb()
-                if asyncio.iscoroutine(res):
-                    asyncio.create_task(res)
-                return json.dumps({'standby': False, 'status': 'awake'}) + '\n'
-            return json.dumps({'error': 'wake not available'}) + '\n'
+            return self._handle_json_command({'command': 'wake'})
         if command == 'listen toggle':
-            status = self.status_provider()
-            if status.get('standby'):
-                if self.set_mute_cb:
-                    self.set_mute_cb(False)
-                if self.wake_cb:
-                    self.wake_cb()
-                return json.dumps({'muted': False, 'standby': False, 'status': 'awake'}) + '\n'
-            if self.wake_cb:
-                self.wake_cb()
-            if self.toggle_mute_cb:
-                muted = self.toggle_mute_cb()
-                return json.dumps({'muted': muted}) + '\n'
-            return json.dumps({'error': 'toggle not available'}) + '\n'
-        if command == 'listen start':
-            if self.wake_cb:
-                self.wake_cb()
-            if self.set_mute_cb:
-                self.set_mute_cb(False)
-                return json.dumps({'muted': False}) + '\n'
-            return json.dumps({'error': 'not available'}) + '\n'
-        if command == 'listen stop':
-            if self.set_mute_cb:
-                self.set_mute_cb(True)
-                return json.dumps({'muted': True}) + '\n'
-            return json.dumps({'error': 'not available'}) + '\n'
+            action = 'wake' if self.status_provider().get('standby') else 'toggle_mute'
+            return self._handle_json_command({'command': action})
+        if command in ('listen start', 'listen stop'):
+            if command == 'listen start' and self.wake_cb:
+                return self._handle_json_command({'command': 'wake'})
+            return self._handle_json_command({'command': 'set_mute', 'muted': command == 'listen stop'})
         if command == 'listen cancel':
             if self.interrupt_cb:
                 self.interrupt_cb()

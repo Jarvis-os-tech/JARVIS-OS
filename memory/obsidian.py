@@ -193,7 +193,16 @@ def _publish(memory, vault_path):
                 {'type': 'daily-conversation-report', 'date': date, 'day': weekday,
                  'timezone': memory.config.obsidian_timezone, 'messages': len(turns)})
             groups.setdefault('Continuous Memory', []).append(key)
-            add(summary_key, f'{date} - {weekday} summary', render_daily_summary(turns),
+            summary_body = render_daily_summary(turns)
+            if hasattr(memory, 'lifecycle'):
+                hl_data = memory.lifecycle.get_highlights(date)
+                if hl_data and hl_data.get('highlights'):
+                    hl_lines = ['## NIM Highlights', '', f"_Model: {hl_data.get('model', 'nim')}_", '']
+                    for hl in hl_data['highlights']:
+                        srcs = ', '.join(str(s) for s in hl.get('sources', []))
+                        hl_lines.append(f"- **[{hl.get('kind', 'Topic')}]** {plain(hl.get('summary', ''))} (sources: {srcs})")
+                    summary_body = '\n'.join(hl_lines) + '\n\n' + summary_body
+            add(summary_key, f'{date} - {weekday} summary', summary_body,
                 ['Summaries', key, 'Entities/User', 'Entities/JARVIS',
                  *[edge for edge in edges if edge.startswith(('Facts/', 'Profiles/', 'Knowledge/'))],
                  *sorted(shared_topics)], 'summary',
@@ -323,6 +332,13 @@ def _publish(memory, vault_path):
             removed += 1
         manifest.pop(relative, None)
     atomic(manifest_path, json.dumps(manifest, ensure_ascii=False, indent=2))
+    if hasattr(memory, 'lifecycle') and memory.root.exists():
+        zone_name = getattr(memory.config, 'obsidian_timezone', 'UTC')
+        for relative, file_digest in manifest.items():
+            if relative.startswith(('Conversations/', '03 Episodic Memory/Conversations/')) and not relative.endswith(('conversation.md', 'INDEX.md')):
+                day_match = re.search(r'(\d{4}-\d{2}-\d{2})', relative)
+                if day_match:
+                    memory.lifecycle.mark_projection(day_match.group(1), zone_name, file_digest)
     return {'status': 'synced' if not conflicts else 'conflicts', 'vault': str(vault),
             'memory_map': str(root / ('00 HOME.md' if (organized or sovereign) else 'Memory Map.md')), 'nodes': len(notes),
             'written': written, 'removed': removed, 'conflicts': conflicts,

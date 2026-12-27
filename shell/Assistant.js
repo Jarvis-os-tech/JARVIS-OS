@@ -44,11 +44,11 @@ function suggest(status, reserve, ram, forecast, focusMinutes, hour) {
     return { key: "memory", title: ram >= 90 ? "Memory pressure" : "Memory is climbing", text: ram >= 90 ? `${Math.round(ram)}% in use. Review large processes before opening more apps.` : `At this rate, memory may reach 90% in ${forecast} min. Check what's growing.`, action: "Activity" }
   if (!status.voice)
     return { key: "stale", title: "Status unavailable", text: "I can't confirm the microphone state. Check the status publisher.", action: "Refresh" }
-  if (status.voice === "stopped")
+  if (status.voice === "offline")
     return { key: "", title: "Voice is off", text: "Meters and Focus work offline. Set up keys privately without turning on the microphone.", action: "Setup" }
   if (status.audio === "offline")
     return { key: "audio", title: "Audio offline", text: "The PipeWire socket is missing. Check audio before starting a call.", action: "Audio" }
-  if (status.voice === "error")
+  if (["error", "mic muted", "mic error"].includes(status.voice))
     return { key: "voice", title: "Voice disconnected", text: "Check your input device and connection. The orb controls the microphone.", action: "Audio" }
   if (status.projects === "offline" || status.projects === "error")
     return { key: "projects", title: "Workspace offline", text: "Project updates have stopped. Local monitoring and focus still work.", action: "Refresh" }

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "../shell" as Native
 
 Rectangle {
     id: bar
@@ -40,7 +41,7 @@ Rectangle {
                 Accessible.name: "Request to JARVIS"
                 onAccepted: if (text.trim()) bar.submitted(text)
             }
-            ActionButton {
+            Native.ActionButton {
                 text: bar.busy ? "Sending…" : "Send"
                 primary: true
                 enabled: !bar.busy && input.text.trim().length > 0

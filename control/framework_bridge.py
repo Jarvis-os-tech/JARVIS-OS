@@ -214,6 +214,11 @@ class FrameworkBridge:
         try:
             assert self._dispatcher is not None
             result = await self._dispatcher.execute(tool_name, **args)
+            if tool_name in ("audio.sinks", "audio.sources") and (not result or result == []):
+                kind = "sink" if tool_name == "audio.sinks" else "source"
+                parsed = await asyncio.to_thread(_parse_wpctl_audio, kind)
+                if parsed:
+                    result = parsed
             return Result(True, str(result))
         except PermissionError as e:
             return Result(False, f"Capability denied: {e}")
@@ -239,6 +244,67 @@ class FrameworkBridge:
             "description": spec.description,
             "parameters": spec.params,
         }
+
+
+def _parse_wpctl_audio(filter_type: str) -> list[dict]:
+    """Parse `wpctl status -n` reliably for Audio Sinks, Sources, or Streams."""
+    import re
+    import shutil
+    import subprocess
+
+    wpctl = shutil.which("wpctl")
+    if not wpctl:
+        return []
+    proc = subprocess.run([wpctl, "status", "-n"], capture_output=True, text=True, timeout=5, check=False)
+    if proc.returncode != 0 or not proc.stdout:
+        return []
+    in_audio = False
+    section = None
+    devices: list[dict] = []
+    for raw_line in proc.stdout.splitlines():
+        stripped = raw_line.strip()
+        if stripped == "Audio":
+            in_audio = True
+            section = None
+            continue
+        if stripped in ("Video", "Settings"):
+            in_audio = False
+            section = None
+            continue
+        if not in_audio:
+            continue
+        if "Sinks:" in stripped:
+            section = "sink"
+            continue
+        if "Sources:" in stripped:
+            section = "source"
+            continue
+        if "Streams:" in stripped:
+            section = "stream"
+            continue
+        if any(tag in stripped for tag in ("Devices:", "Filters:")):
+            section = None
+            continue
+        if section != filter_type:
+            continue
+        clean = stripped.lstrip("│├└─ ").strip()
+        is_default = clean.startswith("*")
+        if is_default:
+            clean = clean[1:].strip()
+        match = re.match(r"^(\d+)\.\s+(.+?)(?:\s+\[vol:\s+([\d.]+)(.*?)\])?$", clean)
+        if match:
+            dev_id = int(match.group(1))
+            name = match.group(2).strip()
+            vol = float(match.group(3)) if match.group(3) else 1.0
+            extra = match.group(4) or ""
+            devices.append({
+                "id": dev_id,
+                "name": name,
+                "volume": vol,
+                "mute": "[MUTED]" in extra or "[MUTED]" in clean,
+                "default": is_default,
+            })
+    return devices
 
 
 # Tool schemas for the model

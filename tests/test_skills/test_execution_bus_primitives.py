@@ -345,72 +345,78 @@ async def test_screen_record_start_status_stop(tmp_path: Path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_type_text_electron_paste_and_tmux_effect_observed(monkeypatch):
-    monkeypatch.setattr(
-        system_control.shutil,
-        "which",
-        lambda cmd, *, path=None: f"/usr/bin/{cmd}" if cmd in ("wtype", "wl-copy", "wl-paste", "tmux", "hyprctl") else None,
-    )
-    electron_win = {"address": "0x999", "pid": 88, "class": "antigravity", "title": "Editor", "xwayland": False}
-    monkeypatch.setattr(system_control, "_query_active_window", AsyncMock(return_value=electron_win))
-    monkeypatch.setattr(system_control, "_query_open_windows", AsyncMock(return_value=[electron_win]))
-    monkeypatch.setattr(system_control, "_find_tmux_pane_for_window", AsyncMock(return_value=None))
-    monkeypatch.setattr(system_control, "_ocr_window_snapshot", AsyncMock(return_value=None))
+@pytest.mark.parametrize("app,shortcut", [("antigravity", "CTRL"), ("foot", "CTRL SHIFT")])
+async def test_type_text_pastes_exact_unicode_multiline_without_reading_window(monkeypatch, app, shortcut):
+    window = {"address": "0x999", "pid": 88, "class": app, "title": "Editor"}
+    monkeypatch.setattr(system_control, "_query_active_window", AsyncMock(return_value=window))
+    monkeypatch.setattr(system_control.shutil, "which", lambda cmd, *, path=None: f"/usr/bin/{cmd}")
     monkeypatch.setattr(system_control.asyncio, "sleep", AsyncMock())
+    clipboard = {"bytes": b"prior-clip"}
+    delivered = []
+    text = "héllo" if app == "foot" else "héllo\nline two\n"
 
-    clip = {"bytes": b"prior-clip"}
-    copied_values = []
-
-    async def fake_exec_bytes(*args, input_bytes=None, **_kwargs):
+    async def fake_exec(*args, input_bytes=None, **_kwargs):
         name = Path(args[0]).name
         if name == "wl-paste":
-            return 0, clip["bytes"], b""
+            if "--list-types" in args:
+                return 0, b"text/plain\n", b""
+            return 0, clipboard["bytes"], b""
         if name == "wl-copy":
-            clip["bytes"] = input_bytes or b""
-            copied_values.append(clip["bytes"])
+            clipboard["bytes"] = input_bytes
             return 0, b"", b""
+        assert name == Path(system_control.sys.executable).name
+        delivered.append((args[-2:], clipboard["bytes"]))
         return 0, b"", b""
 
-    monkeypatch.setattr(system_control, "_subprocess_exec_bytes", fake_exec_bytes)
-    mock_run = AsyncMock(return_value=(0, "", ""))
-    monkeypatch.setattr(system_control, "_run_command", mock_run)
+    monkeypatch.setattr(system_control, "_subprocess_exec_bytes", fake_exec)
+    result = await system_control.type_text(text, press_enter=app != "foot")
+    assert result["status"] == "unverified_effect"
+    assert result["verified"] is False and result["dispatched"] is True
+    assert result["method"] == "clipboard_paste"
+    assert delivered == ([((shortcut, "v"), text.encode())] +
+                         ([(("", "Return"), b"prior-clip")] if app != "foot" else []))
+    assert clipboard["bytes"] == b"prior-clip"
 
-    with patch("asyncio.create_subprocess_exec") as mock_sub:
-        proc_mock = AsyncMock()
-        proc_mock.communicate = AsyncMock(side_effect=lambda payload=None: (setattr(proc_mock, "returncode", 0), clip.__setitem__("bytes", payload or b""), copied_values.append(payload), (b"", b""))[-1])
-        proc_mock.returncode = 0
-        mock_sub.return_value = proc_mock
 
-        res = await system_control.type_text("hello electron", target_window="antigravity", press_enter=True)
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["echo one\necho two", "hello\033[A"])
+async def test_terminal_controls_do_not_dispatch(monkeypatch, text):
+    window = {"address": "0x999", "pid": 88, "class": "foot"}
+    monkeypatch.setattr(system_control, "_query_active_window", AsyncMock(return_value=window))
+    run = AsyncMock()
+    monkeypatch.setattr(system_control, "_subprocess_exec_bytes", run)
+    result = await system_control.type_text(text, press_enter=False)
+    assert result["status"] == "blocked" and result["dispatched"] is False
+    run.assert_not_awaited()
 
-    assert res["method"] == "clipboard_paste"
-    mock_run.assert_any_await("/usr/bin/wtype", "-M", "ctrl", "-k", "v", "-m", "ctrl")
-    mock_run.assert_any_await("/usr/bin/wtype", "-k", "Return")
-    # Restores prior clipboard after paste
-    assert copied_values[-1] == b"prior-clip"
 
-    # Now verify direct single-line ASCII call without target_window/ACTION_TARGET still queries active window + tmux readback
-    term_win = {"address": "0xabc", "pid": 90, "class": "foot", "title": "zsh"}
-    monkeypatch.setattr(system_control, "_query_active_window", AsyncMock(return_value=term_win))
-    monkeypatch.setattr(system_control, "_find_tmux_pane_for_window", AsyncMock(return_value="%3"))
-    monkeypatch.setattr(system_control, "_capture_tmux_pane", AsyncMock(side_effect=["$ ", "$ echo direct"]))
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["echo requested", "héllo"])
+async def test_terminal_return_with_unknown_draft_does_not_dispatch(monkeypatch, text):
+    window = {"address": "0x999", "pid": 88, "class": "foot"}
+    monkeypatch.setattr(system_control, "_query_active_window", AsyncMock(return_value=window))
+    run = AsyncMock()
+    monkeypatch.setattr(system_control, "_subprocess_exec_bytes", run)
+    result = await system_control.type_text(text, press_enter=True)
+    assert result["status"] == "blocked" and result["dispatched"] is False
+    run.assert_not_awaited()
 
-    direct_res = await system_control.type_text("echo direct")
-    assert direct_res["status"] == "effect_observed"
-    assert direct_res["verified"] is True
 
-    # Reset side_effect for DesktopSkills.execute check
-    monkeypatch.setattr(system_control, "_capture_tmux_pane", AsyncMock(side_effect=["$ ", "$ echo hi"]))
-
+@pytest.mark.asyncio
+async def test_registry_reports_delivery_without_implicit_content_observation(monkeypatch):
+    window = {"address": "0xabc", "pid": 90, "class": "foot", "title": "zsh"}
+    monkeypatch.setattr(system_control, "_query_active_window", AsyncMock(return_value=window))
+    run = AsyncMock(return_value=(0, b"", b""))
+    monkeypatch.setattr(system_control, "_subprocess_exec_bytes", run)
     skills = DesktopSkills()
     try:
-        verified_res = await skills.execute("type_text", {"text": "echo hi"})
+        result = await skills.execute("type_text", {"text": "echo hi"})
     finally:
         await skills.close_agent_jobs()
-
-    assert verified_res["status"] == "effect_observed"
-    assert verified_res["verified"] is True
-    assert verified_res["evidence"]["source"] == "tmux_capture_pane"
+    assert result["status"] == "unverified_effect"
+    assert result["verified"] is False
+    assert run.await_count == 1
+    assert run.await_args.kwargs["input_bytes"] == b"echo hi"
 
 
 @pytest.mark.asyncio

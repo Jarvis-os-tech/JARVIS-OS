@@ -13,7 +13,6 @@ def mode_paths(tmp_path, monkeypatch):
         'TEST_ROOT': tmp_path / 'JARVIS OS',
         'PRODUCTION_ROOT': tmp_path / 'runtime/current',
         'DROPIN': tmp_path / 'voice.d/mode.conf',
-        'BRIDGE_DROPIN': tmp_path / 'bridge.d/mode.conf',
         'SHARE_VOICE': tmp_path / 'share/jarvis-voice',
         'BIN_DIR': tmp_path / 'bin',
         'LOCK_FILE': tmp_path / 'mode.lock',
@@ -71,19 +70,17 @@ def test_switch_roundtrip(mode_paths):
         verify.assert_called_with(jm.TEST_ROOT)
         assert jm.switch_mode('prod')['status'] == 'success'
         assert not jm.DROPIN.exists()
-        assert not jm.BRIDGE_DROPIN.exists()
         assert jm.SHARE_VOICE.resolve() == jm.PRODUCTION_ROOT
         verify.assert_called_with(jm.PRODUCTION_ROOT)
 
 
 def test_failed_switch_restores_files_and_links(mode_paths):
-    jm.BRIDGE_DROPIN.parent.mkdir()
-    jm.BRIDGE_DROPIN.write_text('old bridge')
+    jm.DROPIN.parent.mkdir()
+    jm.DROPIN.write_text('old voice')
     jm._update_symlinks(jm.PRODUCTION_ROOT)
     with patch.object(jm, 'restart_services'), patch.object(jm, 'verify_mode', return_value=False), pytest.raises(RuntimeError, match='original configuration restored'):
         jm.switch_mode('test')
-    assert not jm.DROPIN.exists()
-    assert jm.BRIDGE_DROPIN.read_text() == 'old bridge'
+    assert jm.DROPIN.read_text() == 'old voice'
     assert jm.SHARE_VOICE.resolve() == jm.PRODUCTION_ROOT
 
 

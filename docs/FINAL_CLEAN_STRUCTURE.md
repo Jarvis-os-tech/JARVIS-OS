@@ -58,13 +58,12 @@ JARVIS-OS/
   │   ├── network_control.py      # NetworkManager D-Bus integration
   │   └── service.py              # Main OS bridge daemon service
   ├── browser.py                  # Headless and automated browser actuator
-  ├── device_bridge.py            # Android/mobile pairing bridge
   ├── execution_policy.py         # Shell command safety and deny list gate
   ├── evidence.py                 # Structured execution receipts collector
   ├── nlu.py                      # Local intent parser and keyword mapper
   ├── package_manager.py          # Pacman / yay system package manager
   ├── parsing_service.py          # Natural language speech-to-command worker
-  ├── phone_control.py            # KDE Connect / scrcpy device controls
+  ├── phone.py                    # PC telephony integration
   ├── privileged.py               # PolicyKit and sudo execution boundary
   ├── wayland_keyboard.py         # Wayland uinput virtual keyboard typing
   └── wayland_pointer.py          # Wayland uinput virtual mouse pointer
@@ -281,12 +280,10 @@ JARVIS-OS/
 │   ├── ctl.py                    # Formerly jarvisctl.py
 │   ├── install.sh                # System install script
 │   ├── mode.py                   # Formerly jarvis_mode.py
-│   ├── pair.py                   # Formerly jarvis_pair.py
 │   └── release.py                # Formerly jarvis_release.py
 ├── systemd/                      # User systemd service definitions (+ compatibility `jarvis-*.service` symlinks)
 │   ├── api-agent.service         # Formerly jarvis-api-agent.service
 │   ├── cli-agent.service         # Formerly jarvis-cli-agent.service
-│   ├── device-bridge.service     # Formerly jarvis-device-bridge.service
 │   ├── monitor.service           # Formerly jarvis-monitor.service
 │   ├── os-bridge.service         # Formerly jarvis-os-bridge.service
 │   ├── os-speaker.service        # Formerly jarvis-os-speaker.service

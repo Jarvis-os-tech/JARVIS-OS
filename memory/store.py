@@ -302,12 +302,10 @@ class LocalFactStore(FactStore):
     # -- persistence --------------------------------------------------------
 
     def _load(self) -> list[Fact]:
-        if not self._path.exists():
-            return []
         facts: list[Fact] = []
         try:
             text = self._path.read_text(encoding="utf-8")
-        except OSError:
+        except FileNotFoundError:
             return []
         for line in text.splitlines():
             line = line.strip()

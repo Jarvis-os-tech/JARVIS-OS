@@ -83,7 +83,7 @@ process.stdout.write('passed');
         "schema": CONTRACT, "active": active, "done": done, "updated": updated,
         "conflict": conflict, "stale": stale, "more": more, "pendingConflict": pending_conflict,
         "reducer": str(ROOT / "widgets/TaskEvents.js"),
-        "schemaModule": str(ROOT / "widgets/ViewSchema.js"),
+        "schemaModule": str(ROOT / "shell/ViewSchema.js"),
     }
     result = subprocess.run(["node", "-e", script], input=json.dumps(payload), text=True,
                             capture_output=True, timeout=10, check=False)

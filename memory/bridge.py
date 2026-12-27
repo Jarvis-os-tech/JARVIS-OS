@@ -30,7 +30,9 @@ from .chunking import ChunkConfig, chunk_text
 from .embeddings import GeminiEmbeddingProvider, OllamaEmbeddingProvider
 from .hybrid import fuse_results
 from .knowledge import KnowledgeStore
+from .lifecycle import MemoryLifecycle
 from .paths import get_config_dir
+from .policy import redact_secrets, screen_event
 from .retrieval import rank_candidates, recall_with_evidence
 from .scanner import InjectionScanner
 from .session import SessionStore
@@ -52,11 +54,11 @@ def rank_all(query, candidates, limit):
 
 
 class JarvisFactStore(LocalFactStore):
-    def forget(self, text):
+    def forget_texts(self, folded_texts):
         with self._lock, _cross_process_lock(self._lock_path()):
             self._sync_from_disk_locked()
             old_count = len(self._facts)
-            self._facts = [fact for fact in self._facts if fact.text.casefold() != text.casefold()]
+            self._facts = [fact for fact in self._facts if fact.text.casefold() not in folded_texts]
             removed = old_count - len(self._facts)
             if removed:
                 self._flush()
@@ -90,6 +92,7 @@ class MemoryBridge:
         self.store = JarvisFactStore(self.root / 'memory_facts.jsonl', max_facts=config.max_facts)
         self.scanner = InjectionScanner()
         self.knowledge = KnowledgeStore(self.root / 'knowledge.db')
+        self.lifecycle = MemoryLifecycle(self.root / 'knowledge.db')
         self.sessions = None
         self.session = None
         self.service = None
@@ -115,7 +118,6 @@ class MemoryBridge:
         self._semantic_state = 'ready' if self.semantic_enabled else 'disabled'
         self._semantic_error = None
         self._device_sessions = {}
-        self._device_knowledge = {}
         from .manager import MemoryManager
         self.manager = MemoryManager(self)
 
@@ -140,12 +142,15 @@ class MemoryBridge:
             self._device_sessions[clean_dev] = store
         return self._device_sessions[clean_dev]
 
-    def _get_device_knowledge(self, device="pc"):
-        clean_dev = 'mobile' if str(device).lower().strip() in ('mobile', 'phone', 'android') else 'pc'
-        if clean_dev not in self._device_knowledge:
-            dev_dir = self.get_device_dir(clean_dev)
-            self._device_knowledge[clean_dev] = KnowledgeStore(dev_dir / 'knowledge.db')
-        return self._device_knowledge[clean_dev]
+    def _legacy_device_ledgers(self):
+        # Older releases wrote independent copies with different IDs.
+        for device in ('pc', 'mobile'):
+            path = self.root / device / 'knowledge.db'
+            try:
+                path.stat()
+            except FileNotFoundError:
+                continue
+            yield KnowledgeStore(path)
 
     def _require(self):
         if not self.enabled:
@@ -184,7 +189,7 @@ class MemoryBridge:
             kwargs['sessions_db_path'] = self.root / 'sessions.db'
         return getattr(department, operation)(**kwargs)
 
-    def remember(self, text, category='auto', scope='user', steps=None, outcome=None, occurred_at=None):
+    def remember(self, text, category='auto', scope='user', steps=None, outcome=None, occurred_at=None, approved=False):
         self._require()
         if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1000:
             raise MemoryError('memory text must be 1 to 1000 characters')
@@ -203,7 +208,19 @@ class MemoryBridge:
             return {'status':'remembered', 'memory_id':entry['id'], 'category':'episodes', 'scope':scope, 'verified':False}
         if occurred_at is not None:
             raise MemoryError('An event time requires the episodes category')
-        clean = self.scanner.scan(text).is_clean
+        verdict = screen_event({'text': text, 'source_type': 'user', 'speaker_id': 'owner'})
+        if verdict == 'secret':
+            return {'status': 'rejected', 'reason': 'secret', 'recallable': False, 'quarantined': True}
+        clean = self.scanner.scan(text).is_clean and verdict != 'unsafe'
+        if clean and verdict == 'sensitive' and not approved:
+            self._mkdir()
+            return self.lifecycle.queue_consent(
+                text=text.strip(),
+                category=category,
+                scope=scope,
+                reason='sensitive',
+                payload={'text': text.strip(), 'category': category, 'scope': scope},
+            )
         self._mkdir()
         # The legacy flat store has no scope field; project memories must never
         # enter it. It remains compatible with pre-existing user facts.
@@ -222,11 +239,19 @@ class MemoryBridge:
             selected = category_for(dict(item, text=text)) if category == 'auto' else category
             slot = item.get('key') if category_for(dict(item, text=text)) == selected else None
             stored_key = slot or 'manual:' + selected + ':' + sha256(' '.join(text.casefold().split()).encode()).hexdigest()
+            evidence_payload = {'quote': text.strip(), 'role': 'user'}
+            if verdict == 'sensitive':
+                evidence_payload['sensitive'] = True
+                evidence_payload['consent'] = 'approved'
             entry = self.knowledge.upsert(text.strip(), kind=CATEGORIES[selected][1],
                 key=stored_key, source='explicit-user-memory',
-                evidence={'quote': text.strip(), 'role': 'user'}, confidence=1.0, scope=scope, authority='user')
+                evidence=evidence_payload, confidence=1.0, scope=scope,
+                authority='user', sensitivity='private',
+                observed_at=time.time())
             result['memory_id'] = entry['id']
-            result.update(category=selected, scope=scope)
+            result.update(category=selected, scope=scope, sensitivity=entry['sensitivity'])
+            if verdict == 'sensitive':
+                result['sensitive'] = True
         return result
 
     def recall(self, query='', limit=20, device=None, category='all', scope='user'):
@@ -262,11 +287,9 @@ class MemoryBridge:
         clean_dev = self._normalize_device(device)
         conversation = self.recall_history(query, limit, device=clean_dev) if category in ('all', 'conversations') else []
         if search_query and self.semantic_enabled:
-            semantic = self._semantic_search(search_query, memory_candidates, facts, device=clean_dev)
-            if category not in ('all', 'documents'):
-                semantic['document'] = []
-            if category not in ('all', 'conversations'):
-                semantic['conversation'] = []
+            full_memory = category == 'all' and all(entry['scope'] in allowed_scopes for entry in entries)
+            semantic = self._semantic_search(search_query, memory_candidates, facts, device=clean_dev,
+                                             category=category, full_memory=full_memory)
             memories = fuse_results(memories, semantic['memory'], limit, self.config.semantic_min_score)
             ranked_facts = fuse_results(ranked_facts, semantic['fact'], limit, self.config.semantic_min_score)
             documents = fuse_results(documents, semantic['document'], limit, self.config.semantic_min_score)
@@ -274,10 +297,14 @@ class MemoryBridge:
             for item in documents + conversation:
                 if 'text' in item:
                     item['content'] = item['text'][:4000]
-        memories = recall_with_evidence(search_query, memories)
-        ranked_facts = recall_with_evidence(search_query, ranked_facts)
-        documents = recall_with_evidence(search_query, documents)
-        conversation = recall_with_evidence(search_query, conversation)
+            dim = getattr(self.embedding_provider, 'dimension', None) or getattr(self.embedding_provider, 'dimensions', None)
+            semantic_paraphrase_ok = dim is None or dim >= 64
+        else:
+            semantic_paraphrase_ok = False
+        memories = recall_with_evidence(search_query, memories, allow_semantic=semantic_paraphrase_ok)
+        ranked_facts = recall_with_evidence(search_query, ranked_facts, allow_semantic=semantic_paraphrase_ok)
+        documents = recall_with_evidence(search_query, documents, allow_semantic=semantic_paraphrase_ok)
+        conversation = recall_with_evidence(search_query, conversation, allow_semantic=semantic_paraphrase_ok)
         return {'facts': ranked_facts, 'memories': memories, 'documents': documents,
                 'conversation': conversation,
                 'count': len(ranked_facts) + len(memories) + len(documents) + len(conversation),
@@ -286,21 +313,29 @@ class MemoryBridge:
                 'retrieval_backend': ('local-hybrid-semantic-lexical' if self._semantic_state == 'available'
                                       else 'local-ranked-lexical-concept')}
 
-    def _semantic_search(self, query, memories, facts, device=None):
+    def _semantic_search(self, query, memories, facts, device=None, *, category, full_memory):
         grouped = {name: [] for name in ('memory', 'fact', 'document', 'conversation')}
         try:
-            records = {'memory': [], 'fact': [], 'document': [], 'conversation': []}
+            records = {'memory': [], 'fact': []}
             for item in memories + facts:
-                kind = item['source_type']
-                records[kind].append({'id': item['canonical_key'], 'text': item['text'][:8192],
-                                      'metadata': dict(item)})
-            records['document'] = self._semantic_document_records()
-            records['conversation'] = self._semantic_conversation_records(device=device)
+                records[item['source_type']].append({'id': item['canonical_key'], 'text': item['text'][:8192],
+                                                     'metadata': item})
+            if category in ('all', 'documents'):
+                records['document'] = self._semantic_document_records()
+            if category in ('all', 'conversations') and self.config.record_sessions:
+                records['conversation'] = self._semantic_conversation_records(device=device)
+            complete = {'memory': full_memory, 'fact': category == 'all',
+                        'document': True, 'conversation': device is None}
+            allowed_ids = set()
             for namespace, items in records.items():
-                self.vectors.sync(namespace, items, self.embedding_provider)
+                if items or complete[namespace]:
+                    self.vectors.sync(namespace, items, self.embedding_provider, prune=complete[namespace])
+                    allowed_ids.update(item['id'] for item in items)
+            if not allowed_ids:
+                return grouped
             query_vector = self.embedding_provider.embed_texts([query])[0]
             results = self.vectors.search(records.keys(), query_vector, self.embedding_provider.identity,
-                                          limit=200, min_score=self.config.semantic_min_score)
+                                          limit=200, min_score=self.config.semantic_min_score, allowed_ids=allowed_ids)
             for item in results:
                 item['text'] = item.get('text', item.get('content', ''))
                 grouped[item['source_type']].append(item)
@@ -421,20 +456,191 @@ class MemoryBridge:
         if not isinstance(text, str) or not text.strip():
             raise MemoryError('provide the exact fact text')
         validate_selection('all', scope)
+        texts = {text.strip().casefold()}
         matches = [entry for entry in self.knowledge.list(active_only=False)
-                   if entry['scope'] == scope and entry['text'].casefold() == text.strip().casefold()]
-        removed_facts = self.store.forget(text.strip()) if scope == 'user' else 0
+                   if entry['scope'] == scope and entry['text'].casefold() in texts]
         for entry in matches:
-            for revision in self.knowledge.history(entry['id']):
-                if scope == 'user':
-                    removed_facts += self.store.forget(revision['text'])
+            texts.update(revision['text'].casefold() for revision in self.knowledge.history(entry['id']))
+        for ledger in self._legacy_device_ledgers():
+            for entry in ledger.list(active_only=False):
+                if entry['scope'] == scope and entry['text'].casefold() in texts:
+                    ledger.forget(entry['id'])
+        removed_facts = self.store.forget_texts(texts) if scope == 'user' else 0
+        for entry in matches:
             self.knowledge.forget(entry['id'])
         self.vectors.clear(('memory', 'fact'))
         return {'status': 'forgotten', 'removed': removed_facts, 'removed_memories': len(matches)}
 
+    def erase(self, target, *, scope='user', purge=False):
+        """Revisioned erasure: soft-delete to 7-day trash by default, or purge permanently."""
+        self._require()
+        if not isinstance(target, str) or not target.strip():
+            raise MemoryError('provide a memory_id or exact text to erase')
+        validate_selection('all', scope)
+        needle = target.strip()
+        by_id = self.knowledge.get(needle)
+        if by_id is not None and by_id.get('status') == 'active':
+            matches = [by_id]
+        else:
+            folded = needle.casefold()
+            matches = [
+                entry for entry in self.knowledge.list(active_only=True)
+                if entry['scope'] == scope and entry['text'].casefold() == folded
+            ]
+        if purge:
+            if not matches:
+                trashed = self.lifecycle.get_trash(needle)
+                if trashed is not None:
+                    res = self.lifecycle.purge_trash(needle)
+                    self.vectors.clear(('memory', 'fact'))
+                    return res
+                raise MemoryError('memory not found in active store or trash')
+            removed_facts = 0
+            for entry in matches:
+                revs = self.knowledge.history(entry['id'])
+                texts = {entry['text'].casefold(), *(r['text'].casefold() for r in revs)}
+                if entry.get('scope', 'user') == 'user':
+                    removed_facts += self.store.forget_texts(texts)
+                self.knowledge.forget(entry['id'])
+                self.lifecycle.purge_trash(entry['id'], reason='direct purge')
+            self.vectors.clear(('memory', 'fact'))
+            return {'operation': 'PURGED', 'removed_memories': len(matches), 'removed_facts': removed_facts}
+
+        if not matches:
+            raise MemoryError('matching active memory not found')
+        results = []
+        removed_facts = 0
+        for entry in matches:
+            revs = self.knowledge.history(entry['id'])
+            texts = {entry['text'].casefold(), *(r['text'].casefold() for r in revs)}
+            fact_backup = []
+            if entry.get('scope', 'user') == 'user':
+                fact_backup = [asdict(f) for f in self.store.list() if f.text.casefold() in texts]
+                removed_facts += self.store.forget_texts(texts)
+            for ledger in self._legacy_device_ledgers():
+                for le in ledger.list(active_only=False):
+                    if le['scope'] == entry['scope'] and le['text'].casefold() in texts:
+                        ledger.forget(le['id'])
+            trash_res = self.lifecycle.move_to_trash(
+                entry, revisions=revs, facts=fact_backup, version=max(1, len(revs))
+            )
+            self.knowledge.forget(entry['id'])
+            results.append(trash_res)
+        self.vectors.clear(('memory', 'fact'))
+        primary = dict(results[0])
+        primary['removed_memories'] = len(results)
+        primary['removed_facts'] = removed_facts
+        if len(results) > 1:
+            primary['items'] = results
+        return primary
+
+    def trash(self, *, offset=0, limit=50):
+        self._require()
+        self.lifecycle.maintain()
+        return self.lifecycle.list_trash(offset=offset, limit=limit)
+
+    def edit_trash(self, memory_id, text):
+        self._require()
+        try:
+            return self.lifecycle.edit_trash(memory_id, text)
+        except (KeyError, ValueError) as error:
+            raise MemoryError(str(error)) from None
+
+    def restore(self, memory_id):
+        self._require()
+        try:
+            item = self.lifecycle.get_trash(memory_id)
+        except ValueError as error:
+            raise MemoryError(str(error)) from None
+        if item is None:
+            raise MemoryError('memory not found in trash')
+        entry = item['snapshot']['entry']
+        active = self.knowledge.list(active_only=True)
+        for existing in active:
+            if existing['scope'] == entry['scope'] and (
+                (entry.get('key') and existing.get('key') == entry['key'])
+                or (existing['text'] == entry['text'] and existing['kind'] == entry['kind'] and not entry.get('key'))
+            ):
+                raise MemoryError('conflicting current memory prevents restore')
+        self.lifecycle.pop_trash(memory_id)
+        restored = self.knowledge.upsert(
+            entry['text'],
+            kind=entry['kind'],
+            key=entry.get('key', ''),
+            source=entry.get('source', 'restored-from-trash'),
+            evidence=entry.get('evidence'),
+            confidence=entry.get('confidence', 1.0),
+            scope=entry.get('scope', 'user'),
+            author=entry.get('author', ''),
+            agent_id=entry.get('agent_id', ''),
+            observed_at=entry.get('observed_at'),
+            expires_at=entry.get('expires_at'),
+            authority=entry.get('authority', 'user'),
+            sensitivity=entry.get('sensitivity', 'private'),
+            evidence_refs=tuple(entry.get('evidence_refs') or ()),
+        )
+        if entry.get('scope', 'user') == 'user':
+            self.store.add_with_trust(entry['text'], source='jarvis-voice', trust='trusted')
+        self.vectors.clear(('memory', 'fact'))
+        return {'operation': 'RESTORE', 'memory_id': restored['id'], 'previous_id': memory_id, 'memory': restored}
+
+    def purge(self, memory_id):
+        self._require()
+        return self.lifecycle.purge_trash(memory_id)
+
+    def maintain(self):
+        self._require()
+        return self.lifecycle.maintain()
+
+    def pending_consent(self):
+        self._require()
+        return self.lifecycle.pending_consent()
+
+    def approve_consent(self, event_id, allow=True):
+        self._require()
+        if type(allow) is not bool:
+            raise MemoryError('explicit boolean allow is required')
+        try:
+            payload = self.lifecycle.consume_consent(event_id, allow)
+        except KeyError:
+            raise MemoryError('unknown or expired consent event_id') from None
+        if payload is None:
+            return {'operation': 'DISCARDED', 'event_id': event_id}
+        res = self.remember(
+            payload['text'],
+            category=payload.get('category', 'auto'),
+            scope=payload.get('scope', 'user'),
+            approved=True,
+        )
+        res['consent_event_id'] = event_id
+        return res
+
+    def pause_capture(self):
+        self._require()
+        return self.lifecycle.set_capture_paused(True)
+
+    def resume_capture(self):
+        self._require()
+        return self.lifecycle.set_capture_paused(False)
+
+    def mark_private_session(self, session_id):
+        self._require()
+        return self.lifecycle.mark_private_session(session_id)
+
+    def capture_status(self):
+        self._require()
+        return self.lifecycle.capture_status()
+
+    def daily_highlights(self, *, day=None, use_nim=True):
+        self._require()
+        from .nim_highlights import generate_daily_highlights
+        return generate_daily_highlights(self, day=day, use_nim=use_nim)
+
     def clear(self):
         self._require()
         removed = len(self.knowledge.list())
+        for ledger in self._legacy_device_ledgers():
+            ledger.clear()
         self.knowledge.clear()
         result = {'status': 'cleared', 'removed_facts': self.store.clear(), 'removed_memories': removed}
         self.vectors.clear(('memory', 'fact'))
@@ -583,39 +789,17 @@ class MemoryBridge:
         result = prefix + json.dumps(data, ensure_ascii=False)
         return result if any(data.values()) and len(result) <= self.config.context_max_chars else ''
 
-    def sync_companion(self, records):
-        if not self.enabled or not self.sessions:
-            raise ValueError('Continuous memory is disabled on the PC')
-        if not isinstance(records, list) or len(records) > 12:
-            raise ValueError('Send at most 12 memory records')
-        # Validate the whole batch before acknowledging any record.
-        for record in records:
-            if (not isinstance(record, dict) or
-                    not isinstance(record.get('id'), str) or
-                    not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}', record['id']) or
-                    record.get('role') not in ('user', 'model', 'assistant') or
-                    not isinstance(record.get('content'), str) or
-                    not 0 < len(record['content']) <= 16000 or
-                    type(record.get('timestamp')) not in (int, float) or
-                    not 0 <= record['timestamp'] <= time.time() * 1000 + 86400000):
-                raise ValueError('Invalid memory record')
-        acknowledged = []
-        for record in records:
-            role = record['role']
-            self.record_exchange(record['content'] if role == 'user' else '',
-                                 record['content'] if role != 'user' else '', device='mobile',
-                                 external_id='mobile:' + record['id'],
-                                 timestamp=record['timestamp'] / 1000)
-            acknowledged.append(record['id'])
-        return {'status': 'ok', 'acknowledged': acknowledged,
-                'context': self.context(), 'history': self.recall_history('', 100)}
-
-    def record_exchange(self, user_text, assistant_text, device="pc", external_id='', timestamp=None):
+    def record_exchange(self, user_text, assistant_text, device="pc", external_id='', timestamp=None, session_id=''):
         if not self.enabled or (not user_text.strip() and not assistant_text.strip()):
             return
+        if not self.lifecycle.is_capture_permitted(session_id):
+            return
+        user_text = redact_secrets(user_text) if user_text else ''
+        assistant_text = redact_secrets(assistant_text) if assistant_text else ''
         timestamp = time.time() if timestamp is None else timestamp
-        # User working context must not promote an assistant's invented facts.
-        self.manager.set_working('conversation', user_text[:8000])
+        # Synced backlog is history, not the user's current working context.
+        if user_text and not external_id:
+            self.manager.set_working('conversation', user_text[:8000])
         clean_dev = 'mobile' if str(device).lower().strip() in ('mobile', 'phone', 'android') else 'pc'
         total_saved = 0
         if self.sessions:
@@ -625,7 +809,7 @@ class MemoryBridge:
                         channel=clean_dev, external_id=external_id, timestamp=timestamp)
                     if not saved:
                         return
-                    self.session.add_message(role, text[:16000], channel=clean_dev)
+                    self.session.add_message(role, text[:16000], channel=clean_dev, timestamp=timestamp)
             self.session.messages = self.session.messages[-100:]
             total_saved = self.sessions.count_messages()
         if self.service:
@@ -635,7 +819,7 @@ class MemoryBridge:
                 if self.scanner.scan(item['text']).is_clean:
                     self.knowledge.upsert(item['text'], kind=item['kind'], key=item.get('key', ''),
                         source=f'{clean_dev}-conversation', evidence={'role': 'user', 'quote': item['evidence']},
-                        confidence=item['confidence'])
+                        confidence=item['confidence'], observed_at=timestamp)
 
         # Structured capture is independent of raw transcript consent.
         if not self.config.record_sessions:
@@ -650,15 +834,7 @@ class MemoryBridge:
                 if text:
                     dev_sessions.save_message(dev_session.session_id, role, text[:16000], channel=clean_dev,
                                               external_id=external_id, timestamp=timestamp)
-                    dev_session.add_message(role, text[:16000], channel=clean_dev)
-
-            if self.config.structured_capture and self.scanner.scan(user_text).is_clean:
-                dev_knowledge = self._get_device_knowledge(clean_dev)
-                for item in extract_memories(user_text[:16000], assistant_text[:16000]):
-                    if self.scanner.scan(item['text']).is_clean:
-                        dev_knowledge.upsert(item['text'], kind=item['kind'], key=item.get('key', ''),
-                            source=f'{clean_dev}-conversation', evidence={'role': 'user', 'quote': item['evidence']},
-                            confidence=item['confidence'])
+                    dev_session.add_message(role, text[:16000], channel=clean_dev, timestamp=timestamp)
 
             now = datetime.fromtimestamp(timestamp)
             ts_str = now.strftime('%Y-%m-%d %H:%M:%S')
@@ -751,6 +927,9 @@ class MemoryBridge:
             'documents_backend': 'python-sqlite-fts5',
             'obsidian_vault': self.config.obsidian_vault,
             'obsidian_last_sync': self._vault_sync_result,
+            'trash_count': len(self.lifecycle.list_trash()),
+            'pending_consent_count': len(self.lifecycle.pending_consent()),
+            'capture_controls': self.lifecycle.capture_status(),
             'native_vector_and_graph_backends': 'not installed'
         }
 
@@ -793,4 +972,3 @@ class MemoryBridge:
             except (OSError, sqlite3.Error) as error:
                 log.debug("Device memory close failed: %s", error)
         self._device_sessions.clear()
-        self._device_knowledge.clear()

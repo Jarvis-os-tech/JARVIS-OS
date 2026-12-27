@@ -1,17 +1,17 @@
 # JARVIS-OS
 
-Voice-first personal AI operating system for Linux. Built on Omarchy (Arch), runs on `linux-jarvisos` kernel with `/dev/jarvis` character device.
+JARVIS adds voice, desktop controls, tasks and memory to an existing Omarchy session. The optional kernel integration uses `/dev/jarvis`.
 
-## What Works Today
+## Entry points
 
-| Subsystem | Status | Entry Points |
-|-----------|--------|--------------|
-| **Voice** | Running (Gemini Live) | `jarvis-voice`, `voice/daemon.py` |
-| **Control / Tasks** | Working (responses, codex providers) | `jarvis task`, `jarvis say`, `control/cli.py` |
-| **Memory** | Working (SQLite + vector) | `memory/store.py`, `memory/retrieval.py` |
-| **Kernel** | `/dev/jarvis` ioctl aligned | `kernel/jarvis_dev.py` |
-| **Shell** | Quickshell + Hyprland | `bin/jarvis-de`, `shell.qml` |
-| **Skills** | 25 desktop capabilities | `skills/skills.py` |
+| Subsystem | Entry points |
+|-----------|--------------|
+| Voice | `jarvis-voice`, `voice/daemon.py` |
+| Control and tasks | `jarvis task`, `jarvis say`, `control/cli.py` |
+| Memory | `memory/store.py`, `memory/retrieval.py` |
+| Kernel | `kernel/jarvis_dev.py` |
+| Omarchy panel | `bin/jarvis-de`, `widgets/Widgets.qml` |
+| Skills | `skills/skills.py` |
 
 ## Repository Structure
 
@@ -31,7 +31,7 @@ JARVIS-OS/
 ├── config/             # Config templates, Omarchy plugins/themes
 ├── systemd/            # User service units
 ├── scripts/            # Install, behavior gate, maintenance
-├── packaging/          # Arch PKGBUILDs, ISO prototype
+├── packaging/          # Arch panel package and historical experiments
 ├── contracts/          # JSON schemas (task-event-v1.json)
 ├── tests/              # 2800+ tests (control, skills, memory, voice, orchestration)
 ├── docs/               # Roadmap, architecture, awareness
@@ -41,17 +41,26 @@ JARVIS-OS/
 
 ```bash
 # From repository root
-./scripts/install.sh                    # Installs deps, links binaries
-systemctl --user daemon-reload
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+./scripts/install.sh
+jarvis check                            # Offline dependencies and config
+jarvis setup                            # Optional private credentials
+jarvis-theme-setup                      # Register the panel in the running Omarchy session
+systemctl --user enable --now jarvis-shell.service
+# Start voice only when ready to listen:
 systemctl --user enable --now jarvis-voice.service
-systemctl --user enable --now jarvis-os-bridge.service
-systemctl --user enable --now jarvis-awareness.service
 
 # Verify
-jarvis doctor                           # System health check
+jarvis-de --check                       # Loaded panel and theme visibility
 jarvis task list                        # Task providers status
-jarvis say "open a terminal"            # Desktop actuation
 ```
+
+Select the JARVIS theme through Omarchy to display the panel. Changing themes does not change microphone consent. The installer uses `config/config.toml.example` for new voice configurations; the root example is for the separate kernel agent. Keep the selected Python environment available after installation. Run `scripts/uninstall.sh` to remove unchanged installer-owned files; settings, user data and modified files stay in place.
+
+The mobile companion, pairing, and mobile update service are not included. Existing device-tagged memory remains available and is not deleted.
+
+`jarvis say 'Run in terminal: pwd'`, `jarvis say 'Type "Hello"'`, and `jarvis say 'Set volume to 35 percent'` run locally through the normal policy checks. Use the colon only for a literal shell command. Terminal output stays in the terminal; a launch receipt does not confirm success. Other requests use the configured planner.
 
 ## Optional workspace awareness
 
@@ -87,8 +96,8 @@ Two providers (both require external credentials):
 export OPENAI_API_KEY=sk-...
 jarvis task submit spec.json
 
-# Codex CLI (needs `codex` in PATH, authenticated)
-jarvis task submit spec.json --provider codex
+# For Codex, set "provider": "codex" in the JSON file and use a new request_key.
+# The Codex CLI must be installed and authenticated.
 ```
 
 Task spec example (`spec.json`):
@@ -131,23 +140,14 @@ Frozen components (do not modify): `voice/engine.py`, `voice/downstream.py`, `vo
 .venv/bin/python -m pytest tests/ -q --ignore=tests_e2e
 
 # Behavior gate
-python scripts/behavior_gate.py --report
+python scripts/behavior_gate.py --report behavior-gate.json
 ```
-
-## Test Status (Core Suites)
-
-| Suite | Tests | Status |
-|-------|-------|--------|
-| `tests/test_control/` | 302 | ✅ All pass |
-| `tests/test_skills/` | 441 | ✅ All pass |
-| `tests/test_memory/` | 207 | ✅ All pass |
-| Voice latency/responsiveness | 13 | ✅ All pass |
 
 ## Roadmap
 
 [Track progress on GitHub](https://github.com/Jarvis-os-tech/JARVIS-OS/issues/7) · [Browse the nine guides](docs/guides/README.md) · [Read the engineering plan](docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md)
 
-Build and verify JARVIS on Omarchy first. A standalone ISO comes only after desktop integration, recovery and offline installation checks pass. Trusted Actions (phase 6) remains open.
+JARVIS uses the existing Omarchy shell and login. The historical standalone ISO and compositor proposals are not release targets. Physical voice and recovery checks on the target laptop are still required.
 
 ## License
 

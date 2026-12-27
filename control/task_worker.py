@@ -168,10 +168,16 @@ class Worker:
         self.done = False
 
     def check(self):
-        if self.cancelled or self.store.get(self.task_id).get("cancel_requested"):
+        current = self.store.get(self.task_id)
+        if (self.cancelled or not self.store.owns_attempt(current, self.task) or current["status"] not in ACTIVE
+                or current.get("cancel_requested")):
             raise Cancelled("Task cancellation requested")
         if time.monotonic() >= self.deadline:
             raise TimeoutError("Task time budget reached; inspect partial artifacts")
+
+    def update(self, **values):
+        if self.store.update(self.task_id, expected=self.task, **values) is None:
+            raise Cancelled("Task attempt stopped")
 
     def files(self):
         result = []
@@ -209,8 +215,8 @@ class Worker:
         job = {"id": identity, "task_id": self.task_id, "argv": argv, "status": "starting",
                "attempt": self.task["attempt"], "started_at": time.time(), "exit_code": None,
                "stdout": f".oma-logs/{identity}.stdout", "stderr": f".oma-logs/{identity}.stderr"}
-        self.store.job(job)  # Receipt exists before any process can be started.
-        self.store.update(self.task_id, phase="command", current_job_id=identity)
+        self.update(phase="command", current_job_id=identity)
+        self.store.job(job, self.task)  # Receipt exists before any process can be started.
         process = None
         started = time.monotonic()
         stdout_tail = stderr_tail = b""
@@ -224,11 +230,12 @@ class Worker:
                     open_file(self.workspace, job["stderr"], "xb") as err, \
                     (open(stdin_path, "rb") if stdin_path else open(os.devnull, "rb")) as stdin, \
                     selectors.DefaultSelector() as selector:
+                self.check()
                 process = subprocess.Popen(command, cwd=self.workspace, stdin=stdin,
                                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
                                            env=environment)
                 job.update(status="running", pid=process.pid)
-                self.store.job(job)
+                self.store.job(job, self.task)
                 selector.register(process.stdout, selectors.EVENT_READ, (out, "out"))
                 selector.register(process.stderr, selectors.EVENT_READ, (err, "err"))
                 while selector.get_map():
@@ -274,7 +281,7 @@ class Worker:
                     pipe.close()
             job.update(finished_at=time.time(), seconds=round(time.monotonic() - started, 3),
                        stdout_tail=stdout_tail.decode(errors="replace"), stderr_tail=stderr_tail.decode(errors="replace"))
-            self.store.job(job)
+            self.store.job(job, self.task)
         return job
 
     def finish(self, outcome, summary, artifacts, checks):
@@ -299,7 +306,7 @@ class Worker:
                 raise ValueError("Completion requires artifacts and exactly one check for every criterion")
         if len(checks) > len(expected):
             raise ValueError("too many checks")
-        self.store.update(self.task_id, status="validating", summary="Running final acceptance checks")
+        self.update(status="validating", summary="Running final acceptance checks")
         results = []
         for check in checks:
             if not isinstance(check, dict) or type(check.get("criterion")) is not int or check["criterion"] not in expected:
@@ -323,7 +330,7 @@ class Worker:
                 raise ValueError("An artifact changed during final checks; regenerate its receipt")
         result = {"artifacts": receipts, "checks": results,
                   "validation": "worker-executed, agent-authored checks; not independent scientific review"}
-        self.store.finish(self.task_id, outcome, summary, result=result)
+        self.store.finish(self.task_id, outcome, summary, expected=self.task, result=result)
         self.done = True
         return result
 
@@ -341,7 +348,7 @@ class Worker:
             message = args["message"]
             if not isinstance(message, str) or len(message) > 2000:
                 raise ValueError("progress must be text under 2000 characters")
-            self.store.update(self.task_id, summary=message, status="running")
+            self.update(summary=message, status="running")
             return {"recorded": True}
         if name == "finish":
             return self.finish(**args)
@@ -354,6 +361,7 @@ class Worker:
             raise TypeError("tool arguments must be an object")
         fingerprint = hashlib.sha256(json.dumps([call["name"], args], sort_keys=True).encode()).hexdigest()
         with self.store.transaction() as db:
+            self.check()
             old = db.execute("SELECT data FROM calls WHERE task_id=? AND call_id=?", (self.task_id, call_id)).fetchone()
             if old:
                 old = json.loads(old[0])
@@ -365,7 +373,9 @@ class Worker:
             output = self.tool(call["name"], args)
         except (ValueError, TypeError, KeyError, OSError, RuntimeError) as exc:
             output = {"error": str(exc)}
-        with self.store.connect() as db:
+        with self.store.transaction() as db:
+            if not self.store.owns_attempt(self.store._current(db, self.task_id), self.task):
+                raise Cancelled("Task attempt stopped")
             db.execute("UPDATE calls SET data=? WHERE task_id=? AND call_id=?",
                        (json.dumps({"fingerprint": fingerprint, "output": output}), self.task_id, call_id))
         return output
@@ -373,7 +383,7 @@ class Worker:
     def initial_prompt(self):
         return json.dumps({"task": self.task["spec"], "guidance": self.task["guidance"],
                            "attempt": self.task["attempt"], "existing_files": self.files(),
-                           "previous_jobs": self.store.jobs(self.task_id)[-20:], "budgets": self.settings}, ensure_ascii=False)
+                           "previous_jobs": self.store.jobs(self.task_id, limit=20), "budgets": self.settings}, ensure_ascii=False)
 
     def responses(self):
         from voice.config import load_env
@@ -392,7 +402,7 @@ class Worker:
                        "tools": TOOLS, "parallel_tool_calls": False, "store": False,
                        "include": ["reasoning.encrypted_content"], "reasoning": {"effort": "medium"},
                        "max_output_tokens": self.settings["max_output_tokens"]}
-            self.store.update(self.task_id, phase="model", current_job_id=None)
+            self.update(phase="model", current_job_id=None)
             request_started = time.monotonic()
             trace = Trace(self.store.root / self.task_id / "worker-trace.jsonl")
             trace.write("model_request_started", attempt=self.task["attempt"], turn=turn + 1,
@@ -413,8 +423,8 @@ class Worker:
             usage["responses"] += 1
             for name in ("input_tokens", "output_tokens"):
                 usage[name] += tokens.get(name, 0)
-            self.store.update(self.task_id, usage=usage, last_response={"id": response.get("id"),
-                              "status": response.get("status"), "incomplete_details": response.get("incomplete_details")})
+            self.update(usage=usage, last_response={"id": response.get("id"), "status": response.get("status"),
+                                                   "incomplete_details": response.get("incomplete_details")})
             output = response.get("output") or []
             calls = [x for x in output if x.get("type") == "function_call"]
             # Validate the whole batch before executing any of it.
@@ -472,8 +482,8 @@ class Worker:
     def run(self):
         if self.task["status"] not in ACTIVE:
             return
-        self.store.update(self.task_id, status="running", summary="Inspecting task environment")
         try:
+            self.update(status="running", summary="Inspecting task environment")
             self.check()
             # Test the actual sandbox before making a paid call or starting an agent.
             probe = self.run_command(["/usr/bin/true"], 10)
@@ -484,21 +494,26 @@ class Worker:
             else:
                 self.codex()
         except Cancelled:
-            self.store.finish(self.task_id, "cancelled", "Task cancelled; owned commands stopped")
+            self.store.finish(self.task_id, "cancelled", "Task cancelled; owned commands stopped",
+                              expected=self.task)
         except Exception as exc:  # noqa: BLE001 - record unexpected worker failures as blocked
-            self.store.finish(self.task_id, "blocked", str(exc))
+            self.store.finish(self.task_id, "blocked", str(exc), expected=self.task)
 
 
 def main():
     os.umask(0o077)
     store, identity = TaskStore(sys.argv[1]), sys.argv[2]
-    store.get(identity)
+    expected = {"attempt": int(sys.argv[3]), "unit": sys.argv[4]}
+    if not store.owns_attempt(store.get(identity), expected):
+        return
     with (store.root / identity / "worker.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return  # Another owner is already working; never duplicate it.
         worker = Worker(store, identity)
+        if not store.owns_attempt(worker.task, expected):
+            return
         def cancel(*_):
             worker.cancelled = True
         signal.signal(signal.SIGTERM, cancel)

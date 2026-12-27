@@ -32,11 +32,24 @@ notify_island() {
     fi
 }
 
+listen() {
+    local rc
+    STATUS="$("$JARVIS_BIN" listen "$@")" || {
+        rc=$?
+        [[ -z "$STATUS" ]] || printf '%s\n' "$STATUS" >&2
+        exit "$rc"
+    }
+    if [[ -z "$STATUS" || "$STATUS" == *'"error":'* ]]; then
+        printf '%s\n' "${STATUS:-No response from voice control}" >&2
+        exit 1
+    fi
+}
+
 mode="${1:-toggle}"
 case "$mode" in
     dictate|dictation|--dictate|--dictation)
         sub="${2:-toggle}"
-        STATUS="$("$JARVIS_BIN" listen dictation "$sub" 2>/dev/null || true)"
+        listen dictation "$sub"
         if [[ "$STATUS" == *'"active": true'* || "$STATUS" == *'"active":true'* ]]; then
             play_earcon "$SOUND_DIR/wake.wav"
             notify_island "listening"
@@ -46,8 +59,8 @@ case "$mode" in
         fi
         printf '%s\n' "$STATUS"
         ;;
-    start|stop|cancel|confirm|standby)
-        STATUS="$("$JARVIS_BIN" listen "$mode" 2>/dev/null || true)"
+    start|stop|cancel|confirm|standby|toggle)
+        listen "$mode"
         if [[ "$STATUS" == *'"muted": true'* || "$STATUS" == *'"muted":true'* || "$STATUS" == *'"standby": true'* || "$STATUS" == *'"standby":true'* ]]; then
             play_earcon "$SOUND_DIR/standby.wav"
             notify_island "off"
@@ -59,17 +72,6 @@ case "$mode" in
         ;;
     status)
         exec "$JARVIS_BIN" status
-        ;;
-    toggle|"")
-        STATUS="$("$JARVIS_BIN" listen toggle 2>/dev/null || true)"
-        if [[ "$STATUS" == *'"muted": true'* || "$STATUS" == *'"muted":true'* ]]; then
-            play_earcon "$SOUND_DIR/standby.wav"
-            notify_island "off"
-        elif [[ "$STATUS" == *'"muted": false'* || "$STATUS" == *'"muted":false'* ]]; then
-            play_earcon "$SOUND_DIR/wake.wav"
-            notify_island "listening"
-        fi
-        printf '%s\n' "$STATUS"
         ;;
     *)
         echo "Usage: jarvis-voice-toggle [toggle|start|stop|cancel|confirm|standby|dictation [toggle|start|stop|cancel|status]|status]" >&2

@@ -77,6 +77,13 @@ class KnowledgeStore:
         connection = sqlite3.connect(uri, uri=True, timeout=30)
         connection.row_factory = sqlite3.Row
         try:
+            if not write:
+                has_entries = connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='entries'"
+                ).fetchone()
+                if has_entries is None:
+                    yield None
+                    return
             if write:
                 connection.execute("PRAGMA secure_delete=ON")
                 connection.execute("BEGIN IMMEDIATE")
@@ -110,7 +117,9 @@ class KnowledgeStore:
         entry = dict(row)
         entry.pop("family", None)
         entry["evidence"] = json.loads(entry["evidence"]) if entry["evidence"] is not None else None
-        entry["evidence_refs"] = json.loads(entry["evidence_refs"] or "[]")
+        # Read-only access may precede migration of a legacy device ledger.
+        entry.setdefault("scope", "user")
+        entry["evidence_refs"] = json.loads(entry.get("evidence_refs") or "[]")
         return entry
 
     @staticmethod
@@ -177,6 +186,13 @@ class KnowledgeStore:
         self._record(connection, row, action, reason)
         return self._entry(row)
 
+    @staticmethod
+    def _older_observation(previous, observed_at):
+        if previous is None or observed_at is None:
+            return False
+        last = previous["observed_at"]
+        return observed_at < (previous["updated_at"] if last is None else last)
+
     def upsert(self, text, kind="fact", key="", source="", evidence=None, confidence=1.0, *,
                scope="user", author="", agent_id="", observed_at=None, expires_at=_UNSET,
                authority="agent", sensitivity="private", source_hash="", evidence_refs=()):
@@ -186,15 +202,22 @@ class KnowledgeStore:
             authority=authority, sensitivity=sensitivity, source_hash=source_hash,
             evidence_refs=evidence_refs)
         with self._connection(write=True) as connection:
-            duplicate = connection.execute(
-                "SELECT * FROM entries WHERE text=? AND kind=? AND key=? AND scope=? AND status='active'",
-                (text, kind, key, scope)).fetchone()
-            if duplicate:
+            if key:
+                previous = connection.execute(
+                    "SELECT * FROM entries WHERE key=? AND scope=? AND status='active'", (key, scope)).fetchone()
+            else:
+                previous = connection.execute(
+                    "SELECT * FROM entries WHERE text=? AND kind=? AND key='' AND scope=? AND status='active'",
+                    (text, kind, scope)).fetchone()
+            # Compare event times inside the same transaction as replacement.
+            stale = self._older_observation(previous, observed_at)
+            if previous and previous["text"] == text and previous["kind"] == kind:
+                duplicate = previous
                 # Identical observations are idempotent. New evidence is kept
                 # as a revision, while the initial source remains in history.
                 authority_rank = {"summary": 1, "agent": 2, "tool": 3, "verified": 4, "user": 5}
                 sensitivity_rank = {"public": 1, "internal": 2, "private": 3, "secret-forbidden": 4}
-                may_refresh = authority_rank[authority] >= authority_rank[duplicate["authority"]]
+                may_refresh = not stale and authority_rank[authority] >= authority_rank[duplicate["authority"]]
                 metadata = (source, encoded, confidence, encoded_refs,
                             author or duplicate["author"], agent_id or duplicate["agent_id"],
                             observed_at if observed_at is not None else duplicate["observed_at"],
@@ -215,7 +238,8 @@ class KnowledgeStore:
                     duplicate = connection.execute("SELECT * FROM entries WHERE id=?", (duplicate["id"],)).fetchone()
                     self._record(connection, duplicate, "evidence")
                 return self._entry(duplicate)
-            previous = connection.execute("SELECT * FROM entries WHERE key=? AND scope=? AND status='active'", (key, scope)).fetchone() if key else None
+            if stale:
+                return self._entry(previous)
             memory_id = uuid4().hex
             if previous:
                 self._supersede(connection, previous, "explicit key replacement", memory_id)
@@ -275,8 +299,11 @@ class KnowledgeStore:
             previous = connection.execute(
                 "SELECT * FROM entries WHERE key=? AND scope=? AND status='active'", (row["key"], row['scope'])).fetchone() if row["key"] else None
             if previous:
+                if self._older_observation(previous, row["observed_at"]):
+                    raise ValueError("proposal predates the current memory")
                 self._supersede(connection, previous, "committed proposal", memory_id)
                 connection.execute("UPDATE entries SET family=? WHERE id=?", (previous["family"], memory_id))
+                connection.execute("UPDATE revisions SET family=? WHERE family=?", (previous["family"], memory_id))
             connection.execute("UPDATE entries SET status='active', updated_at=? WHERE id=?", (time.time(), memory_id))
             committed = connection.execute("SELECT * FROM entries WHERE id=?", (memory_id,)).fetchone()
             self._record(connection, committed, "committed")
@@ -342,7 +369,10 @@ class KnowledgeStore:
             row = connection.execute("SELECT family FROM entries WHERE id=?", (memory_id,)).fetchone()
             if row is None:
                 return {"deleted": 0}
-            connection.execute("DELETE FROM revisions WHERE family=?", (row[0],))
+            # Older commits moved proposed entries, but left their first
+            # snapshot under the proposal ID rather than the final family.
+            connection.execute("DELETE FROM revisions WHERE family=? OR family IN "
+                               "(SELECT id FROM entries WHERE family=?)", (row[0], row[0]))
             deleted = connection.execute("DELETE FROM entries WHERE family=?", (row[0],)).rowcount
             return {"deleted": deleted}
 

@@ -1,0 +1,102 @@
+"""Integration tests wiring OpenUI Lang into JARVIS-OS's native widget store."""
+from __future__ import annotations
+
+import asyncio
+import os
+import shutil
+import tempfile
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+from unittest.mock import patch
+from skills.errors import SkillError
+
+from skills.domains.widgets import WidgetsDomain
+from widgets import openui_bridge, store
+from widgets.openui_lang import Parser
+
+
+def _isolated_dirs():
+    tmp = Path(tempfile.mkdtemp(prefix="jarvis-openui-test-"))
+    state_dir = tmp / "state"
+    run_dir = tmp / "run"
+    for p in (state_dir, run_dir, run_dir / "assets"):
+        p.mkdir(parents=True, mode=0o700)
+        p.chmod(0o700)
+    return tmp, state_dir, run_dir
+
+
+class OpenUIIntegrationTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp, self.state_dir, self.run_dir = _isolated_dirs()
+        self.ws = store.WidgetStore(
+            path=self.state_dir / "session.json",
+            snapshot=self.run_dir / "widgets.json",
+            request=self.run_dir / "widget-request.json",
+        )
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_streaming_bridge_presents_cohesive_view_in_jarvis_store(self):
+        bridge = openui_bridge.OpenUIWidgetBridge(widget_store=self.ws, title="System")
+        out1 = bridge.feed('root = Stack([h, m])\n', complete=False)
+        self.assertEqual(out1["status"]["mounted"], 1)
+        out2 = bridge.feed('h = CardHeader("Status")\nm = Metric("CPU", 42, "%")\n', complete=True)
+        self.assertEqual(out2["errors"], [])
+        self.assertFalse(out2["incomplete"])
+        self.assertGreater(out2["actions"][0]["revision"], out1["actions"][0]["revision"])
+        card = self.ws.visible_widgets()[0]
+        self.assertEqual(card["kind"], "view")
+        self.assertEqual(card["data"]["layout"]["children"][1], {"type": "metric", "label": "CPU", "value": "42%"})
+        self.assertEqual(card["expires_at"], 0)
+
+    def test_barge_in_reset_keeps_next_turn_clean(self):
+        p = Parser()
+        p.feed('stale = CardHeader("Old')
+        p.reset()
+        res = p.feed('root = CardHeader("Fresh")\n')
+        self.assertFalse(res.incomplete)
+        self.assertNotIn("stale", res.elements)
+        self.assertIn("root", res.elements)
+
+    def test_image_path_outside_runtime_rejected(self):
+        outside = self.tmp / "outside.png"
+        outside.write_bytes(b"\x89PNG\r\n\x1a\n")
+        with patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.run_dir)}):
+            action, errors, _ = openui_bridge.compile_openui(f'root = Image("{outside}", "bad")\n')
+        self.assertIsNone(action)
+        self.assertTrue(any("runtime assets" in e for e in errors))
+
+    def test_skill_adapter_presents_compiled_openui_in_native_store(self):
+        domain = WidgetsDomain()
+        schema = asyncio.run(domain._adapter_widget_schema())
+        self.assertIn("openui_lang", schema)
+
+        @contextmanager
+        def locked_store():
+            yield self.ws
+
+        with patch("widgets.openui_bridge.store.locked_store", locked_store):
+            res = asyncio.run(domain._adapter_show_openui(
+                'root = Stack([h, p])\nh = CardHeader("Pick")\np = Choices("One?", ["A", "B"])\n',
+                title="Choice Card",
+                widget_id="voice_pick",
+            ))
+        self.assertEqual(res["status"], "presented")
+        self.assertTrue(res["visible"])
+        self.assertEqual(res["id"], "voice_pick")
+        self.assertEqual(res["revision"], 1)
+        card, = self.ws.visible_widgets()
+        self.assertEqual(card["title"], "Choice Card")
+        self.assertEqual(card["expires_at"], 0)
+        self.assertTrue(any(node["type"] == "choice" for node in card["data"]["layout"]["children"]))
+
+
+    def test_openui_source_has_a_hard_size_limit(self):
+        domain = WidgetsDomain()
+        with self.assertRaisesRegex(SkillError, "16 KiB"):
+            asyncio.run(domain._adapter_show_openui(" " * 16_001))
+
+if __name__ == "__main__":
+    unittest.main()

@@ -63,7 +63,7 @@ def configure(path):
                     return 1
                 updated[name] = value
     if 'GEMINI_API_KEY' in updated:
-        answer = input('Allow live streaming after explicit activation or a local wake match? [y/N] ')
+        answer = input('Allow streaming to Gemini on configured autostart, activation or local wake? [y/N] ')
         if answer.strip().casefold() == 'y':
             updated['JARVIS_LIVE'] = '1'
         else:
@@ -80,7 +80,7 @@ def configure(path):
             stream.write(f'{name}={value}\n')
         stream.close()
         os.replace(stream.name, path)
-    print('Saved privately. Run jarvis check for an offline check. Keys are not tested online.')
+    print('Saved privately. Changes apply on next voice service start. Run jarvis check for an offline check.')
     return 0
 
 
@@ -91,7 +91,7 @@ def main():
     config = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config')
     try:
         try:
-            result = configure(config / 'jarvis' / 'keys')
+            result = configure(config / 'jarvis-voice' / 'keys')
         except (OSError, ValueError, getpass.GetPassWarning):
             print('Setup failed. Check the private terminal and Jarvis key file (owner only, mode 600).', file=sys.stderr)
             result = 1

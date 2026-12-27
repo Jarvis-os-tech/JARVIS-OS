@@ -1,12 +1,9 @@
 import asyncio
-import json
 from unittest.mock import AsyncMock
 
 import pytest
 
-from control.device_bridge import DeviceBridge
 from control.device_execution import SharedToolExecutor
-from voice.ipc import ControlServer
 
 
 @pytest.mark.asyncio
@@ -61,40 +58,3 @@ async def test_shared_executor_does_not_promote_incomplete_results(tmp_path, out
         router.close()
 
 
-@pytest.mark.asyncio
-async def test_bridge_authentication_and_existing_executor(tmp_path):
-    skills = type('Skills', (), {'declarations': [{'name': 'system_query'}], 'execute': AsyncMock(return_value='existing executor')})()
-    router = SharedToolExecutor(skills, tmp_path / 'calls.sqlite')
-    ipc = ControlServer(socket_path=tmp_path / 'control.sock', tools_provider=router.declarations, tool_call_cb=router.call)
-    await ipc.start()
-    bridge = DeviceBridge('x' * 64, ipc.socket_path)
-    server = await asyncio.start_server(bridge.handle, '127.0.0.1', 0)
-    port = server.sockets[0].getsockname()[1]
-
-    async def request(path, token, payload=None):
-        reader, writer = await asyncio.open_connection('127.0.0.1', port)
-        body = json.dumps(payload).encode() if payload else b''
-        method = 'POST' if payload else 'GET'
-        writer.write(f'{method} {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n'.encode() + body)
-        await writer.drain()
-        data = await reader.read()
-        writer.close()
-        await writer.wait_closed()
-        header, body = data.split(b'\r\n\r\n', 1)
-        return int(header.split(b' ')[1]), json.loads(body)
-
-    try:
-        status, _ = await request('/v1/tools', 'wrong')
-        assert status == 401
-        status, manifest = await request('/v1/tools', 'x' * 64)
-        assert status == 200 and manifest['tools'] == skills.declarations
-        payload = {'request_id': 'mobile:3', 'name': 'system_query', 'args': {'topic': 'time'}}
-        assert (await request('/v1/call', 'x' * 64, payload))[1]['output'] == 'existing executor'
-        await request('/v1/call', 'x' * 64, payload)
-        assert skills.execute.await_count == 1
-        assert (await request('/v1/call', 'x' * 64, {'arbitrary': 'input'}))[0] == 400
-    finally:
-        server.close()
-        await server.wait_closed()
-        await ipc.close()
-        router.close()

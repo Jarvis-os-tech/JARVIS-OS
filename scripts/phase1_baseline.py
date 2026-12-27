@@ -105,16 +105,16 @@ def _backup_inputs():
               ("config", "systemd", "scripts/behavior_gate.py", "scripts/develop.py",
                "pytest.ini", "requirements.txt", "requirements-dev.txt")]
     inputs += [(ROOT / ".env", "installed/project.env", False)]
-    for name in ("jarvis", "jarvis-oma", "jarvis-voice", "omarchy-voice", "omarchy"):
+    for name in ("jarvis-voice", "jarvis-oma", "omarchy-voice", "omarchy"):
         inputs.append((config_home / name, f"installed/config/{name}", False))
     if kernel_path is not None:
         inputs.append((kernel_path, "installed/kernel-config/" + kernel_path.name, True))
-    for name in ("jarvis", "jarvis-oma", "omarchy-voice"):
+    for name in ("jarvis-voice", "jarvis-oma", "omarchy-voice"):
         inputs.append((state_home / name, f"installed/state/{name}", False))
     if runtime_home != state_home:
         for name in ("jarvis", "omarchy-voice"):
             inputs.append((runtime_home / name, f"installed/runtime/{name}", False))
-    for name in ("jarvis-runtime/data", "jarvis-oma/memory"):
+    for name in ("jarvis-voice/data", "jarvis-oma/memory"):
         inputs.append((data_home / name, f"installed/data/{name}", False))
     memory_roots = {Path(cfg.memory.path or get_config_dir()).expanduser().absolute()
                     for cfg in (kernel, voice)}

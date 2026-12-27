@@ -8,10 +8,50 @@ It requires only the Wayland and XKB libraries already used by the desktop.
 from __future__ import annotations
 
 import ctypes as c
+import errno
+import os
 import sys
 import tempfile
 import time
 from functools import lru_cache
+from pathlib import Path
+
+_NATIVE_LIB = None
+_NATIVE_SO = Path(__file__).resolve().parent / 'native' / 'libjarvis_wayland.so'
+
+
+def _native_vk_dispatch(mods: str, keysym: str | None, text: str | None, interval_ms: int) -> bool:
+    global _NATIVE_LIB
+    if _NATIVE_LIB is None:
+        if not _NATIVE_SO.is_file():
+            _NATIVE_LIB = False
+            return False
+        try:
+            lib = c.CDLL(str(_NATIVE_SO))
+            lib.oma_vk_dispatch.restype = c.c_int
+            lib.oma_vk_dispatch.argtypes = [c.c_char_p, c.c_char_p, c.c_char_p, c.c_int]
+            _NATIVE_LIB = lib
+        except OSError:
+            _NATIVE_LIB = False
+            return False
+    if _NATIVE_LIB is False:
+        return False
+    rc = _NATIVE_LIB.oma_vk_dispatch(
+        mods.encode('utf-8') if mods else b'',
+        keysym.encode('utf-8') if keysym is not None else None,
+        text.encode('utf-8') if text is not None else None,
+        int(interval_ms),
+    )
+    if rc == 0:
+        return True
+    err = -rc
+    if err == errno.ENODEV:
+        raise RuntimeError('Desktop does not provide a virtual keyboard')
+    if err == errno.ECONNREFUSED:
+        raise RuntimeError('Wayland connection failed')
+    if err in (errno.EINVAL, errno.ENOTSUP, errno.E2BIG):
+        raise ValueError('Unsupported literal text or keysym')
+    raise RuntimeError(f'Virtual keyboard dispatch failed (errno={err})')
 
 
 class Interface(c.Structure):
@@ -124,11 +164,15 @@ def literal_plan(text):
 
 def send_shortcut(mods, keysym):
     data, keycode, mask = keymap_for_shortcut(mods, keysym)
+    if _native_vk_dispatch(mods, keysym, None, 20):
+        return
     _send_events(data, [(keycode,mask)], interval=.02)
 
 
 def send_text(text):
     data, events = literal_plan(text)
+    if len(events) < 1024 and _native_vk_dispatch('', None, text, 2):
+        return
     _send_events(data, events, interval=.002)
 
 

@@ -5,10 +5,14 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from control.config import Config
+from control.tasks import TaskManager
 from harness.agent_orchestrator import AgentOrchestrator
+from harness.durable_hermes import DurableHermes, GoalWorker
 from harness.mcp_server import OrchestratorMCP
 
 
@@ -91,5 +95,77 @@ async def test_two_parent_delegates_get_distinct_snapshots(tmp_path):
         await asyncio.gather(*list(bridge.watchers))
         assert bridge._get(first['id'])['state']=='completed'
         assert bridge._get(second['id'])['state']=='completed'
+    finally:
+        await bridge.close()
+
+
+async def cancel_parent(bridge, parent, generation=1):
+    reader = asyncio.StreamReader()
+    reader.feed_data(json.dumps({'operation': 'cancel_parent', 'parent_task_id': parent,
+                                 'owner_generation': generation}).encode() + b'\n')
+    writer = Mock(drain=AsyncMock(), wait_closed=AsyncMock())
+    await bridge.control(reader, writer)
+    return json.loads(writer.write.call_args.args[0])
+
+
+@pytest.mark.asyncio
+async def test_parent_cancellation_finds_old_resumed_native_child(tmp_path, monkeypatch):
+    goals = tmp_path / '.jarvis-learning/task-agents'
+    workers = tmp_path / '.jarvis-orchestration'
+    monkeypatch.setattr('harness.durable_hermes.locations', lambda: {'workers_root': workers})
+    client = DurableHermes(goals, bridge=Mock(), supervisor=Mock())
+    parent = client.start('Analyze a sample')['id']
+    watcher = GoalWorker(goals, parent, bridge=client.bridge)
+    tasks = TaskManager(Config(tasks_root=str(tmp_path / 'tasks')), Mock())
+    tasks.supervisor.state.return_value = 'inactive'
+    monkeypatch.setattr(tasks, 'providers', lambda: {'responses': {'available': True}})
+    bridge = OrchestratorMCP(workers, orchestrator=AgentOrchestrator(executables={}), tasks=tasks)
+    try:
+        native = await bridge.call('jarvis_task_submit', {
+            'goal': 'Analyze', 'criteria': ['Report'], 'request_key': 'sample',
+            'parent_task_id': parent, 'owner_generation': 1})
+        tasks.store.finish(native['id'], 'blocked', 'Waiting')
+        child = watcher.children(watcher.load())[0]
+        assert child['state'] == 'failed'
+        watcher.update(consumed_children=[child['id']])
+        await bridge.call('jarvis_task_status', {'task_id': native['id']})
+        tasks.resume(native['id'])
+        current = watcher.children(watcher.load())[0]
+        assert current['native_attempt'] == 2 and current['state'] == 'queued'
+        projected = await bridge.call('jarvis_job_status', {'job_id': child['id']})
+        assert projected['native_attempt'] == 2 and projected['state'] == 'queued'
+        tasks.store.finish(native['id'], 'failed', 'Retry requested')
+        resumed = await bridge.call('jarvis_task_resume', {'task_id': native['id']})
+        assert resumed['attempt'] == 3 and resumed['status'] == 'queued'
+        assert watcher.children(watcher.load())[0]['native_attempt'] == 3
+        bridge.db.executemany('INSERT INTO jobs(id,data) VALUES(?,?)',
+                              [(str(n), json.dumps({'id': str(n), 'state': 'completed'})) for n in range(201)])
+        bridge.db.commit()
+        assert await cancel_parent(bridge, parent, 2) == {'acknowledged': False, 'matched_workers': 0}
+        assert tasks.status(native['id']) == resumed
+        await client.cancel(parent)
+        assert await cancel_parent(bridge, parent) == {'acknowledged': True, 'matched_workers': 1}
+        assert watcher.children(watcher.load())[0]['state'] == 'cancelled'
+        tasks.supervisor.stop.assert_called_once_with(tasks.store.get(native['id'])['unit'])
+        with pytest.raises(ValueError, match='stale or stopped'):
+            tasks.resume(native['id'])
+    finally:
+        await bridge.close()
+
+
+@pytest.mark.asyncio
+async def test_parent_cannot_acknowledge_active_native_attempt(tmp_path):
+    parent = 'task-123456789abc'
+    tasks = Mock()
+    tasks.cancel.return_value = {'id': 'native', 'status': 'cancelled', 'attempt': 1}
+    tasks.status.return_value = {'id': 'native', 'status': 'running', 'attempt': 2}
+    bridge = OrchestratorMCP(tmp_path, orchestrator=AgentOrchestrator(executables={}), tasks=tasks)
+    try:
+        child = {'id': 'child', 'state': 'running', 'native_task_id': 'native',
+                 'parent_task_id': parent, 'owner_generation': 1}
+        bridge.db.execute('INSERT INTO jobs(id,data) VALUES(?,?)', ('child', json.dumps(child)))
+        bridge.db.commit()
+        assert await cancel_parent(bridge, parent) == {'acknowledged': False, 'matched_workers': 1}
+        assert bridge._get('child')['state'] == 'running'
     finally:
         await bridge.close()

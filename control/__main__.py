@@ -87,6 +87,84 @@ def main(argv: list[str] | None = None) -> int:
     execute = fw_actions.add_parser('execute', help='execute a framework tool')
     execute.add_argument('tool')
     execute.add_argument('args', nargs='*', help='JSON arguments or key=value pairs')
+
+    # capabilities (282 tiered capability catalog)
+    caps = subparsers.add_parser('capabilities', help='Inspect tiered OS capability registry')
+    caps_actions = caps.add_subparsers(dest='caps_action', required=True)
+    caps_actions.add_parser('summary', help='Show summary counts by tier and domain')
+    caps_list = caps_actions.add_parser('list', help='List capabilities')
+    caps_list.add_argument('--query', default='')
+    caps_list.add_argument('--tier', default='', choices=['', 'autonomous', 'reviewed', 'hard_deny'])
+    caps_list.add_argument('--available-only', action='store_true')
+    caps_list.add_argument('--limit', type=int, default=50)
+    caps_run = caps_actions.add_parser('run', help='Execute a mapped tiered capability through Policy')
+    caps_run.add_argument('capability')
+    caps_run.add_argument('--target', default='local')
+    caps_run.add_argument('--params', default='{}')
+
+    # workflow (persistent 1-32 action DAG + event scheduler + SHA-256 plan expiry)
+    wf = subparsers.add_parser('workflow', help='Persistent 1-32 action DAG workflows and event triggers')
+    wf_actions = wf.add_subparsers(dest='wf_action', required=True)
+    wf_plan = wf_actions.add_parser('plan', help='Create & review an expiring SHA-256 DAG plan')
+    wf_plan.add_argument('spec', type=Path, help='JSON array or {"actions": [...]} file')
+    wf_plan.add_argument('--ttl', type=int, default=120)
+    wf_exec = wf_actions.add_parser('execute', help='Execute a reviewed DAG plan file with its SHA-256 digest')
+    wf_exec.add_argument('digest')
+    wf_exec.add_argument('plan', type=Path)
+    wf_reg = wf_actions.add_parser('register', help='Register a named workflow with an event trigger')
+    wf_reg.add_argument('name')
+    wf_reg.add_argument('spec', type=Path)
+    wf_reg.add_argument('--trigger', default='{"kind":"manual"}')
+    wf_actions.add_parser('list', help='List registered workflows')
+    wf_run = wf_actions.add_parser('run', help='Run a registered workflow')
+    wf_run.add_argument('name')
+    wf_unsched = wf_actions.add_parser('unschedule', help='Disable a registered workflow')
+    wf_unsched.add_argument('name')
+    wf_hist = wf_actions.add_parser('history', help='Inspect DAG workflow execution history')
+    wf_hist.add_argument('--task-id', default='')
+    wf_hist.add_argument('--limit', type=int, default=20)
+
+    # trash (SHA-256 verified safe trash & snapshots)
+    tr = subparsers.add_parser('trash', help='SHA-256 verified safe trash and file snapshots')
+    tr_actions = tr.add_subparsers(dest='trash_action', required=True)
+    tr_put = tr_actions.add_parser('put', help='Move a file or directory to private safe trash')
+    tr_put.add_argument('path')
+    tr_put.add_argument('--sha256', default='')
+    tr_actions.add_parser('list', help='List restorable items in safe trash')
+    tr_res = tr_actions.add_parser('restore', help='Restore a trashed item without overwriting')
+    tr_res.add_argument('identifier')
+    tr_res.add_argument('--dest', default='')
+    tr_actions.add_parser('empty', help='Empty private safe trash')
+    tr_snap = tr_actions.add_parser('snapshot', help='Create SHA-256 backup snapshot of a file')
+    tr_snap.add_argument('path')
+    tr_undo = tr_actions.add_parser('undo', help='Restore latest SHA-256 snapshot of a file')
+    tr_undo.add_argument('path')
+
+    # package (package_mgr)
+    pkg = subparsers.add_parser('package', help='Package search, info, grants, and management')
+    pkg_actions = pkg.add_subparsers(dest='pkg_action', required=True)
+    pkg_actions.add_parser('grants', help='Show standing package grant status')
+    pkg_search = pkg_actions.add_parser('search', help='Search packages via pacman')
+    pkg_search.add_argument('query')
+    pkg_info = pkg_actions.add_parser('info', help='Inspect package info')
+    pkg_info.add_argument('name')
+    pkg_list = pkg_actions.add_parser('list', help='List installed packages')
+    pkg_list.add_argument('query', nargs='?', default='')
+
+    # appimage
+    ai = subparsers.add_parser('appimage', help='Inspect or extract an AppImage non-interactively')
+    ai_actions = ai.add_subparsers(dest='ai_action', required=True)
+    ai_info = ai_actions.add_parser('info', help='Inspect AppImage metadata')
+    ai_info.add_argument('path')
+    ai_ext = ai_actions.add_parser('extract', help='Extract AppImage and create desktop entry')
+    ai_ext.add_argument('path')
+    ai_ext.add_argument('--target-dir', default='')
+    ai_ext.add_argument('--no-desktop', action='store_true')
+
+    # intent (deterministic local NLU control resolution)
+    intent_p = subparsers.add_parser('intent', help='Parse (and optionally run) a local NL control command')
+    intent_p.add_argument('text', nargs='+')
+    intent_p.add_argument('--exec', dest='do_exec', action='store_true', help='Execute the resolved command via Executor')
     args = parser.parse_args(argv)
     try:
         voice_config = load()
@@ -251,6 +329,158 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(f'error: {result.output}', file=sys.stderr)
             return 0 if result.ok else 1
+        return 1
+
+    elif args.command == 'capabilities':
+        from . import capability_registry
+        if args.caps_action == 'summary':
+            print(json.dumps(capability_registry.summary(), indent=2))
+            return 0
+        if args.caps_action == 'list':
+            rows = capability_registry.catalog(
+                query=args.query, tier=args.tier, available_only=args.available_only, limit=args.limit,
+            )
+            print(json.dumps({'count': len(rows), 'capabilities': rows}, indent=2))
+            return 0
+        if args.caps_action == 'run':
+            try:
+                params = json.loads(args.params)
+            except json.JSONDecodeError as exc:
+                print(f'Invalid JSON params: {exc}', file=sys.stderr)
+                return 1
+            spec = capability_registry.ALL_CAPABILITIES.get(args.capability)
+            if spec is None:
+                print(f'Unknown capability: {args.capability}', file=sys.stderr)
+                return 1
+            if err := spec.validate(args.target, params):
+                print(f'Validation error: {err}', file=sys.stderr)
+                return 1
+            mapped = capability_registry.map_to_executor_call(args.capability, args.target, params)
+            if mapped is None:
+                print(f'Capability {args.capability!r} is cataloged (tier={spec.tier}, available={spec.available()}) but has no direct Executor mapping', file=sys.stderr)
+                return 1
+            res = Executor(config).call(mapped[0], mapped[1])
+            print(res.as_tool_result())
+            return 0 if res.ok else 1
+        return 1
+
+    elif args.command == 'workflow':
+        from . import dag_workflows
+        store = dag_workflows.WorkflowStore()
+        engine = dag_workflows.DAGEngine(store)
+        try:
+            if args.wf_action == 'plan':
+                raw = json.loads(args.spec.read_text(encoding='utf-8'))
+                actions = raw['actions'] if isinstance(raw, dict) else raw
+                plan = dag_workflows.create_plan(actions, ttl_seconds=args.ttl)
+                reviewed = store.review_plan(plan)
+                print(json.dumps({'plan': plan, **reviewed}, indent=2))
+                return 0
+            if args.wf_action == 'execute':
+                raw = json.loads(args.plan.read_text(encoding='utf-8'))
+                plan = raw['plan'] if isinstance(raw, dict) and 'plan' in raw else raw
+                res = engine.execute_plan(plan, Executor(config), approval_digest=args.digest, require_approval=True)
+                print(json.dumps(res, indent=2))
+                return 0 if res.get('ok') else 1
+            if args.wf_action == 'register':
+                raw = json.loads(args.spec.read_text(encoding='utf-8'))
+                actions = raw['actions'] if isinstance(raw, dict) else raw
+                trigger = json.loads(args.trigger)
+                print(json.dumps(store.register_workflow(args.name, actions, trigger), indent=2))
+                return 0
+            if args.wf_action == 'list':
+                print(json.dumps({'workflows': store.list_workflows()}, indent=2))
+                return 0
+            if args.wf_action == 'run':
+                sched = dag_workflows.EventScheduler(store, engine, lambda: Executor(config))
+                res = sched.fire(args.name)
+                print(json.dumps(res, indent=2))
+                return 0 if res.get('ok') else 1
+            if args.wf_action == 'unschedule':
+                res = store.unschedule_workflow(args.name)
+                print(json.dumps(res, indent=2))
+                return 0 if res.get('ok') else 1
+            if args.wf_action == 'history':
+                print(json.dumps({'history': store.history(task_id=args.task_id or None, limit=args.limit)}, indent=2))
+                return 0
+        except (dag_workflows.WorkflowError, OSError, json.JSONDecodeError, ValueError) as exc:
+            print(f'Workflow error: {exc}', file=sys.stderr)
+            return 1
+        return 1
+
+    elif args.command == 'trash':
+        from . import safe_trash
+        try:
+            if args.trash_action == 'put':
+                res = safe_trash.safe_trash(args.path, expected_sha256=args.sha256 or None)
+            elif args.trash_action == 'list':
+                entries = safe_trash.trash_list()
+                res = {'ok': True, 'count': len(entries), 'entries': entries}
+            elif args.trash_action == 'restore':
+                res = safe_trash.trash_restore(args.identifier, destination=args.dest or None)
+            elif args.trash_action == 'empty':
+                res = safe_trash.trash_empty()
+            elif args.trash_action == 'snapshot':
+                res = safe_trash.create_file_snapshot(args.path)
+            elif args.trash_action == 'undo':
+                res = safe_trash.undo_file_snapshot(args.path)
+            else:
+                return 1
+            print(json.dumps(res, indent=2))
+            return 0 if res.get('ok') else 1
+        except (safe_trash.SafeTrashError, OSError, ValueError) as exc:
+            print(f'Trash error: {exc}', file=sys.stderr)
+            return 1
+
+    elif args.command == 'package':
+        from . import package_mgr
+        if args.pkg_action == 'grants':
+            print(json.dumps(package_mgr.grant_status(), indent=2))
+            return 0
+        if args.pkg_action == 'search':
+            res = package_mgr.search_packages(args.query)
+            print(json.dumps(res, indent=2))
+            return 0 if res.get('ok') else 1
+        if args.pkg_action == 'info':
+            res = package_mgr.package_info(args.name)
+            print(json.dumps(res, indent=2))
+            return 0 if res.get('ok') else 1
+        if args.pkg_action == 'list':
+            res = package_mgr.list_installed_packages(args.query)
+            print(json.dumps(res, indent=2))
+            return 0 if res.get('ok') else 1
+        return 1
+
+    elif args.command == 'appimage':
+        from . import appimage
+        if args.ai_action == 'info':
+            res = appimage.appimage_info(args.path)
+            print(json.dumps(res, indent=2))
+            return 0 if res.get('ok') else 1
+        if args.ai_action == 'extract':
+            res = appimage.appimage_extract(
+                args.path,
+                target_dir=args.target_dir or None,
+                create_desktop_entry=not args.no_desktop,
+            )
+            print(json.dumps(res, indent=2))
+            return 0 if res.get('ok') else 1
+        return 1
+
+    elif args.command == 'intent':
+        from .nlu import NLUEngine
+        phrase = ' '.join(args.text)
+        resolved = NLUEngine.resolve_local_command(phrase)
+        if resolved is None:
+            print(json.dumps({'ok': False, 'phrase': phrase, 'resolved': None}))
+            return 1
+        tool, tool_args = resolved
+        if not args.do_exec:
+            print(json.dumps({'ok': True, 'phrase': phrase, 'tool': tool, 'args': tool_args}))
+            return 0
+        res = Executor(config).call(tool, tool_args)
+        print(res.as_tool_result())
+        return 0 if res.ok else 1
         return 1
 
     parser.print_help()

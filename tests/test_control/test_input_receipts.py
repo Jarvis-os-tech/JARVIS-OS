@@ -49,3 +49,35 @@ def test_typing_never_dispatches_without_a_focused_window(monkeypatch):
     monkeypatch.setattr(executor, '_shell', dispatch)
     assert not executor.call('type_text', {'text': 'hi'}).ok
     dispatch.assert_not_called()
+
+
+def test_terminal_typing_rejects_multiline_before_injection(monkeypatch):
+    executor = Executor(Config())
+    window = dict(focused_window(), **{'class': 'foot'})
+    monkeypatch.setattr(executor, '_window_geometry', lambda _: (window, ''))
+    dispatch = Mock(return_value=Result(True, ''))
+    monkeypatch.setattr(executor, '_shell', dispatch)
+    for text in ('first\nsecond', 'first\rsecond'):
+        assert not executor.call('type_text', {'text': text, 'press_enter': True}).ok
+    dispatch.assert_not_called()
+
+
+def test_terminal_typing_does_not_submit_an_existing_draft(monkeypatch):
+    executor = Executor(Config())
+    window = dict(focused_window(), **{'class': 'foot'})
+    monkeypatch.setattr(executor, '_window_geometry', lambda _: (window, ''))
+    dispatch = Mock(return_value=Result(True, ''))
+    monkeypatch.setattr(executor, '_shell', dispatch)
+    assert not executor.call('type_text', {'text': 'hello', 'press_enter': True}).ok
+    dispatch.assert_not_called()
+
+
+def test_editor_typing_still_accepts_multiline(monkeypatch):
+    executor = Executor(Config())
+    window = dict(focused_window(), **{'class': 'antigravity'})
+    monkeypatch.setattr(executor, '_window_geometry', lambda _: (window, ''))
+    paste = Mock()
+    monkeypatch.setattr('control.tools.page_text.paste_text', paste)
+    result = executor.call('type_text', {'text': 'first\nsecond'})
+    assert result.ok
+    assert paste.call_args.args[0] == 'first\nsecond'

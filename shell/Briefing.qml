@@ -30,7 +30,7 @@ Rectangle {
       case "Activity": Quickshell.execDetached(["omarchy", "launch", "or", "focus", "tui", "btop"]); break
       case "Power": Quickshell.execDetached(["omarchy-shell", "shell", "toggle", "omarchy.power"]); break
       case "Audio": Quickshell.execDetached(["omarchy-shell", "shell", "toggle", "omarchy.audio"]); break
-      case "Setup": Quickshell.execDetached(["omarchy", "launch", "or", "focus", "tui", "--app-id=org.jarvis.setup", Quickshell.env("HOME") + "/.local/bin/jarvis", "status"]); break
+      case "Setup": Quickshell.execDetached(["omarchy", "launch", "or", "focus", "tui", "--app-id=org.jarvis.setup", Quickshell.env("HOME") + "/.local/bin/jarvis", "setup"]); break
       case "Refresh": refreshRequested(); break
     }
   }

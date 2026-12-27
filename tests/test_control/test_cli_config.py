@@ -215,3 +215,68 @@ def test_control_cli_build_parser_returns_parser_with_log_and_framework():
     fw_args = parser.parse_args(['framework', 'list'])
     assert fw_args.command == 'framework'
     assert fw_args.framework_action == 'list'
+
+
+@pytest.mark.parametrize('text,expected', [
+    ('Run in terminal: printf "yes"', 'run in terminal: printf "yes"'),
+    ('Run pwd in the terminal', 'run in terminal: pwd'),
+    ('Please type "Hello World"', "type 'Hello World'"),
+    ('Open a terminal', 'omarchy launch terminal'),
+    ('Set volume to 35 percent', 'volume_set'),
+    ('Switch to workspace three', 'workspace_switch'),
+])
+def test_exact_say_actions_do_not_need_a_cloud_round_trip(config_file, monkeypatch, capsys, text, expected):
+    from control import planner
+    monkeypatch.setattr(planner, '_system_prompt', lambda *_: pytest.fail('unexpected discovery'))
+    monkeypatch.setattr(planner, '_chat', lambda *_: pytest.fail('unexpected model request'))
+    assert cli.main(['say', '--dry-run', text]) == 0
+    output = capsys.readouterr().out
+    assert '[dry-run]' in output and expected in output
+
+
+def test_local_terminal_requests_retain_gates_and_never_replay(config_file, monkeypatch, capsys):
+    from control import planner
+    send = Mock(return_value=Result(False, 'Window not available'))
+    monkeypatch.setattr(cli.Executor, '_tool_run_in_terminal', send)
+    monkeypatch.setattr(planner, '_chat', lambda *_: pytest.fail('unexpected retry'))
+    assert cli.main(['say', 'Run in terminal: sudo whoami']) == 1
+    assert 'refused' in capsys.readouterr().out
+    assert cli.main(['say', '--no-confirm', 'Run in terminal: echo reboot']) == 0
+    assert 'confirm to run' in capsys.readouterr().out
+    send.assert_not_called()
+    assert cli.main(['say', 'Run in terminal: pwd']) == 1
+    assert 'Window not available' in capsys.readouterr().out
+    send.assert_called_once_with(command='pwd')
+
+
+@pytest.mark.parametrize('request_text', [
+    'Do not run in terminal: pwd', 'Explain how to open a terminal',
+    'Run a build in the terminal', 'Run in terminal: pwd\nwhoami',
+    'Type "hello" and press enter', 'Open a browser and navigate to my bank',
+])
+def test_ambiguous_requests_still_use_planner(monkeypatch, request_text):
+    from control import Config, Executor, planner
+    config = Config()
+    monkeypatch.setenv(config.api_key_env, 'test-only')
+    monkeypatch.setattr(planner, '_system_prompt', lambda _: '')
+    chat = Mock(return_value={'choices': [{'message': {'content': 'Clarification needed.'}}]})
+    monkeypatch.setattr(planner, '_chat', chat)
+    executor = Executor(config)
+    executor.call = Mock(side_effect=AssertionError('unrequested action'))
+    turn = planner.Planner(config, executor).think(request_text)
+    assert turn.reply == 'Clarification needed.' and not turn.actions
+    executor.call.assert_not_called()
+
+
+@pytest.mark.parametrize('response', [TimeoutError(), {'choices': []}, {'choices': [{'message': {}}]}])
+def test_unresponsive_provider_is_not_success_or_missing_credentials(monkeypatch, response):
+    from control import Config, Executor, planner
+    config = Config()
+    monkeypatch.setenv(config.api_key_env, 'test-only')
+    monkeypatch.setattr(planner, '_system_prompt', lambda _: '')
+    if isinstance(response, Exception):
+        monkeypatch.setattr(planner.urllib.request, 'urlopen', Mock(side_effect=response))
+    else:
+        monkeypatch.setattr(planner, '_chat', Mock(return_value=response))
+    turn = planner.Planner(config, Executor(config)).think('Explain the weather')
+    assert turn.error and 'unavailable' in turn.reply

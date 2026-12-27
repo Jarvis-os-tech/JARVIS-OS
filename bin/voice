@@ -4,11 +4,14 @@ set -euo pipefail
 SCRIPT_PATH="$(readlink -f -- "${BASH_SOURCE[0]}")"
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
 
-if [[ -f "${SCRIPT_DIR}/.env" ]]; then
-    set -a
+if [[ -f "${SCRIPT_DIR}/bin/_env.sh" ]]; then
     # shellcheck disable=SC1091
-    source "${SCRIPT_DIR}/.env"
-    set +a
+    source "${SCRIPT_DIR}/bin/_env.sh"
+    if [[ -f "${SCRIPT_DIR}/.env" ]]; then
+        jarvis_load_env "${SCRIPT_DIR}/.env"
+    else
+        jarvis_load_env "${XDG_CONFIG_HOME:-$HOME/.config}/jarvis-voice/.env"
+    fi
 fi
 
 # Prefer project virtualenv with installed dependencies

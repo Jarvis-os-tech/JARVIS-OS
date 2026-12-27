@@ -359,10 +359,6 @@ def test_t1_f7_widgets_backend_references_canonical_shell_entry(repo_root: Path)
     assert "ui/JarvisDesktop.qml" not in txt
 
 
-def test_t1_f7_mobile_wireless_no_legacy_jarvis_control(repo_root: Path) -> None:
-    txt = (repo_root / "scripts/mobile_wireless.py").read_text(encoding="utf-8")
-    assert "jarvis_control/" not in txt
-
 
 def test_t1_f7_task_event_contract_target_canonical(repo_root: Path) -> None:
     txt = (repo_root / "scripts/generate_task_event_contract.py").read_text(encoding="utf-8")
@@ -378,10 +374,10 @@ def test_t1_f7_prepare_persona_release_canonical_paths(repo_root: Path) -> None:
         assert legacy not in txt
 
 
-def test_t1_f7_bin_shell_resolves_to_launch_sh(repo_root: Path) -> None:
+def test_t1_f7_bin_shell_uses_native_launcher(repo_root: Path) -> None:
     target = (repo_root / "bin/shell").resolve(strict=True)
-    assert target == (repo_root / "shell/launch.sh").resolve()
-    validate_bash_syntax(repo_root, ["shell/launch.sh"]).assert_ok()
+    assert target == (repo_root / "bin/de").resolve()
+    validate_bash_syntax(repo_root, ["bin/de"]).assert_ok()
 
 
 # ---------------------------------------------------------------------------
@@ -467,7 +463,7 @@ def test_t1_f10_iso_voice_scripts_bash_and_python_syntax(repo_root: Path) -> Non
 
 
 def test_t1_f10_iso_voice_no_pre_refactor_paths(repo_root: Path) -> None:
-    for rel in ("packaging/iso/voice/stage", "packaging/iso/voice/onboard", "packaging/iso/voice/start-setup", "packaging/iso/voice/setup.py"):
+    for rel in ("packaging/historical/iso/voice/stage", "packaging/historical/iso/voice/onboard", "packaging/historical/iso/voice/start-setup", "packaging/historical/iso/voice/setup.py"):
         txt = (repo_root / rel).read_text(encoding="utf-8")
         assert "voice_layer" not in txt and "python3.13" not in txt and "upstream/ryoku" not in txt
 

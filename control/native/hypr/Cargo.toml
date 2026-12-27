@@ -1,0 +1,12 @@
+[package]
+name = "jarvis_native"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.27", features = ["extension-module", "abi3-py312"] }
+sha2 = "0.10"

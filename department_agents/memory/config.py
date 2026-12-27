@@ -100,11 +100,15 @@ class MemoryConfig:
             config_home = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
             explicit = os.getenv("JARVIS_CONFIG")
             candidates = ([Path(explicit).expanduser()] if explicit else [
-                config_home / "jarvis" / "config.toml",
-                config_home / "jarvis" / "config.json",
+                # Primary: voice-specific config under jarvis-voice
+                config_home / "jarvis-voice" / "config.toml",
+                config_home / "jarvis-voice" / "config.json",
+                # Legacy: old Omarchy-derived config (deprecated)
                 config_home / "jarvis-oma" / "config.toml",
                 config_home / "jarvis-oma" / "config.json",
-                config_home / "jarvis-voice" / "config.toml",
+                # Fallback to original jarvis/ location
+                config_home / "jarvis" / "config.toml",
+                config_home / "jarvis" / "config.json",
                 self.base_dir.parent.parent / "config.toml",
                 self.base_dir.parent.parent / "config.json",
             ])

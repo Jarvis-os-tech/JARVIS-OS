@@ -63,13 +63,13 @@ class Session:
     last_activity: float = 0.0
     metadata: dict[str, Any] = field(default_factory=dict)
 
-    def add_message(self, role: str, content: str, *, channel: str = "") -> None:
+    def add_message(self, role: str, content: str, *, channel: str = "", timestamp: float | None = None) -> None:
         self.messages.append(
             SessionMessage(
                 role=role,
                 content=content,
                 channel=channel,
-                timestamp=time.time(),
+                timestamp=time.time() if timestamp is None else timestamp,
             )
         )
         self.last_activity = time.time()

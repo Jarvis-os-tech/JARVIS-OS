@@ -1,9 +1,7 @@
-#!/usr/bin/env python3
-"""Send data to widgets in the existing desktop shell. Does not launch a GUI."""
-from pathlib import Path
-import runpy
-import sys
-
-root = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(root))
-runpy.run_path(str(root / "widgets/backend.py"), run_name="__main__")
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(dirname "$(dirname "$(readlink -f "$0")")")"
+python="$root/.venv/bin/python"
+if [[ ! -x "$python" ]]; then python="${XDG_DATA_HOME:-$HOME/.local/share}/jarvis-runtime/venv/bin/python"; fi
+if [[ ! -x "$python" ]]; then python=python3; fi
+exec "$python" -I "$root/widgets/backend.py" "$@"

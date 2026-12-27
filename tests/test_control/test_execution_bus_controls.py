@@ -208,7 +208,7 @@ def test_executor_clipboard_cliphist_history_and_paste_item(monkeypatch):
     shortcut_mock.assert_called_once_with("CTRL", "v", "address:0x200")
 
 
-def test_executor_type_text_wayland_electron_and_tmux_verification(monkeypatch):
+def test_executor_type_text_wayland_electron_and_terminal_without_scrollback(monkeypatch):
     executor = Executor(Config())
     win_electron = {"address": "0x300", "pid": 88, "class": "antigravity", "xwayland": False, "focusHistoryID": 0}
     monkeypatch.setattr(executor, "_window_geometry", lambda _target="activewindow": (win_electron, None))
@@ -219,25 +219,14 @@ def test_executor_type_text_wayland_electron_and_tmux_verification(monkeypatch):
     res = executor.call("type_text", {"text": "hello antigravity", "press_enter": True})
     assert res.ok and pasted == ["hello antigravity"]
 
-    # Terminal with tmux pane proves effect_observed
+    # Typing into a terminal does not authorize reading its scrollback.
     win_term = {"address": "0x301", "pid": 1, "class": "foot", "xwayland": False, "focusHistoryID": 0}
     monkeypatch.setattr(executor, "_window_geometry", lambda _target="activewindow": (win_term, None))
     monkeypatch.setattr("control.tools.shutil.which", lambda cmd: "/usr/bin/tmux" if cmd == "tmux" else None)
     monkeypatch.setattr(executor, "_shell", lambda argv, input_text="": Result(True, "ok"))
 
-    captures = iter(["$ ", "$ pwd"])
-
-    def fake_run(argv, capture_output=False, text=False, timeout=None, env=None, check=False):
-        assert check is False
-        if argv[1] == "list-panes":
-            return subprocess.CompletedProcess(argv, 0, "1\t%1\t1\n", "")
-        if argv[1] == "capture-pane":
-            return subprocess.CompletedProcess(argv, 0, next(captures), "")
-        raise AssertionError(argv)
-
-    monkeypatch.setattr("control.tools.subprocess.run", fake_run)
-    monkeypatch.setattr("control.tools.time.sleep", lambda _s: None)
+    monkeypatch.setattr("control.tools.subprocess.run", Mock(side_effect=AssertionError("unexpected terminal read")))
     term_res = executor.call("type_text", {"text": "pwd"})
     assert term_res.ok
     data = json.loads(term_res.output)
-    assert data["status"] == "effect_observed" and data["verified"] is True
+    assert data["verified"] is False

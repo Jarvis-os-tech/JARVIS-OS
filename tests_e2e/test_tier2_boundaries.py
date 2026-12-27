@@ -435,11 +435,10 @@ def test_t2_f7_task_event_contract_js_matches_generated(repo_root: Path) -> None
     assert target.read_text(encoding="utf-8") == generated()
 
 
-def test_t2_f7_hud_preview_qml_no_broken_widgets_backend_path(repo_root: Path) -> None:
-    txt = (repo_root / "shell/HudPreview.qml").read_text(encoding="utf-8")
-    assert 'shellPath("widgets/backend.py")' not in txt
-    assert "shellPath('widgets/backend.py')" not in txt
-    assert "../widgets/backend.py" in txt
+def test_t2_f7_native_panel_uses_installed_widget_command(repo_root: Path) -> None:
+    txt = (repo_root / "shell/Widgets.qml").read_text(encoding="utf-8")
+    assert "/.local/bin/jarvis-widgets" in txt
+    assert "/JARVIS-OS/" not in txt
 
 
 def test_t2_f7_widgets_backend_drops_deleted_ui_desktop_entry(repo_root: Path) -> None:
@@ -612,14 +611,14 @@ def test_t2_f10_vm_install_init_points_to_live_shell(repo_root: Path) -> None:
 
 
 def test_t2_f10_iso_desktop_qml_and_hyprland_lua_clean(repo_root: Path) -> None:
-    dq = (repo_root / "packaging/iso/voice/Desktop.qml").read_text(encoding="utf-8")
-    hl = (repo_root / "packaging/iso/voice/hyprland.lua").read_text(encoding="utf-8")
+    dq = (repo_root / "packaging/historical/iso/voice/Desktop.qml").read_text(encoding="utf-8")
+    hl = (repo_root / "packaging/historical/iso/voice/hyprland.lua").read_text(encoding="utf-8")
     assert '"jarvis_shell"' not in dq and "'jarvis_shell'" not in dq
     assert "upstream/ryoku" not in hl
 
 
 def test_t2_f10_iso_setup_profile_rejects_unconfirmed_or_blank(repo_root: Path) -> None:
-    spec = importlib.util.spec_from_file_location("iso_voice_setup_b", repo_root / "packaging/iso/voice/setup.py")
+    spec = importlib.util.spec_from_file_location("iso_voice_setup_b", repo_root / "packaging/historical/iso/voice/setup.py")
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

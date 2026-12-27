@@ -14,13 +14,15 @@ import json
 import os
 import sqlite3
 import stat
+import subprocess
 import sys
 import uuid
 from pathlib import Path
 
 from control.config import load as load_control_config
+from control.tasks import ACTIVE
 from control.tasks import SCHEMAS as TASK_SCHEMAS
-from control.tasks import TaskManager
+from control.tasks import TaskManager, active_parent
 from harness.agent_orchestrator import AGENTS, TERMINAL, AgentOrchestrator
 from harness.executables import installed_executables, installed_path
 from harness.task_names import task_name
@@ -31,6 +33,28 @@ from learning.bundles import private_directory
 from learning.evidence import sanitize
 
 WORKERS = tuple(agent for agent in AGENTS if agent != 'hermes')
+PARENT_KEYS = "json_extract(data, '$.parent_task_id'), json_extract(data, '$.owner_generation')"
+NATIVE_KEY = "json_extract(data, '$.native_task_id')"
+
+
+def child_jobs(db, parent, generation):
+    rows = db.execute(f'SELECT data FROM jobs WHERE ({PARENT_KEYS}) = (?, ?)', (parent, generation))
+    return [json.loads(row[0]) for row in rows]
+
+
+def project_native(job, result):
+    state = result['status']
+    attempt = result.get('attempt', 1)
+    previous = job.get('native_attempt', 1)
+    if attempt < previous or (attempt == previous and result.get('updated_at', 0) < job.get('native_updated_at', 0)):
+        return
+    if attempt > previous:
+        job.pop('cancel_requested', None)
+    job['native_updated_at'] = result.get('updated_at', 0)
+    job.update(state='failed' if state == 'blocked' else state, native_state=state,
+               native_task_id=result['id'], native_attempt=attempt, execution='native_task',
+               output=sanitize(str(result.get('result') or result.get('summary') or ''))['data'],
+               summary=result.get('summary', 'Native Jarvis task state recorded.'))
 
 
 def schema(name, description, properties=None, required=()):
@@ -78,7 +102,7 @@ class OrchestratorMCP:
         self.orchestrator.executables.pop('hermes', None)  # no coordinator recursion
         self.tasks = tasks
         self.watchers = set()
-        self.native_watchers = set()
+        self.native_watchers = {}
         self.lock = os.open(self.root / 'owner.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         try:
             fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -92,14 +116,14 @@ class OrchestratorMCP:
         self.db = sqlite3.connect(db_path)
         db_path.chmod(0o600)
         self.db.execute('CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, request_key TEXT UNIQUE, fingerprint TEXT, data TEXT)')
-        for row in self.db.execute('SELECT id,data FROM jobs').fetchall():
+        self.db.execute(f'CREATE INDEX IF NOT EXISTS job_parent ON jobs({PARENT_KEYS})')
+        self.db.execute(f'CREATE INDEX IF NOT EXISTS native_job ON jobs({NATIVE_KEY})')
+        for row in self.db.execute("SELECT id,data FROM jobs WHERE json_extract(data, '$.state') "
+                                   "NOT IN ('completed','failed','cancelled','timed_out','rejected') "
+                                   "OR json_extract(data, '$.native_request_key') IS NOT NULL").fetchall():
             job = json.loads(row[1])
             if (job.get('native_task_id') or job.get('native_request_key')) and self.tasks is not None:
-                watcher = asyncio.create_task(self._watch_native(job['id']))
-                self.watchers.add(watcher)
-                self.native_watchers.add(watcher)
-                watcher.add_done_callback(self.watchers.discard)
-                watcher.add_done_callback(self.native_watchers.discard)
+                self._ensure_watcher(job['id'])
                 continue
             if job['state'] not in TERMINAL | {'interrupted'}:
                 job.update(state='interrupted', execution='unknown', reconciliation_required=True,
@@ -125,14 +149,35 @@ class OrchestratorMCP:
         if not isinstance(identity, str) or not JOB_ID.fullmatch(identity):
             raise ValueError('Invalid parent goal')
         path = self.root.parent / '.jarvis-learning/task-agents' / (identity + '.json')
-        if path.is_symlink():
-            raise ValueError('Invalid parent receipt')
-        parent = json.loads(path.read_text())
-        if (parent.get('coordinator_owner') != 'hermes' or parent.get('owner_generation') != generation
-                or parent.get('cancel_requested') or parent.get('handoff_pending')
-                or parent.get('state') in TERMINAL | {'interrupted'}):
-            raise ValueError('Parent ownership is stale or stopped')
-        return parent
+        return active_parent(path, generation)
+
+    def _ensure_watcher(self, identity):
+        if identity in self.native_watchers and not self.native_watchers[identity].done():
+            return
+        watcher = asyncio.create_task(self._watch_native(identity))
+        self.watchers.add(watcher)
+        self.native_watchers[identity] = watcher
+        watcher.add_done_callback(self.watchers.discard)
+        def discard(done):
+            if self.native_watchers.get(identity) is done:
+                del self.native_watchers[identity]
+        watcher.add_done_callback(discard)
+
+    def _record_native(self, identity, result):
+        job = self._get(identity)  # Preserve cancellation requests received during the await.
+        if isinstance(self.tasks, TaskManager):
+            job['native_root'] = str(self.tasks.store.root)
+        project_native(job, result)
+        self._save(job)
+        return job
+
+    async def _current_job(self, job):
+        if job.get('native_task_id') and self.tasks is not None:
+            result = await asyncio.to_thread(self.tasks.status, job['native_task_id'])
+            job = self._record_native(job['id'], result)
+            if job['state'] not in TERMINAL | {'interrupted'}:
+                self._ensure_watcher(job['id'])
+        return job
 
     async def _watch_native(self, identity):
         while True:
@@ -146,22 +191,20 @@ class OrchestratorMCP:
                     saved = await asyncio.to_thread(lookup)
                 except (OSError, ValueError, sqlite3.Error, AttributeError):
                     saved = None
+                job = self._get(identity)
                 if not saved:
                     job.update(state='interrupted', execution='unknown', summary='Native admission requires inspection; it was not resubmitted.')
                     self._save(job)
                     return
                 job['native_task_id'] = saved['id']
                 self._save(job)
-            if job.get('cancel_requested'):
-                await asyncio.to_thread(self.tasks.cancel, job['native_task_id'])
             result = await asyncio.to_thread(self.tasks.status, job['native_task_id'])
-            native_state = result['status']
-            state = 'failed' if native_state == 'blocked' else native_state
-            job.update(state=state, native_state=native_state, execution='native_task',
-                       output=sanitize(str(result.get('result') or result.get('summary') or ''))['data'],
-                       summary=result.get('summary', 'Native Jarvis task state recorded.'))
-            self._save(job)
-            if state in TERMINAL | {'interrupted'}:
+            job = self._record_native(identity, result)
+            if job.get('cancel_requested') and job['state'] not in TERMINAL | {'interrupted'}:
+                options = {'expected_attempt': job['native_attempt']} if isinstance(self.tasks, TaskManager) else {}
+                result = await asyncio.to_thread(self.tasks.cancel, job['native_task_id'], **options)
+                job = self._record_native(identity, result)
+            if job['state'] in TERMINAL | {'interrupted'}:
                 return
             await asyncio.sleep(2)
 
@@ -194,16 +237,7 @@ class OrchestratorMCP:
         prompt = sanitize(prompt)['data']
         parent_workspace = None
         if parent_task_id:
-            from harness.task_agents import JOB_ID
-            if not JOB_ID.fullmatch(parent_task_id):
-                raise ValueError('Invalid parent goal')
-            parent_path = self.root.parent / '.jarvis-learning/task-agents' / (parent_task_id + '.json')
-            if parent_path.is_symlink():
-                raise ValueError('Invalid parent receipt')
-            parent = json.loads(parent_path.read_text())
-            if (parent.get('coordinator_owner') != 'hermes' or parent.get('owner_generation') != owner_generation
-                    or parent.get('cancel_requested') or parent.get('state') in TERMINAL | {'interrupted'}):
-                raise ValueError('Parent ownership is stale or stopped')
+            parent = self._parent(parent_task_id, owner_generation)
             if not workspace:
                 workspace = parent.get('workspace') or ''
                 if not workspace:
@@ -335,11 +369,12 @@ class OrchestratorMCP:
         if name == 'jarvis_delegate':
             return await self.delegate(**args)
         if name == 'jarvis_job_list':
-            return {'jobs': [{k: v for k, v in job.items() if k not in {'output', 'verification'}} for job in self._list()]}
+            jobs = [await self._current_job(job) for job in self._list()]
+            return {'jobs': [{k: v for k, v in job.items() if k not in {'output', 'verification'}} for job in jobs]}
         if name == 'jarvis_job_status':
-            return self._get(args['job_id'])
+            return await self._current_job(self._get(args['job_id']))
         if name == 'jarvis_job_wait':
-            job = self._get(args['job_id'])
+            job = await self._current_job(self._get(args['job_id']))
             deadline = asyncio.get_running_loop().time() + args.get('timeout_seconds', 20)
             while job['state'] not in TERMINAL | {'interrupted'} and asyncio.get_running_loop().time() < deadline:
                 await asyncio.sleep(0.2)
@@ -347,6 +382,9 @@ class OrchestratorMCP:
             return job
         if name == 'jarvis_job_cancel':
             job = self._get(args['job_id'])
+            if job.get('native_task_id') and self.tasks is not None:
+                result = await asyncio.to_thread(self.tasks.cancel, job['native_task_id'])
+                return self._record_native(job['id'], result)
             if job.get('worker_id') in self.orchestrator.jobs:
                 await self.orchestrator.cancel(job['worker_id'])
                 # Yield for this job's result watcher, never wait for unrelated jobs.
@@ -380,6 +418,9 @@ class OrchestratorMCP:
                            'agent': 'jarvis', 'parent_task_id': parent, 'owner_generation': generation,
                            'native_request_key': key, 'coordinator_owner': 'hermes',
                            'state': 'queued', 'execution':'admitting', 'verified':False}
+                    if isinstance(self.tasks, TaskManager):
+                        job['native_root'] = str(self.tasks.store.root)
+                        args['owner'] = (str(self.root.parent / '.jarvis-learning/task-agents' / (parent + '.json')), generation)
                     fd = os.open(self.root.parent / '.jarvis-learning/task-agents/admission.lock',
                                  os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
                     try:
@@ -391,17 +432,23 @@ class OrchestratorMCP:
                         os.close(fd)
                     try:
                         result = await asyncio.to_thread(self.tasks.submit, **args)
-                        job = self._get(job['id'])
-                        job.update(native_task_id=result['id'], state=result['status'], execution='native_task')
-                        self._save(job)
+                        self._record_native(job['id'], result)
                     finally:
                         # Also inspect a TaskManager receipt if its launch reply was lost.
-                        watcher = asyncio.create_task(self._watch_native(job['id']))
-                        self.watchers.add(watcher)
-                        self.native_watchers.add(watcher)
-                        watcher.add_done_callback(self.watchers.discard)
-                        watcher.add_done_callback(self.native_watchers.discard)
+                        self._ensure_watcher(job['id'])
                 return result
+            if method in {'resume', 'status', 'cancel'}:
+                row = self.db.execute(f'SELECT data FROM jobs WHERE {NATIVE_KEY}=?', (args['task_id'],)).fetchone()
+                if row:
+                    job = json.loads(row[0])
+                    if method == 'resume':
+                        self._parent(job['parent_task_id'], job['owner_generation'])
+                    try:
+                        result = await asyncio.to_thread(getattr(self.tasks, method), **args)
+                        self._record_native(job['id'], result)
+                        return result
+                    finally:
+                        self._ensure_watcher(job['id'])
             return await asyncio.to_thread(getattr(self.tasks, method), **args)
         raise ValueError('Native Jarvis task service is unavailable')
 
@@ -434,7 +481,7 @@ class OrchestratorMCP:
     async def close(self):
         await self.orchestrator.close()
         # Native task units outlive MCP; only their receipt watchers stop here.
-        for watcher in list(self.native_watchers):
+        for watcher in list(self.native_watchers.values()):
             watcher.cancel()
         if self.watchers:
             await asyncio.gather(*list(self.watchers), return_exceptions=True)
@@ -453,23 +500,49 @@ class OrchestratorMCP:
             from harness.task_agents import JOB_ID
             if not isinstance(parent, str) or not JOB_ID.fullmatch(parent) or type(generation) is not int:
                 raise ValueError('Invalid parent identity')
-            matching = [j for j in self._list() if j.get('parent_task_id') == parent
-                        and j.get('owner_generation') == generation]
+            matching = child_jobs(self.db, parent, generation)
+            acknowledged = bool(matching)
             for job in matching:
-                job['cancel_requested'] = True
-                self._save(job)
+                try:
+                    if job.get('native_task_id'):
+                        if self.tasks is None:
+                            acknowledged = False
+                            continue
+                        result = await asyncio.to_thread(self.tasks.cancel, job['native_task_id'])
+                        self._record_native(job['id'], result)
+                        if result['status'] in ACTIVE:
+                            acknowledged = False
+                    elif job.get('worker_id') in self.orchestrator.jobs:
+                        worker = job['worker_id']
+                        await self.orchestrator.cancel(worker)
+                        if self.orchestrator.jobs[worker]['state'] not in TERMINAL:
+                            acknowledged = False
+                            continue
+                        # Only wait for this stopped worker's result projection.
+                        for _ in range(100):
+                            if self._get(job['id'])['state'] in TERMINAL | {'interrupted'}:
+                                break
+                            await asyncio.sleep(.05)
+                    elif job.get('native_request_key') or job['state'] not in TERMINAL:
+                        latest = self._get(job['id'])
+                        latest['cancel_requested'] = True
+                        self._save(latest)
+                        acknowledged = False
+                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, sqlite3.Error):
+                    acknowledged = False
+            # A CLI resume can supersede a stop while we are waiting for another worker.
+            for job in matching:
                 if job.get('native_task_id') and self.tasks is not None:
-                    await asyncio.to_thread(self.tasks.cancel, job['native_task_id'])
-                if job.get('worker_id') in self.orchestrator.jobs:
-                    await self.orchestrator.cancel(job['worker_id'])
-            # Wait for only these result projections, not unrelated work.
-            for _ in range(300):
-                if all(self._get(j['id'])['state'] in TERMINAL | {'interrupted'} for j in matching):
-                    break
-                await asyncio.sleep(0.1)
-            acknowledged = all(self._get(j['id'])['state'] in TERMINAL for j in matching)
+                    status = await asyncio.to_thread(self.tasks.status, job['native_task_id'])
+                    self._record_native(job['id'], status)
+                    if status['status'] in ACTIVE:
+                        self._ensure_watcher(job['id'])
+                        acknowledged = False
+            final = child_jobs(self.db, parent, generation)
+            acknowledged = (acknowledged and {j['id'] for j in final} == {j['id'] for j in matching}
+                            and all(j['state'] in TERMINAL for j in final))
             result = {'acknowledged': acknowledged, 'matched_workers': len(matching)}
-        except (OSError, ValueError, TimeoutError):
+        except (OSError, ValueError, RuntimeError, TimeoutError, subprocess.SubprocessError, sqlite3.Error):
             result = {'acknowledged': False}
         try:
             writer.write(json.dumps(result).encode() + b'\n')

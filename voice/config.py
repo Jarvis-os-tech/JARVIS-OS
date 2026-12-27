@@ -46,6 +46,20 @@ def load_env(api_key_env="GEMINI_API_KEY"):
                     if name not in os.environ or curr.startswith("PASTE_"):
                         os.environ[name] = val
 
+    setup_file = config_home / 'jarvis-voice' / 'keys'
+    if setup_file.is_file():
+        from foundation.setup import read_keys
+        from kernel.env import is_placeholder
+
+        try:
+            keys = read_keys(setup_file)
+        except (OSError, ValueError):
+            keys = {}
+        if keys.pop('JARVIS_LIVE', None) == '1':
+            for name, value in keys.items():
+                if is_placeholder(os.environ.get(name)) and not is_placeholder(value):
+                    os.environ[name] = value
+
     # If GEMINI_API_KEY is not set directly, check numbered keys (e.g. GEMINI_API_KEY_1, GEMINI_API_KEY_4)
     if 'GEMINI_API_KEY' not in os.environ or os.environ.get('GEMINI_API_KEY', '').startswith('PASTE_'):
         for suffix in ('_1', '_2', '_3', '_4', '_5', '_6', '_7'):
@@ -266,9 +280,10 @@ def control_config(voice_config: Config):
     from control.tasks import validate_config as validate_tasks
     from control.vision import settings as vision_settings
 
-    if not isinstance(voice_config.control, dict):
-        raise TypeError('control must be a table')
-    config = from_mapping(voice_config.control, **{
+    control_settings = dict(voice_config.control)
+    if "provider" not in control_settings and voice_config.api_key_env == "GEMINI_API_KEY":
+        control_settings["provider"] = "gemini"
+    config = from_mapping(control_settings, **{
         name: getattr(voice_config, name)
         for name in ('allow_shell', 'dry_run', 'tasks_enabled', 'vision_enabled')
     })

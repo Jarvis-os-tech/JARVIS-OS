@@ -1,0 +1,5307 @@
+{
+  "account.create": {
+    "description": "Create a locked local user with a home folder",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "local passwd entry",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[a-z_][a-z0-9_-]{0,30}$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy-shell",
+      "pkexec",
+      "useradd"
+    ]
+  },
+  "account.current": {
+    "description": "Identify the local desktop owner",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "effective UID and passwd",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "account.delete": {
+    "description": "Remove an inactive local user, retaining their files",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "local passwd entry",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[a-z_][a-z0-9_-]{0,30}$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy-shell",
+      "pkexec",
+      "userdel",
+      "loginctl"
+    ]
+  },
+  "account.groups": {
+    "description": "List local group names",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "local getent query",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "getent"
+    ]
+  },
+  "account.logins": {
+    "description": "Inspect recent login sessions without remote addresses",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "wtmp",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "last"
+    ]
+  },
+  "account.membership": {
+    "description": "Add or remove a local supplementary group membership",
+    "hard_deny": false,
+    "params": {
+      "group": {
+        "maxLength": 128,
+        "pattern": "^[a-z_][a-z0-9_-]{0,30}$",
+        "type": "string"
+      },
+      "state": {
+        "maxLength": 128,
+        "pattern": "^on|off$",
+        "type": "string"
+      }
+    },
+    "risk": 4,
+    "routine": false,
+    "source": "group database",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[a-z_][a-z0-9_-]{0,30}$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy-shell",
+      "pkexec",
+      "gpasswd",
+      "getent"
+    ]
+  },
+  "account.password": {
+    "description": "Change your password in the system terminal",
+    "hard_deny": true,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "interactive passwd result",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "passwd"
+    ]
+  },
+  "account.users": {
+    "description": "List local user names",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "local getent query",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "getent"
+    ]
+  },
+  "app.association": {
+    "description": "Inspect the default app for a MIME type",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "XDG MIME association",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9.+-]*/[a-zA-Z0-9_.+-]+$",
+      "type": "string"
+    },
+    "tools": [
+      "xdg-mime"
+    ]
+  },
+  "app.autostart_add": {
+    "description": "Enable an installed desktop app at login",
+    "hard_deny": false,
+    "params": {},
+    "risk": 2,
+    "routine": false,
+    "source": "XDG autostart entry",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_. -]*\\.desktop$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "app.autostart_remove": {
+    "description": "Disable a user autostart desktop entry",
+    "hard_deny": false,
+    "params": {},
+    "risk": 2,
+    "routine": false,
+    "source": "XDG autostart removal",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_. -]*\\.desktop$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "app.crashes": {
+    "description": "Detect recent application crashes via coredumpctl",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "systemd coredumps",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "coredumpctl"
+    ]
+  },
+  "app.default": {
+    "description": "Set an installed default app for a MIME type",
+    "hard_deny": false,
+    "params": {
+      "application": {
+        "maxLength": 128,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_. -]*\\.desktop$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "XDG MIME association",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9.+-]*/[a-zA-Z0-9_.+-]+$",
+      "type": "string"
+    },
+    "tools": [
+      "xdg-mime"
+    ]
+  },
+  "app.inspect": {
+    "description": "Inspect a desktop entry without launching it",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "desktop metadata",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_. -]*\\.desktop$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "app.launch": {
+    "description": "Open a system or user desktop entry",
+    "hard_deny": false,
+    "params": {
+      "class": {
+        "maxLength": 128,
+        "pattern": "^[A-Za-z0-9_. @-]+$",
+        "type": "string"
+      }
+    },
+    "risk": 2,
+    "routine": false,
+    "source": "new window of expected class",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_. -]*\\.desktop$",
+      "type": "string"
+    },
+    "tools": [
+      "gio",
+      "hyprctl"
+    ]
+  },
+  "app.launch_on_workspace": {
+    "description": "Open an application and move its new window to a workspace",
+    "hard_deny": false,
+    "params": {
+      "class": {
+        "maxLength": 128,
+        "pattern": "^[A-Za-z0-9_. @-]+$",
+        "type": "string"
+      },
+      "workspace": {
+        "maximum": 99,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "window identity and workspace readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_. -]*\\.desktop$",
+      "type": "string"
+    },
+    "tools": [
+      "gio",
+      "hyprctl"
+    ]
+  },
+  "app.list": {
+    "description": "Discover user and system desktop entries",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "desktop files",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "app.open_document": {
+    "description": "Open an absolute local document with its default application",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "new active document title",
+    "target": {
+      "maxLength": 4096,
+      "pattern": "^/[^\\r\\n]+$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "gio"
+    ]
+  },
+  "app.permission": {
+    "description": "Change a user Flatpak network or audio grant",
+    "hard_deny": false,
+    "params": {
+      "permission": {
+        "maxLength": 128,
+        "pattern": "^network|pulseaudio$",
+        "type": "string"
+      },
+      "state": {
+        "maxLength": 128,
+        "pattern": "^on|off$",
+        "type": "string"
+      }
+    },
+    "risk": 4,
+    "routine": false,
+    "source": "Flatpak overrides",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[a-zA-Z][\\w-]*(?:\\.[a-zA-Z][\\w-]*){2,}$",
+      "type": "string"
+    },
+    "tools": [
+      "flatpak"
+    ]
+  },
+  "app.permissions": {
+    "description": "Inspect a user Flatpak sandbox",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "Flatpak permissions",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[a-zA-Z][\\w-]*(?:\\.[a-zA-Z][\\w-]*){2,}$",
+      "type": "string"
+    },
+    "tools": [
+      "flatpak"
+    ]
+  },
+  "app.running": {
+    "description": "List running GUI applications",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "Hyprland clients",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "audio.active": {
+    "description": "Read the default output device",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "PulseAudio default sink",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "pactl"
+    ]
+  },
+  "audio.devices": {
+    "description": "List PipeWire output, input and application stream IDs",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "PulseAudio compatibility graph",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "pactl"
+    ]
+  },
+  "audio.input": {
+    "description": "Set default input by device name",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "default device name",
+    "target": {
+      "maxLength": 255,
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "pactl"
+    ]
+  },
+  "audio.mute": {
+    "description": "Mute, unmute or toggle output",
+    "hard_deny": false,
+    "params": {
+      "state": {
+        "maxLength": 128,
+        "pattern": "^on|off|toggle$",
+        "type": "string"
+      }
+    },
+    "risk": 1,
+    "routine": true,
+    "source": "PipeWire mute",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "wpctl"
+    ]
+  },
+  "audio.output": {
+    "description": "Set default output by device name",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "default device name",
+    "target": {
+      "maxLength": 255,
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "pactl"
+    ]
+  },
+  "audio.state": {
+    "description": "Inspect default output",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "PipeWire volume",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "wpctl"
+    ]
+  },
+  "audio.stream_mute": {
+    "description": "Mute an application stream by ID",
+    "hard_deny": false,
+    "params": {
+      "state": {
+        "maxLength": 128,
+        "pattern": "^on|off$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "verified sink input mute",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^\\d{1,10}$",
+      "type": "string"
+    },
+    "tools": [
+      "pactl"
+    ]
+  },
+  "audio.stream_volume": {
+    "description": "Set an application stream volume by ID",
+    "hard_deny": false,
+    "params": {
+      "percent": {
+        "maximum": 100,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "verified sink input channels",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^\\d{1,10}$",
+      "type": "string"
+    },
+    "tools": [
+      "pactl"
+    ]
+  },
+  "audio.volume": {
+    "description": "Set volume from 0 to 100",
+    "hard_deny": false,
+    "params": {
+      "percent": {
+        "maximum": 100,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "risk": 1,
+    "routine": true,
+    "source": "PipeWire volume",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "wpctl"
+    ]
+  },
+  "battery.state": {
+    "description": "Read UPower battery and charge details",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "local upower query",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "upower"
+    ]
+  },
+  "bluetooth.connect": {
+    "description": "Connect a Bluetooth device",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "BlueZ device properties",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^(?:[A-Fa-f0-9]{2}:){5}[A-Fa-f0-9]{2}$",
+      "type": "string"
+    },
+    "tools": [
+      "bluetoothctl"
+    ]
+  },
+  "bluetooth.connected": {
+    "description": "List paired and connected Bluetooth devices",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "BlueZ devices",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "bluetoothctl"
+    ]
+  },
+  "bluetooth.disconnect": {
+    "description": "Disconnect a Bluetooth device",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "BlueZ device properties",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^(?:[A-Fa-f0-9]{2}:){5}[A-Fa-f0-9]{2}$",
+      "type": "string"
+    },
+    "tools": [
+      "bluetoothctl"
+    ]
+  },
+  "bluetooth.inspect": {
+    "description": "Inspect a Bluetooth device",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "BlueZ device properties",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^(?:[A-Fa-f0-9]{2}:){5}[A-Fa-f0-9]{2}$",
+      "type": "string"
+    },
+    "tools": [
+      "bluetoothctl"
+    ]
+  },
+  "bluetooth.list": {
+    "description": "List known Bluetooth devices",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "local bluetoothctl query",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "bluetoothctl"
+    ]
+  },
+  "bluetooth.pair": {
+    "description": "Pair a Bluetooth device",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "BlueZ device properties",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^(?:[A-Fa-f0-9]{2}:){5}[A-Fa-f0-9]{2}$",
+      "type": "string"
+    },
+    "tools": [
+      "bluetoothctl"
+    ]
+  },
+  "bluetooth.power": {
+    "description": "Enable, disable or toggle Bluetooth radio",
+    "hard_deny": false,
+    "params": {
+      "state": {
+        "maxLength": 128,
+        "pattern": "^on|off|toggle$",
+        "type": "string"
+      }
+    },
+    "risk": 2,
+    "routine": false,
+    "source": "BlueZ controller power",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "bluetoothctl"
+    ]
+  },
+  "bluetooth.scan": {
+    "description": "Scan nearby Bluetooth devices for five seconds",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "BlueZ device list",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "bluetoothctl"
+    ]
+  },
+  "boot.kernel": {
+    "description": "Select an installed Omarchy boot kernel",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "preferred kernel readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9+_.-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy"
+    ]
+  },
+  "browser.click": {
+    "description": "Click one matching element",
+    "hard_deny": false,
+    "params": {
+      "destination": {
+        "maxLength": 2048,
+        "pattern": "^https://[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]{1,5})?/[^\\s\\\\]*$",
+        "type": "string"
+      },
+      "selector": {
+        "maxLength": 512,
+        "pattern": "^[^\\s][\\s\\S]*$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "changed URL",
+    "target": {
+      "maxLength": 2048,
+      "pattern": "^https://[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]{1,5})?/[^\\s\\\\]*$",
+      "type": "string"
+    },
+    "tools": [
+      "python3",
+      "chromedriver",
+      "chromium"
+    ]
+  },
+  "browser.open": {
+    "description": "Load an HTTPS page in isolated Chromium",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "WebDriver URL and title",
+    "target": {
+      "maxLength": 2048,
+      "pattern": "^https://[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]{1,5})?/[^\\s\\\\]*$",
+      "type": "string"
+    },
+    "tools": [
+      "python3",
+      "chromedriver",
+      "chromium"
+    ]
+  },
+  "browser.point": {
+    "description": "Click a page coordinate at 1280\u00d7800",
+    "hard_deny": false,
+    "params": {
+      "destination": {
+        "maxLength": 2048,
+        "pattern": "^https://[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]{1,5})?/[^\\s\\\\]*$",
+        "type": "string"
+      },
+      "x": {
+        "maximum": 1279,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "y": {
+        "maximum": 799,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "changed URL",
+    "target": {
+      "maxLength": 2048,
+      "pattern": "^https://[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]{1,5})?/[^\\s\\\\]*$",
+      "type": "string"
+    },
+    "tools": [
+      "python3",
+      "chromedriver",
+      "chromium"
+    ]
+  },
+  "camera.inspect": {
+    "description": "Inspect video controls",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "Video4Linux controls",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^video[0-9]+$",
+      "type": "string"
+    },
+    "tools": [
+      "v4l2-ctl"
+    ]
+  },
+  "camera.list": {
+    "description": "Discover video devices",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "local v4l2-ctl query",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "v4l2-ctl"
+    ]
+  },
+  "camera.set": {
+    "description": "Set an integer camera control",
+    "hard_deny": false,
+    "params": {
+      "control": {
+        "maxLength": 128,
+        "pattern": "^[a-z][a-z0-9_]+$",
+        "type": "string"
+      },
+      "value": {
+        "maximum": 65535,
+        "minimum": -65535,
+        "type": "integer"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "Video4Linux control readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^video[0-9]+$",
+      "type": "string"
+    },
+    "tools": [
+      "v4l2-ctl"
+    ]
+  },
+  "clipboard.clear": {
+    "description": "Clear the Wayland clipboard",
+    "hard_deny": false,
+    "params": {},
+    "risk": 1,
+    "routine": false,
+    "source": "wl-copy clear",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "wl-copy"
+    ]
+  },
+  "clipboard.read": {
+    "description": "Read exact clipboard text",
+    "hard_deny": true,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "Wayland selection",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "wl-paste"
+    ]
+  },
+  "clipboard.types": {
+    "description": "Detect MIME content types on the Wayland clipboard",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "wl-paste types",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "wl-paste"
+    ]
+  },
+  "clipboard.write": {
+    "description": "Write exact clipboard text",
+    "hard_deny": true,
+    "params": {
+      "text": {
+        "maxLength": 65536,
+        "pattern": "^[\\s\\S]*$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "Wayland selection readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "wl-copy",
+      "wl-paste"
+    ]
+  },
+  "desktop.bind": {
+    "description": "Add an unused Super shortcut until Hyprland reload",
+    "hard_deny": false,
+    "params": {
+      "action": {
+        "maxLength": 128,
+        "pattern": "^menu|terminal|browser|files$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "live Hyprland bindings",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Z0-9]$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "desktop.bindings": {
+    "description": "List current shortcuts without command arguments",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "Hyprland binds",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "desktop.displays": {
+    "description": "Inspect active displays",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "Hyprland monitors",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "desktop.errors": {
+    "description": "Get current compositor configuration errors",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "Hyprland configerrors",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "desktop.monitors": {
+    "description": "Inspect monitor IDs, positions, scale, modes and refresh",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "Hyprland monitor data",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "desktop.reload": {
+    "description": "Reload Hyprland and check configuration errors",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "Hyprland configerrors",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "desktop.rule": {
+    "description": "Set opening mode for an exact class until Hyprland reload",
+    "hard_deny": false,
+    "params": {
+      "mode": {
+        "maxLength": 128,
+        "pattern": "^float|tile|fullscreen|maximize$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "enabled Hyprland rule",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_.-]+$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "desktop.state": {
+    "description": "Inspect workspace and windows",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "Hyprland clients",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "desktop.workspaces": {
+    "description": "Inspect workspaces without window titles",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "Hyprland workspaces",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "development.run": {
+    "description": "Run isolated make build, test or debug",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "make transcript",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^build|test|debug$",
+      "type": "string"
+    },
+    "tools": [
+      "bwrap",
+      "make"
+    ]
+  },
+  "device.state": {
+    "description": "Inspect USB, input classes and Bluetooth links",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "passive sysfs metadata",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "display.brightness": {
+    "description": "Set backlight from 5 to 100",
+    "hard_deny": false,
+    "params": {
+      "percent": {
+        "maximum": 100,
+        "minimum": 5,
+        "type": "integer"
+      }
+    },
+    "risk": 1,
+    "routine": true,
+    "source": "backlight readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "brightnessctl"
+    ]
+  },
+  "display.brightness_delta": {
+    "description": "Adjust backlight by a relative delta",
+    "hard_deny": false,
+    "params": {
+      "delta": {
+        "maximum": 95,
+        "minimum": -95,
+        "type": "integer"
+      }
+    },
+    "risk": 1,
+    "routine": true,
+    "source": "backlight readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "brightnessctl"
+    ]
+  },
+  "display.brightness_state": {
+    "description": "Read the current backlight percentage",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "backlight readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "brightnessctl"
+    ]
+  },
+  "display.enabled": {
+    "description": "Connect or disconnect one monitor",
+    "hard_deny": false,
+    "params": {
+      "state": {
+        "maxLength": 128,
+        "pattern": "^on|off$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "Hyprland layout",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "display.extend": {
+    "description": "Extend the desktop to the right",
+    "hard_deny": false,
+    "params": {
+      "source": {
+        "maxLength": 128,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "Hyprland layout",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "display.hdr": {
+    "description": "Set HDR on a supported monitor",
+    "hard_deny": false,
+    "params": {
+      "state": {
+        "maxLength": 128,
+        "pattern": "^on|off$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "Hyprland color preset",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "display.mirror": {
+    "description": "Mirror another display",
+    "hard_deny": false,
+    "params": {
+      "source": {
+        "maxLength": 128,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "Hyprland mirror source",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "display.mode": {
+    "description": "Set a listed resolution and refresh rate",
+    "hard_deny": false,
+    "params": {
+      "mode": {
+        "maxLength": 128,
+        "pattern": "^[1-9]\\d{2,4}x[1-9]\\d{2,4}@[1-9]\\d{0,2}(?:\\.\\d{1,3})?$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "monitor mode readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "env",
+      "../share/omarchy/bin/omarchy"
+    ]
+  },
+  "display.nightlight": {
+    "description": "Turn night light on, off or toggle",
+    "hard_deny": false,
+    "params": {
+      "state": {
+        "maxLength": 128,
+        "pattern": "^on|off|toggle$",
+        "type": "string"
+      }
+    },
+    "risk": 1,
+    "routine": true,
+    "source": "hyprsunset temperature",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "hyprsunset"
+    ]
+  },
+  "display.position": {
+    "description": "Move a monitor to absolute logical coordinates",
+    "hard_deny": false,
+    "params": {
+      "x": {
+        "maximum": 32767,
+        "minimum": -32768,
+        "type": "integer"
+      },
+      "y": {
+        "maximum": 32767,
+        "minimum": -32768,
+        "type": "integer"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "monitor coordinates",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "env",
+      "../share/omarchy/bin/omarchy"
+    ]
+  },
+  "display.power": {
+    "description": "Wake or blank one monitor",
+    "hard_deny": false,
+    "params": {
+      "state": {
+        "maxLength": 128,
+        "pattern": "^on|off$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "Hyprland DPMS",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "display.primary": {
+    "description": "Set the primary output for XWayland clients",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "RandR primary",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "xrandr"
+    ]
+  },
+  "display.rotation": {
+    "description": "Rotate display clockwise",
+    "hard_deny": false,
+    "params": {
+      "degrees": {
+        "maxLength": 128,
+        "pattern": "^0|90|180|270$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "monitor transform readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "env",
+      "../share/omarchy/bin/omarchy"
+    ]
+  },
+  "display.scale": {
+    "description": "Set display scale in percent",
+    "hard_deny": false,
+    "params": {
+      "percent": {
+        "maximum": 400,
+        "minimum": 50,
+        "type": "integer"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "monitor scale readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "env",
+      "../share/omarchy/bin/omarchy"
+    ]
+  },
+  "display.temperature": {
+    "description": "Set night light color temperature",
+    "hard_deny": false,
+    "params": {
+      "temperature": {
+        "maximum": 6500,
+        "minimum": 2500,
+        "type": "integer"
+      }
+    },
+    "risk": 1,
+    "routine": true,
+    "source": "hyprsunset temperature",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "hyprsunset"
+    ]
+  },
+  "environment.read": {
+    "description": "Inspect selected non-secret session settings",
+    "hard_deny": true,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "local process environment",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^LANG|LC_TIME|XDG_CURRENT_DESKTOP|XDG_SESSION_TYPE|XDG_SESSION_DESKTOP|SHELL|PATH$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "environment.set": {
+    "description": "Set a systemd user-manager environment variable",
+    "hard_deny": true,
+    "params": {
+      "value": {
+        "maxLength": 1024,
+        "pattern": "^[A-Za-z0-9_./:+,@=-]*$",
+        "type": "string"
+      }
+    },
+    "risk": 4,
+    "routine": false,
+    "source": "user manager environment",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "environment.unset": {
+    "description": "Unset a user-manager environment variable",
+    "hard_deny": true,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "user manager environment",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "file.chmod": {
+    "description": "Change workspace file permissions safely",
+    "hard_deny": false,
+    "params": {
+      "mode": {
+        "maxLength": 128,
+        "pattern": "^600|644|700|755$",
+        "type": "string"
+      }
+    },
+    "risk": 2,
+    "routine": false,
+    "source": "mode readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.compress": {
+    "description": "Compress a workspace file or folder to tar.gz",
+    "hard_deny": false,
+    "params": {
+      "to": {
+        "maxLength": 128,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+        "type": "string"
+      }
+    },
+    "risk": 2,
+    "routine": false,
+    "source": "archive SHA-256",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.copy": {
+    "description": "Copy without overwriting",
+    "hard_deny": false,
+    "params": {
+      "to": {
+        "maxLength": 128,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+        "type": "string"
+      }
+    },
+    "risk": 2,
+    "routine": false,
+    "source": "both paths and SHA-256",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.create": {
+    "description": "Create a new workspace file",
+    "hard_deny": true,
+    "params": {
+      "text": {
+        "maxLength": 65536,
+        "pattern": "^[\\s\\S]*$",
+        "type": "string"
+      }
+    },
+    "risk": 2,
+    "routine": false,
+    "source": "SHA-256 readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.cut": {
+    "description": "Stage a workspace file for cut/paste move",
+    "hard_deny": false,
+    "params": {},
+    "risk": 1,
+    "routine": false,
+    "source": "clipboard entry",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.edit": {
+    "description": "Replace a matching file revision",
+    "hard_deny": true,
+    "params": {
+      "sha256": {
+        "maxLength": 128,
+        "pattern": "^[a-f0-9]{64}$",
+        "type": "string"
+      },
+      "text": {
+        "maxLength": 65536,
+        "pattern": "^[\\s\\S]*$",
+        "type": "string"
+      }
+    },
+    "risk": 2,
+    "routine": false,
+    "source": "SHA-256 readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.extract": {
+    "description": "Safely extract a workspace tar.gz into a folder",
+    "hard_deny": false,
+    "params": {
+      "to": {
+        "maxLength": 128,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+        "type": "string"
+      }
+    },
+    "risk": 2,
+    "routine": false,
+    "source": "extracted folder",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.find_ext": {
+    "description": "Find workspace files by extension",
+    "hard_deny": true,
+    "params": {
+      "ext": {
+        "maxLength": 128,
+        "pattern": "^[A-Za-z0-9]{1,16}$",
+        "type": "string"
+      }
+    },
+    "risk": 0,
+    "routine": false,
+    "source": "matching filenames",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.find_recent": {
+    "description": "Find workspace files modified within N hours",
+    "hard_deny": true,
+    "params": {
+      "hours": {
+        "maximum": 8760,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "risk": 0,
+    "routine": false,
+    "source": "matching filenames",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.find_size": {
+    "description": "Find workspace files by byte size range",
+    "hard_deny": true,
+    "params": {
+      "max_bytes": {
+        "maximum": 100000000,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "min_bytes": {
+        "maximum": 100000000,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "risk": 0,
+    "routine": false,
+    "source": "matching filenames",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.move": {
+    "description": "Move without overwriting",
+    "hard_deny": false,
+    "params": {
+      "to": {
+        "maxLength": 128,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+        "type": "string"
+      }
+    },
+    "risk": 2,
+    "routine": false,
+    "source": "both paths and SHA-256",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.paste": {
+    "description": "Move the staged cut file to a new name without overwriting",
+    "hard_deny": true,
+    "params": {},
+    "risk": 2,
+    "routine": false,
+    "source": "moved file readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.properties": {
+    "description": "Inspect workspace file size, mode, mtime and SHA-256",
+    "hard_deny": true,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "file metadata",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.read": {
+    "description": "Read workspace text",
+    "hard_deny": true,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "file contents and SHA-256",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.restore": {
+    "description": "Restore a trashed file without overwriting",
+    "hard_deny": false,
+    "params": {},
+    "risk": 2,
+    "routine": false,
+    "source": "both paths and SHA-256",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.search": {
+    "description": "Find workspace filenames",
+    "hard_deny": true,
+    "params": {
+      "query": {
+        "maxLength": 128,
+        "pattern": "^[\\w.-]*$",
+        "type": "string"
+      }
+    },
+    "risk": 0,
+    "routine": false,
+    "source": "directory entries",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.snapshot": {
+    "description": "Inspect current and previous workspace revisions",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "SHA-256 revisions",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.trash": {
+    "description": "Move a matching revision to private trash",
+    "hard_deny": false,
+    "params": {
+      "sha256": {
+        "maxLength": 128,
+        "pattern": "^[a-f0-9]{64}$",
+        "type": "string"
+      }
+    },
+    "risk": 2,
+    "routine": false,
+    "source": "both paths and SHA-256",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.trash_empty": {
+    "description": "Empty private sandbox trash",
+    "hard_deny": false,
+    "params": {},
+    "risk": 2,
+    "routine": false,
+    "source": "private trash empty",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.trash_list": {
+    "description": "List restorable workspace filenames",
+    "hard_deny": true,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "private trash entries",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "file.undo": {
+    "description": "Restore the previous workspace revision",
+    "hard_deny": false,
+    "params": {
+      "previous": {
+        "maxLength": 128,
+        "pattern": "^[a-f0-9]{64}$",
+        "type": "string"
+      },
+      "sha256": {
+        "maxLength": 128,
+        "pattern": "^[a-f0-9]{64}$",
+        "type": "string"
+      }
+    },
+    "risk": 2,
+    "routine": false,
+    "source": "SHA-256 readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "folder.create": {
+    "description": "Create a folder in the workspace",
+    "hard_deny": false,
+    "params": {},
+    "risk": 1,
+    "routine": false,
+    "source": "folder readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "folder.rename": {
+    "description": "Rename a folder in the workspace",
+    "hard_deny": false,
+    "params": {
+      "to": {
+        "maxLength": 128,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+        "type": "string"
+      }
+    },
+    "risk": 1,
+    "routine": false,
+    "source": "folder readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "folder.search": {
+    "description": "Search folders in the workspace",
+    "hard_deny": false,
+    "params": {
+      "query": {
+        "maxLength": 128,
+        "pattern": "^[\\w.-]*$",
+        "type": "string"
+      }
+    },
+    "risk": 0,
+    "routine": false,
+    "source": "folder matches",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "hardware.motherboard": {
+    "description": "Inspect motherboard vendor and model from DMI",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "sysfs DMI",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "hardware.state": {
+    "description": "Read hardware and resource telemetry",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "procfs, sysfs and statvfs",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "input.devices": {
+    "description": "List connected keyboards, mice and switches",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "hyprctl devices",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "input.kb_layout": {
+    "description": "Set Hyprland keyboard layout live",
+    "hard_deny": false,
+    "params": {
+      "layout": {
+        "maxLength": 128,
+        "pattern": "^[a-z]{2,3}(?:,[a-z]{2,3}){0,3}$",
+        "type": "string"
+      }
+    },
+    "risk": 1,
+    "routine": false,
+    "source": "hyprctl kb_layout",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "input.scroll_factor": {
+    "description": "Set touchpad scroll speed factor (10 to 500%)",
+    "hard_deny": false,
+    "params": {
+      "percent": {
+        "maximum": 500,
+        "minimum": 10,
+        "type": "integer"
+      }
+    },
+    "risk": 1,
+    "routine": false,
+    "source": "hyprctl scroll_factor",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "input.sensitivity": {
+    "description": "Set mouse/pointer sensitivity (-100 to 100)",
+    "hard_deny": false,
+    "params": {
+      "percent": {
+        "maximum": 100,
+        "minimum": -100,
+        "type": "integer"
+      }
+    },
+    "risk": 1,
+    "routine": false,
+    "source": "hyprctl sensitivity",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "kernel.module": {
+    "description": "Load or unload a kernel module",
+    "hard_deny": false,
+    "params": {
+      "state": {
+        "maxLength": 128,
+        "pattern": "^on|off$",
+        "type": "string"
+      }
+    },
+    "risk": 4,
+    "routine": false,
+    "source": "sysfs module state",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]+$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy-shell",
+      "pkexec",
+      "modprobe"
+    ]
+  },
+  "kernel.modules": {
+    "description": "List loaded modules and usage",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "local lsmod query",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "lsmod"
+    ]
+  },
+  "kernel.parameter": {
+    "description": "Adjust a supported live kernel parameter",
+    "hard_deny": false,
+    "params": {
+      "value": {
+        "maximum": 16777216,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "risk": 4,
+    "routine": false,
+    "source": "sysctl readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^(?:vm\\.(?:swappiness|dirty_ratio|dirty_background_ratio|vfs_cache_pressure)|fs\\.inotify\\.max_user_(?:watches|instances)|net\\.ipv4\\.ip_forward)$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy-shell",
+      "pkexec",
+      "sysctl"
+    ]
+  },
+  "media.list": {
+    "description": "List running media players",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "D-Bus names",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "busctl"
+    ]
+  },
+  "media.metadata": {
+    "description": "Read current track information",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "MPRIS metadata",
+    "target": {
+      "maxLength": 255,
+      "pattern": "^org\\.mpris\\.MediaPlayer2\\.[A-Za-z_-][A-Za-z0-9_-]*(?:\\.[A-Za-z_-][A-Za-z0-9_-]*)*$",
+      "type": "string"
+    },
+    "tools": [
+      "busctl"
+    ]
+  },
+  "media.next": {
+    "description": "Skip to the next track",
+    "hard_deny": false,
+    "params": {},
+    "risk": 2,
+    "routine": true,
+    "source": "MPRIS track identity change",
+    "target": {
+      "maxLength": 255,
+      "pattern": "^org\\.mpris\\.MediaPlayer2\\.[A-Za-z_-][A-Za-z0-9_-]*(?:\\.[A-Za-z_-][A-Za-z0-9_-]*)*$",
+      "type": "string"
+    },
+    "tools": [
+      "busctl"
+    ]
+  },
+  "media.previous": {
+    "description": "Skip to the previous track",
+    "hard_deny": false,
+    "params": {},
+    "risk": 2,
+    "routine": true,
+    "source": "MPRIS track identity change",
+    "target": {
+      "maxLength": 255,
+      "pattern": "^org\\.mpris\\.MediaPlayer2\\.[A-Za-z_-][A-Za-z0-9_-]*(?:\\.[A-Za-z_-][A-Za-z0-9_-]*)*$",
+      "type": "string"
+    },
+    "tools": [
+      "busctl"
+    ]
+  },
+  "media.seek": {
+    "description": "Seek to an absolute position in seconds",
+    "hard_deny": false,
+    "params": {
+      "seconds": {
+        "maximum": 604800,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "risk": 2,
+    "routine": true,
+    "source": "MPRIS track and position",
+    "target": {
+      "maxLength": 255,
+      "pattern": "^org\\.mpris\\.MediaPlayer2\\.[A-Za-z_-][A-Za-z0-9_-]*(?:\\.[A-Za-z_-][A-Za-z0-9_-]*)*$",
+      "type": "string"
+    },
+    "tools": [
+      "busctl"
+    ]
+  },
+  "media.set": {
+    "description": "Play, pause or stop a running player",
+    "hard_deny": false,
+    "params": {
+      "state": {
+        "maxLength": 128,
+        "pattern": "^Playing|Paused|Stopped$",
+        "type": "string"
+      }
+    },
+    "risk": 2,
+    "routine": true,
+    "source": "MPRIS PlaybackStatus",
+    "target": {
+      "maxLength": 255,
+      "pattern": "^org\\.mpris\\.MediaPlayer2\\.[A-Za-z_-][A-Za-z0-9_-]*(?:\\.[A-Za-z_-][A-Za-z0-9_-]*)*$",
+      "type": "string"
+    },
+    "tools": [
+      "busctl"
+    ]
+  },
+  "media.state": {
+    "description": "Inspect playback without metadata",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "MPRIS PlaybackStatus",
+    "target": {
+      "maxLength": 255,
+      "pattern": "^org\\.mpris\\.MediaPlayer2\\.[A-Za-z_-][A-Za-z0-9_-]*(?:\\.[A-Za-z_-][A-Za-z0-9_-]*)*$",
+      "type": "string"
+    },
+    "tools": [
+      "busctl"
+    ]
+  },
+  "microphone.gain": {
+    "description": "Set default microphone gain",
+    "hard_deny": false,
+    "params": {
+      "percent": {
+        "maximum": 100,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "PipeWire input volume",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "wpctl"
+    ]
+  },
+  "microphone.mute": {
+    "description": "Set default microphone mute",
+    "hard_deny": false,
+    "params": {
+      "state": {
+        "maxLength": 128,
+        "pattern": "^on|off$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "PipeWire input mute",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "wpctl"
+    ]
+  },
+  "network.autoconnect": {
+    "description": "Set profile automatic connection",
+    "hard_deny": false,
+    "params": {
+      "state": {
+        "maxLength": 128,
+        "pattern": "^on|off$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "NetworkManager profile readback",
+    "target": {
+      "maxLength": 255,
+      "pattern": "^[^\\s-][^\\r\\n]*$",
+      "type": "string"
+    },
+    "tools": [
+      "nmcli"
+    ]
+  },
+  "network.connect": {
+    "description": "Connect a configured Wi-Fi, Ethernet or VPN profile",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "NetworkManager UUID and active state",
+    "target": {
+      "maxLength": 255,
+      "pattern": "^[^\\s-][^\\r\\n]*$",
+      "type": "string"
+    },
+    "tools": [
+      "nmcli"
+    ]
+  },
+  "network.diagnose": {
+    "description": "Check NetworkManager link and connectivity diagnostics",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "local nmcli query",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "nmcli"
+    ]
+  },
+  "network.disconnect": {
+    "description": "Disconnect a configured Wi-Fi, Ethernet or VPN profile",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "NetworkManager UUID and active state",
+    "target": {
+      "maxLength": 255,
+      "pattern": "^[^\\s-][^\\r\\n]*$",
+      "type": "string"
+    },
+    "tools": [
+      "nmcli"
+    ]
+  },
+  "network.dns": {
+    "description": "Inspect active DNS servers",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "local resolvectl query",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "resolvectl"
+    ]
+  },
+  "network.firewall": {
+    "description": "Inspect local UFW firewall policy",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "UFW status",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy-shell",
+      "pkexec",
+      "ufw"
+    ]
+  },
+  "network.firewall_rule": {
+    "description": "Add an inbound UFW port rule",
+    "hard_deny": false,
+    "params": {
+      "policy": {
+        "maxLength": 128,
+        "pattern": "^allow|deny$",
+        "type": "string"
+      },
+      "port": {
+        "maximum": 65535,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "risk": 4,
+    "routine": false,
+    "source": "active UFW rules",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^tcp|udp$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy-shell",
+      "pkexec",
+      "ufw"
+    ]
+  },
+  "network.firewall_state": {
+    "description": "Turn UFW on or off locally",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "UFW status",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^on|off$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy-shell",
+      "pkexec",
+      "ufw"
+    ]
+  },
+  "network.inspect": {
+    "description": "Inspect a configured Wi-Fi, Ethernet or VPN profile",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "NetworkManager UUID and active state",
+    "target": {
+      "maxLength": 255,
+      "pattern": "^[^\\s-][^\\r\\n]*$",
+      "type": "string"
+    },
+    "tools": [
+      "nmcli"
+    ]
+  },
+  "network.interfaces": {
+    "description": "Inspect interface link state without addresses",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "sysfs network",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "network.ip": {
+    "description": "Inspect active IPv4 address and gateway",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "NetworkManager IP4",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "nmcli"
+    ]
+  },
+  "network.profiles": {
+    "description": "List configured network profiles",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "local nmcli query",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "nmcli"
+    ]
+  },
+  "network.routes": {
+    "description": "Inspect kernel IP routes",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "local ip query",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "ip"
+    ]
+  },
+  "network.scan": {
+    "description": "Scan available Wi-Fi networks",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "local nmcli query",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "nmcli"
+    ]
+  },
+  "network.set_dns": {
+    "description": "Set a profile IPv4 DNS server for next activation",
+    "hard_deny": false,
+    "params": {
+      "address": {
+        "maxLength": 128,
+        "pattern": "^[0-9.]{7,15}$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "NetworkManager DNS readback",
+    "target": {
+      "maxLength": 255,
+      "pattern": "^[^\\s-][^\\r\\n]*$",
+      "type": "string"
+    },
+    "tools": [
+      "nmcli"
+    ]
+  },
+  "network.signal": {
+    "description": "Inspect active Wi-Fi signal strength",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "NetworkManager wifi",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "nmcli"
+    ]
+  },
+  "network.state": {
+    "description": "Inspect connectivity and Wi-Fi radio",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "NetworkManager",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "nmcli"
+    ]
+  },
+  "network.usage": {
+    "description": "Inspect network RX/TX byte counters",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "/proc/net/dev",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "network.wifi": {
+    "description": "Switch or toggle the Wi-Fi radio",
+    "hard_deny": false,
+    "params": {
+      "state": {
+        "maxLength": 128,
+        "pattern": "^on|off|toggle$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "NetworkManager radio",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "nmcli"
+    ]
+  },
+  "notification.dismiss": {
+    "description": "Dismiss the newest notification card",
+    "hard_deny": false,
+    "params": {},
+    "risk": 1,
+    "routine": false,
+    "source": "omarchy-shell dismissOne",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "omarchy-shell"
+    ]
+  },
+  "notification.dismiss_all": {
+    "description": "Dismiss all notification cards",
+    "hard_deny": false,
+    "params": {},
+    "risk": 1,
+    "routine": false,
+    "source": "omarchy-shell dismissAll",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "omarchy-shell"
+    ]
+  },
+  "notification.dnd": {
+    "description": "Enable, disable or toggle Do Not Disturb",
+    "hard_deny": false,
+    "params": {
+      "state": {
+        "maxLength": 128,
+        "pattern": "^on|off|toggle$",
+        "type": "string"
+      }
+    },
+    "risk": 1,
+    "routine": false,
+    "source": "omarchy-shell isDnd",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "omarchy-shell"
+    ]
+  },
+  "notification.history": {
+    "description": "Replay recent notification history",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "omarchy-shell showHistory",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "omarchy-shell"
+    ]
+  },
+  "notification.send": {
+    "description": "Show a desktop notification with optional urgency",
+    "hard_deny": false,
+    "params": {
+      "summary": {
+        "maxLength": 120,
+        "pattern": "^[^\\r\\n]{1,120}$",
+        "type": "string"
+      },
+      "urgency": {
+        "maxLength": 128,
+        "pattern": "^low|normal|critical$",
+        "type": "string"
+      }
+    },
+    "risk": 1,
+    "routine": false,
+    "source": "notify-send exit",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "notify-send"
+    ]
+  },
+  "omarchy.bar": {
+    "description": "Move desktop bar",
+    "hard_deny": false,
+    "params": {},
+    "risk": 2,
+    "routine": false,
+    "source": "Omarchy bar position",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^left|right|top|bottom$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy"
+    ]
+  },
+  "omarchy.dnd": {
+    "description": "Set Do Not Disturb",
+    "hard_deny": false,
+    "params": {},
+    "risk": 2,
+    "routine": true,
+    "source": "Omarchy notification service",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^on|off$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy-shell"
+    ]
+  },
+  "omarchy.dock": {
+    "description": "Set dock visibility",
+    "hard_deny": false,
+    "params": {},
+    "risk": 2,
+    "routine": false,
+    "source": "Omarchy dock setting",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^always|first-app|hidden|off$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy"
+    ]
+  },
+  "omarchy.layout": {
+    "description": "Set the default layout for empty workspaces",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "Omarchy default workspace layout",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^dwindle|floating|scrolling$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy",
+      "hyprctl"
+    ]
+  },
+  "omarchy.menu": {
+    "description": "Show or hide the desktop launcher menu",
+    "hard_deny": false,
+    "params": {},
+    "risk": 2,
+    "routine": true,
+    "source": "Omarchy menu layer",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^on|off$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy",
+      "hyprctl"
+    ]
+  },
+  "omarchy.theme": {
+    "description": "Apply an installed Omarchy theme",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "Omarchy current theme",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9 -]*$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy"
+    ]
+  },
+  "omarchy.themes": {
+    "description": "List installed themes and current theme",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "Omarchy theme catalog",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy"
+    ]
+  },
+  "omarchy.wallpaper": {
+    "description": "Apply a local background image or video",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "Omarchy current background link",
+    "target": {
+      "maxLength": 4096,
+      "pattern": "^/[^\\r\\n]+\\.(?i:png|jpe?g|webp|gif|bmp|mp4|mov|mkv|webm)$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy"
+    ]
+  },
+  "package.add": {
+    "description": "Install a repository package with Omarchy",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "pacman installed version",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9+_.-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy",
+      "pacman"
+    ]
+  },
+  "package.cache_clean": {
+    "description": "Keep the last three cached releases per package",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "paccache dry run",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy-shell",
+      "pkexec",
+      "paccache"
+    ]
+  },
+  "package.dependencies": {
+    "description": "Inspect installed package dependency tree",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "pactree",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9+_.-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "pactree"
+    ]
+  },
+  "package.download": {
+    "description": "Download pending updates without applying them",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "checkupdates and cached packages",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "checkupdates",
+      "pacman"
+    ]
+  },
+  "package.history": {
+    "description": "Inspect recent package changes and failed updates",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "pacman log",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "package.install": {
+    "description": "Install a user Flatpak from Flathub",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "Flatpak application ID",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[a-zA-Z][\\w-]*(?:\\.[a-zA-Z][\\w-]*){2,}$",
+      "type": "string"
+    },
+    "tools": [
+      "flatpak"
+    ]
+  },
+  "package.integrity": {
+    "description": "Verify installed package files",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "pacman integrity check",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9+_.-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "pacman"
+    ]
+  },
+  "package.orphans": {
+    "description": "List unneeded dependency packages",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "pacman orphan list",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "pacman"
+    ]
+  },
+  "package.remove": {
+    "description": "Remove an Arch package and unused dependencies with Omarchy",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "pacman listing",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9+_.-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy",
+      "pacman"
+    ]
+  },
+  "package.remove_orphan": {
+    "description": "Remove one unneeded dependency",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "pacman package database",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9+_.-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy-shell",
+      "pkexec",
+      "pacman"
+    ]
+  },
+  "package.security": {
+    "description": "Check Arch security advisories",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "arch-audit",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "arch-audit"
+    ]
+  },
+  "package.sources": {
+    "description": "List configured repository names",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "pacman-conf",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "pacman-conf"
+    ]
+  },
+  "package.state": {
+    "description": "Inspect an installed Arch package",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "pacman query",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9+_.-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "pacman"
+    ]
+  },
+  "package.uninstall": {
+    "description": "Uninstall a user Flatpak without deleting its data",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "Flatpak inventory",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[a-zA-Z][\\w-]*(?:\\.[a-zA-Z][\\w-]*){2,}$",
+      "type": "string"
+    },
+    "tools": [
+      "flatpak"
+    ]
+  },
+  "package.update": {
+    "description": "Update an installed user Flatpak",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "Flatpak installed commit",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[a-zA-Z][\\w-]*(?:\\.[a-zA-Z][\\w-]*){2,}$",
+      "type": "string"
+    },
+    "tools": [
+      "flatpak"
+    ]
+  },
+  "package.updates": {
+    "description": "Check pending system updates in a private sync database",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "checkupdates",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "checkupdates"
+    ]
+  },
+  "power.cancel_shutdown": {
+    "description": "Cancel a scheduled shutdown or reboot",
+    "hard_deny": false,
+    "params": {},
+    "risk": 2,
+    "routine": false,
+    "source": "logind schedule",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "busctl"
+    ]
+  },
+  "power.hibernate": {
+    "description": "Request hibernate",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "logind shutdown schedule or sleep preparation",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "busctl"
+    ]
+  },
+  "power.profile": {
+    "description": "Apply a supported power profile",
+    "hard_deny": false,
+    "params": {},
+    "risk": 2,
+    "routine": true,
+    "source": "active power profile",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^power-saver|balanced|performance$",
+      "type": "string"
+    },
+    "tools": [
+      "powerprofilesctl"
+    ]
+  },
+  "power.profiles": {
+    "description": "List supported power profiles",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "local powerprofilesctl query",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "powerprofilesctl"
+    ]
+  },
+  "power.reboot": {
+    "description": "Request reboot",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "logind shutdown schedule or sleep preparation",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "busctl"
+    ]
+  },
+  "power.schedule_reboot": {
+    "description": "Schedule reboot in N minutes",
+    "hard_deny": false,
+    "params": {
+      "minutes": {
+        "maximum": 1440,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "logind schedule",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "busctl"
+    ]
+  },
+  "power.schedule_shutdown": {
+    "description": "Schedule shutdown in N minutes",
+    "hard_deny": false,
+    "params": {
+      "minutes": {
+        "maximum": 1440,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "logind schedule",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "busctl"
+    ]
+  },
+  "power.shutdown": {
+    "description": "Request shutdown",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "logind shutdown schedule or sleep preparation",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "busctl"
+    ]
+  },
+  "power.suspend": {
+    "description": "Request suspend",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "logind shutdown schedule or sleep preparation",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "busctl"
+    ]
+  },
+  "process.anomalies": {
+    "description": "Flag deleted executables and temporary execution paths for review",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "procfs executable metadata",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "process.background": {
+    "description": "List own processes without a controlling terminal",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "procfs terminal ID",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "process.inspect": {
+    "description": "Inspect own process and start ticks",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "procfs",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[1-9][0-9]{0,6}$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "process.list": {
+    "description": "Inspect own process resource use",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "procfs",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "process.resources": {
+    "description": "Measure CPU and memory by process and inspect parentage",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "two pinned procfs samples",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "process.signal": {
+    "description": "Suspend, resume or gracefully terminate a pinned process",
+    "hard_deny": false,
+    "params": {
+      "action": {
+        "maxLength": 128,
+        "pattern": "^pause|resume|terminate$",
+        "type": "string"
+      },
+      "start_ticks": {
+        "maxLength": 128,
+        "pattern": "^[0-9]{1,20}$",
+        "type": "string"
+      }
+    },
+    "risk": 4,
+    "routine": false,
+    "source": "pidfd and procfs",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[1-9][0-9]{0,6}$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "screenshot.capture": {
+    "description": "Capture full-screen or monitor PNG into private screenshots folder",
+    "hard_deny": false,
+    "params": {
+      "name": {
+        "maxLength": 128,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+        "type": "string"
+      }
+    },
+    "risk": 1,
+    "routine": false,
+    "source": "PNG file readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local|[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "type": "string"
+    },
+    "tools": [
+      "grim"
+    ]
+  },
+  "screenshot.clipboard": {
+    "description": "Capture full-screen PNG to the Wayland clipboard",
+    "hard_deny": false,
+    "params": {},
+    "risk": 1,
+    "routine": false,
+    "source": "clipboard MIME readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "grim",
+      "wl-copy",
+      "wl-paste"
+    ]
+  },
+  "security.login_history": {
+    "description": "Inspect current user and recent login history",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "last output",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "last"
+    ]
+  },
+  "service.create": {
+    "description": "Create a new user service for a local executable without starting it",
+    "hard_deny": false,
+    "params": {
+      "executable": {
+        "maxLength": 4096,
+        "pattern": "^/[A-Za-z0-9_./+-]+$",
+        "type": "string"
+      }
+    },
+    "risk": 4,
+    "routine": false,
+    "source": "systemd-analyze, unit contents and loaded fragment",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl",
+      "systemd-analyze"
+    ]
+  },
+  "service.diagnose": {
+    "description": "Inspect dependencies, recent errors and repair options for a user service",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "systemd and journal",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl",
+      "journalctl"
+    ]
+  },
+  "service.disable": {
+    "description": "Disable at login or boot: user service",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "systemd unit state, enablement and invocation",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "service.enable": {
+    "description": "Enable at login or boot: user service",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "systemd unit state, enablement and invocation",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "service.inspect": {
+    "description": "Inspect: user service",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "systemd unit state, enablement and invocation",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "service.list": {
+    "description": "Summarize loaded system and user services",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "systemd units",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "service.recover": {
+    "description": "Restart a failed user service",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "systemd invocation and active state",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "service.reload": {
+    "description": "Validate a user unit and reload definitions",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "systemd NeedDaemonReload",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl",
+      "systemd-analyze"
+    ]
+  },
+  "service.restart": {
+    "description": "Restart: user service",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "systemd unit state, enablement and invocation",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "service.set": {
+    "description": "Start or stop a user service",
+    "hard_deny": false,
+    "params": {
+      "state": {
+        "maxLength": 128,
+        "pattern": "^active|inactive$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "systemd ActiveState",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "service.state": {
+    "description": "Inspect a user service",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "systemd ActiveState",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "session.greeter": {
+    "description": "Lock here and activate an existing login screen",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "logind active session",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy",
+      "env",
+      "../share/omarchy/bin/omarchy-shell",
+      "loginctl"
+    ]
+  },
+  "session.list": {
+    "description": "List local graphical sessions on this seat",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "logind sessions",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "loginctl"
+    ]
+  },
+  "session.lock": {
+    "description": "Lock the desktop",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": true,
+    "source": "Omarchy secure session lock",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy",
+      "env",
+      "../share/omarchy/bin/omarchy-shell"
+    ]
+  },
+  "session.logout": {
+    "description": "Terminate this local graphical login session",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "logind session removal",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "loginctl"
+    ]
+  },
+  "session.state": {
+    "description": "Inspect login and lock state",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "logind",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "loginctl"
+    ]
+  },
+  "session.switch": {
+    "description": "Lock here and activate a locked session",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "logind active session",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[a-zA-Z0-9]{1,64}$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy",
+      "env",
+      "../share/omarchy/bin/omarchy-shell",
+      "loginctl"
+    ]
+  },
+  "session.switch_user": {
+    "description": "Lock here and activate a locked user session",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "logind active session",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[a-z_][a-z0-9_-]{0,30}$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy",
+      "env",
+      "../share/omarchy/bin/omarchy-shell",
+      "loginctl"
+    ]
+  },
+  "skills.state": {
+    "description": "List control capabilities by dependency availability",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "local registry",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "storage.list": {
+    "description": "Inspect disks, filesystems and mounts",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "local lsblk query",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "lsblk"
+    ]
+  },
+  "storage.power_off": {
+    "description": "Safely power off an unmounted removable disk via UDisks2",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "block device disappearance",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^/dev/sd[a-z]+$",
+      "type": "string"
+    },
+    "tools": [
+      "udisksctl",
+      "lsblk"
+    ]
+  },
+  "system.errors": {
+    "description": "Show recent boot error records",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "local journalctl query",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "journalctl"
+    ]
+  },
+  "system.failed": {
+    "description": "List failed system units",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "local systemctl query",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "system.health": {
+    "description": "Sample resource usage, battery wear and storage pressure",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "procfs, statvfs and sysfs",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "system.maintenance": {
+    "description": "Run the systemd journal consistency check",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "journal file verification",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "journalctl"
+    ]
+  },
+  "system.state": {
+    "description": "Inspect Linux release, uptime and packages",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "kernel, os-release and package database",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "system.time_info": {
+    "description": "Inspect local time, timezone and NTP sync",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "timedatectl status",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "timedatectl"
+    ]
+  },
+  "system.update": {
+    "description": "Run Omarchy update including snapshot and migrations",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "installed package database changes",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "env",
+      "../share/omarchy/bin/omarchy",
+      "pacman"
+    ]
+  },
+  "system.updates": {
+    "description": "Check pending Arch package updates without installing",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "checkupdates list",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "checkupdates"
+    ]
+  },
+  "system.uptime": {
+    "description": "Inspect system uptime",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "/proc/uptime",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "system_service.diagnose": {
+    "description": "Inspect system service dependencies and failure evidence",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "systemd and journal",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl",
+      "journalctl"
+    ]
+  },
+  "system_service.disable": {
+    "description": "Disable at login or boot: system service",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "systemd unit state, enablement and invocation",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "system_service.enable": {
+    "description": "Enable at login or boot: system service",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "systemd unit state, enablement and invocation",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "system_service.inspect": {
+    "description": "Inspect: system service",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "systemd unit state, enablement and invocation",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "system_service.restart": {
+    "description": "Restart: system service",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "systemd unit state, enablement and invocation",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "system_service.start": {
+    "description": "Start: system service",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "systemd unit state, enablement and invocation",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "system_service.stop": {
+    "description": "Stop: system service",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "systemd unit state, enablement and invocation",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "system_timer.disable": {
+    "description": "Disable a system_timer unit",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "systemd timer state",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.timer$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "system_timer.enable": {
+    "description": "Enable a system_timer unit",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "systemd timer state",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.timer$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "system_timer.inspect": {
+    "description": "Inspect a system_timer unit",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "systemd timer state",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.timer$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "system_timer.restart": {
+    "description": "Restart a system_timer unit",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "systemd timer state",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.timer$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "system_timer.start": {
+    "description": "Start a system_timer unit",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "systemd timer state",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.timer$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "system_timer.stop": {
+    "description": "Stop a system_timer unit",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "systemd timer state",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.timer$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "terminal.run": {
+    "description": "Run uname, uptime or df",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "command output",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^uname|uptime|df$",
+      "type": "string"
+    },
+    "tools": [
+      "uname",
+      "uptime",
+      "df"
+    ]
+  },
+  "timer.disable": {
+    "description": "Disable a timer unit",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "systemd timer state",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.timer$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "timer.enable": {
+    "description": "Enable a timer unit",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "systemd timer state",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.timer$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "timer.inspect": {
+    "description": "Inspect a timer unit",
+    "hard_deny": false,
+    "params": {},
+    "risk": 0,
+    "routine": false,
+    "source": "systemd timer state",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.timer$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "timer.restart": {
+    "description": "Restart a timer unit",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "systemd timer state",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.timer$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "timer.start": {
+    "description": "Start a timer unit",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "systemd timer state",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.timer$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "timer.stop": {
+    "description": "Stop a timer unit",
+    "hard_deny": false,
+    "params": {},
+    "risk": 4,
+    "routine": false,
+    "source": "systemd timer state",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.timer$",
+      "type": "string"
+    },
+    "tools": [
+      "systemctl"
+    ]
+  },
+  "usb.authorize": {
+    "description": "Change authorization for one USB device",
+    "hard_deny": false,
+    "params": {
+      "product": {
+        "maxLength": 128,
+        "pattern": "^[a-f0-9]{4}$",
+        "type": "string"
+      },
+      "state": {
+        "maxLength": 128,
+        "pattern": "^on|off$",
+        "type": "string"
+      },
+      "vendor": {
+        "maxLength": 128,
+        "pattern": "^[a-f0-9]{4}$",
+        "type": "string"
+      }
+    },
+    "risk": 4,
+    "routine": false,
+    "source": "USB sysfs authorization",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[0-9]+-[1-9][0-9]*(?:\\.[0-9]+)*$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "usb.list": {
+    "description": "List USB paths, vendor IDs, product IDs and authorization",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "sysfs device inventory",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": []
+  },
+  "window.activate": {
+    "description": "Perform a named action on a window.ui control",
+    "hard_deny": false,
+    "params": {
+      "action": {
+        "maxLength": 128,
+        "pattern": "^[^\\r\\n]+$",
+        "type": "string"
+      },
+      "control": {
+        "maxLength": 68,
+        "pattern": "^[0-9]{1,3}(?:\\.[0-9]{1,3}){1,12}:[0-9a-f]{16}$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "AT-SPI readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.caret": {
+    "description": "Move caret to a character offset",
+    "hard_deny": false,
+    "params": {
+      "offset": {
+        "maximum": 65536,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "AT-SPI readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.center": {
+    "description": "Center the active window on screen",
+    "hard_deny": false,
+    "params": {},
+    "risk": 1,
+    "routine": true,
+    "source": "window position",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.click": {
+    "description": "Click at a window.vision frame coordinate",
+    "hard_deny": false,
+    "params": {
+      "button": {
+        "maxLength": 128,
+        "pattern": "^left|double|right$",
+        "type": "string"
+      },
+      "frame": {
+        "maxLength": 128,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "x": {
+        "maximum": 32767,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "y": {
+        "maximum": 32767,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "fresh frame and window image change",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "grim"
+    ]
+  },
+  "window.click_text": {
+    "description": "Click one unambiguous visible text label",
+    "hard_deny": false,
+    "params": {
+      "label": {
+        "maxLength": 128,
+        "pattern": "^[^\\r\\n]+$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "fresh OCR match and window image change",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "grim",
+      "tesseract"
+    ]
+  },
+  "window.close": {
+    "description": "Request graceful close",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "window disappearance",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.close_app": {
+    "description": "Close all windows matching an app class",
+    "hard_deny": false,
+    "params": {},
+    "risk": 2,
+    "routine": false,
+    "source": "window list",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.control_focus": {
+    "description": "Focus one non-editable control",
+    "hard_deny": false,
+    "params": {
+      "index": {
+        "maxLength": 68,
+        "pattern": "^[0-9]{1,3}(?:\\.[0-9]{1,3}){1,12}:[0-9a-f]{16}$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "AT-SPI focus",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "python3"
+    ]
+  },
+  "window.controls": {
+    "description": "Inspect focusable controls in the focused app",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "AT-SPI roles",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "python3"
+    ]
+  },
+  "window.copy": {
+    "description": "Copy selected text",
+    "hard_deny": true,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "exact clipboard readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "wl-copy",
+      "wl-paste"
+    ]
+  },
+  "window.cut": {
+    "description": "Cut selected text",
+    "hard_deny": true,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "clipboard and AT-SPI readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "wl-copy",
+      "wl-paste"
+    ]
+  },
+  "window.cycle": {
+    "description": "Switch to next or previous window",
+    "hard_deny": false,
+    "params": {
+      "direction": {
+        "maxLength": 128,
+        "pattern": "^next|prev$",
+        "type": "string"
+      }
+    },
+    "risk": 1,
+    "routine": true,
+    "source": "focused window",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.delete": {
+    "description": "Delete selected text or the unit at the caret",
+    "hard_deny": false,
+    "params": {
+      "unit": {
+        "maxLength": 128,
+        "pattern": "^selection|word|line|paragraph$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "AT-SPI readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.drag": {
+    "description": "Drag within a window.vision frame",
+    "hard_deny": false,
+    "params": {
+      "frame": {
+        "maxLength": 128,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "to_x": {
+        "maximum": 32767,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "to_y": {
+        "maximum": 32767,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "x": {
+        "maximum": 32767,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "y": {
+        "maximum": 32767,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "cursor endpoint and window image change",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "grim"
+    ]
+  },
+  "window.fill": {
+    "description": "Set a plain text field by window.ui index",
+    "hard_deny": true,
+    "params": {
+      "control": {
+        "maxLength": 68,
+        "pattern": "^[0-9]{1,3}(?:\\.[0-9]{1,3}){1,12}:[0-9a-f]{16}$",
+        "type": "string"
+      },
+      "text": {
+        "maxLength": 65536,
+        "pattern": "^[\\s\\S]*$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "AT-SPI readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.float": {
+    "description": "Set floating or tiled mode",
+    "hard_deny": false,
+    "params": {
+      "state": {
+        "maxLength": 128,
+        "pattern": "^on|off$",
+        "type": "string"
+      }
+    },
+    "risk": 1,
+    "routine": true,
+    "source": "window floating state",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.focus": {
+    "description": "Focus one window",
+    "hard_deny": false,
+    "params": {},
+    "risk": 1,
+    "routine": true,
+    "source": "active window",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.fullscreen": {
+    "description": "Set full screen mode",
+    "hard_deny": false,
+    "params": {
+      "state": {
+        "maxLength": 128,
+        "pattern": "^on|off$",
+        "type": "string"
+      }
+    },
+    "risk": 1,
+    "routine": true,
+    "source": "Hyprland window mode",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.group": {
+    "description": "Create or dissolve a window group",
+    "hard_deny": false,
+    "params": {
+      "state": {
+        "maxLength": 128,
+        "pattern": "^on|off$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "client grouped members",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.join_group": {
+    "description": "Join an adjacent window group",
+    "hard_deny": false,
+    "params": {
+      "direction": {
+        "maxLength": 128,
+        "pattern": "^left|right|up|down$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "group membership",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.key": {
+    "description": "Send a focused key or shortcut; use empty modifiers for a plain key",
+    "hard_deny": false,
+    "params": {
+      "key": {
+        "maxLength": 32,
+        "pattern": "^[A-Za-z0-9_]+$",
+        "type": "string"
+      },
+      "modifiers": {
+        "maxLength": 128,
+        "pattern": "^(?:(?:CTRL|ALT|SHIFT|SUPER)\\+){0,3}(?:CTRL|ALT|SHIFT|SUPER)|$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "window image change",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "grim"
+    ]
+  },
+  "window.maximize": {
+    "description": "Set maximized mode",
+    "hard_deny": false,
+    "params": {
+      "state": {
+        "maxLength": 128,
+        "pattern": "^on|off$",
+        "type": "string"
+      }
+    },
+    "risk": 1,
+    "routine": true,
+    "source": "Hyprland window mode",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.minimize": {
+    "description": "Minimize to the Omarchy dock",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": true,
+    "source": "minimized workspace and origin tag",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "env",
+      "../share/omarchy/bin/omarchy"
+    ]
+  },
+  "window.monitor": {
+    "description": "Move window to a Hyprland monitor ID",
+    "hard_deny": false,
+    "params": {
+      "monitor": {
+        "maximum": 65535,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "client monitor ID",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.move": {
+    "description": "Move to another workspace",
+    "hard_deny": false,
+    "params": {
+      "workspace": {
+        "maximum": 99,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "risk": 1,
+    "routine": true,
+    "source": "window workspace",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.paste": {
+    "description": "Insert clipboard text",
+    "hard_deny": true,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "AT-SPI readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "wl-paste"
+    ]
+  },
+  "window.pointer": {
+    "description": "Move pointer to window-relative logical pixels",
+    "hard_deny": false,
+    "params": {
+      "x": {
+        "maximum": 32767,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "y": {
+        "maximum": 32767,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "cursor position",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.position": {
+    "description": "Position a floating window",
+    "hard_deny": false,
+    "params": {
+      "x": {
+        "maximum": 32767,
+        "minimum": -32768,
+        "type": "integer"
+      },
+      "y": {
+        "maximum": 32767,
+        "minimum": -32768,
+        "type": "integer"
+      }
+    },
+    "risk": 1,
+    "routine": true,
+    "source": "window coordinates",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.replace_sentence": {
+    "description": "Replace a one-based sentence in focused plain text",
+    "hard_deny": false,
+    "params": {
+      "index": {
+        "maximum": 65536,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "text": {
+        "maxLength": 32768,
+        "pattern": "^[\\s\\S]+$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "AT-SPI readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.resize": {
+    "description": "Resize a floating window",
+    "hard_deny": false,
+    "params": {
+      "height": {
+        "maximum": 8192,
+        "minimum": 100,
+        "type": "integer"
+      },
+      "width": {
+        "maximum": 8192,
+        "minimum": 100,
+        "type": "integer"
+      }
+    },
+    "risk": 1,
+    "routine": true,
+    "source": "window size",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.restart": {
+    "description": "Close a window and reopen its matching desktop entry",
+    "hard_deny": false,
+    "params": {
+      "application": {
+        "maxLength": 128,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_. -]*\\.desktop$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "old window gone and new class identity",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "gio"
+    ]
+  },
+  "window.scroll": {
+    "description": "Scroll at a window.vision frame coordinate",
+    "hard_deny": false,
+    "params": {
+      "axis": {
+        "maxLength": 128,
+        "pattern": "^vertical|horizontal$",
+        "type": "string"
+      },
+      "frame": {
+        "maxLength": 128,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "steps": {
+        "maximum": 50,
+        "minimum": -50,
+        "type": "integer"
+      },
+      "x": {
+        "maximum": 32767,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "y": {
+        "maximum": 32767,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "fresh frame and window image change",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "grim"
+    ]
+  },
+  "window.select_item": {
+    "description": "Select a zero-based child of a list or dropdown",
+    "hard_deny": false,
+    "params": {
+      "child": {
+        "maximum": 65535,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "control": {
+        "maxLength": 68,
+        "pattern": "^[0-9]{1,3}(?:\\.[0-9]{1,3}){1,12}:[0-9a-f]{16}$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "AT-SPI readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.select_text": {
+    "description": "Select text between character offsets",
+    "hard_deny": false,
+    "params": {
+      "end": {
+        "maximum": 65536,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "start": {
+        "maximum": 65536,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "AT-SPI readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.snap": {
+    "description": "Snap active window to left or right half",
+    "hard_deny": false,
+    "params": {
+      "side": {
+        "maxLength": 128,
+        "pattern": "^left|right$",
+        "type": "string"
+      }
+    },
+    "risk": 1,
+    "routine": true,
+    "source": "window geometry",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^local$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.text": {
+    "description": "Read focused accessible text and selection offsets",
+    "hard_deny": true,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "AT-SPI readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.type": {
+    "description": "Insert literal text at the caret or replace selected text",
+    "hard_deny": true,
+    "params": {
+      "text": {
+        "maxLength": 32768,
+        "pattern": "^[\\s\\S]+$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "AT-SPI readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.type_visual": {
+    "description": "Type one visible line in an inaccessible application",
+    "hard_deny": true,
+    "params": {
+      "text": {
+        "maxLength": 512,
+        "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+        "type": "string"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "new matching OCR text",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "grim",
+      "tesseract",
+      "wtype"
+    ]
+  },
+  "window.ui": {
+    "description": "Read focused application UI tree, roles, actions and states",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "AT-SPI readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.value": {
+    "description": "Set an accessible range control",
+    "hard_deny": false,
+    "params": {
+      "control": {
+        "maxLength": 68,
+        "pattern": "^[0-9]{1,3}(?:\\.[0-9]{1,3}){1,12}:[0-9a-f]{16}$",
+        "type": "string"
+      },
+      "value": {
+        "maximum": 1000000,
+        "minimum": -1000000,
+        "type": "integer"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "AT-SPI readback",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "window.vision": {
+    "description": "Read current window OCR and frame token",
+    "hard_deny": false,
+    "params": {},
+    "risk": 3,
+    "routine": false,
+    "source": "two matching captures",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl",
+      "grim",
+      "tesseract"
+    ]
+  },
+  "window.wait_event": {
+    "description": "Wait for one accessibility event from this application",
+    "hard_deny": false,
+    "params": {
+      "event": {
+        "maxLength": 128,
+        "pattern": "^object:(?:state-changed|children-changed|text-changed|selection-changed)$",
+        "type": "string"
+      },
+      "timeout_ms": {
+        "maximum": 60000,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "risk": 3,
+    "routine": false,
+    "source": "AT-SPI application event",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^0x[0-9a-f]{1,16}$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  },
+  "workspace.switch": {
+    "description": "Switch to workspace 1\u201399",
+    "hard_deny": false,
+    "params": {},
+    "risk": 1,
+    "routine": true,
+    "source": "active workspace",
+    "target": {
+      "maxLength": 128,
+      "pattern": "^[1-9][0-9]?$",
+      "type": "string"
+    },
+    "tools": [
+      "hyprctl"
+    ]
+  }
+}

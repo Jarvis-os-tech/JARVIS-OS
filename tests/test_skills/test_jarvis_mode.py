@@ -17,8 +17,6 @@ class JarvisModeUnitTests(unittest.TestCase):
             "TEST_ROOT": self.tmp / "JARVIS OS",
             "DROPIN_DIR": self.tmp / "voice.d",
             "DROPIN": self.tmp / "voice.d/mode.conf",
-            "BRIDGE_DROPIN_DIR": self.tmp / "bridge.d",
-            "BRIDGE_DROPIN": self.tmp / "bridge.d/mode.conf",
             "SHARE_VOICE": self.tmp / "share-voice",
             "BIN_DIR": self.tmp / "bin",
             "LOCK_FILE": self.tmp / "mode.lock",

@@ -4,11 +4,45 @@ Wire contract: swaywm/wlr-protocols, wlr-virtual-pointer-unstable-v1 (MIT).
 No root device, guessed target, or unobserved background click is admitted.
 """
 import ctypes as c
+import errno
 import json
 import re
 import subprocess
 import sys
 import time
+from pathlib import Path
+
+_NATIVE_SO = Path(__file__).resolve().parent / 'native' / 'libjarvis_wayland.so'
+_NATIVE_PTR = None
+
+
+def _native_click(button: str, count: int) -> bool:
+    global _NATIVE_PTR
+    if _NATIVE_PTR is None:
+        if not _NATIVE_SO.is_file():
+            _NATIVE_PTR = False
+            return False
+        try:
+            lib = c.CDLL(str(_NATIVE_SO))
+            lib.oma_vp_click.restype = c.c_int
+            lib.oma_vp_click.argtypes = [c.c_char_p, c.c_int]
+            lib.oma_vp_scroll.restype = c.c_int
+            lib.oma_vp_scroll.argtypes = [c.c_int, c.c_int]
+            _NATIVE_PTR = lib
+        except OSError:
+            _NATIVE_PTR = False
+            return False
+    if _NATIVE_PTR is False:
+        return False
+    rc = _NATIVE_PTR.oma_vp_click(button.encode('utf-8'), int(count))
+    if rc == 0:
+        return True
+    err = -rc
+    if err == errno.ENODEV:
+        raise RuntimeError('Desktop virtual pointer protocol is unavailable')
+    if err == errno.ECONNREFUSED:
+        raise RuntimeError('Wayland connection failed')
+    raise RuntimeError(f'Pointer delivery failed (errno={err})')
 
 try:
     from .wayland_keyboard import Interface, Message, _function
@@ -42,6 +76,15 @@ def click(address,pid,x,y,button='left',count=1):
         if not at or not size or not(at[0]<=x<at[0]+size[0] and at[1]<=y<at[1]+size[1]):
             raise RuntimeError('Point is outside the current exact target window')
     verify()
+    if _NATIVE_SO.is_file():
+        subprocess.run(['hyprctl', 'dispatch', f'hl.dsp.cursor.move({{ x = {x}, y = {y} }})'],
+                       capture_output=True, timeout=2, check=True)
+        verify()
+        position = query('cursorpos')
+        if abs(position.get('x', -10000) - x) > 4 or abs(position.get('y', -10000) - y) > 4:
+            raise RuntimeError('Pointer position changed; click was not dispatched')
+        if _native_click(button, count):
+            return
     wl=c.CDLL('libwayland-client.so.0')
     ptr,uint=c.c_void_p,c.c_uint
     connect=_function(wl,'wl_display_connect',ptr,c.c_char_p)
@@ -98,6 +141,28 @@ def click(address,pid,x,y,button='left',count=1):
             marshal(pointer,8,None,1,1)
             roundtrip(display)
         disconnect(display)
+
+
+def scroll(vertical_steps: int = 0, horizontal_steps: int = 0) -> None:
+    """Emit Wayland virtual-pointer wheel scroll events via native libjarvis_wayland.so."""
+    if not vertical_steps and not horizontal_steps:
+        raise ValueError('At least one non-zero scroll step is required')
+    if _NATIVE_PTR is None:
+        # Ensure library is loaded via _native_click probe or direct load
+        if _NATIVE_SO.is_file():
+            lib = c.CDLL(str(_NATIVE_SO))
+            lib.oma_vp_scroll.restype = c.c_int
+            lib.oma_vp_scroll.argtypes = [c.c_int, c.c_int]
+            rc = lib.oma_vp_scroll(int(vertical_steps), int(horizontal_steps))
+            if rc == 0:
+                return
+            raise RuntimeError(f'Virtual pointer scroll failed (errno={-rc})')
+    elif _NATIVE_PTR is not False:
+        rc = _NATIVE_PTR.oma_vp_scroll(int(vertical_steps), int(horizontal_steps))
+        if rc == 0:
+            return
+        raise RuntimeError(f'Virtual pointer scroll failed (errno={-rc})')
+    raise RuntimeError('Native Wayland scroll library unavailable')
 
 
 if __name__=='__main__':

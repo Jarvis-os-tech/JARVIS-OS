@@ -98,32 +98,103 @@ async def test_dispatch_failure_releases_bound_target(boundary):
 @pytest.mark.asyncio
 @pytest.mark.parametrize('text', ['hello', 'first line\nsecond line'])
 async def test_failed_return_after_typing_is_partial_failure(text):
-    process = SimpleNamespace(returncode=0, communicate=AsyncMock(return_value=(None, None)))
+    clipboard = {'value': b'prior'}
 
-    async def command(*args, **_kwargs):
-        return (1, '', 'failed') if args[-1] == 'Return' else (0, '', '')
+    async def command(*args, input_bytes=None, **_kwargs):
+        if args[0].endswith('wl-paste'):
+            return 0, b'text/plain\n' if '--list-types' in args else clipboard['value'], b''
+        if args[0].endswith('wl-copy'):
+            clipboard['value'] = input_bytes
+            return 0, b'', b''
+        return (1 if args[-1] == 'Return' else 0), b'', b''
 
     with patch.object(system_control.shutil, 'which', side_effect=lambda name, *, path=None: '/bin/' + name), \
-            patch.object(system_control, '_query_active_window', return_value=WINDOW), \
-            patch.object(ground_truth, 'ensure_dispatch_focus', return_value=(True, 'focused')), \
-            patch.object(system_control, '_run_command', new=AsyncMock(side_effect=command)) as run, \
-            patch('asyncio.create_subprocess_exec', new=AsyncMock(return_value=process)):
+            patch.object(system_control, '_query_active_window', AsyncMock(return_value=WINDOW)), \
+            patch.object(system_control, '_subprocess_exec_bytes', AsyncMock(side_effect=command)) as run:
         result = await system_control.type_text(text, press_enter=True)
 
     assert result['status'] == 'error'
     assert result['verified'] is False and result['partial'] is True
     assert sum(call.args[-1] == 'Return' for call in run.await_args_list) == 1
+    assert clipboard['value'] == b'prior'
 
 
 @pytest.mark.asyncio
 async def test_failed_clipboard_copy_never_pastes_old_clipboard():
-    process = SimpleNamespace(returncode=1, communicate=AsyncMock(return_value=(None, None)))
+    async def command(*args, **_kwargs):
+        if args[0].endswith('wl-paste'):
+            return 0, b'text/plain\n' if '--list-types' in args else b'prior', b''
+        return 1, b'', b''
+
     with patch.object(system_control.shutil, 'which', side_effect=lambda name, *, path=None: '/bin/' + name), \
-            patch.object(ground_truth, 'ensure_dispatch_focus', return_value=(True, 'focused')), \
-            patch.object(system_control, '_query_active_window', return_value=WINDOW), \
-            patch.object(system_control, '_run_command', new=AsyncMock(return_value=(0, '', ''))) as run, \
-            patch('asyncio.create_subprocess_exec', new=AsyncMock(return_value=process)):
+            patch.object(system_control, '_query_active_window', AsyncMock(return_value=WINDOW)), \
+            patch.object(system_control, '_subprocess_exec_bytes', AsyncMock(side_effect=command)) as run:
         result = await system_control.type_text('first line\nsecond line', press_enter=True)
 
     assert result['status'] == 'error' and result['dispatched'] is False
-    run.assert_not_awaited()
+    assert not any(call.args[-1] in ('v', 'Return') for call in run.await_args_list)
+
+
+@pytest.mark.asyncio
+async def test_clipboard_readback_mismatch_aborts_paste():
+    async def command(*args, **_kwargs):
+        if args[0].endswith('wl-paste'):
+            return 0, b'text/plain\n' if '--list-types' in args else b'other', b''
+        return 0, b'', b''
+
+    with patch.object(system_control.shutil, 'which', side_effect=lambda name, *, path=None: '/bin/' + name), \
+            patch.object(system_control, '_query_active_window', AsyncMock(return_value=WINDOW)), \
+            patch.object(system_control, '_subprocess_exec_bytes', AsyncMock(side_effect=command)) as run:
+        result = await system_control.type_text('hello\nworld', press_enter=True)
+
+    assert result['status'] == 'error' and result['dispatched'] is False
+    assert not any(call.args[-1] in ('v', 'Return') for call in run.await_args_list)
+
+
+@pytest.mark.asyncio
+async def test_rich_clipboard_is_not_overwritten():
+    with patch.object(system_control.shutil, 'which', side_effect=lambda name, *, path=None: '/bin/' + name), \
+            patch.object(system_control, '_query_active_window', AsyncMock(return_value=WINDOW)), \
+            patch.object(system_control, '_subprocess_exec_bytes', AsyncMock(return_value=(0, b'image/png\n', b''))) as run:
+        result = await system_control.type_text('hello\nworld')
+
+    assert result['status'] == 'error'
+    assert run.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_clipboard_restore_failure_is_reported_and_return_is_not_sent():
+    clipboard = {'value': b'prior'}
+
+    async def command(*args, input_bytes=None, **_kwargs):
+        if args[0].endswith('wl-paste'):
+            return 0, b'text/plain\n' if '--list-types' in args else clipboard['value'], b''
+        if args[0].endswith('wl-copy'):
+            if input_bytes == b'prior':
+                return 1, b'', b''
+            clipboard['value'] = input_bytes
+        return 0, b'', b''
+
+    with patch.object(system_control.shutil, 'which', side_effect=lambda name, *, path=None: '/bin/' + name), \
+            patch.object(system_control, '_query_active_window', AsyncMock(return_value=WINDOW)), \
+            patch.object(system_control, '_subprocess_exec_bytes', AsyncMock(side_effect=command)) as run:
+        result = await system_control.type_text('hello\nworld', press_enter=True)
+    assert result['status'] == 'error' and result['partial'] and result['dispatched']
+    assert 'clipboard' in result['message'].lower()
+    assert not any(call.args[-1] == 'Return' for call in run.await_args_list)
+
+
+@pytest.mark.asyncio
+async def test_bound_target_is_not_healed_before_return():
+    other = {'address': '0x456', 'pid': 43, 'class': 'editor'}
+    token = ground_truth.ACTION_TARGET.set({'window': WINDOW, 'healed': False})
+    try:
+        with patch.object(ground_truth, 'ensure_dispatch_focus', AsyncMock(return_value=(True, 'focused'))) as guard, \
+                patch.object(system_control, '_query_active_window', AsyncMock(return_value=other)), \
+                patch.object(system_control, '_subprocess_exec_bytes', AsyncMock(return_value=(0, b'', b''))) as run:
+            result = await system_control.type_text('hello', press_enter=True)
+    finally:
+        ground_truth.ACTION_TARGET.reset(token)
+    assert result['status'] == 'unverified_effect' and result['partial'] is True
+    assert guard.await_count == 2
+    assert run.await_count == 1 and run.await_args.args[-1] == '--text'

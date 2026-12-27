@@ -65,6 +65,25 @@
       }
     },
     {
+      "name": "show_openui",
+      "description": "Show an interactive native widget compiled from OpenUI Lang when the user asks for an on-screen visual or when a chart, table, or dashboard materially clarifies structured data. Use root = Stack([...]) and supported components: Container/Stack, Header/CardHeader, Text/TextContent, Metric, Table, Chart, and Form. Do not use it for routine spoken replies. Widgets stay visible until closed unless the user asks for a temporary display.",
+      "adapter": "widgets.openui",
+      "parameters_json_schema": {
+        "type": "object",
+        "properties": {
+          "source": {"type": "string", "description": "Complete OpenUI Lang program (e.g., root = Stack([header, m])\\nheader = CardHeader(\"Status\")\\nm = Metric(\"CPU\", 42, \"%\"))."},
+          "title": {"type": "string", "description": "Readable title, at most 160 characters."},
+          "widget_id": {"type": "string", "description": "Optional existing ID to update; 1–80 letters, digits, underscores or hyphens."},
+          "presentation": {"type": "string", "enum": ["canvas", "floating"]},
+          "revision": {"type": "integer", "minimum": 0, "description": "Increasing revision for updates."},
+          "reopen": {"type": "boolean", "description": "Explicit reopen only; supply a strictly newer revision than its dismissal."},
+          "expires_seconds": {"type": "integer", "minimum": 0, "maximum": 86400}
+        },
+        "required": ["source"],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "widget_schema",
       "description": "Get the runtime UI generation contract and example before creating kind=view widgets. Compose a custom layout with controls, arithmetic bindings, actions and drawn diagrams. This supplies grammar only and does not show a sample widget.",
       "adapter": "widgets.schema",

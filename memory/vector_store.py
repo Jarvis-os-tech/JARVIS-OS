@@ -94,8 +94,9 @@ class VectorStore:
             raise
         return connection
 
-    def sync(self, namespace: str, records: Iterable[Mapping[str, Any]], provider: Any) -> dict[str, int]:
-        """Synchronize one namespace and embed only changed or incompatible rows."""
+    def sync(self, namespace: str, records: Iterable[Mapping[str, Any]], provider: Any, *,
+             prune: bool = True) -> dict[str, int]:
+        """Embed changed records. Only a complete namespace can prune missing IDs."""
         if not isinstance(namespace, str) or not namespace:
             raise ValueError("namespace must be a non-empty string")
         identity = self._identity(provider)
@@ -118,28 +119,25 @@ class VectorStore:
 
         connection = self._write_connection()
         try:
-            connection.execute("BEGIN IMMEDIATE")
-            existing = {
-                row[0]: row[1:]
-                for row in connection.execute(
-                    "SELECT source_id, content_hash, provider_identity, dimension FROM vectors WHERE namespace = ?",
-                    (namespace,),
-                )
-            }
-            stale = set(existing) - set(prepared)
-            if stale:
-                connection.executemany(
-                    "DELETE FROM vectors WHERE namespace = ? AND source_id = ?",
-                    ((namespace, source_id) for source_id in stale),
-                )
-            changed_ids = [
-                source_id for source_id, (_, _, digest) in prepared.items()
-                if source_id not in existing
-                or existing[source_id][0] != digest
-                or existing[source_id][1] != identity
-                or (declared_dimension is not None and existing[source_id][2] != declared_dimension)
-            ]
-            vectors = []
+            def snapshot():
+                rows = connection.execute(
+                    "SELECT source_id, content_hash, provider_identity, dimension, metadata "
+                    "FROM vectors WHERE namespace = ?", (namespace,))
+                return {row[0]: row[1:] for row in rows}
+
+            version = connection.execute("PRAGMA data_version").fetchone()
+            existing = snapshot()
+            stale = existing.keys() - prepared.keys() if prune else set()
+            changed_ids = []
+            updates = []
+            for source_id, (_, metadata, digest) in prepared.items():
+                cached = existing.get(source_id)
+                if (cached is None or cached[0] != digest or cached[1] != identity
+                        or (declared_dimension is not None and cached[2] != declared_dimension)):
+                    changed_ids.append(source_id)
+                elif cached[3] != metadata:
+                    updates.append((metadata, namespace, source_id))
+            inserts = []
             batch_size = min(int(getattr(provider, "max_batch_size", 32)), 256)
             if batch_size <= 0:
                 raise ValueError("provider max_batch_size must be positive")
@@ -148,23 +146,23 @@ class VectorStore:
                 embed = getattr(provider, "embed_texts", None) or getattr(provider, "embed", None)
                 if not callable(embed):
                     raise MemoryTypeError("provider must implement embed_texts")
-                vectors.extend(embed([prepared[source_id][0] for source_id in batch_ids]))
-            if len(vectors) != len(changed_ids):
-                raise ValueError("provider returned the wrong number of embeddings")
-            for source_id, raw_vector in zip(changed_ids, vectors):
-                vector = self._vector(raw_vector, declared_dimension)
-                content, metadata_json, digest = prepared[source_id]
-                connection.execute(
-                    "INSERT OR REPLACE INTO vectors VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (namespace, source_id, content, digest, metadata_json, identity, len(vector), self._pack(vector)),
-                )
-            # Metadata is not part of the embedding cache key, but remains current.
-            for source_id, (_, metadata_json, _) in prepared.items():
-                if source_id not in changed_ids:
-                    connection.execute(
-                        "UPDATE vectors SET metadata = ? WHERE namespace = ? AND source_id = ?",
-                        (metadata_json, namespace, source_id),
-                    )
+                vectors = embed([prepared[source_id][0] for source_id in batch_ids])
+                for source_id, raw_vector in zip(batch_ids, vectors, strict=True):
+                    vector = self._vector(raw_vector, declared_dimension)
+                    content, metadata_json, digest = prepared[source_id]
+                    inserts.append((namespace, source_id, content, digest, metadata_json,
+                                    identity, len(vector), self._pack(vector)))
+            if not (stale or inserts or updates):
+                return {"embedded": 0, "removed": 0, "total": len(prepared)}
+
+            # Provider work must not block another writer or undo a concurrent forget.
+            connection.execute("BEGIN IMMEDIATE")
+            if connection.execute("PRAGMA data_version").fetchone() != version and snapshot() != existing:
+                raise sqlite3.OperationalError("vector namespace changed during embedding")
+            connection.executemany("DELETE FROM vectors WHERE namespace = ? AND source_id = ?",
+                                   ((namespace, source_id) for source_id in stale))
+            connection.executemany("UPDATE vectors SET metadata = ? WHERE namespace = ? AND source_id = ?", updates)
+            connection.executemany("INSERT OR REPLACE INTO vectors VALUES (?, ?, ?, ?, ?, ?, ?, ?)", inserts)
             connection.commit()
             return {"embedded": len(changed_ids), "removed": len(stale), "total": len(prepared)}
         except Exception:
@@ -200,6 +198,8 @@ class VectorStore:
         provider_identity: str,
         limit: int = 10,
         min_score: float = -1.0,
+        *,
+        allowed_ids: set[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Return deterministic cosine-ranked copies from existing state only."""
         query = self._vector(query_vector)
@@ -229,7 +229,7 @@ class VectorStore:
             query_norm = math.sqrt(sum(value * value for value in query))
             ranked = []
             for namespace, source_id, content, metadata_json, dimension, blob in rows:
-                if dimension != len(query):
+                if dimension != len(query) or (allowed_ids is not None and source_id not in allowed_ids):
                     continue
                 vector = self._unpack(blob, dimension)
                 norm = math.sqrt(sum(value * value for value in vector))

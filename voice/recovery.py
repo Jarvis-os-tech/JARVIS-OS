@@ -91,7 +91,7 @@ class ConnectionRecovery:
         # Fix 1008 / "session is already connected to an existing client":
         # Google's server takes several seconds to clear the previous socket connection.
         # Reconnection attempts < 6s fail in a loop. Enforce minimum 6s backoff and reset to fresh session.
-        if code == 1008 or is_already_connected:
+        if code == 1008 or (is_already_connected and code != 429):
             self._failed_resume_attempts = 0
             self._failures += 1
             delay = min(30.0, max(6.0, float(2 ** min(self._failures - 1, 5))))
@@ -111,13 +111,13 @@ class ConnectionRecovery:
             if self._failed_resume_attempts >= 2:
                 self._failed_resume_attempts = 0
                 self._failures += 1
-                return RecoveryDecision(0.0, True, False, code)
+                return RecoveryDecision(60.0 if code == 429 else 0.0, True, False, code)
 
         # Fix 3: 400 without resume is fatal.
         if code in self._FATAL_CODES:
             return RecoveryDecision(0.0, False, True, code)
 
-        if isinstance(error, BufferError):
+        if isinstance(error, BufferError) and code != 429:
             self._failures += 1
             return RecoveryDecision(
                 min(30.0, float(2 ** min(self._failures - 1, 5))),

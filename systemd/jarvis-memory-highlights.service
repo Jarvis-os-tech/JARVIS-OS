@@ -1,0 +1,16 @@
+[Unit]
+Description=JARVIS Memory Daily Highlights (NIM with local fallback)
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/share/jarvis-runtime/current
+Environment=PYTHONPATH=%h/.local/share/jarvis-runtime/current
+Environment=XDG_RUNTIME_DIR=%t
+ExecStart=%h/.local/share/jarvis-runtime/venv/bin/python -m memory highlights
+ExecStartPost=-%h/.local/share/jarvis-runtime/venv/bin/python -m memory maintain
+TimeoutStartSec=60
+UMask=0077
+NoNewPrivileges=yes
+LimitCORE=0
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

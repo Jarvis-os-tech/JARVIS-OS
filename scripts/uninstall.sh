@@ -15,15 +15,8 @@ SERVICE_DIR="${CONFIG_BASE}/systemd/user"
 
 echo "Removing JARVIS Voice Core..."
 
-for svc_path in "${SERVICE_DIR}"/jarvis-*.service; do
-    [[ -e "$svc_path" || -L "$svc_path" ]] || continue
-    unit="$(basename "$svc_path")"
-    systemctl --user disable --now "$unit" 2>/dev/null || true
-    rm -f "$svc_path"
-done
-systemctl --user daemon-reload 2>/dev/null || true
-
-rm -f "${BIN_DIR}/jarvis" "${BIN_DIR}"/jarvis-*
-rm -rf "${DATA_HOME}/jarvis-voice" "${DATA_HOME}/jarvis-runtime"
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+python3 -I "$repo/scripts/installation.py" uninstall "$DATA_HOME/jarvis-runtime" "$BIN_DIR" "$SERVICE_DIR"
+if [[ -z "${JARVIS_INSTALL_HOME:-}" ]]; then systemctl --user daemon-reload; fi
 
 echo "JARVIS Voice Core removed."

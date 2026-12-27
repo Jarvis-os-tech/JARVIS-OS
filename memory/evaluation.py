@@ -99,9 +99,9 @@ def grade(ids, relevance, forbidden, k):
 
 class ObservedBridge(MemoryBridge):
     """Capture the actual eligible pool without replacing any runtime ranker."""
-    def _semantic_search(self, query, memories, facts, device=None):
+    def _semantic_search(self, query, memories, facts, device=None, *, category, full_memory):
         self.observed_memories = [dict(item) for item in memories]
-        result = super()._semantic_search(query, memories, facts, device)
+        result = super()._semantic_search(query, memories, facts, device, category=category, full_memory=full_memory)
         self.observed_semantic = result['memory']
         return result
 

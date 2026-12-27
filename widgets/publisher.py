@@ -77,8 +77,7 @@ def update(manager, item):
             if old["digest"] == compact([title, compile_workspace(data)["panels"]]):
                 return
         if old:
-            # A single panel dismissal marks the entire group closed. Retain its
-            # individual marker so the remaining panels still receive edits.
+            # A project switch can reopen a retired group. Keep individual dismissals across edits.
             old["closed"] = False
             if switched:
                 for panel in panel_ids:
@@ -138,7 +137,11 @@ class WidgetRequest(socketserver.StreamRequestHandler):
                     reply = {"status": "succeeded" if result.get("visible") and not manager.session_error else "failed"}
         except (OSError, KeyError, ValueError, TypeError, RecursionError, OverflowError):
             reply = {"status": "failed", "errorCode": "invalid_or_unavailable_widget"}
-        self.wfile.write(compact(reply).encode() + b"\n")
+        try:
+            self.wfile.write(compact(reply).encode() + b"\n")
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
 
 
 def run():

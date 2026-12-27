@@ -4,7 +4,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
-import "../widgets" as Widgets
 
 PanelWindow {
     id: root
@@ -98,7 +97,7 @@ PanelWindow {
                     Accessible.name: text
                 }
 
-                Widgets.ActionButton {
+                ActionButton {
                     objectName: "palette-close"
                     text: qsTr("Close")
                     implicitHeight: 32

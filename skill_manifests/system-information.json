@@ -3,7 +3,7 @@
   "skills": [
     {
       "name": "get_system_information",
-      "description": "Read fresh, timestamped facts from this computer. Choose overview, cpu, memory, disks, battery, temperatures, hardware (CPU/GPU), os, network, displays, audio, services, processes, or packages. Results include sources and explicit partial/unavailable errors. Never infer missing values or reuse old readings as current facts.",
+      "description": "Read fresh, timestamped facts from this computer. Choose overview, cpu, memory, disks, battery, temperatures, hardware (CPU/GPU), os, network, displays, audio, services, processes, or packages. For current CPU utilization use cpu.data.utilization_percent, not load_average_1_5_15_minutes; for available RAM use memory.data.available_bytes. Results include sources and explicit partial/unavailable errors. Never infer missing values or reuse old readings as current facts.",
       "adapter": "system.information",
       "parameters_json_schema": {
         "type": "object",
@@ -32,6 +32,78 @@
           "category": {"type": "string", "enum": ["all", "audio", "display", "network", "bluetooth", "power", "notifications", "theme"]}
         },
         "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "manage_packages_install",
+      "description": "Install a package with permission prompt. Requires standing grant 'manage_packages_install'. User is asked permission before each action.",
+      "adapter": "system.information",
+      "parameters_json_schema": {
+        "type": "object",
+        "properties": {
+          "package_name": {
+            "type": "string",
+            "description": "Name of the package to install"
+          }
+        },
+        "required": ["package_name"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "manage_packages_remove",
+      "description": "Remove a package with permission prompt. Requires standing grant 'manage_packages_remove'. User is asked permission before each action.",
+      "adapter": "system.information",
+      "parameters_json_schema": {
+        "type": "object",
+        "properties": {
+          "package_name": {
+            "type": "string",
+            "description": "Name of the package to remove"
+          }
+        },
+        "required": ["package_name"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "manage_appimage_extract",
+      "description": "Extract an AppImage to a directory with optional desktop entry creation. Requires standing grant 'manage_appimage_extract'. User is asked permission before each action.",
+      "adapter": "system.information",
+      "parameters_json_schema": {
+        "type": "object",
+        "properties": {
+          "appimage_path": {
+            "type": "string",
+            "description": "Full path to the AppImage file"
+          },
+          "target_dir": {
+            "type": "string",
+            "description": "Target directory for extraction (default: ~/Applications/<appname>)"
+          },
+          "create_desktop_entry": {
+            "type": "boolean",
+            "description": "Whether to create a .desktop file and AppRun wrapper"
+          }
+        },
+        "required": ["appimage_path"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "manage_appimage_info",
+      "description": "Get information about an AppImage (name, version, executable). Requires standing grant 'manage_appimage_info'.",
+      "adapter": "system.information",
+      "parameters_json_schema": {
+        "type": "object",
+        "properties": {
+          "appimage_path": {
+            "type": "string",
+            "description": "Full path to the AppImage file"
+          }
+        },
+        "required": ["appimage_path"],
         "additionalProperties": false
       }
     }

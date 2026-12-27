@@ -38,6 +38,7 @@ def test_installed_commands_and_distributed_config(tmp_path):
     assert Path(os.readlink(installed)).is_absolute()
     assert installed.resolve().is_relative_to(runtime / 'releases')
     assert (installed / 'shell.qml').is_file()
+    assert not (installed / 'mobile').exists()
     assert (installed / 'memory/__init__.py').is_file() or (installed / 'jarvis_memory/__init__.py').is_file()
     assert (installed / 'control/omarchy_guides/SKILL.md').is_file() or (installed / 'jarvis_control/omarchy_guides/SKILL.md').is_file()
     assert (installed / 'control/web_text.py').is_file() or (installed / 'jarvis_control/web_text.py').is_file()
@@ -51,6 +52,9 @@ def test_installed_commands_and_distributed_config(tmp_path):
         'import sys; sys.path.insert(0, ' + repr(str(installed)) + '); '
         'from skills.skills import DesktopSkills; from voice.background import monitor; '
         'from harness.task_events import CONTRACT; import learning')
+    run(str(interpreter), '-I', '-c',
+        'import sys; sys.path.insert(0, ' + repr(str(installed)) + '); '
+        'from foundation.status import snapshot; from widgets.publisher import run')
 
     service = (destination / '.config/systemd/user/jarvis-voice.service').read_text()
     assert '%h/.local/share/jarvis-runtime/current/bin/jarvis-voice run' in service
@@ -59,8 +63,12 @@ def test_installed_commands_and_distributed_config(tmp_path):
     exposed = destination / '.local/bin'
     assert 'usage:' in run(str(exposed / 'jarvis-voice'), '--help')
     assert 'PASS:' in run(str(exposed / 'jarvis-voice'), '--check')
-    assert 'System Control' in run(str(exposed / 'jarvis'), '--help')
+    help_text = run(str(exposed / 'jarvis'), '--help')
+    assert 'System Control' in help_text
+    assert 'jarvis pair' not in help_text
     assert 'usage:' in run(str(exposed / 'jarvis-control'), '--help')
+    assert 'usage:' in run(str(exposed / 'jarvis-widgets'), '--help')
+    assert 'PASS:' in run(str(exposed / 'jarvis'), 'check')
     for command in ('task', 'vision', 'say', 'doctor'):
         assert 'usage:' in run(str(exposed / 'jarvis'), command, '--help')
     memory = str(exposed / 'jarvis-memory')
@@ -126,6 +134,33 @@ def test_reinstall_preserves_checkout_launchers_and_service(tmp_path):
     for command in commands:
         assert (home / '.local/bin' / command).samefile(root / 'bin' / command)
     assert 'ExecStart=/checkout/bin/jarvis-de' in service.read_text()
+    custom = home / '.local/bin/jarvis-personal'
+    custom.write_text('keep')
+    saved = home / '.local/share/jarvis-runtime/data/my-notes'
+    saved.parent.mkdir()
+    saved.write_text('keep')
+    config = home / '.config/omarchy/shell.json'
+    config.parent.mkdir(parents=True)
+    config.write_text('{"version":1,"plugins":[{"id":"host.clock"}]}')
+    current = home / '.local/share/jarvis-runtime/current'
+    subprocess.run([sys.executable, '-I', '-c',
+                    'import sys; sys.path.insert(0, sys.argv[1]); '
+                    'from scripts.install_widget_plugin import install; install()', str(current)],
+                   env=dict(env, HOME=str(home), XDG_CONFIG_HOME=str(home / '.config'),
+                            XDG_DATA_HOME=str(home / '.local/share')), check=True)
+    assert (config.parent / 'plugins/jarvis.widgets/widgets/Widgets.qml').is_file()
+    state = json.loads(config.read_text())
+    state['idle'] = {'lock': 300}
+    config.write_text(json.dumps(state))
+    subprocess.run(['bash', str(root / 'scripts/uninstall.sh')], cwd=tmp_path, env=env, check=True)
+    assert custom.read_text() == saved.read_text() == 'keep'
+    assert 'ExecStart=/checkout/bin/jarvis-de' in service.read_text()
+    assert (home / '.local/bin/jarvis-voice').samefile(root / 'bin/jarvis-voice')
+    assert not (home / '.local/bin/jarvis-widgets').is_symlink()
+    assert not (home / '.config/systemd/user/jarvis-statusd.service').exists()
+    assert not (config.parent / 'plugins/jarvis.widgets').exists()
+    assert not (config.parent / 'themes/jarvis').is_symlink()
+    assert json.loads(config.read_text()) == {'version': 1, 'plugins': [{'id': 'host.clock'}], 'idle': {'lock': 300}}
 
 
 def test_installer_rejects_incomplete_existing_runtime_without_repointing(tmp_path):

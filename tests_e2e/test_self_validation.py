@@ -44,7 +44,7 @@ def _build_synthetic_repo(root: Path) -> Path:
         "systemd",
         "scripts",
         "packaging/vm",
-        "packaging/iso/voice",
+        "packaging/historical/iso/voice",
         "shell/island",
         "shell/orbit",
         "shell/vision_pip",
@@ -387,7 +387,7 @@ if not os.environ.get('DISPLAY') and not os.environ.get('WAYLAND_DISPLAY'):
     (root / "shell.qml").write_text("import Quickshell\nShellRoot {}\n", encoding="utf-8")
     (root / "shell/Theme.qml").write_text("// theme\n", encoding="utf-8")
     (root / "shell/Desktop.qml").write_text("// desktop\n", encoding="utf-8")
-    (root / "shell/HudPreview.qml").write_text('property var p: Quickshell.shellPath("../widgets/backend.py")\n', encoding="utf-8")
+    (root / "shell/Widgets.qml").write_text('property string backend: "/.local/bin/jarvis-widgets"\n', encoding="utf-8")
     (root / "shell/launch.sh").write_text("#!/usr/bin/env bash\necho launch\n", encoding="utf-8")
     (root / "shell/README.md").write_text("# JARVIS Shell\nUses `shell/launch.sh`.\n", encoding="utf-8")
     (root / "bin/shell").symlink_to("../shell/launch.sh")
@@ -405,7 +405,6 @@ if not os.environ.get('DISPLAY') and not os.environ.get('WAYLAND_DISPLAY'):
     (root / "widgets/backend.py").write_text("ENTRY = 'shell/Desktop.qml'\n", encoding="utf-8")
     (root / "widgets/inspector/viewer.html").write_text("<html></html>\n", encoding="utf-8")
     (root / "widgets/README.md").write_text("# JARVIS Widgets\nRun `bin/jarvis widgets input`.\n", encoding="utf-8")
-    (root / "scripts/mobile_wireless.py").write_text("# uses control/phone_control\n", encoding="utf-8")
     (root / "scripts/generate_task_event_contract.py").write_text("# writes widgets/TaskEventContract.js\n", encoding="utf-8")
     (root / "scripts/prepare_persona_release.py").write_text("# copies voice/ harness/ control/\n", encoding="utf-8")
     (root / "contracts/task-event-v1.json").write_text('{"$schema": "https://json-schema.org/draft/2020-12/schema"}\n', encoding="utf-8")
@@ -429,7 +428,6 @@ if not os.environ.get('DISPLAY') and not os.environ.get('WAYLAND_DISPLAY'):
     # F10: packaging
     (root / "packaging/PKGBUILD").write_text("pkgname=jarvis-desktop-environment\npkgver=1.0.0\n", encoding="utf-8")
     (root / "packaging/jarvis-de").write_text("#!/usr/bin/env bash\necho de\n", encoding="utf-8")
-    (root / "packaging/jarvis-de.desktop").write_text("[Desktop Entry]\nName=JARVIS Desktop\nExec=/usr/bin/jarvis-de\n", encoding="utf-8")
     (root / "packaging/build-jarvis-de").write_text(
         """#!/usr/bin/env bash
 set -euo pipefail
@@ -443,7 +441,7 @@ cd "$repo_dir"
 cp --parents -aL bin/jarvis-de bin/live-setup bin/jarvis-lock display_server/hypr/lock.conf display_server/hypr/jarvis-desktop.lua systemd/jarvis-shell.service shell.qml shell widgets LICENSE "$build_dir/session/"
 printf "%s\\n" "JARVIS-OS by JARVIS-OS Contributors." >"$build_dir/session/ATTRIBUTION.md"
 tar --exclude='__pycache__' -C "$build_dir" -czf "$build_dir/jarvis-de-session.tar.gz" session
-cp packaging/{PKGBUILD,jarvis-de,jarvis-de.desktop} "$build_dir/"
+cp packaging/{PKGBUILD,jarvis-de} "$build_dir/"
 cd "$build_dir"
 PKGDEST="$output_dir" makepkg "$@"
 """,
@@ -451,13 +449,13 @@ PKGDEST="$output_dir" makepkg "$@"
     )
     (root / "packaging/build-jarvis-de").chmod(0o755)
     (root / "packaging/vm/install-init").write_text("#!/bin/sh\necho /usr/lib/jarvis-de/shell.qml\n", encoding="utf-8")
-    (root / "packaging/iso/voice/stage").write_text("#!/usr/bin/env bash\necho stage\n", encoding="utf-8")
-    (root / "packaging/iso/voice/onboard").write_text("#!/usr/bin/env bash\necho onboard\n", encoding="utf-8")
-    (root / "packaging/iso/voice/start-setup").write_text("#!/usr/bin/env bash\necho start\n", encoding="utf-8")
-    (root / "packaging/iso/voice/projects").write_text("#!/usr/bin/env bash\necho projects\n", encoding="utf-8")
-    (root / "packaging/iso/voice/setup.py").write_text("BASE = 'shell/Desktop.qml'\n", encoding="utf-8")
-    (root / "packaging/iso/voice/Desktop.qml").write_text("import QtQuick\nItem {}\n", encoding="utf-8")
-    (root / "packaging/iso/voice/hyprland.lua").write_text("-- clean\n", encoding="utf-8")
+    (root / "packaging/historical/iso/voice/stage").write_text("#!/usr/bin/env bash\necho stage\n", encoding="utf-8")
+    (root / "packaging/historical/iso/voice/onboard").write_text("#!/usr/bin/env bash\necho onboard\n", encoding="utf-8")
+    (root / "packaging/historical/iso/voice/start-setup").write_text("#!/usr/bin/env bash\necho start\n", encoding="utf-8")
+    (root / "packaging/historical/iso/voice/projects").write_text("#!/usr/bin/env bash\necho projects\n", encoding="utf-8")
+    (root / "packaging/historical/iso/voice/setup.py").write_text("BASE = 'shell/Desktop.qml'\n", encoding="utf-8")
+    (root / "packaging/historical/iso/voice/Desktop.qml").write_text("import QtQuick\nItem {}\n", encoding="utf-8")
+    (root / "packaging/historical/iso/voice/hyprland.lua").write_text("-- clean\n", encoding="utf-8")
 
     # F11: docs/ISSUE_INVENTORY.md (ISS-01..ISS-24)
     issue_lines = ["# Issue Inventory\n\nAll fixes applied strictly within `/home/gopi/JARVIS-OS` (zero host OS edits).\n"]
@@ -704,7 +702,7 @@ def test_self_negative_f6_harness_and_deprecation_caught(tmp_path: Path) -> None
 def test_self_negative_f7_qml_broken_backend_path_caught(tmp_path: Path) -> None:
     pos = _build_synthetic_repo(tmp_path / "pos")
     bad = _clone_repo(pos, tmp_path / "bad_qml")
-    (bad / "shell/HudPreview.qml").write_text('property var p: Quickshell.shellPath("widgets/backend.py")\n', encoding="utf-8")
+    (bad / "shell/Widgets.qml").write_text('property var p: Quickshell.shellPath("widgets/backend.py")\n', encoding="utf-8")
     assert not validate_post_refactor_paths_and_qml(bad).ok
 
 

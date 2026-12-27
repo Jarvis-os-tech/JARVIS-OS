@@ -1,11 +1,12 @@
 """Provider readiness must match what a durable worker can actually use."""
+import json
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
 from control.config import Config
-from control.task_worker import Worker
+from control.task_worker import Cancelled, Worker
 from control.tasks import TaskManager
 
 
@@ -87,3 +88,80 @@ def test_worker_refuses_placeholder_key_without_model_request(monkeypatch):
 
     with pytest.raises(RuntimeError, match="Worker API key unavailable"):
         worker.responses()
+
+
+@pytest.fixture
+def manager(tmp_path, monkeypatch):
+    supervisor = Mock()
+    supervisor.state.return_value = "inactive"
+    tasks = TaskManager(Config(tasks_root=str(tmp_path)), supervisor)
+    monkeypatch.setattr(tasks, "providers", lambda: {"responses": {"available": True}})
+    return tasks
+
+
+@pytest.mark.parametrize("operation", ["status", "cancel"])
+def test_late_supervisor_reply_cannot_finish_resumed_attempt(manager, operation):
+    identity = manager.submit("Analyze", ["Report"], "first")["id"]
+    old = Worker(manager.store, identity)
+    with manager.store.connect() as db:
+        db.execute("UPDATE tasks SET data=json_set(data, '$.updated_at', 0)")
+
+    def resume_before_reply(unit):
+        assert unit == old.task["unit"]
+        manager.supervisor.state.side_effect = None
+        manager.store.finish(identity, "interrupted", "Stopped", stopped=True)
+        manager.resume(identity)
+        return "inactive"
+
+    manager.supervisor.state.side_effect = resume_before_reply
+    resumed = getattr(manager, operation)(identity)
+    assert resumed["attempt"] == 2 and resumed["status"] == "queued"
+    with pytest.raises(Cancelled):
+        old.update(summary="Old progress")
+    old.run()
+    assert manager.cancel(identity, expected_attempt=1) == resumed
+    assert manager.status(identity) == resumed
+    assert not manager.store.get(identity)["cancel_requested"]
+    assert len(manager.store.notices()) == 1
+
+
+def test_worker_exit_cannot_confirm_a_still_active_process_group(manager):
+    identity = manager.submit("Analyze", ["Report"], "cancel")["id"]
+    worker = Worker(manager.store, identity)
+    manager.supervisor.stop.side_effect = lambda _: worker.run()
+    manager.supervisor.state.return_value = "active"
+    with pytest.raises(RuntimeError, match="not confirmed"):
+        manager.cancel(identity)
+    assert manager.store.notices() == []
+    manager.supervisor.state.return_value = "inactive"
+    assert manager.cancel(identity)["status"] == "cancelled"
+
+
+def test_stale_worker_cannot_publish_a_late_tool_result(manager, monkeypatch):
+    identity = manager.submit("Analyze", ["Report"], "tool")["id"]
+    worker = Worker(manager.store, identity)
+    call = {"call_id": "operation", "name": "list_files", "arguments": "{}"}
+
+    def resume_during_tool(*_):
+        manager.store.finish(identity, "interrupted", "Lost worker")
+        manager.resume(identity)
+        return {"files": ["obsolete"]}
+
+    monkeypatch.setattr(worker, "tool", resume_during_tool)
+    with pytest.raises(Cancelled):
+        worker.execute_call(call)
+    replacement = Worker(manager.store, identity)
+    assert "uncertain" in replacement.execute_call(call)["error"]
+
+
+def test_admission_reconciles_resumed_worker_outside_display_history(manager):
+    identity = manager.submit("Analyze", ["Report"], "first")["id"]
+    manager.store.finish(identity, "blocked", "Waiting")
+    with manager.store.connect() as db:
+        db.executemany("INSERT INTO tasks(id, data) VALUES(?, ?)",
+                       [(f"{n:032x}", json.dumps({"status": "completed"})) for n in range(51)])
+    manager.resume(identity)
+    with manager.store.connect() as db:
+        db.execute("UPDATE tasks SET data=json_set(data, '$.updated_at', 0) WHERE id=?", (identity,))
+    assert manager.submit("Next", ["Report"], "next")["status"] == "queued"
+    assert manager.store.get(identity)["status"] == "interrupted"

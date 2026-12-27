@@ -3,7 +3,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell.Services.Mpris
-import "../widgets" as Widgets
 
 ColumnLayout {
     id: controls
@@ -59,7 +58,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: !!controls.player
 
-        Widgets.ActionButton {
+        ActionButton {
             Layout.fillWidth: true
             text: "Previous"
             enabled: !!controls.player && controls.player.canGoPrevious
@@ -69,7 +68,7 @@ ColumnLayout {
             }
         }
 
-        Widgets.ActionButton {
+        ActionButton {
             Layout.fillWidth: true
             text: controls.player && controls.player.isPlaying ? "Pause" : "Play"
             primary: true
@@ -81,7 +80,7 @@ ColumnLayout {
             }
         }
 
-        Widgets.ActionButton {
+        ActionButton {
             Layout.fillWidth: true
             text: "Next"
             enabled: !!controls.player && controls.player.canGoNext

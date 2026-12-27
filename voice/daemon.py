@@ -41,6 +41,8 @@ from .ipc import ControlServer
 from .microphone import read_microphone_state
 from .playback import Playback, MicrophoneBacklogError, stop_process, audio_environment
 from .recovery import ConnectionRecovery, live_api_keys
+from .reasoner import REASON_TOOL_DECLARATION, GroqReasoner, groq_api_keys
+from .speaker_focus import SpeakerFocus, guest_mode_toggle, is_addressed
 from .speech import SpeechTurnGate, SpokenInterruption, GateFrame
 from .local_speech import LocalSpeechConfig, WhistleClient, app_names, command_for, could_be_command
 from .needle_router import NeedleRouter, eligible_text
@@ -68,8 +70,8 @@ def _standby_release_sound() -> bytes:
     return b''.join(samples)
 CAPTURE_QUEUE_FRAMES = 200
 # Latency thresholds and timers for conversational voice feedback and recovery:
-RESPONSE_WARNING_SECONDS = 10  # Seconds of silence before flagging 'response taking longer than expected'
-RESPONSE_TIMEOUT_SECONDS = 35  # Hard timeout before forcing reconnect on unresponsive provider sessions
+RESPONSE_WARNING_SECONDS = 7
+RESPONSE_TIMEOUT_SECONDS = 18
 REPLY_NOTICE_SECONDS = 5       # Minimum silent wait before playing 'reply_waiting' feedback clip
 FILLER_ACK_SECONDS = .35       # Brief grace for a direct answer before cached acknowledgement
 TASK_ACK_SECONDS = .65         # Fallback for work without an immediate task-admission acknowledgement
@@ -156,12 +158,44 @@ def build_instruction(tools: list | None = None, *, desktop_context: str = '') -
         )
 
     inst = system_persona(active_tools) + f"\n\n{tool_status}\n"
+    if 'show_openui' in active_tools:
+        inst += (
+            "\nVISUAL OUTPUT POLICY:\n"
+            "- Keep ordinary conversation and routine action results in speech; do not put every "
+            "answer or completed task in a widget.\n"
+            "- Call show_openui when the user asks for an on-screen visual, or when a chart, table, "
+            "or dashboard materially clarifies structured data. Use the component names in its "
+            "tool description; do not invent UI component names.\n"
+            "- Do not add a second result card when show_openui already created the requested visual. "
+            "Never present pending or unverified work as completed, or expose private screen or "
+            "terminal contents unless the user explicitly asked to display them.\n"
+        )
+    if 'get_system_information' in active_tools:
+        inst += (
+            "\nLIVE METRIC VISUALS:\n"
+            "- For current CPU or memory visuals, call get_system_information once each for the "
+            "cpu and memory sections. Build the card only after both results return.\n"
+            "- For CPU utilization, use cpu.data.utilization_percent and label it as a percent. "
+            "load_average_1_5_15_minutes is system load, not CPU utilization.\n"
+            "- Use only returned measurements; mark unavailable values unavailable instead of guessing.\n"
+        )
+    if 'run_in_terminal' in active_tools:
+        inst += ('\nFor an explicit terminal command use run_in_terminal directly, not typing or '
+                 'keyboard shortcuts. Report dispatch, not completion. Never retry an uncertain launch.\n')
     if 'close_app' in active_tools or 'uninstall_app' in active_tools:
         inst += (
             "\nAPPLICATION & TAB CLOSING POLICY:\n"
             "- When the user asks to 'close <app>', 'remove <app>', 'quit <app>', 'exit <app>', or close a tab (e.g. 'close claude'):\n"
             "  This ALWAYS means closing the application window, browser tab, or active session using the 'close_app' tool.\n"
-            "  NEVER call 'uninstall_app' or try to uninstall software unless the user explicitly and verbatim uses the word 'uninstall'.\n"
+        )
+        if 'uninstall_app' in active_tools:
+            inst += "  NEVER call 'uninstall_app' or try to uninstall software unless the user explicitly and verbatim uses the word 'uninstall'.\n"
+    if 'reason' in active_tools:
+        inst += (
+            "\nBACKGROUND REASONING:\n"
+            "- For complex multi-step reasoning, math, or analysis requiring no OS tools, call 'reason' "
+            "once with a self-contained question. It runs asynchronously in the background and returns "
+            "when you are idle; continue listening and conversing normally while it runs.\n"
         )
     if 'omarchy_help' in active_tools:
         from control.omarchy_skill import ROUTING
@@ -171,14 +205,15 @@ def build_instruction(tools: list | None = None, *, desktop_context: str = '') -
             '\nSPECIALIST CAPABILITIES: The initial catalog contains fast everyday controls. '
             'For other capabilities, use discover_domain_tools for the relevant domain, then '
             'execute_domain_tool with the exact returned name and JSON arguments. Domains include '
-            'workspace, github, gui, phone, vision, filesystem, memory, orchestration, learning, '
+            'workspace, github, gui, vision, filesystem, memory, orchestration, learning, '
             'api_anything, cli_anything, integrations and composio. '
             'An omitted specialist schema is not proof that the capability is unavailable. '
             'Do not perform discovery for an already attached everyday control.\n'
         )
-    if 'phone_control' in active_tools:
-        from mobile.phone_control import ROUTING
-        inst += ROUTING
+    inst += (
+        '\nPHONE ROUTING: Phone companion control is unavailable. Never substitute a PC desktop '
+        'action for a phone-targeted request; declared telephony tools remain available for supported calls.\n'
+    )
     if 'camera_view' in active_tools:
         from control.vision import ROUTING
         inst += ROUTING
@@ -282,10 +317,14 @@ def live_config(voice: str = 'Aoede', resume_handle: str | None = None, barge_in
             'activity_handling': 'START_OF_ACTIVITY_INTERRUPTS' if barge_in else 'NO_INTERRUPTION',
         },
     }
-    # Standard Gemini 3.8 Live has its own fixed reasoning profile and does not
-    # accept thinking configuration. Keep the legacy setting only for older models.
+    # Standard Gemini 3.8 Live and Gemini 4 Live use their native reasoning
+    # profiles and reject thinking_budget=0. Keep legacy thinking_config for older models.
     model = getattr(config, 'model', 'gemini-3.8-live') or 'gemini-3.8-live'
-    if model.removeprefix('models/') != 'gemini-3.8-live':
+    bare_model = model.removeprefix('models/')
+    if bare_model.startswith(('gemini-3.8', 'gemini-4')):
+        cfg['proactivity'] = {'proactive_audio': True}
+        cfg['context_window_compression'] = {'sliding_window': {}}
+    else:
         cfg['thinking_config'] = {'thinking_budget': 0}
     if resume_handle:
         cfg['session_resumption'] = {'handle': resume_handle}
@@ -302,6 +341,10 @@ class LiveVoice:
         self.send_lock = asyncio.Lock()
         self.connected = False
         self.muted = False
+        self.offline = False
+        self._capture_changed = asyncio.Event()
+        self._capture_idle = asyncio.Event()
+        self._capture_idle.set()
         self.model = ''
         self.greet_on_start = bool(greet_on_start)
         self._greeted = False
@@ -416,6 +459,8 @@ class LiveVoice:
         self._session = None
         self._active_tool = ''
         self._last_tool = None
+        self._private_action_turn = False
+        self._automatic_result_card_shown = False
         self._drop_response = False
         self._model_active = False
         self._reply_authorized = False
@@ -435,10 +480,10 @@ class LiveVoice:
         self.recent_os_alerts: deque[dict[str, Any]] = deque(maxlen=20)
         self._speak_announcement_queue: asyncio.Queue[Any] = asyncio.Queue()
         silence_frames = getattr(config, 'turn_silence_frames', Config.turn_silence_frames)
-        self.gate = speech_gate or SpeechTurnGate(silence_frames=silence_frames, tail_seconds=.35)
+        ref = getattr(player, 'reference', None)
+        self.gate = speech_gate or SpeechTurnGate(silence_frames=silence_frames, tail_seconds=.35, reference=ref)
         self.barge_in_enabled = bool(barge_in)
         self._last_progress = time.monotonic()
-        ref = getattr(player, 'reference', None)
         detector = getattr(self.gate, 'detector', None) if self.gate else None
         min_rms = getattr(config, 'barge_in_min_rms', 0.004) if config else 0.004
         echo_th = getattr(config, 'barge_in_echo_threshold', 0.45) if config else 0.45
@@ -487,6 +532,19 @@ class LiveVoice:
         self._dictation_transcriber = None
         self._dictation_emitter = None
         self.last_dictation_text = ''
+        groq_keys = groq_api_keys()
+        self.reasoner: GroqReasoner | None = GroqReasoner(groq_keys) if groq_keys else None
+        self._reason_task: asyncio.Task | None = None
+        self._reason_call_id: str | None = None
+        self.speaker_focus: SpeakerFocus | None = None
+        self.guest_mode: bool = False
+        self._speaker_similarity: float | None = None
+        self._turn_speaker_rejected: bool = False
+        self._turn_pcm_buffer = bytearray()
+        self._speaker_energy: float = 0.05
+        self._turn_peak: float = 0.0
+        self._turn_voiced_frames: int = 0
+        self._focus_task: asyncio.Task | None = None
 
     def status(self) -> dict:
         standby_engaged = self.standby_active or (self.standby is not None and self.standby.engaged)
@@ -496,10 +554,10 @@ class LiveVoice:
         input_state = ('microphone_muted' if self.microphone_state['muted'] is True else
                        'microphone_silent' if self.microphone_state['volume_percent'] == 0 else '')
         input_issue = self.microphone_state['issue'] if input_state and self.connected else ''
-        state = ('standby' if standby_engaged else
-                 'connecting' if (not self.connected and not self.dictation_mode) else
+        inactive = ('muted' if self.muted else 'standby' if standby_engaged else
+                    'offline' if self.offline else 'connecting' if not self.connected else '')
+        state = (inactive if inactive and not (self.dictation_mode and inactive == 'connecting') else
                  'speaking' if speaking else
-                 'muted' if self.muted else
                  input_state if input_state else
                  'thinking' if buffering else
                  'listening' if (self.dictation_mode or (self.gate.active and not self.muted)) else
@@ -508,6 +566,7 @@ class LiveVoice:
         active_bg_summary = bg_mgr.get_active_summary() if bg_mgr else ''
         active_bg_count = len(bg_mgr.active_tasks()) if bg_mgr else 0
         return {
+            'status': 'ok',
             'state': state,
             'mode': 'dictation' if self.dictation_mode else 'conversation',
             'dictation': {
@@ -518,15 +577,28 @@ class LiveVoice:
             'desktop_context': self.session_context.snapshot(),
             'pending_approval': executor.pending_approval() if executor is not None and hasattr(executor, 'pending_approval') else None,
             'standby': standby_engaged,
-            'connection_state': ('standby' if standby_engaged else 'connecting' if not self.connected else
-                                 'muted' if self.muted else 'speaking' if speaking else
-                                 input_state or ('thinking' if buffering else 'listening')),
+            'local_wake': bool(self.standby and self.standby.active and not self.muted and not input_state),
+            'connection_state': (inactive or ('speaking' if speaking else
+                                 input_state or ('thinking' if buffering else 'listening'))),
             'listening': self.connected and not self.muted and not speaking and not buffering and not input_state and not standby_engaged,
             'connected': self.connected,
             'muted': self.muted,
             'model': self.model,
+            'active_jobs': active_bg_count,
             'background_tasks_active': active_bg_count,
             'background_tasks_summary': active_bg_summary,
+            'guest_mode': self.guest_mode,
+            'speaker_focus': {
+                'ready': self.speaker_focus is not None,
+                'enrolled': bool(self.speaker_focus and self.speaker_focus.reference is not None),
+                'guest_mode': self.guest_mode,
+                'last_similarity': self._speaker_similarity,
+            },
+            'reasoner': {
+                'ready': bool(self.reasoner and self.reasoner.available),
+                'calls': self.reasoner.calls if self.reasoner else 0,
+                'rate_limits': self.reasoner.rate_limits if self.reasoner else 0,
+            },
             'microphone_rms': self.microphone_rms,
             'microphone': dict(self.microphone_state),
             'automatic_barge_in': self.barge_in_enabled,
@@ -579,9 +651,16 @@ class LiveVoice:
             self._dictation_pre_mute = None
         if self.muted != muted:
             self.muted = muted
+            self._capture_changed.set()
             if muted:
                 self.microphone_rms = 0.0
                 self.interrupt()
+        return self.muted
+
+    async def change_mute(self, muted: bool) -> bool:
+        self.set_muted(muted)
+        if muted:
+            await self._capture_idle.wait()
         return self.muted
 
     def get_desktop_context(self, text: str = '') -> str:
@@ -615,7 +694,7 @@ class LiveVoice:
             self._drop_response = True
             self._listening_backchannel = False
             self._pending_task_ack = None
-            self.muted = False
+            self.set_muted(False)
             self._dictation_pcm.clear()
             self._dictation_segments.clear()
             self.dictation_mode = True
@@ -644,7 +723,7 @@ class LiveVoice:
         if was_active and not cancel and len(pending_pcm) >= 1600:
             await self._process_dictation_segment(pending_pcm)
         if self._dictation_pre_mute is True:
-            self.set_muted(True)
+            await self.change_mute(True)
         self._dictation_pre_mute = None
         if callable(self.broadcast):
             self.broadcast(self.status())
@@ -853,6 +932,104 @@ class LiveVoice:
                 log.warning('Dictation typing failed: %s', exc)
         return wl_copy is not None
 
+    def set_guest_mode(self, enabled: bool | None = None, re_enroll: bool = False) -> dict:
+        target = (not self.guest_mode) if enabled is None else bool(enabled)
+        changed = target != self.guest_mode
+        self.guest_mode = target
+        if target:
+            self._turn_speaker_rejected = False
+        if re_enroll and self.speaker_focus is not None:
+            pcm = bytes(self._turn_pcm_buffer)
+            if len(pcm) >= 35 * INPUT_BYTES:
+                self.speaker_focus.enroll(pcm, force=True)
+            else:
+                self.speaker_focus.reset_reference()
+        if changed:
+            log.info('Speaker focus guest mode %s', 'enabled (listening to friends)' if target else 'disabled (owner focus)')
+            if callable(self.broadcast):
+                self.broadcast(self.status())
+        return {
+            'guest_mode': self.guest_mode,
+            'enrolled': bool(self.speaker_focus and self.speaker_focus.reference is not None),
+        }
+
+    async def init_speaker_focus(self) -> None:
+        if self.speaker_focus is not None:
+            return
+        try:
+            self.speaker_focus = await asyncio.to_thread(SpeakerFocus)
+            log.info('SpeakerFocus ready (vosk x-vector + acoustic focus)')
+        except (FileNotFoundError, ImportError, OSError, ValueError, RuntimeError) as err:
+            log.info('SpeakerFocus unavailable (%s); continuing without speaker filtering', err)
+            self.speaker_focus = None
+
+    def _cancel_reason_job(self) -> None:
+        if self._reason_task is not None and not self._reason_task.done():
+            self._reason_task.cancel()
+        self._reason_task = None
+        self._reason_call_id = None
+
+    async def _run_reason_job(self, call_id: str | None, question: str, session) -> None:
+        from google.genai import types
+
+        try:
+            result = await self.reasoner(question)
+        except asyncio.CancelledError:
+            return
+        if self._reason_call_id != call_id or not self.connected or self._session is not session:
+            return
+        self._reason_call_id = None
+        try:
+            async with self.send_lock:
+                if not self.connected or self._session is not session:
+                    return
+                await asyncio.wait_for(
+                    session.send_tool_response(
+                        function_responses=types.FunctionResponse(
+                            id=call_id,
+                            name='reason',
+                            response=result,
+                            scheduling='WHEN_IDLE',
+                        )
+                    ),
+                    3,
+                )
+        except (TimeoutError, OSError, RuntimeError) as err:
+            log.warning('Failed to deliver background reason result: %s', err)
+
+    async def _evaluate_speaker_turn(self, pcm: bytes, turn_id: int, peak: float, voiced_frames: int) -> None:
+        focus = self.speaker_focus
+        if focus is None or self.guest_mode or self.dictation_mode or not pcm:
+            return
+        try:
+            _, similarity = await asyncio.to_thread(focus.process, pcm, True, True)
+        except Exception as err:  # noqa: BLE001  # Speaker similarity is advisory and never crashes capture.
+            log.debug('SpeakerFocus evaluation failed: %s', err)
+            return
+        if turn_id != self.gate.accepted_turns or self.guest_mode:
+            return
+        if focus.reference is None:
+            if voiced_frames >= 35:
+                enrolled = await asyncio.to_thread(focus.enroll, pcm)
+                if enrolled:
+                    self._speaker_energy = 0.85 * self._speaker_energy + 0.15 * peak
+                    log.info('SpeakerFocus enrolled primary speaker from %d voiced frames', voiced_frames)
+            return
+        if similarity is None:
+            return
+        self._speaker_similarity = round(similarity, 3)
+        strong_mismatch = similarity < 0.42
+        borderline_mismatch = not strong_mismatch and similarity < 0.58
+        if (strong_mismatch or (borderline_mismatch and peak < self._speaker_energy * 0.80)) and not is_addressed(self._user_text):
+            self._turn_speaker_rejected = True
+            self._reply_authorized = self._waiting = False
+            self._drop_response = True
+            log.info('SpeakerFocus filtered non-primary speech turn id=%d (sim=%.3f)', turn_id, similarity)
+            return
+        self._speaker_energy = 0.85 * self._speaker_energy + 0.15 * peak
+        if voiced_frames >= 40 and similarity >= 0.65:
+            await asyncio.to_thread(focus.enroll, pcm)
+
     def interrupt(self):
         self._listening_backchannel = False
         self._greeting_active = False
@@ -1007,11 +1184,16 @@ class LiveVoice:
         """Give each new user turn its own bounded feedback/recovery budget."""
         self._reply_serial += 1
         self._action_evidence_verified = False
+        self._private_action_turn = False
+        self._automatic_result_card_shown = False
         self._action_evidence_status = 'not_run'
         self._action_tool_attempted = False
+        self._private_action_turn = False
+        self._automatic_result_card_shown = False
         self._unverified_action_audio = False
         self._reply_recovery_attempted = self._reply_recovery_active = False
         self._status_reply_active = False
+        self._tool_response_pending = self._tool_intermediate_received = False
         self._tool_answer_pending = False
         self._reply_generation_done = False
         self._waiting_notice_played = False
@@ -1057,7 +1239,7 @@ class LiveVoice:
                             or self.standby.engaged or self._drop_response):
                         return serial != self._reply_serial
                     if self._reply_recovery_attempted or (stalled and (
-                            not self._reply_authorized or self._reply_started
+                            not self._reply_authorized or (self._reply_started and not self._tool_answer_pending)
                             or self._tools_in_flight or self._pending_tool_batches)):
                         return False
                     if stalled and self._action_speech_blocked():
@@ -1075,9 +1257,11 @@ class LiveVoice:
                         ))])], turn_complete=True)
             if serial != self._reply_serial:
                 return True
-            if self._reply_authorized and not self._reply_started:
+            if self._reply_authorized and (not self._reply_started or self._tool_answer_pending):
                 self._waiting = True
-                self._last_progress = time.monotonic()
+                # Sending a recovery request isn't progress from the provider.
+                if not stalled:
+                    self._last_progress = time.monotonic()
             log.warning('%s provider reply in turn %d; requesting spoken summary once',
                         'Stalled' if stalled else 'Empty', self.gate.accepted_turns)
             return True
@@ -1924,11 +2108,88 @@ class LiveVoice:
             return 'That action is waiting for your confirmation. Say confirm or cancel.'
         if status == 'awaiting_authorization':
             return 'The connection is waiting for your authorization. It is not connected yet.'
+        if status == 'pending':
+            return 'The request is pending. Completion is not verified yet.'
         if status in {'queued', 'running', 'started', 'accepted', 'submitted'}:
             return 'The work is in the background. You can keep talking to me.'
         if status == 'failed':
             return 'That action failed.'
         return 'I could not verify that action, so I have not marked it complete.'
+
+    @staticmethod
+    def _requests_visual_result(user_text):
+        text = re.sub(r'[^a-z0-9]+', ' ', str(user_text or '').casefold()).strip()
+        cues = (
+            'openui', 'widget', 'dashboard', 'visual', 'visualize', 'visualise',
+            'chart', 'graph', 'plot', 'table', 'show on screen', 'show me on screen',
+            'show me live', 'show it live', 'show me in live', 'show it in live',
+            'on the screen', 'put it on screen', 'put it on the screen',
+            'display this', 'display it', 'in a card', 'as a card',
+            'visual feed', 'video feed', 'camera view', 'live feed',
+        )
+        return any(cue in text for cue in cues) or bool(re.search(
+            r'\b(?:show|display|put)\b.*\b(?:live|on screen|on the screen|visually|'
+            r'in a widget|as a widget|in a card|as a card)\b',
+            text,
+        ))
+
+    async def _show_automatic_action_card(self, status, summary):
+        """Render a bounded status card only for a requested visual result."""
+        if (not self.skills or self._automatic_result_card_shown
+                or self._private_action_turn
+                or not self._requests_visual_result(getattr(self, '_user_text', ''))
+                or not any(tool.get('name') == 'show_openui'
+                           for tool in getattr(self.skills, 'declarations', ()))):
+            return False
+        self._automatic_result_card_shown = True
+        label = {
+            'completed': 'Completed',
+            'failed': 'Failed',
+            'needs_confirmation': 'Waiting for confirmation',
+            'pending': 'Still running',
+            'queued': 'Still running',
+            'running': 'Still running',
+            'unknown': 'Not verified',
+            'unverified': 'Not verified',
+        }.get(status, 'Not verified')
+        detail = str(summary or '').strip()[:1800]
+        if status == 'needs_confirmation':
+            detail = 'This action needs your confirmation before it runs.'
+        elif status == 'awaiting_authorization':
+            detail = 'The connection is waiting for your authorization. It is not connected yet.'
+        elif status in {'pending', 'queued', 'running', 'started', 'accepted', 'submitted'}:
+            detail = 'The request is still running. Completion is not verified yet.'
+        elif status == 'failed':
+            detail = 'That action failed.'
+        elif status != 'completed':
+            detail = 'I could not verify that action, so I have not marked it complete.'
+        elif not detail:
+            detail = 'The requested action completed.'
+        source = (
+            'root = Stack([heading, state, result])\n'
+            'heading = CardHeader("Request result")\n'
+            f'state = TextContent({json.dumps("Status: " + label)}, tone="accent")\n'
+            f'result = Paragraph({json.dumps(detail, ensure_ascii=False)})\n'
+        )
+        try:
+            raw = await asyncio.wait_for(self.skills.execute('show_openui', {
+                'source': source,
+                'title': 'JARVIS · Request result',
+                'widget_id': 'voice_automatic_result',
+                'revision': time.time_ns() // 1_000_000,
+                'reopen': True,
+                'expires_seconds': 0,
+            }), 4)
+            response = json.loads(raw) if isinstance(raw, str) else raw
+            if not isinstance(response, dict) or not response.get('ok') or response.get('status') != 'presented':
+                log.warning('Automatic OpenUI result was not presented: %s',
+                            response.get('error', response.get('status', 'invalid receipt'))
+                            if isinstance(response, dict) else 'invalid receipt')
+                return False
+            return True
+        except Exception as error:  # UI output is supplementary; never fail the user's action.
+            log.warning('Automatic OpenUI result failed: %s', type(error).__name__)
+            return False
 
     async def _finish_unverified_action(self):
         """Use the local notice if the configured voice cannot deliver factual feedback."""
@@ -1952,6 +2213,12 @@ class LiveVoice:
             elif getattr(update, 'resumable', None) is False:
                 self.resume_handle = None
 
+        canceled = getattr(event, 'tool_call_cancellation', None)
+        if canceled is not None:
+            canceled_ids = set(getattr(canceled, 'ids', None) or ())
+            if self._reason_call_id and self._reason_call_id in canceled_ids:
+                self._cancel_reason_job()
+
         content = getattr(event, 'server_content', None)
         if content is not None:
             # Input transcription is independent of model-turn ordering. It can
@@ -1961,8 +2228,15 @@ class LiveVoice:
                 normalized_incoming = incoming.text  # Keep verbatim evidence; NLU normalizes its own view.
                 self.recognized_input_events += 1
                 self._memory_user = (self._memory_user + normalized_incoming)[-16000:]
-                if self._reply_authorized:
+                if self._reply_authorized or self._turn_speaker_rejected:
                     self._user_text += normalized_incoming
+                new_guest, re_enroll = guest_mode_toggle(self._user_text or normalized_incoming, self.guest_mode)
+                if new_guest != self.guest_mode or re_enroll:
+                    self.set_guest_mode(new_guest, re_enroll=re_enroll)
+                if self._turn_speaker_rejected and is_addressed(self._user_text):
+                    self._turn_speaker_rejected = False
+                    self._drop_response = False
+                    self._reply_authorized = True
                 if self._reply_authorized and not self._reply_started:
                     self._waiting = True
 
@@ -1989,7 +2263,8 @@ class LiveVoice:
                 return
 
             outgoing = getattr(content, 'output_transcription', None)
-            if outgoing is not None and getattr(outgoing, 'text', None) and not self._action_speech_blocked():
+            if (outgoing is not None and getattr(outgoing, 'text', None)
+                    and not self._turn_speaker_rejected and not self._action_speech_blocked()):
                 if not self._background_active:
                     self._memory_assistant = (self._memory_assistant + outgoing.text)[-16000:]
                 if self._reply_authorized and not self._barge_turn:
@@ -2014,7 +2289,8 @@ class LiveVoice:
                             self._unverified_action_audio=True
                             continue
                         self._waiting = False
-                        if not self.muted and not self._drop_response and self._reply_authorized:
+                        if (not self.muted and not self._drop_response
+                                and not self._turn_speaker_rejected and self._reply_authorized):
                             self._stop_backchannel()
                             self._reply_generation_done = False
                             self._tool_answer_pending = False
@@ -2081,6 +2357,17 @@ class LiveVoice:
                 self.response_delayed = False
                 self.last_error = 'No spoken answer was received.' if empty_reply else ''
                 self._greeting_active = False
+                visual_requested = self._requests_visual_result(self._user_text)
+                visual_result_ready = visual_requested and bool(self._assistant_text.strip())
+                action_attempted = getattr(self, '_action_tool_attempted', False)
+                if ((action_attempted or visual_result_ready)
+                        and not getattr(self, '_automatic_result_card_shown', False)):
+                    verified = getattr(self, '_action_evidence_verified', False)
+                    summary = (self._assistant_text.strip() if not action_attempted or verified
+                               else self._unverified_status_text())
+                    status = (getattr(self, '_action_evidence_status', 'unknown')
+                              if action_attempted else 'completed')
+                    await self._show_automatic_action_card(status, summary)
                 memory_config = getattr(self.config, 'memory', None)
                 if not self._background_active and self.skills is not None and memory_config and memory_config.enabled and (
                         memory_config.record_sessions or memory_config.auto_capture or
@@ -2119,6 +2406,7 @@ class LiveVoice:
 
     def _tool_turn_authorized(self):
         return (self._reply_authorized and not self.muted and not self._drop_response
+                and not self._turn_speaker_rejected
                 and not self._barge_pending and not self._greeting_active
                 and not self._background_active and not self._reply_recovery_active)
 
@@ -2135,6 +2423,28 @@ class LiveVoice:
         for call in getattr(tool_call, 'function_calls', []) or []:
             name = call.name
             call_id = getattr(call, 'id', None)
+            if name == 'reason' and self.reasoner is not None:
+                if not self._tool_turn_authorized():
+                    responses.append(types.FunctionResponse(
+                        id=call_id, name='reason',
+                        response={'ok': False, 'status': 'rejected', 'error': 'No active authorized speech turn.'},
+                        scheduling='WHEN_IDLE',
+                    ))
+                    continue
+                args = dict(call.args or {}) if isinstance(getattr(call, 'args', None), dict) else {}
+                question = str(args.get('question', '')).strip()
+                if not 0 < len(question) <= 2048:
+                    responses.append(types.FunctionResponse(
+                        id=call_id, name='reason',
+                        response={'error': 'Question must be a nonempty string up to 2048 characters.'},
+                        scheduling='WHEN_IDLE',
+                    ))
+                    continue
+                self._cancel_reason_job()
+                self._reason_call_id = call_id
+                self._reason_task = asyncio.create_task(self._run_reason_job(call_id, question, session))
+                log.info('Started background Groq reasoner for turn %d', self.gate.accepted_turns)
+                continue
             self._turn_tool_invocations += 1
             if stop_batch or batch_token != (self.gate.accepted_turns, self.player.generation):
                 response = {'ok': False, 'status': 'not_run',
@@ -2197,6 +2507,7 @@ class LiveVoice:
                         action = workspace_action(name, arguments)
                         snapshot_read = action in ('read_terminal', 'read_selection')
                         private_read = snapshot_read or action in ('read_screen', 'read_active_window')
+                        self._private_action_turn = self._private_action_turn or private_read
                         signature = (name, json.dumps(arguments, sort_keys=True))
                         cached = self._tool_results.get(call_id) if call_id else None
                         if cached:
@@ -2230,7 +2541,11 @@ class LiveVoice:
                                 if decision_requires_confirmation:
                                     control = getattr(self.skills, 'control', None)
                                     hold = getattr(control, 'hold_for_confirmation_with_id', None)
-                                    if not hold or name not in getattr(self.skills, '_control_names', ()):
+                                    control_names = set(getattr(self.skills, '_control_names', ())) | {
+                                        'manage_packages', 'manage_system_service',
+                                        'modify_system_config', 'execute_system_command',
+                                    }
+                                    if not hold or name not in control_names:
                                         raise ValueError('Ask the user to repeat the full request before confirmation.')
                                     result, captured_approval_id = await hold(name, arguments)
                                 else:
@@ -2343,12 +2658,17 @@ class LiveVoice:
             if name=='execute_domain_tool' and isinstance(getattr(call,'args',None),dict):
                 nested=call.args.get('tool_name',name)
                 effective_name=nested if isinstance(nested,str) else name
+            if (effective_name == 'show_openui' and response.get('ok')
+                    and response.get('completed') is True):
+                self._automatic_result_card_shown = True
             if (effective_name not in META_TOOLS
                     and batch_token == (self.gate.accepted_turns, self.player.generation)):
                 self._action_tool_attempted = True
                 self._action_evidence_verified = response.get('completed') is True and response.get('ok') is True
                 self._action_evidence_status = response.get('status','unknown')
             responses.append(types.FunctionResponse(id=call_id, name=name, response=response))
+        if not responses and not stop_batch:
+            self._tool_response_pending = False
         if responses:
             async with self.send_lock:
                 if private_reads:
@@ -2372,7 +2692,7 @@ class LiveVoice:
                     self._reply_generation_done = False
                 await asyncio.wait_for(session.send_tool_response(function_responses=responses), 3)
             if current_turn:
-                self._last_progress = time.monotonic()
+                self._last_progress = self._reply_wait_started_at = time.monotonic()
 
     async def _capture_audio(self, reader, queue):
         activity_open = False
@@ -2382,6 +2702,8 @@ class LiveVoice:
                 chunk = await reader.readexactly(INPUT_BYTES)
             except asyncio.IncompleteReadError:
                 raise EOFError('Microphone stream ended')
+            if self.muted or self._capture_changed.is_set():
+                return
             samples = struct.unpack('<320h', chunk)
             now = time.monotonic()
             playing = self.player.is_playing(ECHO_TAIL_SECONDS)
@@ -2466,6 +2788,10 @@ class LiveVoice:
                 self.activity_end_sent_at = None
                 self.provider_first_audio_ms = None
                 self._user_text = self._assistant_text = ''
+                self._turn_speaker_rejected = False
+                self._turn_pcm_buffer.clear()
+                self._turn_peak = 0.0
+                self._turn_voiced_frames = 0
                 self._reply_authorized = self._waiting = (not self.local_speech.ready) and (not self.dictation_mode)
                 self._reply_started = self._drop_response = self._model_active = False
                 self._last_progress = now
@@ -2473,11 +2799,27 @@ class LiveVoice:
                 log.info('Accepted local speech turn id=%d', self.gate.accepted_turns)
             if self.gate.active:
                 self._last_voiced_at = now
+                if self.speaker_focus is not None and not self.guest_mode:
+                    if len(self._turn_pcm_buffer) < 150 * INPUT_BYTES:
+                        self._turn_pcm_buffer.extend(frame.pcm[:150 * INPUT_BYTES - len(self._turn_pcm_buffer)])
+                    self._turn_peak = max(self._turn_peak, self.microphone_rms)
+                    prob = getattr(self.gate, 'last_probability', 0.0)
+                    if isinstance(prob, (int, float)) and prob >= 0.5:
+                        self._turn_voiced_frames += 1
             if frame.closed:
                 self._speech_closed_at = now
                 log.info('Local speech closed after %.0f ms',
                          (now - self._speech_opened_at) * 1000 if self._speech_opened_at else 0)
                 self._last_progress = now
+                if self.speaker_focus is not None and not self.guest_mode and len(self._turn_pcm_buffer) >= INPUT_BYTES:
+                    if self._focus_task is not None and not self._focus_task.done():
+                        self._focus_task.cancel()
+                    self._focus_task = asyncio.create_task(self._evaluate_speaker_turn(
+                        bytes(self._turn_pcm_buffer),
+                        self.gate.accepted_turns,
+                        self._turn_peak,
+                        self._turn_voiced_frames,
+                    ))
             if not activity_open:
                 continue
             if not self.gate.active and not frame.closed:
@@ -2495,6 +2837,78 @@ class LiveVoice:
             elif not self.dictation_mode:
                 self._maybe_backchannel(now)
 
+    async def record_microphone(self, echo, device, *, session=None, standby=False):
+        """Own one recorder and its audio queues until mute, handoff or failure."""
+        node = 'jarvis-wake-listener' if standby else (
+            'jarvis-microphone' if session is not None else 'jarvis-offline-microphone')
+        app = 'jarvis-standby' if standby else 'jarvis-voice'
+        failures = 0
+        while not standby or self.standby.engaged:
+            self._capture_changed.clear()
+            if self.muted:
+                if standby:
+                    await supervise(self._capture_changed.wait(), self.standby.wait_until_wake())
+                else:
+                    await self._capture_changed.wait()
+                continue
+            self._capture_idle.clear()
+            microphone = None
+            workers = []
+            try:
+                await echo.start(microphone=device, speaker=getattr(self.config, 'output_device', None))
+                self.echo_cancellation_active = echo.active
+                if self._capture_changed.is_set() or (standby and not self.standby.engaged):
+                    continue
+                target = echo.source if echo.active else device
+                args = ['pw-record', '--rate', '16000', '--channels', '1',
+                        '--format', 's16', '--latency', '20ms',
+                        '--properties', f'application.id={app} node.name={node}']
+                if target:
+                    args.extend(['--target', target])
+                microphone = await asyncio.create_subprocess_exec(
+                    *args, '-a', '-', stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                    env=audio_environment())
+                if self._capture_changed.is_set() or (standby and not self.standby.engaged):
+                    continue
+                if failures:
+                    self.last_error = ''
+                stream = (self.standby.listen_for_wake_word(microphone.stdout) if standby
+                          else self.send_audio(session, microphone.stdout))
+                workers = [asyncio.create_task(worker) for worker in (
+                    stream, self._capture_changed.wait(), self.monitor_microphone(echo))]
+                done, _ = await asyncio.wait(workers, return_when=asyncio.FIRST_COMPLETED)
+                for worker in done:
+                    worker.result()
+                failures = 0
+            except (OSError, EOFError, BufferError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+                if session is not None:
+                    raise
+                failures += 1
+                self.last_error = f'{"Wake" if standby else "Offline"} microphone unavailable: {error}'
+                log.warning('%s', self.last_error)
+            finally:
+                for worker in workers:
+                    worker.cancel()
+                # Stop recording before waiting for any already-admitted local action.
+                closing = asyncio.gather(stop_process(microphone), echo.close())
+                try:
+                    await asyncio.shield(closing)
+                finally:
+                    await closing
+                    self.echo_cancellation_active = False
+                    self.microphone_rms = 0.0
+                    self._capture_idle.set()
+                    await asyncio.gather(*workers, return_exceptions=True)
+            if failures and not self.muted and (not standby or self.standby.engaged):
+                # A failed wake stream is not permission to reconnect to the cloud.
+                if standby and failures > 3:
+                    self.last_error += '. Use wake to resume.'
+                    await self.standby.wait_until_wake()
+                else:
+                    wait = self.standby.wait_until_wake() if standby else self._capture_changed.wait()
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(wait, 2 ** min(failures - 1, 4))
+
     async def send_audio(self, session, reader):
         queue = asyncio.Queue(maxsize=CAPTURE_QUEUE_FRAMES)
         self._capture_queue = queue
@@ -2502,6 +2916,12 @@ class LiveVoice:
             await supervise(self._capture_audio(reader, queue), self._send_frames(session, queue))
         finally:
             self._stop_backchannel()
+            self._backchannel_frames.clear()
+            self._backchannel_microphone.clear()
+            self._dictation_pcm.clear()
+            self.gate.reset()
+            if self.barge_gate is not None:
+                self.barge_gate.reset()
             self._capture_queue = None
 
     async def _try_local_command(self, pcm, token):
@@ -2575,6 +2995,8 @@ class LiveVoice:
             self.session_context.record_from_tool(name, arguments, result)
             outcome = classify_result(result)
             self.last_local_outcome = outcome.status
+            await self._show_automatic_action_card(
+                outcome.status, result if outcome.completed else '')
             if (outcome.status == 'needs_confirmation'
                     and token == (self.gate.accepted_turns, self.player.generation)):
                 self._confirmation_gate_turn = self.gate.accepted_turns
@@ -2691,6 +3113,8 @@ class LiveVoice:
             limit = int(self.local_speech.config.max_command_seconds * 32000)
             while True:
                 frame, generation = item = await queue.get()
+                if self.muted or self._capture_changed.is_set():
+                    return
                 if self.dictation_mode:
                     buffered, held_bytes, streaming = [], 0, False
                     checked_prefix = False
@@ -2747,7 +3171,10 @@ class LiveVoice:
                         self._play_reply_notice('reply_unavailable')
                 buffered, held_bytes = [], 0
 
-        await supervise(route(), self._send_frames_cloud(session, forwarded))
+        if session is None:
+            await route()
+        else:
+            await supervise(route(), self._send_frames_cloud(session, forwarded))
 
     async def _send_frames_cloud(self, session, queue):
         from google.genai import types
@@ -2761,6 +3188,8 @@ class LiveVoice:
                 continue
             chunk = frame.pcm
             async with self.send_lock:
+                if self._capture_changed.is_set():
+                    return
                 stale = generation != self.player.generation
                 standby_engaged = bool(self.standby and getattr(self.standby, 'engaged', False))
                 blocked = self.muted or stale or self._wake_confirmation_pending or standby_engaged
@@ -2793,6 +3222,8 @@ class LiveVoice:
                             turn_complete=False,
                         ), 3)
                         self._last_injected_desktop_context = ctx_line
+                    if self.muted or self._capture_changed.is_set() or self.standby.engaged:
+                        continue
 
                 if blocked:
                     chunk = bytes(len(chunk))
@@ -2804,6 +3235,8 @@ class LiveVoice:
                             activity_open = False
                         await asyncio.wait_for(session.send_realtime_input(activity_start=types.ActivityStart()), 3)
                         activity_open = True
+                        if self._capture_changed.is_set() or self.standby.engaged or self.dictation_mode:
+                            continue
                 else:
                     if (frame.opened or self.gate.active or is_buffered) and not blocked:
                         self._reply_authorized = self._waiting = True
@@ -2817,7 +3250,7 @@ class LiveVoice:
                     if activity_open and (frame.closed or (blocked and not self.gate.active)):
                         await asyncio.wait_for(session.send_realtime_input(activity_end=types.ActivityEnd()), 3)
                         self.activity_end_sent_at = time.monotonic()
-                        self._reply_wait_started_at = self.activity_end_sent_at
+                        self._last_progress = self._reply_wait_started_at = self.activity_end_sent_at
                         pending_ack, self._pending_task_ack = self._pending_task_ack, None
                         if (pending_ack and pending_ack[0] == self._reply_serial
                                 and self._tools_in_flight):
@@ -2831,7 +3264,7 @@ class LiveVoice:
                         await asyncio.wait_for(session.send_realtime_input(audio_stream_end=True), 3)
                         auto_stream_open = False
                         self.activity_end_sent_at = time.monotonic()
-                        self._reply_wait_started_at = self.activity_end_sent_at
+                        self._last_progress = self._reply_wait_started_at = self.activity_end_sent_at
                         pending_ack, self._pending_task_ack = self._pending_task_ack, None
                         if (pending_ack and pending_ack[0] == self._reply_serial
                                 and self._tools_in_flight):
@@ -2898,16 +3331,27 @@ class LiveVoice:
 
     async def monitor_microphone(self, echo=None):
         """Follow physical mute transitions on our AEC, then report capture health."""
+        unverified_streak = 0
         while True:
             previous = self.microphone_state
             if echo is not None:
                 await echo.sync_microphone_mute()
+                if echo.active and hasattr(echo, 'check_health') and not await echo.check_health():
+                    raise RuntimeError('PipeWire AEC link or audio device changed')
             self.microphone_state = await read_microphone_state()
             if self.microphone_state['issue'] != previous['issue']:
                 if self.microphone_state['issue']:
-                    log.warning('%s', self.microphone_state['issue'])
+                    if 'Unable to verify' in self.microphone_state['issue'] and unverified_streak == 0:
+                        unverified_streak += 1
+                        self.microphone_state = previous
+                    else:
+                        unverified_streak = 0
+                        log.warning('%s', self.microphone_state['issue'])
                 elif previous['issue']:
+                    unverified_streak = 0
                     log.info('Microphone input is available again')
+            else:
+                unverified_streak = 0
             await asyncio.sleep(2)
 
     async def monitor_response(self):
@@ -2926,23 +3370,36 @@ class LiveVoice:
                 self._barge_pending = self._barge_turn = False
                 raise ConnectionError('Barge-in acknowledgement timeout')
 
-            # 7. Escalating warning (10s) and hard reconnect timeout (35s) if provider becomes completely silent:
+            # A spoken preamble is not an answer to a subsequent tool result.
             if (self._reply_authorized and not self._tools_in_flight and not self._pending_tool_batches
                     and not self._reply_generation_done
                     and not self.gate.active and not playing
                     and time.monotonic() - self._last_progress > RESPONSE_WARNING_SECONDS):
+                # If a real mic turn had no recognized transcript and no tool/greeting/reply,
+                # the provider stayed silent on ambient noise; clear wait without killing the session.
+                if (self._speech_closed_at is not None and not self._user_text.strip()
+                        and not self._tool_answer_pending and not self._reply_started
+                        and not self._greeting_active and not self._background_active
+                        and not self._wake_confirmation_in_flight and not self._wake_confirmation_pending):
+                    self._waiting = self._reply_authorized = False
+                    self.response_delayed = False
+                    self._speech_closed_at = None
+                    log.info('Cleared silent wait for untranscribed speech turn id=%d', self.gate.accepted_turns)
+                    continue
                 self.response_delayed = True
                 self.last_error = 'The response is taking longer than expected.'
-                if (not self._reply_started and not self._barge_pending
-                        and not self._greeting_active and not self._background_active
-                        and not self._wake_confirmation_in_flight and not self._wake_confirmation_pending
-                        and self._reply_wait_started_at is not None and self._user_text.strip()
-                        and await self._recover_empty_reply(self._session, stalled=True)):
-                    continue
+                unanswered = not self._reply_started or self._tool_answer_pending
                 if time.monotonic() - self._last_progress > RESPONSE_TIMEOUT_SECONDS:
-                    if not self._reply_started:
+                    if unanswered:
                         self.resume_handle = None
                     raise ConnectionError('Voice response timed out; reconnecting. Please repeat your question.')
+                if (unanswered and not self._barge_pending
+                        and not self._greeting_active and not self._background_active
+                        and not self._wake_confirmation_in_flight and not self._wake_confirmation_pending
+                        and self._reply_wait_started_at is not None
+                        and (self._user_text.strip() or self._tool_answer_pending)
+                        and await self._recover_empty_reply(self._session, stalled=True)):
+                    continue
 
 
 async def run(args, key: str):
@@ -2969,8 +3426,6 @@ async def run(args, key: str):
 
 
 async def _run_voice(args, key: str, config, skills):
-    from google import genai
-
     model = getattr(args, 'model', None) or config.model
     voice_name = getattr(args, 'voice', None) or config.voice
     device = getattr(args, 'device', None) or config.device
@@ -2984,6 +3439,8 @@ async def _run_voice(args, key: str, config, skills):
         skills=skills, config=config,
     )
     voice.model = model
+    live_keys = live_api_keys(key)
+    voice.offline = not live_keys
     voice.muted = not config.autostart_listening
     await voice.hypr_monitor.refresh_snapshot()
     await voice.hypr_monitor.start()
@@ -3004,7 +3461,7 @@ async def _run_voice(args, key: str, config, skills):
     elif voice.local_router.config.needle_enabled:
         log.warning('Needle unavailable: %s; exact local commands remain available', voice.local_router.error)
     if not voice.local_speech.ready and voice.local_speech.config.enabled:
-        log.warning('Local speech unavailable: %s; retaining direct cloud streaming', voice.local_speech.error)
+        log.warning('Local speech unavailable: %s', voice.local_speech.error)
 
     if skills is not None:
         skills.on_standby_request = voice.standby.request
@@ -3017,8 +3474,8 @@ async def _run_voice(args, key: str, config, skills):
     shared_execution = SharedToolExecutor(skills, STATE_HOME / 'jarvis' / 'device-calls.sqlite3')
     ipc = ControlServer(
         status_provider=voice.status,
-        toggle_mute_cb=lambda: voice.set_muted(not voice.muted),
-        set_mute_cb=voice.set_muted,
+        toggle_mute_cb=lambda: voice.change_mute(not voice.muted),
+        set_mute_cb=voice.change_mute,
         interrupt_cb=voice.interrupt,
         standby_cb=voice.standby.request,
         confirm_cb=skills.control.confirm_local if skills.control else None,
@@ -3032,13 +3489,13 @@ async def _run_voice(args, key: str, config, skills):
         set_vision_mode_cb=voice.set_vision_mode,
         tools_provider=shared_execution.declarations,
         tool_call_cb=shared_execution.call,
-        record_memory_cb=skills.queue_memory_exchange if skills else None,
-        sync_companion_cb=skills.sync_companion if skills else None,
         speak_cb=voice.speak_announcement,
         dictation_cb=voice.control_dictation,
+        guest_mode_cb=voice.set_guest_mode,
     )
     await ipc.start()
     voice.broadcast = ipc.broadcast_state
+    speaker_focus_task = asyncio.create_task(voice.init_speaker_focus())
 
     def _broadcast_vision_mode(mode: str) -> None:
         ipc.broadcast_state({'vision_mode': mode})
@@ -3054,37 +3511,16 @@ async def _run_voice(args, key: str, config, skills):
     from .echo import MonitorEchoCancellation
 
     echo = MonitorEchoCancellation()
-    await echo.start(microphone=device, speaker=config.output_device)
-    voice.echo_cancellation_active = echo.active
-    mic_target = echo.source if echo.active else device
 
     recovery = ConnectionRecovery(retry_budget=getattr(args, 'retries', 5))
-    live_keys = live_api_keys(key) or (key,)
     live_key_index = 0
     from .background import monitor as monitor_background
     background_worker = asyncio.create_task(monitor_background(voice, skills))
     local_speech_worker = asyncio.create_task(voice.local_speech.maintain())
     needle_worker = asyncio.create_task(voice.local_router.maintain())
     speak_worker = asyncio.create_task(voice._speak_queue_worker())
+    status_worker = asyncio.create_task(voice.publish_status())
     offline_worker = None
-
-    async def offline_listener():
-        """Keep local commands available while cloud setup/retries are pending."""
-        mic_args = ['pw-record', '--rate', '16000', '--channels', '1',
-                    '--format', 's16', '--latency', '20ms',
-                    '--properties', 'application.id=jarvis-voice node.name=jarvis-offline-microphone']
-        if mic_target:
-            mic_args.extend(['--target', mic_target])
-        mic_args.extend(['-a', '-'])
-        microphone = await asyncio.create_subprocess_exec(
-            *mic_args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-            env=audio_environment())
-        try:
-            await supervise(voice.send_audio(None, microphone.stdout), player.run(),
-                            voice.publish_status(), voice.monitor_microphone(echo))
-        finally:
-            await stop_process(microphone)
-            voice.gate.reset()
 
     async def stop_offline():
         nonlocal offline_worker
@@ -3093,9 +3529,12 @@ async def _run_voice(args, key: str, config, skills):
             await asyncio.gather(offline_worker, return_exceptions=True)
             offline_worker = None
 
+    async def offline_listener():
+        await supervise(voice.record_microphone(echo, device), player.run(), voice.standby.wait_until_requested())
+
     def start_offline():
         nonlocal offline_worker
-        if voice.local_speech.ready and offline_worker is None and not voice.standby.engaged:
+        if live_keys and voice.local_speech.ready and offline_worker is None and not voice.standby.engaged:
             offline_worker = asyncio.create_task(offline_listener())
 
     try:
@@ -3104,18 +3543,30 @@ async def _run_voice(args, key: str, config, skills):
             started = time.monotonic()
             session_opened = False
             attempted_resume = bool(voice.resume_handle)
-            microphone = None
             retry_delay = 0.0
             try:
+                if not live_keys:
+                    if voice.local_speech.ready and not voice.standby.engaged:
+                        await offline_listener()
+                    else:
+                        await voice.standby.wait_until_requested()
+                    if not voice.standby.engaged:
+                        continue  # A concurrent wake must not fall through to cloud setup.
                 # Skip outbound cloud connection attempt if standby was requested during retry interval
                 if voice.standby.engaged:
                     raise EnterStandby()
+                from google import genai
                 log.info('Connecting to %s (voice=%s)%s', model, voice_name,
                          ' [resuming]' if voice.resume_handle else '')
                 if not attempted_resume:
                     voice._tool_results.clear()
                 context = await skills.context_async()
-                declarations = getattr(skills, 'live_declarations', skills.declarations)
+                if voice.standby.engaged:
+                    raise EnterStandby()
+                declarations = list(getattr(skills, 'live_declarations', skills.declarations) or ())
+                if voice.reasoner is not None and voice.reasoner.available:
+                    if not any(d.get('name') == 'reason' for d in declarations):
+                        declarations.append(REASON_TOOL_DECLARATION)
                 tools = [{'function_declarations': declarations}] if declarations else None
                 session_cfg = live_config(voice=voice_name, resume_handle=voice.resume_handle,
                                           barge_in=voice.barge_in_enabled, tools=tools,
@@ -3123,23 +3574,14 @@ async def _run_voice(args, key: str, config, skills):
                                           desktop_context=voice.get_desktop_context() or None)
                 async with genai.Client(api_key=live_keys[live_key_index], http_options={'api_version': 'v1beta'}).aio as client, connect_session(client, model=model, config=session_cfg) as session:
                     await stop_offline()
+                    if voice.standby.engaged:
+                        raise EnterStandby()
                     session_opened = True
                     voice.connected = True
                     voice._session = session
                     voice.last_error = ''
                     log.info('Connected to Gemini Live — streaming audio')
                     await player.prepare()
-
-                    mic_args = ['pw-record', '--rate', '16000', '--channels', '1',
-                                '--format', 's16', '--latency', '20ms',
-                                '--properties', 'application.id=jarvis-voice node.name=jarvis-microphone']
-                    if mic_target:
-                        mic_args.extend(['--target', mic_target])
-                    mic_args.extend(['-a', '-'])
-
-                    microphone = await asyncio.create_subprocess_exec(
-                        *mic_args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-                        env=audio_environment())
 
                     async def greet_and_wait():
                         if getattr(voice, '_wake_confirmation_pending', False):
@@ -3150,13 +3592,11 @@ async def _run_voice(args, key: str, config, skills):
 
                     await supervise(
                         greet_and_wait(),
-                        voice.send_audio(session, microphone.stdout),
+                        voice.record_microphone(echo, device, session=session),
                         voice.send_inputs(session),
                         voice.receive(session),
                         voice.stream_vision(session),
                         player.run(),
-                        voice.publish_status(),
-                        voice.monitor_microphone(echo),
                         voice.monitor_response(),
                         voice.monitor_standby(),
                     )
@@ -3165,72 +3605,64 @@ async def _run_voice(args, key: str, config, skills):
                 await stop_offline()
                 session_opened = False
                 voice.connected = False
+                voice._session = None
+                voice.resume_handle = None
                 voice.dictation_mode = False
                 voice._dictation_pcm.clear()
                 voice.standby_active = True
                 await voice.player.interrupt()
                 if callable(voice.broadcast):
                     voice.broadcast(voice.status())
-                log.info('STANDBY — cloud voice stopped; say “Hey Jarvis” or “Hello Jarvis” to resume.')
-
-                mic_args = ['pw-record', '--rate', '16000', '--channels', '1',
-                            '--format', 's16', '--latency', '20ms',
-                            '--properties', 'application.id=jarvis-standby node.name=jarvis-wake-listener']
-                if mic_target:
-                    mic_args.extend(['--target', mic_target])
-                mic_args.extend(['-a', '-'])
-
-                standby_mic = await asyncio.create_subprocess_exec(
-                    *mic_args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-                    env=audio_environment())
+                log.info('Standby requested; cloud voice stopped.')
                 try:
-                    await supervise(
-                        voice.standby.listen_for_wake_word(standby_mic.stdout),
-                        voice.publish_status(),
-                        voice.monitor_microphone(echo),
-                    )
+                    await voice.record_microphone(echo, device, standby=True)
                 finally:
-                    await stop_process(standby_mic)
-
-                log.info('Wake phrase matched! Resuming live conversation')
-                voice.standby_active = False
-                try:
-                    voice.player.enqueue(_standby_release_sound())
-                except (OSError, RuntimeError, ValueError) as err:
-                    log.debug('Could not play standby release sound: %s', err)
-                voice.confirm_wake()
+                    voice.standby_active = False
+                voice.last_error = ''
+                if not voice.muted:
+                    try:
+                        voice.player.enqueue(_standby_release_sound())
+                    except (OSError, RuntimeError, ValueError) as err:
+                        log.debug('Could not play standby release sound: %s', err)
+                    if live_keys:
+                        voice.confirm_wake()
                 if callable(voice.broadcast):
                     voice.broadcast(voice.status())
                 continue
             except Exception as error:
-                voice.last_error = str(error)
+                inactivity_close = 'client inactivity' in str(error).lower()
+                voice.last_error = '' if inactivity_close else str(error)
                 voice.connected = False
                 voice._session = None
-                await voice.announce_reply_failure()
+                if not inactivity_close:
+                    await voice.announce_reply_failure()
                 decision = recovery.decide(
                     error, attempted_resume=attempted_resume,
                     session_opened=session_opened, session_seconds=time.monotonic() - started)
                 if decision.fresh_session:
                     voice.resume_handle = None
-                if decision.code in (401, 403, 429) and len(live_keys) > 1:
+                invalid_key = any(m in str(error).lower() for m in ('api key not valid', 'api_key_invalid', 'api key expired'))
+                if (decision.code in (401, 403, 429) or invalid_key) and len(live_keys) > 1:
                     voice.resume_handle = None
                     live_key_index = (live_key_index + 1) % len(live_keys)
-                    retry_delay = 1.0 if live_key_index else 60.0
-                    log.warning('Gemini Live rejected credential (HTTP %s); retry in %.0fs',
+                    retry_delay = max(decision.delay if not invalid_key else 1.0, 1.0 if live_key_index else 60.0)
+                    log.warning('Gemini Live rejected credential (HTTP %s); rotating key, retry in %.0fs',
                                 decision.code, retry_delay)
                 else:
                     if decision.fatal and not voice.local_speech.ready:
                         raise RuntimeError(f'Fatal voice error: {error}') from error
                     retry_delay = max(60, decision.delay) if decision.fatal else decision.delay
-                    log.warning('Voice session disconnected (%s), retry in %.2fs', error, retry_delay)
+                    if inactivity_close:
+                        log.info('Voice session closed due to client inactivity; reconnecting in %.2fs', retry_delay)
+                    else:
+                        log.warning('Voice session disconnected (%s), retry in %.2fs', error, retry_delay)
             finally:
                 await stop_offline()
+                voice._cancel_reason_job()
                 voice.connected = False
                 voice._session = None
                 voice._last_injected_desktop_context = ''
                 voice._background_active = False
-                if microphone is not None:
-                    await stop_process(microphone)
                 voice._reply_authorized = voice._reply_started = voice._waiting = False
                 voice._drop_response = voice._model_active = False
                 voice._barge_pending = voice._barge_turn = False
@@ -3255,6 +3687,8 @@ async def _run_voice(args, key: str, config, skills):
                 pass
     finally:
         await stop_offline()
+        status_worker.cancel()
+        await asyncio.gather(status_worker, return_exceptions=True)
         await voice.hypr_monitor.stop()
         local_speech_worker.cancel()
         await asyncio.gather(local_speech_worker, return_exceptions=True)
@@ -3263,11 +3697,14 @@ async def _run_voice(args, key: str, config, skills):
         await asyncio.gather(needle_worker, return_exceptions=True)
         await voice.local_router.close()
         await voice.decision_router.close()
+        if voice.reasoner is not None:
+            await voice.reasoner.close()
+        speaker_focus_task.cancel()
+        await asyncio.gather(speaker_focus_task, return_exceptions=True)
         speak_worker.cancel()
         await asyncio.gather(speak_worker, return_exceptions=True)
         background_worker.cancel()
         await asyncio.gather(background_worker, return_exceptions=True)
-        await echo.close()
         await player.interrupt()
         await ipc.close()
         shared_execution.close()
@@ -3286,11 +3723,9 @@ def main(args=None):
     load_env(control.vision_api_key_env or control.api_key_env)
     if args is not None:
         args.config_obj = config
-    key = os.environ.get(config.api_key_env) or os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')
-    if not key:
-        if not sys.stdin.isatty():
-            print('GEMINI_API_KEY is required', file=sys.stderr)
-            return 1
+    keys = live_api_keys(os.environ.get(config.api_key_env))
+    key = keys[0] if keys else ''
+    if not key and sys.stdin.isatty():
         key = getpass.getpass('Gemini API key: ').strip()
         if not key:
             return 1

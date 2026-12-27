@@ -312,6 +312,23 @@ async def test_standby_ipc_command(socket_path):
         await server.close()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize('command', ['listen standby', 'standby toggle', '{"command":"standby"}'])
+async def test_standby_waits_for_detector_failure(command):
+    from voice.ipc import ControlServer
+    from voice.standby import StandbyController
+
+    controller = StandbyController(enabled=False)
+
+    async def request():
+        await asyncio.sleep(0)
+        return await controller.request()
+
+    server = ControlServer(standby_cb=request, standby_toggle_cb=request)
+    reply = json.loads(await server._dispatch(command))
+    assert reply == {'status': 'error', 'error': 'standby mode is disabled'}
+    assert not controller.engaged
+
 
 @pytest.mark.asyncio
 async def test_local_confirm_and_cancel_await_control_callbacks():
@@ -456,38 +473,11 @@ async def test_vision_mode_json_ipc_commands(socket_path):
 
 
 @pytest.mark.asyncio
-async def test_sync_memory_command(socket_path):
+@pytest.mark.parametrize('command', ['sync_memory', 'companion_memory'])
+async def test_removed_companion_memory_commands_are_unavailable(command):
     from voice.ipc import ControlServer
-    recorded = []
-    def record_cb(user, assistant):
-        recorded.append((user, assistant))
-        return True
-
-    server = ControlServer(
-        socket_path=socket_path,
-        record_memory_cb=record_cb
-    )
-    await server.start()
-    try:
-        reader, writer = await asyncio.open_unix_connection(str(socket_path))
-        cmd = {
-            'command': 'sync_memory',
-            'records': [
-                {'role': 'user', 'content': 'Hello from phone'},
-                {'role': 'model', 'content': 'Hello back on mobile'}
-            ]
-        }
-        writer.write(json.dumps(cmd).encode() + b'\n')
-        await writer.drain()
-        data = await asyncio.wait_for(reader.read(4096), 2)
-        writer.close()
-        res = json.loads(data.decode())
-        assert res['status'] == 'ok'
-        assert res['saved'] is True
-        assert len(recorded) == 1
-        assert recorded[0] == ('Hello from phone', 'Hello back on mobile')
-    finally:
-        await server.close()
+    result = json.loads(await ControlServer()._handle_json_command({'command': command}))
+    assert result == {'error': f'unknown json command: {command}'}
 
 
 @pytest.mark.asyncio
@@ -685,6 +675,8 @@ def test_cli_listen_dictation_and_toggle_script(tmp_path, monkeypatch):
     assert cli.main(['listen', 'dictation', 'start']) == 0
     assert cli.main(['dictate', 'stop']) == 0
     assert sent_cmds == ['listen dictation start', 'dictation stop']
+    monkeypatch.setattr(FakeSocket, 'recv', lambda self, n: b'{"error":"standby mode is disabled"}\n')
+    assert cli.main(['listen', 'standby']) == 1
 
     # Verify bin/jarvis-voice-toggle handles dictation toggle against a stub jarvis binary
     fake_bin = tmp_path / 'bin'
@@ -706,8 +698,14 @@ def test_cli_listen_dictation_and_toggle_script(tmp_path, monkeypatch):
     shell_stub.chmod(0o755)
     stub.write_text('#!/usr/bin/env bash\nexit 1\n')
     env = dict(os.environ, PATH=f'{fake_bin}:{os.environ["PATH"]}')
-    proc_down = subprocess.run([str(toggle_copy), 'toggle'], capture_output=True, text=True, env=env, check=True)
+    proc_down = subprocess.run([str(toggle_copy), 'toggle'], capture_output=True, text=True, env=env, check=False)
+    assert proc_down.returncode == 1
     assert proc_down.stdout.strip() == ''
+    assert not events.exists()
+
+    stub.write_text('#!/usr/bin/env bash\necho \'{"error":"standby mode is disabled"}\' >&2\nexit 2\n')
+    rejected = subprocess.run([str(toggle_copy), 'standby'], capture_output=True, text=True, env=env, check=False)
+    assert rejected.returncode == 2 and 'standby mode is disabled' in rejected.stderr
     assert not events.exists()
 
     stub.write_text('#!/usr/bin/env bash\necho \'{"status": "ok", "muted": false}\'\n')

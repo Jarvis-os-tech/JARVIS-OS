@@ -5,11 +5,12 @@ import re
 import subprocess
 
 from skills.errors import SkillError
-from widgets import backend
+from widgets import backend, openui_bridge
 from widgets.view_schema import describe
 
 ADAPTERS = {
     "widgets.show": "_adapter_show_widget",
+    "widgets.openui": "_adapter_show_openui",
     "widgets.canvas": "_adapter_manage_canvas",
     "widgets.manage": "_adapter_manage_widget",
     "widgets.schema": "_adapter_widget_schema",
@@ -20,7 +21,9 @@ ADAPTER_COMMANDS = {name: ("omarchy-shell",) for name in ADAPTERS}
 
 class WidgetsDomain:
     async def _adapter_widget_schema(self):
-        return describe()
+        schema = describe()
+        schema["openui_lang"] = openui_bridge.library_prompt()
+        return schema
 
     async def _adapter_manage_app_stage(self, action, query="", app_id="", address=""):
         if action == "applications" and len(query) <= 160:
@@ -40,9 +43,36 @@ class WidgetsDomain:
 
     async def _adapter_show_widget(self, kind, title, data_json, widget_id="", presentation="floating", expires_seconds=120, revision=0, reopen=False):
         def present():
-            widget = backend.make_widget(kind, title, json.loads(data_json), widget_id=widget_id,
+            widget = backend.make_native_widget(kind, title, json.loads(data_json), widget_id=widget_id,
                                          presentation=presentation, expires_seconds=expires_seconds, revision=revision, reopen=reopen)
             return backend.shell_call("present", widget)
+        try:
+            return await asyncio.to_thread(present)
+        except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as error:
+            raise SkillError(str(error)) from error
+
+    async def _adapter_show_openui(self, source, title="JARVIS", widget_id="", presentation="floating", expires_seconds=0, revision=0, reopen=False):
+        if not isinstance(source, str) or len(source.encode("utf-8")) > 16_000:
+            raise SkillError("OpenUI source must be UTF-8 text under 16 KiB")
+        def present():
+            result = openui_bridge.OpenUIWidgetBridge(title=title).feed(
+                source, complete=True, widget_id=widget_id or "openui_root",
+                presentation=presentation, expires_seconds=expires_seconds, reopen=True,
+            )
+            if result["incomplete"]:
+                raise ValueError("OpenUI Lang input is incomplete")
+            if result["errors"] or not result["actions"]:
+                raise ValueError("; ".join(result["errors"]) or "OpenUI Lang produced no widget")
+            status = result["status"]
+            card = next((item for item in status.get("widgets", [])
+                         if item["id"] == result["widget_id"]), None)
+            if card is None:
+                raise ValueError("OpenUI widget was not stored")
+            return {
+                "ok": True, "status": "presented", "id": card["id"],
+                "title": card["title"], "kind": card["kind"], "revision": card["revision"],
+                "mounted": status["mounted"], "visible": bool(card["visible"]),
+            }
         try:
             return await asyncio.to_thread(present)
         except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as error:

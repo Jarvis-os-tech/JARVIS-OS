@@ -35,12 +35,10 @@ TEST_ROOT = get_test_root()
 CONFIG_ROOT = (_base_home() / '.config') if os.environ.get('JARVIS_INSTALL_HOME') else Path(os.environ.get('XDG_CONFIG_HOME') or (_base_home() / '.config'))
 DROPIN_DIR = CONFIG_ROOT / 'systemd/user/jarvis-voice.service.d'
 DROPIN = DROPIN_DIR / 'mode.conf'
-BRIDGE_DROPIN_DIR = CONFIG_ROOT / 'systemd/user/jarvis-device-bridge.service.d'
-BRIDGE_DROPIN = BRIDGE_DROPIN_DIR / 'mode.conf'
 BIN_DIR = _base_home() / '.local/bin'
 SHARE_VOICE = PRODUCTION_ROOT.parent.parent / 'jarvis-voice'
 LOCK_FILE = PRODUCTION_ROOT.parent / 'mode.lock'
-SERVICES = ('jarvis-voice.service', 'jarvis-device-bridge.service')
+SERVICES = ('jarvis-voice.service',)
 MODES = {'production': ('JARVIS-OS', PRODUCTION_ROOT), 'test': ('workspace', TEST_ROOT)}
 
 
@@ -193,7 +191,7 @@ def switch_mode(mode: str, *, restart: bool = True, sync: bool = False) -> dict[
     if not ((root / 'voice').exists() or (root / 'voice_layer').exists()):
         raise RuntimeError(f'Mode target is incomplete: {root / "voice"}')
     with _mode_lock():
-        paths = (DROPIN, BRIDGE_DROPIN)
+        paths = (DROPIN,)
         files = {p: p.read_bytes() if p.exists() else None for p in paths}
         links = {p: os.readlink(p) if p.is_symlink() else None for p in
                  (SHARE_VOICE, *(BIN_DIR / n for n in ('jarvis', 'jarvis-voice', 'jarvis-control', 'jarvis-memory')))}
@@ -203,10 +201,7 @@ def switch_mode(mode: str, *, restart: bool = True, sync: bool = False) -> dict[
         try:
             if mode == 'test':
                 DROPIN.parent.mkdir(parents=True, exist_ok=True)
-                BRIDGE_DROPIN.parent.mkdir(parents=True, exist_ok=True)
                 DROPIN.write_text(_dropin(root, root / 'bin/jarvis-voice', 'run'))
-                bridge_mod = 'control.device_bridge' if (root / 'control/device_bridge.py').is_file() else 'jarvis_control.device_bridge'
-                BRIDGE_DROPIN.write_text(_dropin(root, python, f'-m {bridge_mod}'))
             else:
                 for path in paths:
                     path.unlink(missing_ok=True)
@@ -214,7 +209,7 @@ def switch_mode(mode: str, *, restart: bool = True, sync: bool = False) -> dict[
             if restart:
                 restart_services()
                 if not verify_mode(root):
-                    raise RuntimeError('Both services must be healthy and running from the requested root')
+                    raise RuntimeError('Voice service must be healthy and running from the requested root')
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
             for path, data in files.items():
                 if data is None:

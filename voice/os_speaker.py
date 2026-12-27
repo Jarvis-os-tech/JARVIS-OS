@@ -464,8 +464,8 @@ async def watch_systemd_health(arbiter: SpeechArbiter):
     WATCHED_UNITS = {
         'jarvis-voice.service',
         'jarvis-api-agent.service',
-        'jarvis-device-bridge.service',
-        'jarvis-widget-hud.service'
+        'jarvis-widgets.service',
+        'jarvis-statusd.service',
     }
 
     while True:

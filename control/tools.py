@@ -23,7 +23,6 @@ import tempfile
 import threading
 import time
 import uuid
-import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
@@ -51,7 +50,7 @@ READ_ONLY_TOOLS = {"hypr_query", "read_screen", "omarchy_help", "system_query",
                    "memory_recall", "memory_status",
                    "confirm_system_action", "cancel_system_action",
                    "show_widget", "manage_widget", "capture_vision_widget",
-                   "framework_list", "framework_schema"}
+                   "framework_list", "framework_schema", "capability_catalog"}
 
 # Hyprland dispatchers that spawn processes. They bypass allow_shell unless
 # we reject them here.
@@ -649,7 +648,7 @@ TOOL_SCHEMAS = [
             "Type literal text into the focused window, as if from the keyboard. For "
             "content — a sentence, a search query, a path. Not for key commands; use "
             "send_shortcut for those. Delivery is not proof of the application effect. "
-            "Inspect the exact input field before typing and read back afterward; never infer that a message was sent."
+            "Only inspect or read back when the user explicitly requests it; never infer that a message was sent."
         ),
         "input_schema": {
             "type": "object",
@@ -875,19 +874,17 @@ TOOL_SCHEMAS = [
     {
         "name": "run_in_terminal",
         "description": (
-            "Run a shell command in a terminal the user can see. Reports activity, "
-            "not output or success. Goes through tmux, so it needs no focus. Only "
-            "runs in panes that are on screen — never a hidden one — and opens a "
-            "terminal if none is up. A command still going after a few seconds is left "
-            "running and watched; you are told, and should say so and move on rather "
-            "than waiting."
+            "Run a command in a separate visible tmux window, without typing into "
+            "the user's shell. If no terminal is focused, open a new terminal with "
+            "its own tmux session. The separate shell inherits the terminal's current "
+            "directory but cannot change the original shell's state. Output stays in the window."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "command": {"type": "string", "description": "One shell command."},
                 "target": {"type": "string",
-                           "description": "Optional tmux target. Empty picks a visible idle pane."},
+                           "description": "Optional tmux pane target; it must be the focused pane."},
             },
             "required": ["command"],
             "additionalProperties": False,
@@ -1312,12 +1309,6 @@ SYSTEM_QUERIES["os"] = _os_report
 
 TOOL_SCHEMAS.append(SYSTEM_CONTROL_SCHEMA)
 TOOL_SCHEMAS.append(SYSTEM_CONTROL_EXTENSION_SCHEMA)
-from mobile.phone_control import SCHEMA as PHONE_CONTROL_SCHEMA
-
-TOOL_SCHEMAS.append(PHONE_CONTROL_SCHEMA)
-from mobile.mobile_pairing import SCHEMA as PHONE_PAIR_SCHEMA
-
-TOOL_SCHEMAS.append(PHONE_PAIR_SCHEMA)
 
 SYSTEM_UPDATE_SCHEMA = {
     'name': 'system_update',
@@ -1614,25 +1605,30 @@ FILE_OPERATION_SCHEMA = {
     'name': 'file_operation',
     'description': (
         'Autonomous filesystem manager. Read, write, append, search, list, '
-        'inspect, copy, move, or delete files and directories anywhere on the system. '
-        'Actions: read, write, append, list, make_dir, copy, move, delete, search, grep, inspect. '
-        'Provide path, and content (for write/append), destination (for copy/move), query (for search/grep).'
+        'inspect, copy, move, delete, safe-trash, restore, snapshot, or undo files and directories. '
+        'Actions: read, write, append, list, make_dir, copy, move, delete, search, grep, inspect, '
+        'navigate, recent, trash, trash_list, restore, trash_empty, snapshot, undo.'
     ),
     'input_schema': {
         'type': 'object',
         'properties': {
             'action': {
                 'type': 'string',
-                'enum': ['read', 'write', 'append', 'list', 'make_dir', 'copy', 'move', 'delete', 'search', 'grep', 'inspect', 'navigate', 'recent']
+                'enum': [
+                    'read', 'write', 'append', 'list', 'make_dir', 'copy', 'move', 'delete',
+                    'search', 'grep', 'inspect', 'navigate', 'recent',
+                    'trash', 'trash_list', 'restore', 'trash_empty', 'snapshot', 'undo',
+                ]
             },
-            'path': {'type': 'string', 'description': 'Target file or directory path'},
-            'destination': {'type': 'string', 'description': 'Destination path for copy or move'},
+            'path': {'type': 'string', 'description': 'Target file or directory path (or trash id for restore)'},
+            'destination': {'type': 'string', 'description': 'Destination path for copy, move, or restore'},
             'content': {'type': 'string', 'description': 'Text content to write or append'},
             'query': {'type': 'string', 'description': 'Search pattern or text to grep'},
             'extension': {'type': 'string', 'description': 'Optional file extension filter (e.g. pdf) for recent'},
             'limit': {'type': 'integer', 'description': 'Maximum recent files to return (default 10)'},
             'overwrite': {'type': 'boolean', 'description': 'Overwrite existing file (default: false)'},
-            'recursive': {'type': 'boolean', 'description': 'Recursive directory delete/search (default: false)'}
+            'recursive': {'type': 'boolean', 'description': 'Recursive directory delete/search (default: false)'},
+            'expected_sha256': {'type': 'string', 'description': 'Optional 64-char SHA-256 revision check for trash/undo'}
         },
         'required': ['action', 'path'],
         'additionalProperties': False
@@ -1758,6 +1754,79 @@ EXECUTE_SYSTEM_COMMAND_SCHEMA = {
     }
 }
 TOOL_SCHEMAS.append(EXECUTE_SYSTEM_COMMAND_SCHEMA)
+
+MANAGE_APPIMAGE_SCHEMA = {
+    'name': 'manage_appimage',
+    'description': (
+        'Inspect or non-interactively extract an AppImage into ~/Applications and create an '
+        'AppRun wrapper and desktop entry without requiring a terminal.'
+    ),
+    'input_schema': {
+        'type': 'object',
+        'properties': {
+            'action': {'type': 'string', 'enum': ['info', 'extract']},
+            'appimage_path': {'type': 'string', 'description': 'Path to the .AppImage binary.'},
+            'target_dir': {'type': 'string', 'description': 'Optional extraction directory inside $HOME.'},
+            'create_desktop_entry': {'type': 'boolean', 'description': 'Create .desktop entry (default true).'},
+        },
+        'required': ['action', 'appimage_path'],
+        'additionalProperties': False,
+    },
+}
+TOOL_SCHEMAS.append(MANAGE_APPIMAGE_SCHEMA)
+
+CAPABILITY_CATALOG_SCHEMA = {
+    'name': 'capability_catalog',
+    'description': (
+        'Read-only lookup of the 282 tiered OS capabilities, their risk tiers (autonomous/reviewed/hard_deny), '
+        'and live tool availability on this host.'
+    ),
+    'input_schema': {
+        'type': 'object',
+        'properties': {
+            'query': {'type': 'string', 'description': 'Optional keyword filter.'},
+            'tier': {'type': 'string', 'enum': ['', 'autonomous', 'reviewed', 'hard_deny']},
+            'available_only': {'type': 'boolean'},
+            'limit': {'type': 'integer', 'minimum': 1, 'maximum': 200},
+        },
+        'required': [],
+        'additionalProperties': False,
+    },
+}
+TOOL_SCHEMAS.append(CAPABILITY_CATALOG_SCHEMA)
+
+WORKFLOW_DAG_SCHEMA = {
+    'name': 'workflow_dag',
+    'description': (
+        'Create, review (SHA-256 digest + 120s expiry), execute, register with event triggers, '
+        'and inspect persistent 1-32 action DAG workflows.'
+    ),
+    'input_schema': {
+        'type': 'object',
+        'properties': {
+            'action': {
+                'type': 'string',
+                'enum': ['plan', 'review', 'execute', 'status', 'history', 'register', 'list', 'run', 'unschedule', 'control'],
+            },
+            'actions': {
+                'type': 'array',
+                'items': {'type': 'object'},
+                'description': '1-32 DAG action objects ({action_id, tool, args, depends_on, when, resource_keys}).',
+            },
+            'plan': {'type': 'object', 'description': 'Existing plan envelope for review/execute.'},
+            'approval_digest': {'type': 'string', 'description': 'SHA-256 digest from review.'},
+            'name': {'type': 'string', 'description': 'Workflow name for register/run/unschedule.'},
+            'trigger': {'type': 'object', 'description': 'Event trigger spec (manual, after, at, calendar, path, window, usb, network, battery_below, process_exit, service_failure).'},
+            'task_id': {'type': 'string', 'description': 'Task ID for status/history/control.'},
+            'control_op': {'type': 'string', 'enum': ['status', 'pause', 'resume', 'cancel', 'skip']},
+            'action_id': {'type': 'string', 'description': 'Action ID for skip control op.'},
+            'ttl_seconds': {'type': 'integer', 'minimum': 1, 'maximum': 300},
+        },
+        'required': ['action'],
+        'additionalProperties': False,
+    },
+}
+TOOL_SCHEMAS.append(WORKFLOW_DAG_SCHEMA)
 def tools_for(config: Config) -> list[dict]:
     """The schemas this configuration can actually run.
 
@@ -2097,29 +2166,6 @@ class Executor:
         from .vision import VisionClient
         self.vision = VisionClient(config, session=True)
 
-    def _tool_phone_pair(self):
-        from mobile.mobile_pairing import open_pairing_qr
-        try:
-            return Result(True, open_pairing_qr())
-        except (RuntimeError, OSError, subprocess.TimeoutExpired):
-            return Result(False, 'Phone pairing QR unavailable. Check desktop Gemini configuration and QR image support.')
-
-    def _validate_phone_control(self, action, **args):
-        from mobile.phone_control import PhoneController
-        try:
-            PhoneController.validate(action, **args)
-        except (ValueError, TypeError) as error:
-            return str(error)
-        return None
-
-    def _tool_phone_control(self, action, **args):
-        from mobile.phone_control import PhoneController
-        try:
-            result = PhoneController().execute(action, **args)
-            return Result(True, json.dumps(result, ensure_ascii=False))
-        except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired, ET.ParseError) as error:
-            return Result(False, str(error) if isinstance(error, (ValueError, RuntimeError)) else
-                          'Phone control unavailable; reconnect the paired phone wirelessly')
 
     def _tool_camera_view(self, action, question="", region=None):
         try:
@@ -2278,6 +2324,12 @@ class Executor:
         ) or (
             name == 'system_update' and args.get('action') in ('check', 'status')
         ) or (
+            name == 'manage_appimage' and args.get('action') == 'info'
+        ) or (
+            name == 'file_operation' and args.get('action') in ('read', 'list', 'search', 'grep', 'inspect', 'recent', 'trash_list', 'snapshot')
+        ) or (
+            name == 'workflow_dag' and args.get('action') in ('plan', 'review', 'status', 'history', 'list')
+        ) or (
             name == 'system_control_extension' and str(args.get('action', '')) in (
                 'network_status', 'wifi_scan', 'wifi_saved', 'vpn_list',
                 'bt_status', 'bt_scan', 'bt_devices', 'process_list',
@@ -2432,8 +2484,6 @@ class Executor:
             return f"manage widget: {args.get('action', '')} {args.get('widget_id', '')}".strip()
         if name == "capture_vision_widget":
             return f"capture vision widget: {args.get('source', 'screen')}"
-        if name == "phone_control":
-            return f"phone control: {args.get('action', '')} {args.get('package_name', '')} {args.get('key', '')}".strip()
         if name == "task_submit":
             return f"start isolated task: {args.get('goal', '')}"
         if name.startswith("task_"):
@@ -2589,11 +2639,15 @@ class Executor:
     def _tool_hypr_query(self, kind: str) -> Result:
         if kind not in QUERY_KINDS:
             return Result(False, f"unknown query {kind!r}")
-        # Read the whole document, then slim it. Cutting first was a silent
-        # correctness bug: `hyprctl -j clients` runs about 750 characters per
-        # window, so from roughly the fifth window on, the model was parsing a
-        # JSON array with no closing bracket and concluding nothing was open.
-        result = self._shell(["hyprctl", "-j", kind], limit=1 << 22)
+        # Prefer direct PyO3 Hyprland UNIX socket IPC when _shell is not mocked
+        result = None
+        if getattr(self._shell, "__func__", None) is Executor._shell:
+            from . import hypr_native
+            raw = hypr_native.hypr_socket_query(kind)
+            if raw:
+                result = Result(True, raw.decode("utf-8", errors="replace").strip())
+        if result is None:
+            result = self._shell(["hyprctl", "-j", kind], limit=1 << 22)
         if result.ok and kind == "clients":
             try:
                 clients = json.loads(result.output)
@@ -3436,6 +3490,11 @@ class Executor:
 
     def _query_json(self, kind: str) -> list[dict[str, Any]]:
         """A hyprctl query parsed here, never truncated on the way in."""
+        if getattr(self._shell, "__func__", None) is Executor._shell:
+            from . import hypr_native
+            native_data = hypr_native.hypr_query_json(kind)
+            if isinstance(native_data, list):
+                return native_data
         result = self._shell(["hyprctl", "-j", kind], timeout=5, limit=1 << 22)
         if not result.ok:
             return []
@@ -3664,54 +3723,14 @@ class Executor:
             'vivaldi', 'opera', 'teams', 'spotify', 'jetbrains',
         )
         is_terminal = any(word in win_class for word in terminal_classes)
+        if is_terminal and ('\n' in text or '\r' in text):
+            return Result(False, "Multiline text is not sent to a terminal.")
+        if is_terminal and press_enter:
+            return Result(False, "Return is not sent to a terminal with an unknown input line.")
         is_paste_target = (
             win_class.startswith('chrome-')
             or any(cls == win_class or cls in win_class for cls in paste_classes)
         )
-
-        # Optional tmux pane snapshot before input (only when real tmux binary + matching pane exist)
-        tmux_bin = shutil.which('tmux')
-        pane_id = None
-        before_pane = None
-        if is_terminal and tmux_bin and Path(tmux_bin).name == 'tmux' and isinstance(window.get('pid'), int):
-            try:
-                panes_run = subprocess.run(
-                    [tmux_bin, 'list-panes', '-a', '-F', '#{pane_pid}\t#{pane_id}\t#{pane_active}'],
-                    capture_output=True, text=True, timeout=2, env=child_env(), check=False,
-                )
-                if panes_run.returncode == 0 and panes_run.stdout:
-                    term_pid = int(window['pid'])
-                    for line in panes_run.stdout.splitlines():
-                        parts = line.split('\t')
-                        if len(parts) < 2 or not parts[0].isdigit():
-                            continue
-                        cur = int(parts[0])
-                        matched_tree = False
-                        for _ in range(8):
-                            if cur == term_pid:
-                                matched_tree = True
-                                break
-                            if cur <= 1:
-                                break
-                            try:
-                                raw_stat = Path(f'/proc/{cur}/stat').read_text(encoding='utf-8', errors='ignore')
-                                rp = raw_stat.rfind(')')
-                                cur = int(raw_stat[rp + 2:].split()[1]) if rp != -1 else 0
-                            except (OSError, ValueError, IndexError):
-                                cur = 0
-                        if matched_tree:
-                            pane_id = parts[1].strip()
-                            if len(parts) > 2 and parts[2].strip() == '1':
-                                break
-                    if pane_id:
-                        cap = subprocess.run(
-                            [tmux_bin, 'capture-pane', '-p', '-t', pane_id, '-S', '-40'],
-                            capture_output=True, text=True, timeout=2, env=child_env(), check=False,
-                        )
-                        if cap.returncode == 0:
-                            before_pane = cap.stdout
-            except (OSError, subprocess.SubprocessError):
-                pane_id = None
 
         def _maybe_enter_and_verify(delivery_msg: str) -> Result:
             if press_enter:
@@ -3724,29 +3743,6 @@ class Executor:
                 ret_res = self._tool_send_shortcut('', 'Return', 'address:' + address)
                 if not ret_res.ok:
                     return Result(False, f'Typed text, but pressing Return failed: {ret_res.output}')
-            if pane_id and tmux_bin:
-                for delay in (0.06, 0.12):
-                    time.sleep(delay)
-                    try:
-                        after_cap = subprocess.run(
-                            [tmux_bin, 'capture-pane', '-p', '-t', pane_id, '-S', '-40'],
-                            capture_output=True, text=True, timeout=2, env=child_env(), check=False,
-                        )
-                        if after_cap.returncode == 0:
-                            lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-                            needle = re.sub(r'\s+', ' ', (lines[-1] if lines else text).strip()).casefold()[-48:]
-                            if len(needle) >= 2:
-                                before_n = re.sub(r'\s+', ' ', before_pane or '').casefold()
-                                after_n = re.sub(r'\s+', ' ', after_cap.stdout).casefold()
-                                if after_n.count(needle) > before_n.count(needle):
-                                    return Result(True, json.dumps({
-                                        'status': 'effect_observed', 'dispatched': True, 'verified': True,
-                                        'target': 'address:' + address, 'pid': window.get('pid'),
-                                        'message': delivery_msg + ' and observed in terminal buffer.',
-                                        'evidence': {'source': 'tmux_capture_pane', 'pane_id': pane_id},
-                                    }))
-                    except (OSError, subprocess.SubprocessError):
-                        break
             return self._input_delivery(window, delivery_msg)
 
         if is_paste_target:
@@ -3803,17 +3799,23 @@ class Executor:
     def _tmux_panes(self) -> list[dict]:
         """Every pane in every session, whether or not anyone is looking at it."""
         fmt = ("#{session_name}\t#{session_attached}\t#{window_index}\t"
-               "#{pane_index}\t#{pane_current_command}\t#{pane_title}")
+               "#{pane_index}\t#{pane_current_command}\t#{pane_title}\t#{pane_id}\t"
+               "#{session_id}\t#{pane_current_path}\t#{pane_dead}\t#{pane_dead_status}\t.")
         listed = self._tmux("list-panes", "-a", "-F", fmt)
         if not listed.ok:
             return []
         panes = []
         for line in listed.output.splitlines():
             cell = line.split("\t")
-            if len(cell) < 6:
+            if len(cell) < 11:
                 continue
             panes.append({
                 "target": f"{cell[0]}:{cell[2]}.{cell[3]}",
+                "id": cell[6],
+                "session_id": cell[7],
+                "path": cell[8],
+                "dead": cell[9] == "1",
+                "exit_status": cell[10],
                 "session": cell[0],
                 "attached": cell[1] not in ("", "0"),
                 "command": cell[4],
@@ -3835,7 +3837,7 @@ class Executor:
             return None, "No tmux session is running."
         target = (target or "").strip()
         if target:
-            exact = [p for p in panes if p["target"] == target]
+            exact = [p for p in panes if target in (p["target"], p["id"])]
             if exact:
                 return exact[0], ""
             loose = [p for p in panes
@@ -3891,48 +3893,24 @@ class Executor:
                 for p in panes]
         return Result(True, "tmux panes:\n" + "\n".join(rows))
 
-    def _terminal_on_screen(self) -> bool:
-        """Whether a terminal window is being drawn on a workspace in view.
 
-        tmux's `session_attached` is not this. It says a client exists, not that
-        anyone can see it — the client may be in a window on a workspace nobody
-        has looked at since this morning. Running a command somewhere invisible
-        is exactly what this tool must not do, so the compositor gets the last
-        word on what "visible" means.
-        """
-        visible = self._visible_workspaces()
-        for client in self._query_json("clients"):
-            klass = (client.get("class") or "").lower()
-            if not any(name in klass for name in TERMINAL_CLASSES):
-                continue
-            if str((client.get("workspace") or {}).get("name")) in visible:
-                return True
-        return False
+    def _foreground_terminal(self) -> tuple[tuple | None, str]:
+        from kernel.workspace_observer import _attached_pane
 
-    def _ensure_visible_session(self) -> tuple[dict | None, str]:
-        """A pane the user can watch, opening a terminal if there is not one.
+        if blocked := self._screen_unavailable():
+            return None, blocked
+        window, why = self._window_geometry("activewindow")
+        if (not window or not window.get("address") or type(window.get("pid")) is not int
+                or not any(name in (window.get("class") or "").lower() for name in TERMINAL_CLASSES)):
+            return None, why or "No focused terminal window."
+        try:
+            pane_id = _attached_pane(window["pid"])
+        except ValueError:
+            return None, "The focused terminal has ambiguous tmux clients."
+        if not pane_id:
+            return None, "The focused terminal is not attached to tmux."
+        return (window["address"], window["pid"], pane_id), ""
 
-        Two conditions, and both are needed: tmux has a client (so keys sent to
-        the pane are being rendered somewhere at all), and a terminal window is
-        on a workspace currently being drawn (so that somewhere is in front of
-        the user).
-        """
-        panes = [p for p in self._tmux_panes() if p["attached"]]
-        if panes and self._terminal_on_screen():
-            idle = [p for p in panes if p["idle"]]
-            return (idle or panes)[0], ""
-        started = self._shell(["omarchy", "launch", "terminal", "tmux"],
-                              timeout=20, grace=LAUNCH_GRACE)
-        if not started.ok:
-            return None, f"could not open a terminal: {started.output}"
-        deadline = time.monotonic() + TERMINAL_ATTACH_TIMEOUT
-        while time.monotonic() < deadline:
-            time.sleep(0.4)
-            fresh = [p for p in self._tmux_panes() if p["attached"]]
-            if fresh and self._terminal_on_screen():
-                time.sleep(0.5)  # let the shell finish drawing its prompt
-                return fresh[0], ""
-        return None, "opened a terminal but tmux never attached to it"
 
     def _validate_run_in_terminal(self, command: str, target: str = "") -> str | None:
         if not (command or "").strip():
@@ -3947,65 +3925,98 @@ class Executor:
                     "printf '#!/bin/sh\\necho hi\\n' > f  — and note \\n inside single "
                     "quotes is the two characters backslash-n, which printf turns into "
                     "a newline. Append more with >>.")
+        if any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in command):
+            return "command must not contain control characters"
         return None
 
     def _tool_run_in_terminal(self, command: str, target: str = "") -> Result:
         if error := self._validate_run_in_terminal(command, target):
             return Result(False, error)
-        command = command.strip()
-        if target:
-            pane, why = self._resolve_pane(target)
-            if pane is not None and not (pane["attached"] and self._terminal_on_screen()):
-                return Result(False,
-                              f"{pane['target']} is not on screen. Commands only run in "
-                              "panes the user can see; read that one instead, or leave "
-                              "target empty to use a visible terminal.")
-        else:
-            pane, why = self._ensure_visible_session()
-        if pane is None:
+        identity, why = self._foreground_terminal()
+        if not identity and not target:
+            if blocked := self._screen_unavailable():
+                return Result(False, blocked)
+            if not shutil.which("tmux"):
+                return Result(False, "tmux is required to open a safe terminal session.")
+            session = "jarvis-" + uuid.uuid4().hex
+            launched = self._shell(["omarchy-launch-terminal", "--", "tmux", "new-session",
+                                    "-s", session], timeout=20, grace=0.05)
+            if not launched.ok:
+                return Result(False, "Could not open a terminal for the command.")
+            deadline = time.monotonic() + TERMINAL_ATTACH_TIMEOUT
+            while time.monotonic() < deadline:
+                identity, _ = self._foreground_terminal()
+                if identity and any(p["id"] == identity[2] and p["session"] == session
+                                    for p in self._tmux_panes()):
+                    break
+                time.sleep(0.1)
+            else:
+                return Result(False, "Opened a terminal but could not verify its focused session; no command was started.")
+        if not identity:
             return Result(False, why)
-        if not pane["idle"]:
-            return Result(False,
-                          f"{pane['target']} is busy running {pane['command']!r}; typing "
-                          "into it would go to that program. Wait for it with "
-                          "watch_terminal, or pick another pane.")
+        panes = self._tmux_panes()
+        pane = next((p for p in panes if p["id"] == identity[2]), None)
+        if not pane or not pane["attached"] or not pane["path"]:
+            return Result(False, "The focused tmux pane or its directory could not be verified.")
+        if target:
+            requested, why = self._resolve_pane(target)
+            if not requested or requested["id"] != pane["id"]:
+                return Result(False, why or "The requested pane is not focused.")
 
-        sent = self._tmux("send-keys", "-t", pane["target"], "--", command, "Enter")
-        if not sent.ok:
-            return sent
-        started_at = time.monotonic()
-        deadline = started_at + TERMINAL_QUICK_WAIT
-        seen_busy = False
-        while time.monotonic() < deadline:
-            time.sleep(TERMINAL_POLL)
-            current = next((p for p in self._tmux_panes()
-                            if p["target"] == pane["target"]), None)
-            if current is None:
-                return Result(False, "that pane went away while the command was running")
-            if not current["idle"]:
-                seen_busy = True
-                continue
-            # Idle. Either it finished, or it has not started yet — and telling
-            # those apart is the whole reason for the grace period.
-            if seen_busy or time.monotonic() - started_at > TERMINAL_START_GRACE:
-                return Result(True, json.dumps({
-                    'status': 'unverified', 'dispatched': True, 'verified': False,
-                    'target': pane['target'],
-                    'message': 'Command sent; terminal idle. Exit status not observed.',
-                }))
+        def sole_client(pane_id):
+            clients = self._tmux("list-clients", "-F", "#{session_id}\t#{pane_id}")
+            rows = [line.split("\t") for line in clients.output.splitlines()] if clients.ok else []
+            return (all(len(row) == 2 for row in rows)
+                    and [row for row in rows if row[0] == pane["session_id"]]
+                    == [[pane["session_id"], pane_id]])
 
-        self.watch(pane["target"], seen_busy=seen_busy)
+        if not sole_client(pane["id"]) or self._foreground_terminal()[0] != identity:
+            return Result(False, "The focused tmux session is shared or changed; no command was started.")
+        token = "jarvis-" + uuid.uuid4().hex
+        # tmux's exit banner scrolls the first row out of view.
+        wrapper = ('tmux wait-for "$1" && '
+                   '[ "$(tmux show-option -wqv -t "$TMUX_PANE" @jarvis_approved)" = "$1" ] '
+                   '&& { printf "\\033[2;1H"; bash -c "$2"; status=$?; printf "\\n"; exit "$status"; }')
+        created = self._tmux("new-window", "-P", "-F", "#{pane_id}", "-t",
+                             pane["session_id"] + ":", "-c", pane["path"],
+                             "/bin/sh", "-c", wrapper, "jarvis", token,
+                             r"\;" if command.strip() == ";" else command.strip())
+        new_id = created.output.strip()
+        if not created.ok or not re.fullmatch(r"%[0-9]+", new_id):
+            return Result(False, "Could not create a separate terminal window.")
+        kept = self._tmux("set-option", "-w", "-t", new_id, "remain-on-exit", "on")
+        destination = (identity[0], identity[1], new_id)
+        if not kept.ok or self._foreground_terminal()[0] != destination or not sole_client(new_id):
+            self._tmux("wait-for", "-S", token)
+            return Result(False, "The new terminal was not verified as visible; no command was started.")
+        approved = self._tmux("set-option", "-w", "-t", new_id, "@jarvis_approved", token)
+        if not approved.ok:
+            self._tmux("wait-for", "-S", token)
+            return Result(False, "Could not authorize the separate terminal window.")
+        if self._foreground_terminal()[0] != destination or not sole_client(new_id):
+            revoked = self._tmux("set-option", "-wu", "-t", new_id, "@jarvis_approved")
+            if revoked.ok:
+                self._tmux("wait-for", "-S", token)
+            return Result(False, "The terminal destination changed; no command was started.")
+        released = self._tmux("wait-for", "-S", token)
+        if not released.ok:
+            return Result(True, json.dumps({
+                "status": "unknown", "dispatched": True, "verified": False, "target": new_id,
+                "message": "The separate terminal launch is uncertain; inspect before retrying.",
+            }))
+        self.watch(new_id, seen_busy=True, owned=True)
         return Result(True, json.dumps({
-            'status': 'running' if seen_busy else 'pending',
-            'dispatched': True, 'completed': False, 'target': pane['target'],
-            'message': 'Watching the terminal for activity changes. Exit status not observed.',
+            "status": "pending", "dispatched": True, "completed": False, "target": new_id,
+            "message": "Command launch released in a separate shell; the original shell state is unchanged. "
+                       "Start and exit are not yet verified; output stays in the terminal.",
         }))
 
     # -- watching a pane ----------------------------------------------------
-    def watch(self, target: str, label: str = "", seen_busy: bool = False) -> None:
+    def watch(self, target: str, label: str = "", seen_busy: bool = False,
+              owned: bool = False) -> None:
         self._watches[target] = {"label": label or "the command",
                                  "started": time.monotonic(),
-                                 "seen_busy": seen_busy}
+                                 "seen_busy": seen_busy, "owned": owned}
 
     def _validate_watch_terminal(self, target: str = "", note: str = "") -> str | None:
         return None
@@ -4014,11 +4025,13 @@ class Executor:
         pane, why = self._resolve_pane(target)
         if pane is None:
             return Result(False, why)
+        if self._watches.get(pane["id"], {}).get("owned"):
+            return Result(True, "That separate terminal command is already being watched.")
         if pane["idle"]:
             return Result(False, "The terminal is already idle. No command to watch.")
         # Busy was just confirmed above, so idle from here means finished —
         # this watch does not need the start-up grace.
-        self.watch(pane["target"], note or pane["command"], seen_busy=True)
+        self.watch(pane["id"], note or pane["command"], seen_busy=True)
         return Result(True,
                       f"watching {pane['target']} ({pane['command']}). I will say when it "
                       "finishes, even if the user has moved to another workspace. Do not "
@@ -4040,13 +4053,20 @@ class Executor:
         """
         if not self._watches:
             return []
-        panes = {p["target"]: p for p in self._tmux_panes()}
+        panes = {p["id"]: p for p in self._tmux_panes()}
         finished, now = [], time.monotonic()
         for target, watch in list(self._watches.items()):
             pane = panes.get(target)
             age = now - watch["started"]
             if pane is None:
                 reason = "vanished"
+            elif watch["owned"]:
+                if pane["dead"]:
+                    reason = "finished"
+                elif age > WATCH_MAX_SECONDS:
+                    reason = "timed_out"
+                else:
+                    continue
             elif not pane["idle"]:
                 watch["seen_busy"] = True
                 if age <= WATCH_MAX_SECONDS:
@@ -4062,6 +4082,7 @@ class Executor:
                 "label": watch["label"],
                 "seconds": age,
                 "vanished": reason == "vanished",
+                "owned": watch["owned"],
                 "timed_out": reason == "timed_out",
             })
         return finished
@@ -4815,10 +4836,10 @@ class Executor:
         from widgets import backend
         try:
             data = json.loads(data_json) if isinstance(data_json, str) else data_json
-            widget = backend.make_widget(kind, title, data, widget_id=widget_id,
+            widget = backend.make_native_widget(kind, title, data, widget_id=widget_id,
                                          presentation=presentation, expires_seconds=expires_seconds, revision=revision, reopen=reopen)
             res = backend.shell_call("present", widget)
-            return Result(True, json.dumps(res, ensure_ascii=False))
+            return Result(res.get("ok") is True, json.dumps(res, ensure_ascii=False))
         except (KeyError, OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError) as e:
             return Result(False, f"Failed to show widget: {e}")
 
@@ -4833,7 +4854,7 @@ class Executor:
                 res = backend.shell_call("showTasks")
             else:
                 res = backend.shell_call("manage", {"id": widget_id, "action": action})
-            return Result(True, json.dumps(res, ensure_ascii=False))
+            return Result(res.get("ok") is True, json.dumps(res, ensure_ascii=False))
         except (KeyError, OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError) as e:
             return Result(False, f"Failed to manage widget: {e}")
 
@@ -4920,10 +4941,12 @@ class Executor:
                     {"label": "Dismiss", "action": "dismiss", "primary": False}
                 ]
             }
-            widget = backend.make_widget(kind, card_title, data,
+            widget = backend.make_native_widget(kind, card_title, data,
                                          presentation=presentation,
                                          expires_seconds=expires_seconds)
-            backend.shell_call("present", widget)
+            result = backend.shell_call("present", widget)
+            if result.get("ok") is not True:
+                return Result(False, result.get("error", "Could not publish captured image"))
             return Result(True, json.dumps({
                 "ok": True,
                 "widget_id": widget["id"],
@@ -5052,11 +5075,31 @@ class Executor:
 
     def _tool_file_operation(self, action: str, path: str = "", destination: str = "",
                              content: str = "", query: str = "", overwrite: bool = False,
-                             recursive: bool = False, extension: str = "", limit: int = 10) -> Result:
+                             recursive: bool = False, extension: str = "", limit: int = 10,
+                             expected_sha256: str = "") -> Result:
         import filesystem.filesystem as fs
+        from . import safe_trash
         logging.getLogger(__name__).info('File operation action=%s',
-            action if action in {'read', 'write', 'append', 'list', 'make_dir', 'copy', 'move', 'delete', 'search', 'grep', 'inspect', 'navigate', 'recent'} else 'invalid')
+            action if action in {'read', 'write', 'append', 'list', 'make_dir', 'copy', 'move', 'delete', 'search', 'grep', 'inspect', 'navigate', 'recent', 'trash', 'trash_list', 'restore', 'trash_empty', 'snapshot', 'undo'} else 'invalid')
         try:
+            if action == 'trash':
+                res = safe_trash.safe_trash(path, expected_sha256=expected_sha256 or None)
+                return Result(True, json.dumps(res, ensure_ascii=False))
+            if action == 'trash_list':
+                entries = safe_trash.trash_list(limit=limit or 100)
+                return Result(True, json.dumps({"ok": True, "entries": entries, "count": len(entries)}, ensure_ascii=False))
+            if action == 'restore':
+                res = safe_trash.trash_restore(path, destination=destination or None)
+                return Result(True, json.dumps(res, ensure_ascii=False))
+            if action == 'trash_empty':
+                res = safe_trash.trash_empty()
+                return Result(True, json.dumps(res, ensure_ascii=False))
+            if action == 'snapshot':
+                res = safe_trash.create_file_snapshot(path)
+                return Result(True, json.dumps(res, ensure_ascii=False))
+            if action == 'undo':
+                res = safe_trash.undo_file_snapshot(path, expected_current_sha256=expected_sha256 or None)
+                return Result(True, json.dumps(res, ensure_ascii=False))
             if action == 'read':
                 res = fs.read_text(path)
                 return Result(True, res.get('content', ''))
@@ -5198,3 +5241,85 @@ class Executor:
         from .privileged import execute_general_command
         res = execute_general_command(command, requires_sudo, reason)
         return Result(res["ok"], res["output"])
+
+    def _tool_manage_appimage(self, action: str, appimage_path: str,
+                              target_dir: str = "", create_desktop_entry: bool = True) -> Result:
+        from . import appimage
+        if action == "info":
+            res = appimage.appimage_info(appimage_path)
+            return Result(bool(res.get("ok")), json.dumps(res, ensure_ascii=False))
+        if action == "extract":
+            res = appimage.appimage_extract(
+                appimage_path,
+                target_dir=target_dir or None,
+                create_desktop_entry=bool(create_desktop_entry),
+            )
+            return Result(bool(res.get("ok")), json.dumps(res, ensure_ascii=False))
+        return Result(False, f"Unknown manage_appimage action: {action!r}")
+
+    def _tool_capability_catalog(self, query: str = "", tier: str = "",
+                                 available_only: bool = False, limit: int = 50) -> Result:
+        from . import capability_registry
+        payload = {
+            "summary": capability_registry.summary(),
+            "capabilities": capability_registry.catalog(
+                query=query, tier=tier, available_only=bool(available_only), limit=limit,
+            ),
+        }
+        return Result(True, json.dumps(payload, ensure_ascii=False))
+
+    def _tool_workflow_dag(self, action: str, actions: list | None = None,
+                           plan: dict | None = None, approval_digest: str = "",
+                           name: str = "", trigger: dict | None = None,
+                           task_id: str = "", control_op: str = "",
+                           action_id: str = "", ttl_seconds: int = 120) -> Result:
+        from . import dag_workflows
+        store = dag_workflows.WorkflowStore()
+        engine = getattr(self, "_dag_engine", None)
+        if engine is None:
+            engine = dag_workflows.DAGEngine(store)
+            self._dag_engine = engine
+        try:
+            if action == "plan":
+                created = dag_workflows.create_plan(actions or [], ttl_seconds=ttl_seconds)
+                reviewed = store.review_plan(created)
+                return Result(True, json.dumps({"plan": created, **reviewed}, ensure_ascii=False))
+            if action == "review":
+                if not isinstance(plan, dict):
+                    return Result(False, "plan object is required for review")
+                return Result(True, json.dumps(store.review_plan(plan), ensure_ascii=False))
+            if action == "execute":
+                target_plan = plan
+                digest = approval_digest
+                if target_plan is None and actions is not None:
+                    target_plan = dag_workflows.create_plan(actions, ttl_seconds=ttl_seconds)
+                    digest = store.digest(target_plan)
+                if not isinstance(target_plan, dict):
+                    return Result(False, "plan or actions is required for execute")
+                res = engine.execute_plan(
+                    target_plan, self, approval_digest=digest or None, require_approval=True,
+                )
+                return Result(bool(res.get("ok")), json.dumps(res, ensure_ascii=False))
+            if action == "status":
+                return Result(True, json.dumps(engine.control("status", task_id), ensure_ascii=False))
+            if action == "history":
+                return Result(True, json.dumps({"history": store.history(task_id=task_id or None)}, ensure_ascii=False))
+            if action == "register":
+                res = store.register_workflow(name, actions or [], trigger or {"kind": "manual"})
+                return Result(True, json.dumps(res, ensure_ascii=False))
+            if action == "list":
+                wfs = store.list_workflows()
+                return Result(True, json.dumps({"workflows": wfs, "count": len(wfs)}, ensure_ascii=False))
+            if action == "run":
+                sched = dag_workflows.EventScheduler(store, engine, lambda: self)
+                res = sched.fire(name)
+                return Result(bool(res.get("ok")), json.dumps(res, ensure_ascii=False))
+            if action == "unschedule":
+                res = store.unschedule_workflow(name)
+                return Result(bool(res.get("ok")), json.dumps(res, ensure_ascii=False))
+            if action == "control":
+                res = engine.control(control_op or "status", task_id, action_id=action_id or None)
+                return Result(bool(res.get("ok", True)), json.dumps(res, ensure_ascii=False))
+            return Result(False, f"Unknown workflow_dag action: {action!r}")
+        except dag_workflows.WorkflowError as exc:
+            return Result(False, str(exc))

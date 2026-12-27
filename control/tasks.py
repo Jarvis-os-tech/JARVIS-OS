@@ -6,6 +6,7 @@ The supervisor never automatically replays a task after an uncertain worker exit
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -23,6 +24,7 @@ from .workspace_files import open_file
 
 TERMINAL = {"completed", "failed", "blocked", "cancelled", "interrupted"}
 ACTIVE = {"queued", "running", "validating"}
+ACTIVE_SQL = f"json_extract(data, '$.status') IN {tuple(sorted(ACTIVE))}"
 PROVIDERS = ("responses", "codex", "nim")
 ROUTING = """
 Long-running work and coding:
@@ -123,6 +125,33 @@ def read_text(root, relative, offset=0, limit=12000):
             "next_offset": offset + len(data), "size": size}
 
 
+def active_parent(path, generation):
+    if path.is_symlink():
+        raise ValueError("Invalid parent receipt")
+    parent = json.loads(path.read_text())
+    if (parent.get("coordinator_owner") != "hermes" or parent.get("owner_generation") != generation
+            or parent.get("cancel_requested") or parent.get("handoff_pending")
+            or parent.get("state") in TERMINAL | {"timed_out", "rejected"}):
+        raise ValueError("Parent ownership is stale or stopped")
+    return parent
+
+
+@contextlib.contextmanager
+def parent_admission(owner):
+    if not owner:
+        yield
+        return
+    path, generation = owner
+    path = Path(path)
+    fd = os.open(path.parent / "admission.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        active_parent(path, generation)
+        yield
+    finally:
+        os.close(fd)
+
+
 class SystemdSupervisor:
     """Separate service/cgroup: restarting the voice daemon does not kill work."""
     def start(self, root, task):
@@ -131,7 +160,7 @@ class SystemdSupervisor:
                    "--unit=" + task["unit"], "--property=KillMode=control-group",
                    "--property=TimeoutStopSec=5", "--property=UMask=0077",
                    "--property=RuntimeMaxSec=" + str(task["settings"]["timeout_seconds"] + 15),
-                   "--", sys.executable, str(entry), str(root), task["id"]]
+                   "--", sys.executable, str(entry), str(root), task["id"], str(task["attempt"]), task["unit"]]
         result = subprocess.run(command, capture_output=True, text=True, timeout=10, check=False)
         if result.returncode:
             raise RuntimeError("Could not start task worker: " + result.stderr[-1000:])
@@ -159,7 +188,7 @@ class TaskStore:
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.root.chmod(0o700)
         with self.connect() as db:
-            db.executescript("""
+            db.executescript(f"""
                 CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, request_key TEXT UNIQUE,
                     data TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, task_id TEXT, data TEXT NOT NULL);
@@ -167,6 +196,9 @@ class TaskStore:
                     PRIMARY KEY(task_id, call_id));
                 CREATE TABLE IF NOT EXISTS notices (id INTEGER PRIMARY KEY AUTOINCREMENT,
                     task_id TEXT, text TEXT, delivered INTEGER DEFAULT 0);
+                CREATE INDEX IF NOT EXISTS active_tasks ON tasks(id) WHERE {ACTIVE_SQL};
+                CREATE INDEX IF NOT EXISTS task_jobs ON jobs(task_id);
+                CREATE INDEX IF NOT EXISTS pending_notices ON notices(id) WHERE delivered=0;
             """)
         (self.root / "tasks.sqlite3").chmod(0o600)
 
@@ -200,19 +232,34 @@ class TaskStore:
         task["updated_at"] = time.time()
         db.execute("UPDATE tasks SET data=? WHERE id=?", (json.dumps(task), task["id"]))
 
-    def update(self, task_id, **values):
+    @staticmethod
+    def _current(db, task_id):
+        return json.loads(db.execute("SELECT data FROM tasks WHERE id=?", (task_id,)).fetchone()[0])
+
+    @staticmethod
+    def owns_attempt(task, expected):
+        return task["attempt"] == expected["attempt"] and task["unit"] == expected["unit"]
+
+    def update(self, task_id, *, expected=None, **values):
         with self.transaction() as db:
-            task = json.loads(db.execute("SELECT data FROM tasks WHERE id=?", (task_id,)).fetchone()[0])
+            task = self._current(db, task_id)
+            if (task["status"] not in ACTIVE or
+                    expected is not None and not self.owns_attempt(task, expected) or
+                    task.get("cancel_requested") and not values.get("cancel_requested")):
+                return None
             task.update(values)
             self.save(db, task)
         return task
 
-    def finish(self, task_id, status, summary, **values):
+    def finish(self, task_id, status, summary, *, expected=None, stopped=False, **values):
         with self.transaction() as db:
-            task = json.loads(db.execute("SELECT data FROM tasks WHERE id=?", (task_id,)).fetchone()[0])
-            if task["status"] in TERMINAL:
+            task = self._current(db, task_id)
+            if task["status"] not in ACTIVE or expected is not None and not self.owns_attempt(task, expected):
                 return task
             if task.get("cancel_requested"):
+                # Only the supervisor can confirm the entire process group has stopped.
+                if not stopped:
+                    return task
                 status, summary = "cancelled", "Task cancelled; no further worker actions"
             task.update(values, status=status, summary=summary[:8000])
             self.save(db, task)
@@ -220,16 +267,23 @@ class TaskStore:
                        (task_id, f"Task {task_id}: {status}. {summary[:1200]}"))
         return task
 
-    def all(self):
+    def active(self):
         with self.connect() as db:
-            return [json.loads(x[0]) for x in db.execute("SELECT data FROM tasks ORDER BY rowid DESC")]
+            return [json.loads(row[0]) for row in db.execute(f"SELECT data FROM tasks WHERE {ACTIVE_SQL}")]
 
-    def jobs(self, task_id):
+    def all(self, limit=-1):
         with self.connect() as db:
-            return [json.loads(x[0]) for x in db.execute("SELECT data FROM jobs WHERE task_id=? ORDER BY rowid", (task_id,))]
+            return [json.loads(x[0]) for x in db.execute("SELECT data FROM tasks ORDER BY rowid DESC LIMIT ?", (limit,))]
 
-    def job(self, job):
+    def jobs(self, task_id, limit=-1):
         with self.connect() as db:
+            rows = db.execute("SELECT data FROM jobs WHERE task_id=? ORDER BY rowid DESC LIMIT ?", (task_id, limit))
+            return [json.loads(x[0]) for x in reversed(rows.fetchall())]
+
+    def job(self, job, expected):
+        with self.transaction() as db:
+            if not self.owns_attempt(self._current(db, job["task_id"]), expected):
+                return
             db.execute("INSERT OR REPLACE INTO jobs(id,task_id,data) VALUES(?,?,?)",
                        (job["id"], job["task_id"], json.dumps(job)))
 
@@ -266,11 +320,13 @@ class TaskManager:
                 "nim": {"available": False, "model": ""}}
 
     def _check_capacity(self, db):
-        active = sum(json.loads(x[0])["status"] in ACTIVE for x in db.execute("SELECT data FROM tasks"))
+        active = db.execute(f"SELECT count(*) FROM tasks WHERE {ACTIVE_SQL}").fetchone()[0]
         if active >= self.config.tasks_max_active:
             raise ValueError("Task capacity reached; inspect existing tasks before starting more work")
 
-    def submit(self, goal, criteria, request_key, provider=None, network=False):
+    def submit(self, goal, criteria, request_key, provider=None, network=False, *, owner=None):
+        if owner is not None and not isinstance(owner, tuple):
+            raise ValueError("Invalid parent receipt")
         if not self.config.tasks_enabled:
             raise ValueError("Task workers are disabled")
         if not isinstance(goal, str) or not 1 <= len(goal.strip()) <= 16000:
@@ -286,8 +342,8 @@ class TaskManager:
         spec = {"goal": goal, "criteria": criteria, "provider": provider, "network": network}
         fingerprint = hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()
         # Reconcile old units before enforcing capacity, but never launch during inspection.
-        self.list()
-        with self.store.transaction() as db:
+        self.reconcile()
+        with parent_admission(owner), self.store.transaction() as db:
             old = db.execute("SELECT data FROM tasks WHERE request_key=?", (request_key,)).fetchone()
             if old:
                 task = json.loads(old[0])
@@ -318,6 +374,8 @@ class TaskManager:
                     "status": "queued", "summary": "Worker queued", "attempt": 1,
                     "unit": f"oma-task-{identity}-1.service", "created_at": time.time(),
                     "updated_at": time.time(), "guidance": [], "cancel_requested": False}
+            if owner:
+                task["owner"] = owner
             db.execute("INSERT INTO tasks(id,request_key,data) VALUES(?,?,?)", (identity, request_key, json.dumps(task)))
         return self._start(task)
 
@@ -326,22 +384,32 @@ class TaskManager:
             self.supervisor.start(self.store.root, task)
         except Exception as exc:
             # An ambiguous supervisor timeout might still have launched work. Never resubmit.
-            self.store.update(task["id"], summary=f"Worker launch requires reconciliation: {exc}")
+            self.store.update(task["id"], expected=task,
+                              summary=f"Worker launch requires reconciliation: {exc}")
             raise RuntimeError(f"Task {task['id']} was recorded; inspect it before retrying: {exc}") from exc
         return self.view(self.store.get(task["id"]))
 
-    def status(self, task_id):
-        task = self.store.get(task_id)
+    def _reconcile(self, task):
         if task["status"] in ACTIVE and time.time() - task["updated_at"] > 5:
             state = self.supervisor.state(task["unit"])
             if state in {"inactive", "failed"}:
-                task = self.store.finish(task_id, "interrupted", "Worker exited without a final result; inspect artifacts before resuming")
-        return self.view(task)
+                return self.store.finish(task["id"], "interrupted",
+                                         "Worker exited without a final result; inspect artifacts before resuming",
+                                         expected=task, stopped=True)
+            return self.store.get(task["id"])
+        return task
+
+    def reconcile(self):
+        for task in self.store.active():
+            self._reconcile(task)
+
+    def status(self, task_id):
+        return self.view(self._reconcile(self.store.get(task_id)))
 
     def list(self):
+        self.reconcile()
         tasks = []
-        for task in self.store.all()[:50]:
-            view = self.status(task["id"])
+        for view in self.store.all(limit=50):
             tasks.append({k: view[k] for k in ("id", "status", "summary", "updated_at", "attempt")} |
                          {"goal": view["spec"]["goal"][:500]})
         return {"providers": self.providers(), "tasks": tasks}
@@ -353,38 +421,45 @@ class TaskManager:
             "jobs": [{k: x.get(k) for k in ("id", "status", "exit_code", "seconds", "stdout", "stderr", "error",
                                              "started_at", "finished_at")} |
                      {"command": " ".join(x.get("argv", []))[:500]}
-                     for x in self.store.jobs(task["id"])[-20:]], "result": task.get("result"),
+                     for x in self.store.jobs(task["id"], limit=20)], "result": task.get("result"),
             "usage": task.get("usage", {}), "supervision": "independent systemd user service"}
 
     def read(self, task_id, path, offset=0):
         return read_text(Path(self.store.get(task_id)["workspace"]), path, offset)
 
-    def cancel(self, task_id):
+    def cancel(self, task_id, *, expected_attempt=None):
         task = self.store.get(task_id)
-        if task["status"] in TERMINAL:
+        if task["status"] in TERMINAL or expected_attempt is not None and task["attempt"] != expected_attempt:
             return self.view(task)
-        self.store.update(task_id, cancel_requested=True)
+        if not self.store.update(task_id, expected=task, cancel_requested=True):
+            return self.view(self.store.get(task_id))
         self.supervisor.stop(task["unit"])
         if self.supervisor.state(task["unit"]) not in {"inactive", "failed"}:
             raise RuntimeError("Cancellation requested, but worker shutdown is not confirmed")
-        return self.view(self.store.finish(task_id, "cancelled", "Worker and its process group stopped"))
+        return self.view(self.store.finish(task_id, "cancelled", "Worker and its process group stopped",
+                                           expected=task, stopped=True))
 
     def resume(self, task_id, guidance=""):
         if not self.config.tasks_enabled:
             raise ValueError("Task workers are disabled")
         if not isinstance(guidance, str) or len(guidance) > 8000:
             raise ValueError("guidance must be at most 8000 characters")
-        self.status(task_id)
-        # A terminal record can precede cgroup cleanup. Never overlap two attempts.
         old = self.store.get(task_id)
+        self.reconcile()
+        # A terminal record can precede cgroup cleanup. Never overlap two attempts.
         if self.supervisor.state(old["unit"]) not in {"inactive", "failed"}:
             raise ValueError("Previous worker is still active; wait for shutdown")
-        with self.store.transaction() as db:
-            task = json.loads(db.execute("SELECT data FROM tasks WHERE id=?", (task_id,)).fetchone()[0])
+        # CLI resumes share the parent's admission fence with bridge submissions.
+        with parent_admission(old.get("owner")), self.store.transaction() as db:
+            task = self.store._current(db, task_id)
+            if not self.store.owns_attempt(task, old):
+                raise ValueError("Task attempt changed; inspect it before resuming")
             if task["status"] not in TERMINAL - {"completed"}:
                 raise ValueError("Only stopped, unfinished work can resume")
             self._check_capacity(db)
             task["attempt"] += 1
+            for key in ("phase", "current_job_id", "result", "usage", "last_response"):
+                task.pop(key, None)
             task.update(status="queued", summary="Resuming from existing artifacts", cancel_requested=False,
                         unit=f"oma-task-{task_id}-{task['attempt']}.service")
             if guidance:

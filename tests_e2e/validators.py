@@ -821,18 +821,13 @@ def validate_post_refactor_paths_and_qml(repo_root: Path) -> ValidationResult:
     """Verify QML paths, post-refactor Python scripts, and widget plugin installer."""
     errors: list[str] = []
 
-    hud_qml = repo_root / "shell/HudPreview.qml"
-    if not hud_qml.is_file():
-        errors.append("Missing shell/HudPreview.qml")
-    else:
-        qtxt = hud_qml.read_text(encoding="utf-8")
-        if 'shellPath("widgets/backend.py")' in qtxt or "shellPath('widgets/backend.py')" in qtxt:
-            errors.append("shell/HudPreview.qml uses broken Quickshell.shellPath('widgets/backend.py') instead of '../widgets/backend.py'")
-        if "widgets/backend.py" in qtxt and not (repo_root / "widgets/backend.py").is_file():
-            errors.append("widgets/backend.py missing for shell/HudPreview.qml")
+    panel = repo_root / "shell/Widgets.qml"
+    if not panel.is_file() or "/.local/bin/jarvis-widgets" not in panel.read_text(encoding="utf-8"):
+        errors.append("Native panel does not use the installed widget command")
+    if not (repo_root / "widgets/backend.py").is_file():
+        errors.append("Missing widgets/backend.py")
 
     for rel, forbidden in (
-        ("scripts/mobile_wireless.py", "jarvis_control/phone_control.py"),
         ("scripts/generate_task_event_contract.py", "ui/jarvis_widgets/TaskEventContract.js"),
         ("widgets/backend.py", "ui/JarvisDesktop.qml"),
     ):
@@ -1109,10 +1104,10 @@ def validate_bash_syntax(repo_root: Path, rel_paths: list[str] | None = None) ->
                 "packaging/vm/install-init",
                 "packaging/iso/build",
                 "packaging/iso/init",
-                "packaging/iso/voice/stage",
-                "packaging/iso/voice/onboard",
-                "packaging/iso/voice/start-setup",
-                "packaging/iso/voice/projects",
+                "packaging/historical/iso/voice/stage",
+                "packaging/historical/iso/voice/onboard",
+                "packaging/historical/iso/voice/start-setup",
+                "packaging/historical/iso/voice/projects",
             ):
                 candidates.append(p)
             elif rel.startswith("bin/"):
@@ -1149,7 +1144,7 @@ def validate_python_ast(repo_root: Path, rel_paths: list[str] | None = None) -> 
 
 
 def validate_packaging_vm_iso(repo_root: Path) -> ValidationResult:
-    """Validate packaging/build-jarvis-de, packaging/vm/install-init, and packaging/iso/voice/*."""
+    """Validate packaging/build-jarvis-de, packaging/vm/install-init, and packaging/historical/iso/voice/*."""
     errors: list[str] = []
     build_script = repo_root / "packaging/build-jarvis-de"
     if not build_script.is_file():
@@ -1166,13 +1161,13 @@ def validate_packaging_vm_iso(repo_root: Path) -> ValidationResult:
             errors.append("packaging/vm/install-init still references deleted ui/JarvisTheme.qml")
 
     iso_files = [
-        "packaging/iso/voice/stage",
-        "packaging/iso/voice/onboard",
-        "packaging/iso/voice/start-setup",
-        "packaging/iso/voice/projects",
-        "packaging/iso/voice/setup.py",
-        "packaging/iso/voice/Desktop.qml",
-        "packaging/iso/voice/hyprland.lua",
+        "packaging/historical/iso/voice/stage",
+        "packaging/historical/iso/voice/onboard",
+        "packaging/historical/iso/voice/start-setup",
+        "packaging/historical/iso/voice/projects",
+        "packaging/historical/iso/voice/setup.py",
+        "packaging/historical/iso/voice/Desktop.qml",
+        "packaging/historical/iso/voice/hyprland.lua",
     ]
     for rel in iso_files:
         p = repo_root / rel
@@ -1193,14 +1188,14 @@ def validate_packaging_vm_iso(repo_root: Path) -> ValidationResult:
             "packaging/build-jarvis-de",
             "packaging/PKGBUILD",
             "packaging/vm/install-init",
-            "packaging/iso/voice/stage",
-            "packaging/iso/voice/onboard",
-            "packaging/iso/voice/start-setup",
-            "packaging/iso/voice/projects",
+            "packaging/historical/iso/voice/stage",
+            "packaging/historical/iso/voice/onboard",
+            "packaging/historical/iso/voice/start-setup",
+            "packaging/historical/iso/voice/projects",
         ],
     )
     errors.extend(bash_res.errors)
-    py_res = validate_python_ast(repo_root, ["packaging/iso/voice/setup.py"])
+    py_res = validate_python_ast(repo_root, ["packaging/historical/iso/voice/setup.py"])
     errors.extend(py_res.errors)
     return ValidationResult(not errors, errors)
 
@@ -1222,13 +1217,12 @@ def run_build_jarvis_de_dry_run(repo_root: Path, work_dir: Path) -> ValidationRe
     makepkg_shim.write_text(
         f"""#!/usr/bin/env bash
 set -euo pipefail
-if [[ ! -f jarvis-de.desktop ]]; then
-    echo "Missing separate JARVIS Desktop login entry" >&2
+if [[ -f jarvis-de.desktop ]] || grep -q 'wayland-sessions' PKGBUILD; then
+    echo "Package must not register a second login session" >&2
     exit 1
 fi
 cp jarvis-de-session.tar.gz "{out_dir}/jarvis-de-session.tar.gz"
 cp PKGBUILD "{out_dir}/PKGBUILD"
-cp jarvis-de.desktop "{out_dir}/jarvis-de.desktop"
 """,
         encoding="utf-8",
     )

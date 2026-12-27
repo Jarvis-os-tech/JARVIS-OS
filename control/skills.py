@@ -143,7 +143,7 @@ class ControlSkills:
         events: list[dict[str, Any]] = []
         if self.config.tasks_enabled:
             manager = self.executor.task_manager()
-            manager.list()  # Reconcile workers which exited without a result.
+            manager.reconcile()
             events.extend({'id': f"task:{n['id']}", 'text': n['text']}
                           for n in manager.store.notices())
         # poll_watches consumes completed watches. Keep them until acknowledged,
@@ -154,6 +154,7 @@ class ControlSkills:
                 identity = f'watch:{self._watch_sequence}'
                 status = ('closed before completion could be verified' if job['vanished'] else
                           'watch timed out; completion is unknown' if job['timed_out'] else
+                          'terminal command ended; success or failure is unknown' if job.get('owned') else
                           'terminal became idle; success or failure is unknown')
                 self._watch_events[identity] = {
                     'id': identity,
@@ -268,11 +269,40 @@ class UnifiedSkills:
         self._desktop_task_status = 'task_status' in desktop_names_available
 
         self._control_names: set[str] | frozenset[str] = set()
+        self._control_declarations: dict[str, dict[str, Any]] = {}
         if self.control and hasattr(self.control, "declarations"):
             for d in self.control.declarations:
                 if d["name"] not in self._memory_names and d["name"] not in desktop_preferred:
                     self.declarations.append(d)
                     self._control_names.add(d["name"])
+                    self._control_declarations[d["name"]] = d
+
+        # Ensure full-range OS control tools are present in declarations & _control_names
+        if self.control:
+            from . import to_gemini_tools
+            from .tools import (
+                CAPABILITY_CATALOG_SCHEMA,
+                EXECUTE_SYSTEM_COMMAND_SCHEMA,
+                MANAGE_APPIMAGE_SCHEMA,
+                MANAGE_PACKAGES_SCHEMA,
+                MANAGE_SYSTEM_SERVICE_SCHEMA,
+                MODIFY_SYSTEM_CONFIG_SCHEMA,
+                WORKFLOW_DAG_SCHEMA,
+            )
+            extra_schemas = [
+                MANAGE_PACKAGES_SCHEMA, MANAGE_SYSTEM_SERVICE_SCHEMA,
+                MODIFY_SYSTEM_CONFIG_SCHEMA, EXECUTE_SYSTEM_COMMAND_SCHEMA,
+                MANAGE_APPIMAGE_SCHEMA, CAPABILITY_CATALOG_SCHEMA, WORKFLOW_DAG_SCHEMA,
+            ]
+            extra_gems = to_gemini_tools(extra_schemas)[0]["function_declarations"]
+            existing_names = {d["name"] for d in self.declarations}
+            for gem in extra_gems:
+                if gem["name"] not in existing_names:
+                    self.declarations.append(gem)
+                    existing_names.add(gem["name"])
+                if gem["name"] not in self._memory_names and gem["name"] not in desktop_preferred:
+                    self._control_names.add(gem["name"])
+                    self._control_declarations[gem["name"]] = gem
         self._control_names = frozenset(self._control_names)
 
         self._desktop_names: set[str] | frozenset[str] = set()
@@ -308,22 +338,6 @@ class UnifiedSkills:
                     "additionalProperties": False,
                 },
             })
-
-        # Ensure full-range OS control tools are present in declarations
-        if self.control:
-            from . import to_gemini_tools
-            from .tools import (
-                EXECUTE_SYSTEM_COMMAND_SCHEMA,
-                MANAGE_PACKAGES_SCHEMA,
-                MANAGE_SYSTEM_SERVICE_SCHEMA,
-                MODIFY_SYSTEM_CONFIG_SCHEMA,
-            )
-            extra_schemas = [MANAGE_PACKAGES_SCHEMA, MANAGE_SYSTEM_SERVICE_SCHEMA, MODIFY_SYSTEM_CONFIG_SCHEMA, EXECUTE_SYSTEM_COMMAND_SCHEMA]
-            extra_gems = to_gemini_tools(extra_schemas)[0]["function_declarations"]
-            existing_names = {d["name"] for d in self.declarations}
-            for gem in extra_gems:
-                if gem["name"] not in existing_names:
-                    self.declarations.append(gem)
 
     @property
     def live_declarations(self):
@@ -421,6 +435,51 @@ class UnifiedSkills:
             return await self.control.execute_with_approval(name, args)
         if name == 'list_tasks' and 'task_list' in self._control_names and name not in self._desktop_names:
             return await self.control.execute_with_approval('task_list', args)
+        if name == 'discover_domain_tools' and self.desktop:
+            res = self.desktop.execute(name, args)
+            if asyncio.iscoroutine(res):
+                res = await res
+            domain = args.get('domain', '') if isinstance(args, dict) else ''
+            query = str(args.get('query', '') if isinstance(args, dict) else '').casefold()
+            limit = int(args.get('limit', 20) if isinstance(args, dict) else 20)
+            if isinstance(res, dict) and domain in ('core', 'desktop') and self._control_declarations:
+                from harness.tool_tiers import domain_for_tool
+                terms = re.findall(r'[a-z0-9]+', query)
+                existing = {t['name'] for t in res.get('tools', []) if isinstance(t, dict)}
+                extra = []
+                for cname, cdecl in sorted(self._control_declarations.items()):
+                    if cname in existing or domain_for_tool(cname) != domain:
+                        continue
+                    corpus = (cname.replace('_', ' ') + ' ' + cdecl.get('description', '')).casefold()
+                    if terms and not all(term in corpus for term in terms):
+                        continue
+                    extra.append(cdecl)
+                if extra:
+                    combined = [*res.get('tools', []), *extra]
+                    res['tools'] = combined[:limit]
+                    res['total_matches'] = int(res.get('total_matches', 0)) + len(extra)
+                    res['truncated'] = len(combined) > limit
+            return self._desktop_result_with_approval(res)
+        if name == 'execute_domain_tool' and isinstance(args, dict):
+            tool_name = args.get('tool_name', '')
+            domain = args.get('domain', '')
+            desktop_skills = getattr(self.desktop, '_skills', {}) if self.desktop else {}
+            if (tool_name in self._control_names and tool_name not in self._desktop_names
+                    and tool_name not in desktop_skills and self.control):
+                from harness.tool_tiers import domain_for_tool
+                if domain_for_tool(tool_name) != domain:
+                    from skills.errors import SkillError
+                    raise SkillError('tool is not registered in the requested domain')
+                raw_json = args.get('arguments_json', '{}')
+                try:
+                    parsed_args = json.loads(raw_json) if isinstance(raw_json, str) else None
+                except (ValueError, RecursionError):
+                    from skills.errors import SkillError
+                    raise SkillError('domain arguments must be valid JSON') from None
+                if not isinstance(parsed_args, dict):
+                    from skills.errors import SkillError
+                    raise SkillError('domain arguments must be a JSON object')
+                return await self.control.execute_with_approval(tool_name, parsed_args)
         if name in self._desktop_names or desktop_status:
             if name == 'open_website' and isinstance(args, dict) and 'url' in args:
                 raw_url = str(args['url']).strip()
@@ -598,11 +657,6 @@ class UnifiedSkills:
         if self._memory_skills and hasattr(self._memory_skills, "context_async"):
             return await self._memory_skills.context_async()
         return ""
-
-    async def sync_companion(self, records):
-        if not self._memory_skills:
-            raise ValueError('Continuous memory unavailable')
-        return await self._memory_skills.sync_companion(records)
 
     def queue_memory_exchange(self, user_text: str, assistant_text: str, device: str = "pc") -> None:
         if self._memory_skills and hasattr(self._memory_skills, "queue_memory_exchange"):

@@ -1,5 +1,6 @@
 import pytest
 
+from widgets import backend, store
 from widgets.backend import FIELDS, KINDS, make_widget
 from widgets.three_compiler import is_three_live_available
 
@@ -14,6 +15,22 @@ def test_3d_in_kinds():
     assert "script" in FIELDS["3d"]
     assert "caption" in FIELDS["3d"]
     assert "actions" in FIELDS["3d"]
+
+
+def test_native_inputs_cannot_run_three_scripts(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "runtime"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    data = {"script": "scene.clear();"}
+    with pytest.raises(ValueError, match="Unsupported"):
+        backend.make_native_widget("3d", "Scene", data)
+    with store.locked_store() as manager:
+        with pytest.raises(ValueError, match="Unsupported"):
+            manager.show("3d", "Scene", data)
+        with pytest.raises(ValueError, match="Unsupported"):
+            backend.apply_event({"action": "spawn_widget", "id": "box", "payload": {"kind": "3d", "data": data}}, manager)
+    widget = make_widget("text", "Scene", {"text": "Box"})
+    with pytest.raises(RuntimeError, match="Unsupported"):
+        backend.shell_call("present", {**widget, "kind": "3d", "data": data})
 
 
 @requires_three_live

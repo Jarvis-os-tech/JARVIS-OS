@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from mobile.phone import PhoneConnector, PhoneError, clean_phone_number
+from control.phone import PhoneConnector, PhoneError, clean_phone_number
 from skills import DesktopSkills
 
 

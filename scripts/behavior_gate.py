@@ -44,7 +44,7 @@ def source_digest():
     """Fingerprint covered source and test inputs, excluding collected upstreams and build artifacts."""
     digest = hashlib.sha256()
     directories = ('audio', 'bin', 'config', 'connectors', 'contracts', 'control',
-                   'department_agents', 'display_server', 'filesystem', 'harness',
+                   'department_agents', 'display_server', 'filesystem', 'foundation', 'harness',
                    'kernel', 'learning', 'memory', 'packaging', 'scripts', 'shell',
                    'skill_manifests', 'skills', 'systemd', 'tests', 'voice',
                    'widgets', 'youtube_brain')

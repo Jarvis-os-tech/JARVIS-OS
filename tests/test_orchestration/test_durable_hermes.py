@@ -295,6 +295,41 @@ async def test_worker_completion_wakes_hermes_once_with_same_event_identity(tmp_
 
 
 @pytest.mark.asyncio
+async def test_resumed_child_requires_new_review_before_parent_completion(tmp_path, monkeypatch):
+    bridge = Bridge()
+    client = DurableHermes(tmp_path, bridge=bridge, supervisor=Supervisor())
+    item = client.start('Review both attempts')
+    worker = GoalWorker(tmp_path, item['id'], bridge=bridge)
+    await worker.step()
+    worker.update(consumed_children=['child'])
+    bridge.value = {'status': 'terminal', 'outcome': 'completed', 'result': {'final_response': 'Reviewed'}}
+    child = {'id': 'child', 'state': 'running', 'native_attempt': 2}
+    monkeypatch.setattr(worker, 'children', lambda _: [child])
+    assert not await worker.step()
+    assert worker.load()['execution'] == 'waiting_children'
+    child['state'] = 'completed'
+    assert not await worker.step()
+    assert worker.load()['consumed_children'] == ['child', 'child:2']
+    assert await worker.step()
+    assert worker.load()['state'] == 'completed'
+    assert len(bridge.submits) == 2
+
+
+@pytest.mark.asyncio
+async def test_parent_cannot_acknowledge_missing_child_receipt(tmp_path, monkeypatch):
+    bridge = Bridge()
+    client = DurableHermes(tmp_path, bridge=bridge, supervisor=Supervisor())
+    item = client.start('Inspect missing worker')
+    worker = GoalWorker(tmp_path, item['id'], bridge=bridge)
+    worker.update(consumed_children=['missing:2'])
+    monkeypatch.setattr(worker, 'children', lambda _: [])
+    await client.cancel(item['id'])
+    assert await worker.step()
+    assert worker.load()['cancellation_acknowledged'] is False
+    assert worker.load()['execution'] == 'unknown'
+
+
+@pytest.mark.asyncio
 async def test_private_session_registry_survives_client_restart(tmp_path):
     (tmp_path / '.git').mkdir()
     first=HermesBridge(python='python',ownership_path=tmp_path/'owned.json')

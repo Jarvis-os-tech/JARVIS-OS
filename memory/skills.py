@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from typing import Literal, NotRequired, TypedDict
 
     class _PropertySchema(TypedDict):
-        type: Literal['string', 'integer', 'array']
+        type: Literal['string', 'integer', 'array', 'boolean']
         minimum: NotRequired[int]
         maximum: NotRequired[int]
         enum: NotRequired[list[str]]
@@ -71,6 +71,11 @@ class MemorySkills:
                 {"name": "sync_memory_vault", "description": "Sync memory with Obsidian vault."},
                 {"name": "correct_memory", "description": "Correct an existing memory entry."},
                 {"name": "memory_history", "description": "Retrieve revision history for a memory."},
+                {"name": "erase_memory", "description": "Soft-delete a memory into 7-day recoverable trash (or permanently purge with purge=true)."},
+                {"name": "trash_memory", "description": "List, restore, edit, or permanently purge items in the 7-day memory trash."},
+                {"name": "memory_consent", "description": "List, approve, or deny pending sensitive-memory consent requests."},
+                {"name": "memory_highlights", "description": "Generate or retrieve grounded daily highlights for a date."},
+                {"name": "proactive_followup", "description": "Manage proactive follow-up goals, checkpoints, ticks, and inbox cards."},
             ]
         else:
             self.declarations = []
@@ -86,6 +91,17 @@ class MemorySkills:
             'sync_memory_vault': ({}, []),
             'correct_memory': ({'memory_id': {'type': 'string'}, 'text': {'type': 'string'}, 'reason': {'type': 'string'}}, ['memory_id', 'text']),
             'memory_history': ({'memory_id': {'type': 'string'}}, ['memory_id']),
+            'erase_memory': ({'target': {'type': 'string'}, 'scope': {'type': 'string'}, 'purge': {'type': 'boolean'}}, ['target']),
+            'trash_memory': ({'action': {'type': 'string', 'enum': ['list', 'restore', 'purge', 'edit']}, 'memory_id': {'type': 'string'}, 'text': {'type': 'string'}}, ['action']),
+            'memory_consent': ({'action': {'type': 'string', 'enum': ['list', 'approve', 'deny']}, 'event_id': {'type': 'string'}}, ['action']),
+            'memory_highlights': ({'day': {'type': 'string'}, 'use_nim': {'type': 'boolean'}}, []),
+            'proactive_followup': ({
+                'action': {'type': 'string', 'enum': ['add', 'checkpoint', 'inbox', 'tick', 'ack', 'complete', 'cancel', 'status']},
+                'goal': {'type': 'string'},
+                'due': {'type': 'string'},
+                'checkpoint': {'type': 'string'},
+                'id': {'type': 'string'},
+            }, ['action']),
         }
         for declaration in self.declarations:
             properties, required = parameters[declaration['name']]
@@ -101,9 +117,6 @@ class MemorySkills:
 
     async def start(self) -> None:
         await self._memory_operation('start')
-
-    async def sync_companion(self, records):
-        return await self._memory_operation('sync_companion', records=records)
 
     async def context_async(self) -> str:
         if not self._memory_config.enabled:
@@ -135,6 +148,11 @@ class MemorySkills:
             "sync_memory_vault": self._adapter_sync_memory_vault,
             "correct_memory": self._adapter_correct_memory,
             "memory_history": self._adapter_memory_history,
+            "erase_memory": self._adapter_erase_memory,
+            "trash_memory": self._adapter_trash_memory,
+            "memory_consent": self._adapter_memory_consent,
+            "memory_highlights": self._adapter_memory_highlights,
+            "proactive_followup": self._adapter_proactive_followup,
         }
         handler = adapter_map.get(tool_name)
         if not handler:
@@ -200,6 +218,98 @@ class MemorySkills:
 
     async def _adapter_memory_history(self, memory_id: str) -> dict[str, Any]:
         return await self._memory_operation("memory_history", memory_id=memory_id)
+
+    async def _adapter_erase_memory(self, target: str, scope: str = "user", purge: bool = False) -> dict[str, Any]:
+        return await self._memory_operation("erase", target=target, scope=scope, purge=purge)
+
+    async def _adapter_trash_memory(self, action: str, memory_id: str = "", text: str = "") -> dict[str, Any]:
+        if action == "list":
+            items = await self._memory_operation("trash")
+            return {"count": len(items), "items": items}
+        if not memory_id:
+            raise SkillError("memory_id is required")
+        if action == "restore":
+            return await self._memory_operation("restore", memory_id=memory_id)
+        if action == "purge":
+            return await self._memory_operation("purge", memory_id=memory_id)
+        if action == "edit":
+            return await self._memory_operation("edit_trash", memory_id=memory_id, text=text)
+        raise SkillError(f"Unknown trash action: {action}")
+
+    async def _adapter_memory_consent(self, action: str, event_id: str = "") -> dict[str, Any]:
+        if action == "list":
+            items = await self._memory_operation("pending_consent")
+            return {"count": len(items), "pending": items}
+        if not event_id:
+            raise SkillError("event_id is required")
+        if action in ("approve", "deny"):
+            return await self._memory_operation("approve_consent", event_id=event_id, allow=(action == "approve"))
+        raise SkillError(f"Unknown consent action: {action}")
+
+    async def _adapter_memory_highlights(self, day: str | None = None, use_nim: bool = True) -> dict[str, Any]:
+        return await self._memory_operation("daily_highlights", day=day, use_nim=use_nim)
+
+    async def _adapter_proactive_followup(
+        self,
+        action: str,
+        goal: str = "",
+        due: str = "",
+        checkpoint: str = "",
+        id: str = "",
+    ) -> dict[str, Any]:
+        from hashlib import sha256
+        from .proactive import ProactiveRuntime
+
+        def _run() -> dict[str, Any]:
+            rt = ProactiveRuntime(self.memory.root / "proactive")
+            if action == "status":
+                return {**rt.control_state(), "inbox": len(rt.inbox()), "sources": len(rt.source_list())}
+            if action == "inbox":
+                items = rt.inbox()
+                return {"count": len(items), "items": items}
+            if action == "tick":
+                ids = rt.tick()
+                return {"ready_ids": ids, "count": len(ids)}
+            if action == "add":
+                if not goal or not due:
+                    raise ValueError("goal and due are required")
+                gid = "goal-" + sha256(goal.encode()).hexdigest()[:8]
+                try:
+                    existing = rt.get_goal(gid)
+                except ValueError:
+                    rt.add_goal(gid, goal, checkpoint=checkpoint)
+                else:
+                    if checkpoint and existing["checkpoint"] != checkpoint:
+                        rt.set_checkpoint(gid, checkpoint)
+                slot = rt.add_slot(gid, due, checkpoint="")
+                rt.publish()
+                return {"status": "scheduled", "goal_id": gid, "slot": slot}
+            if not id:
+                raise ValueError("id is required")
+            if action == "checkpoint":
+                res = rt.checkpoint(id, checkpoint)
+                rt.publish()
+                return res
+            if action == "ack":
+                res = rt.ack(id)
+                rt.publish()
+                return res
+            if action == "complete":
+                res = rt.complete(id)
+                rt.publish()
+                return res
+            if action == "cancel":
+                res = rt.cancel(id)
+                rt.publish()
+                return res
+            raise ValueError(f"Unknown proactive action: {action}")
+
+        if self._closed:
+            raise SkillError("Memory worker is closed")
+        try:
+            return await self._worker.run(_run)
+        except (ValueError, OSError, sqlite3.Error, WorkerBusyError) as error:
+            raise SkillError(str(error)) from None
 
     def queue_memory_exchange(self, user: str, assistant: str, device: str = "pc") -> None:
         if not self._memory_config.enabled:

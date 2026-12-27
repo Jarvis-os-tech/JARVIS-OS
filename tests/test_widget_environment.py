@@ -79,14 +79,38 @@ def test_shared_environment_reaches_desktop_subprocesses(tmp_path, monkeypatch, 
     if caller == 'system':
         assert system_control._desktop_env()['OMARCHY_PATH'] == str(root)
     else:
-        with patch.object(backend, 'theme_hud_entry', return_value=None), \
-                patch.object(backend, 'running_standalone_entry', return_value=None), \
-                patch.object(backend.subprocess, 'run',
+        with patch.object(backend.subprocess, 'run',
                              return_value=subprocess.CompletedProcess([], 0, '{"ok":true}', '')) as run:
             assert backend.shell_call('desktop', {'action': 'windows'}) == {'ok': True}
             assert run.call_args.kwargs['env']['OMARCHY_PATH'] == str(root)
-            assert run.call_args.args[0][0] == str(command)
+            assert run.call_args.args[0] == [str(command), 'jarvis-canvas', 'desktop', '{"action":"windows"}']
+            assert 0 < run.call_args.kwargs["timeout"] <= 5
     assert 'OMARCHY_PATH' not in os.environ
+
+
+@pytest.mark.parametrize("method,payload,args", [
+    ("taskEvents", {"events": []}, ["taskEvents", '{"events":[]}']),
+    ("manage", {"id": "choice", "action": "move", "x": 0.25, "y": 0.5}, ["move", "choice", "0.25", "0.5"]),
+    ("uiStatus", None, ["status"]),
+    *((action, None, ["control", action]) for action in (
+        "open", "close", "input", "closeInput", "showTasks", "showSystem", "showAudio", "showDevices", "showMedia")),
+])
+def test_ui_requests_match_canvas_ipc(tmp_path, monkeypatch, method, payload, args):
+    command = installation(tmp_path)
+    monkeypatch.setenv("PATH", str(command.parent))
+    with patch.object(backend.subprocess, "run", return_value=subprocess.CompletedProcess(
+            [], 0, '{"ok":true,"mounted":true}', "")) as run:
+        assert backend.shell_call(method, payload)["mounted"]
+    assert run.call_args.args[0] == [str(command), "jarvis-canvas", *args]
+
+
+@pytest.mark.parametrize("code,reply", [(1, '{"ok":true}'), (0, "invalid"), (0, '{"ok":false}')])
+def test_ui_rejects_unsuccessful_or_malformed_receipts(tmp_path, monkeypatch, code, reply):
+    command = installation(tmp_path)
+    monkeypatch.setenv("PATH", str(command.parent))
+    with patch.object(backend.subprocess, "run", return_value=subprocess.CompletedProcess([], code, reply, "")), \
+            pytest.raises(RuntimeError):
+        backend.shell_call("open")
 
 
 @pytest.mark.asyncio

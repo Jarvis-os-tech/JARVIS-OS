@@ -8,6 +8,7 @@ import pytest
 
 from memory.bridge import MemoryBridge, MemoryError
 from memory.config import Config, MemoryConfig
+from memory.knowledge import KnowledgeStore
 from memory.skills import MemorySkills
 
 
@@ -17,6 +18,45 @@ def memory(tmp_path):
     bridge.start()
     yield bridge
     bridge.close()
+
+
+def test_failed_fact_read_cannot_replace_existing_file(memory):
+    memory.store.add('Keep this fact')
+    original = memory.store.path.read_bytes()
+    with patch.object(Path, 'read_text', side_effect=PermissionError('unreadable facts')):
+        with pytest.raises(PermissionError):
+            memory.store.add('Must not replace the unreadable file')
+    assert memory.store.path.read_bytes() == original
+
+
+def test_forget_removes_legacy_device_families_after_correction(memory):
+    memory.record_exchange('I prefer English.', '')
+    original = memory.knowledge.list()[0]
+    corrected = memory.correct(original['id'], 'I prefer French.')['memory']
+    ledgers = [KnowledgeStore(memory.root / device / 'knowledge.db') for device in ('pc', 'mobile')]
+    for ledger in ledgers:
+        assert not ledger.path.exists()
+        first = ledger.upsert('I prefer Hindi', key=original['key'])
+        ledger.correct(first['id'], original['text'])
+        ledger.upsert(original['text'], key=original['key'], scope='project:other')
+    memory.forget(corrected['text'])
+    assert memory.knowledge.stats()['revisions'] == 0
+    for ledger in ledgers:
+        assert [entry['scope'] for entry in ledger.list(False)] == ['project:other']
+        assert ledger.stats()['revisions'] == 1
+    assert memory.recall_history()[0]['content'] == 'I prefer English.'
+
+
+def test_forget_device_only_and_clear_remaining_revisions(memory):
+    ledger = KnowledgeStore(memory.root / 'mobile/knowledge.db')
+    ledger.upsert('Only in the old mirror')
+    first = ledger.upsert('Earlier fact')
+    ledger.correct(first['id'], 'Later fact')
+    memory.forget('Only in the old mirror')
+    assert [entry['text'] for entry in ledger.list()] == ['Later fact']
+    memory.clear()
+    assert ledger.stats()['total'] == ledger.stats()['revisions'] == 0
+    assert not (memory.root / 'pc/knowledge.db').exists()
 
 
 def test_missing_query_does_not_manufacture_recent_matches(memory):

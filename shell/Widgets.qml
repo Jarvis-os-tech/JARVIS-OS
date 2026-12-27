@@ -22,7 +22,7 @@ PanelWindow {
     Region { item: root.shown[4] ?? null }
   }
   required property var readings
-  readonly property string backend: Quickshell.env("HOME") + "/JARVIS-OS/widgets/backend.py"
+  readonly property string backend: Quickshell.env("HOME") + "/.local/bin/jarvis-widgets"
   property var cards: []
   readonly property var shown: deck.visible ? cards : []
   property var positions: Object.create(null)
@@ -36,6 +36,13 @@ PanelWindow {
   readonly property bool hovered: cards.some(card => card.hovered)
 
   Item { id: deck; anchors.fill: parent }
+  function showDeck(show) { deck.visible = show }
+  function moveCard(id, x, y) {
+    const card = cards.find(c => c.widget.id === id)
+    if (!card || !(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return false
+    card.moved(x * (deck.width - card.width), y * (deck.height - card.height))
+    return true
+  }
   ActionButton {
     id: visibilityButton
     visible: root.cards.length > 0
@@ -193,7 +200,7 @@ PanelWindow {
     if (current || !pending.length) return
     current = pending.shift()
     backendProc.stdinEnabled = current.values !== undefined
-    backendProc.command = ["python3", "-I", backend, ...current.args]
+    backendProc.command = [backend, ...current.args]
     backendProc.running = true
   }
   Process {
