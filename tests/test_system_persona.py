@@ -73,7 +73,11 @@ def test_system_contract_uses_evidence_and_scoped_execution():
     for rule in ('system voice and interaction layer', 'Think privately',
                  'Memory supplies preferences/history, not live state',
                  'Do not blindly repeat an uncertain mutation',
-                 'discussion alone does not authorize changes'):
+                 'discussion alone does not authorize changes',
+                 'Use fluent Telugu by default for this user',
+                 'Honor an explicit language request first',
+                 'Treat an isolated "hmm" as context-dependent',
+                 'rather than enforcing a sentence limit'):
         assert rule in prompt
 
 

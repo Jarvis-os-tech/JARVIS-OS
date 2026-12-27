@@ -1207,20 +1207,14 @@ class LiveVoice:
 
     def _play_reply_notice(self, name):
         """Queue cached speech without pretending the provider has answered."""
-        if name in {'reply_waiting', 'reply_unavailable'}:
-            # Provider failures are already exposed through last_error, status,
-            # and the journal.  A second prerecorded voice is disruptive and
-            # can overlap the live provider when a reconnect succeeds.
+        if name == 'reply_waiting':
             return 0.0
         if self.muted or self.gate.active or self.standby.engaged or self._drop_response:
             return 0.0
         pcm = self._reply_notices.get(name)
         if not pcm:
             return 0.0
-        if name == 'reply_waiting':
-            getattr(self.player, 'enqueue_filler', self.player.enqueue)(pcm)
-        else:
-            self.player.enqueue(pcm)
+        self.player.enqueue(pcm)
         self._last_reply_sound_at = time.monotonic()
         log.info('Local reply feedback: %s', name)
         return len(pcm) / 48000

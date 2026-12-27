@@ -1095,3 +1095,19 @@ Sources: `skills/domains/widgets.py`, `widgets/openui_bridge.py`, `tests/test_op
 Keep useful requirements such as voice/visual separation, barge-in, and state return. Treat a copied architecture transcript as input, not approval: reconcile compositor, shell, and credential proposals against the active host roadmap and existing owners.
 
 Sources: `integrations/openui-gui/text.txt`, `docs/guides/OPENUI-VUI-INTEGRATION.md`, `docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md`.
+
+## 2026-12-27 — Keep spoken-language defaults separate from floor classification
+
+Outcome: updated the native voice persona to prefer Telugu unless the user explicitly requests or clearly switches language, made response length follow requested depth, and stopped treating an isolated “hmm” as automatic confusion. The focused persona test passed (10 tests). No audio-turn classifier, provider gate, playback path, service or voice asset changed.
+
+Lesson: prompt policy can guide wording, but it cannot prove whether an utterance is a listener cue, correction, or command. Do not broaden narrative backchannels to Telugu or code-switched speech until the existing native turn path supplies validated intent evidence and paired regressions.
+
+Sources: `voice/persona.py`, `tests/test_system_persona.py`, `docs/guides/Jarvis-Realtime-Voice-Core-Architecture.md`, `docs/guides/Jarvis-Native-Conversation-Design-Research.md`.
+
+## 2026-12-27 — Speak one bounded local notice after a failed voice reply
+
+Outcome: kept the existing single no-tools retry for empty provider replies, then restored the cached `reply_unavailable` notice only after that retry cannot produce speech. The notice still respects mute, active speech, standby, and response-drop guards; the speculative waiting clip remains suppressed. Added regressions for empty replies and recovery-send failure.
+
+Lesson: a connected provider and a retry request are not audible feedback. Keep the retry bounded and side-effect-free, then tell the user locally when no answer was delivered. Do not announce failure while the user is speaking or after a real answer.
+
+Sources: `voice/daemon.py`, `tests/test_reply_guard.py`, `/home/gopi/jarvis-reference/OMA-JAR/voice_layer/voice_prd.txt` (failure handling and reuse existing components), `/home/gopi/jarvis-reference/OMA-JAR/voice_layer/omarchy_voice/coordinator.py` (one-shot reply recovery).

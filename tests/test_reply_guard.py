@@ -75,7 +75,7 @@ def test_bundled_feedback_contains_bounded_non_silent_pcm():
 
 
 @pytest.mark.asyncio
-async def test_empty_answer_requests_speech_once_then_records_silent_failure():
+async def test_empty_answer_retries_once_then_speaks_failure_notice():
     instance = voice()
     session = NS(send_client_content=AsyncMock())
     await instance.handle(completed(), session)
@@ -85,9 +85,8 @@ async def test_empty_answer_requests_speech_once_then_records_silent_failure():
     await instance.handle(completed(), session)
     session.send_client_content.assert_awaited_once()
     assert not instance._reply_authorized
-    assert instance.player.queued_bytes == 0
+    assert instance.player.queued_bytes == len(instance._reply_notices['reply_unavailable'])
     assert instance.last_error == 'No spoken answer was received.'
-
 
 @pytest.mark.asyncio
 async def test_recovered_audio_plays_and_recovery_cannot_repeat_an_action():
@@ -109,12 +108,11 @@ async def test_recovered_audio_plays_and_recovery_cannot_repeat_an_action():
 
 
 @pytest.mark.asyncio
-async def test_recovery_send_failure_records_failure_without_second_voice():
+async def test_recovery_send_failure_records_failure_and_plays_notice():
     instance = voice()
     await instance.handle(completed(), NS(send_client_content=AsyncMock(side_effect=OSError)))
-    assert instance.player.queued_bytes == 0
+    assert instance.player.queued_bytes == len(instance._reply_notices['reply_unavailable'])
     assert not instance._reply_authorized
-
 
 @pytest.mark.asyncio
 async def test_spoken_preamble_does_not_hide_missing_task_result():
