@@ -470,12 +470,19 @@ class UnifiedSkills:
                 if domain_for_tool(tool_name) != domain:
                     from skills.errors import SkillError
                     raise SkillError('tool is not registered in the requested domain')
-                raw_json = args.get('arguments_json', '{}')
-                try:
-                    parsed_args = json.loads(raw_json) if isinstance(raw_json, str) else None
-                except (ValueError, RecursionError):
-                    from skills.errors import SkillError
-                    raise SkillError('domain arguments must be valid JSON') from None
+                raw_json = args.get('arguments_json')
+                if raw_json is not None:
+                    try:
+                        parsed_args = json.loads(raw_json) if isinstance(raw_json, str) else None
+                    except (ValueError, RecursionError):
+                        from skills.errors import SkillError
+                        raise SkillError('domain arguments must be valid JSON') from None
+                elif 'args' in args:
+                    parsed_args = args.get('args')
+                elif 'arguments' in args:
+                    parsed_args = args.get('arguments')
+                else:
+                    parsed_args = {}
                 if not isinstance(parsed_args, dict):
                     from skills.errors import SkillError
                     raise SkillError('domain arguments must be a JSON object')

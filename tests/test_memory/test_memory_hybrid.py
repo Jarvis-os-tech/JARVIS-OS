@@ -53,6 +53,23 @@ class HybridFusionTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual([item["id"] for item in first], ["b", "a"])
 
+    def test_active_task_precedence_and_safe_fallback(self):
+        from memory.hybrid import hybrid_search
+
+        lexical = [
+            {"id": "conv", "text": "historical chat about deploy", "score": 0.8, "source_type": "conversation"},
+            {"id": "task", "text": "active deploy checklist", "score": 0.4, "kind": "task"},
+        ]
+        ranked = fuse_results(lexical, [], active_tasks=["deploy checklist"])
+        self.assertEqual(ranked[0]["id"], "task")
+
+        def broken_semantic():
+            raise RuntimeError("vector index unavailable")
+
+        res = hybrid_search(lambda: lexical, broken_semantic, active_tasks=["deploy checklist"])
+        self.assertTrue(res["fallback_used"])
+        self.assertEqual(res["results"][0]["id"], "task")
+
 
 if __name__ == "__main__":
     unittest.main()

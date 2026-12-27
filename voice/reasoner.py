@@ -64,11 +64,13 @@ def retry_delay(header: str | None) -> float:
 class GroqReasoner:
     """Asynchronous background reasoner backed by Groq with per-key 429 cooldowns."""
 
-    def __init__(self, keys: tuple[str, ...] | list[str], client: httpx.AsyncClient | None = None):
+    def __init__(self, keys: tuple[str, ...] | list[str], client: httpx.AsyncClient | None = None,
+                 context_provider=None):
         self._keys = tuple(k for k in keys if not is_placeholder(k))
         self.ready: dict[str, float] = dict.fromkeys(self._keys, 0.0)
         self._client = client
         self._owns_client = client is None
+        self._context_provider = context_provider
         self.calls = 0
         self.rate_limits = 0
         self.errors = 0
@@ -97,23 +99,39 @@ class GroqReasoner:
             await self._client.aclose()
             self._client = None
 
-    async def __call__(self, question: str) -> dict[str, str]:
+    def _resolve_context(self, memory_context: str | None = None) -> str:
+        if isinstance(memory_context, str) and memory_context.strip():
+            return memory_context.strip()[:2000]
+        if callable(self._context_provider):
+            try:
+                ctx = self._context_provider()
+                if isinstance(ctx, str) and ctx.strip():
+                    return ctx.strip()[:2000]
+            except Exception:  # noqa: BLE001
+                return ''
+        return ''
+
+    async def __call__(self, question: str, *, memory_context: str | None = None) -> dict[str, str]:
         if not isinstance(question, str) or not 0 < len(question.strip()) <= 2048:
             return {'error': 'Question must be a nonempty string up to 2048 characters.'}
         if not self.ready:
             return {'error': 'Reasoning unavailable'}
         self.calls += 1
+        resolved_context = self._resolve_context(memory_context)
         now = monotonic()
         for key, ready_at in self.ready.items():
             if now < ready_at:
                 continue
-            result = await self._ask(key, question.strip())
+            result = await self._ask(key, question.strip(), memory_context=resolved_context)
             if result is not None:
                 return result
         return {'error': 'Reasoning unavailable' if self.unauthorized else 'Reasoning rate limited'}
 
-    async def _ask(self, key: str, question: str) -> dict[str, str] | None:
+    async def _ask(self, key: str, question: str, memory_context: str = '') -> dict[str, str] | None:
         client = self._http()
+        system_prompt = 'Return concise, accurate notes for a spoken answer. No tools.'
+        if memory_context:
+            system_prompt = f"{system_prompt}\n\nRelevant memory context:\n{memory_context}"
         try:
             async with asyncio.timeout(25):
                 reply = await client.post(
@@ -125,7 +143,7 @@ class GroqReasoner:
                         'reasoning_effort': 'low',
                         'include_reasoning': False,
                         'messages': [
-                            {'role': 'system', 'content': 'Return concise, accurate notes for a spoken answer. No tools.'},
+                            {'role': 'system', 'content': system_prompt},
                             {'role': 'user', 'content': question},
                         ],
                     },

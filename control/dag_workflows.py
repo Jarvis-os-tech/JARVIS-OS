@@ -117,7 +117,7 @@ class DAGAction:
     def from_dict(cls, raw: dict[str, Any], index: int) -> "DAGAction":
         if not isinstance(raw, dict):
             raise WorkflowError(f"action[{index}] must be an object")
-        aid = str(raw.get("action_id") or f"a{index + 1}")
+        aid = str(raw.get("action_id") or raw.get("id") or f"a{index + 1}")
         if not _ID_RE.fullmatch(aid):
             raise WorkflowError(f"invalid action_id: {aid!r}")
         tool = raw.get("tool") or raw.get("capability")

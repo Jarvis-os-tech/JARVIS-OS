@@ -76,6 +76,9 @@ from skills.domains.memory import MemoryDomain
 from skills.domains.orchestration import ADAPTER_COMMANDS as ORCHESTRATION_COMMANDS
 from skills.domains.orchestration import ADAPTERS as ORCHESTRATION_ADAPTERS
 from skills.domains.orchestration import OrchestrationDomain
+from skills.domains.sculta import ADAPTER_COMMANDS as SCULTA_COMMANDS
+from skills.domains.sculta import ADAPTERS as SCULTA_ADAPTERS
+from skills.domains.sculta import ScultaDomain
 from skills.domains.widgets import ADAPTER_COMMANDS as WIDGET_COMMANDS
 from skills.domains.widgets import ADAPTERS as WIDGET_ADAPTERS
 from skills.domains.widgets import WidgetsDomain
@@ -97,7 +100,7 @@ def _normalized(value: str) -> str:
     return re.sub(r'[^a-z0-9]+', '', value.casefold())
 
 
-class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, ComposioDomain, ApiAnythingDomain, WidgetsDomain, LinkedInDomain, AgentReachDomain, MemoryDomain, YtBrainDomain, YouTubeProductionDomain):
+class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, ComposioDomain, ApiAnythingDomain, WidgetsDomain, ScultaDomain, LinkedInDomain, AgentReachDomain, MemoryDomain, YtBrainDomain, YouTubeProductionDomain):
     """Small, auditable set of controls for an Omarchy/Hyprland desktop."""
 
     # ── Adapter → method mapping ──────────────────────────────────────
@@ -107,6 +110,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         **ORCHESTRATION_ADAPTERS,
         **COMPOSIO_ADAPTERS,
         **API_ANYTHING_ADAPTERS,
+        **SCULTA_ADAPTERS,
         **WIDGET_ADAPTERS,
         **LINKEDIN_ADAPTERS,
         **AGENT_REACH_ADAPTERS,
@@ -279,6 +283,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         **AGENT_REACH_COMMANDS,
         **MEMORY_COMMANDS,
         **YT_BRAIN_COMMANDS,
+        **SCULTA_COMMANDS,
         **YOUTUBE_PRODUCTION_COMMANDS,
         'jarvis.switch_mode': ('systemctl', 'git'),
         'jarvis.get_mode': (),
@@ -517,6 +522,9 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         # Discover commands dynamically from active adapters
         self._dependency_excluded = {}
         self._commands = self._discover_commands()
+        if not self._commands.get('sculta'):
+            if spec := self._skills.pop('sculta_create_preview', None):
+                self._dependency_excluded['sculta_create_preview'] = spec
 
         # Graceful degradation: exclude skills with missing commands
         if exclude_unavailable:

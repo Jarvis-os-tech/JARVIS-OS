@@ -59,7 +59,7 @@ _STATE_KEY_RE = re.compile(r"[^A-Za-z0-9_]")
 
 def _allowed_asset_dirs() -> list[Path]:
     rt = store.runtime_dir()
-    dirs = [rt / "assets", rt / "sculta", rt]
+    dirs = [rt / "assets", rt / "sculta", rt, store.session_dir() / "sculta"]
     for item in os.environ.get("OPENUI_ASSET_DIRS", "").split(os.pathsep):
         if item.strip():
             dirs.append(Path(item).expanduser())

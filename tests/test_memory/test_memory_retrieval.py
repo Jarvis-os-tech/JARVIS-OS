@@ -53,6 +53,27 @@ class RetrievalTests(unittest.TestCase):
             {"text": "agent", "id": 1}, {"text": "agent", "id": 2},
         ])], [1, 2])
 
+    def test_build_context_package_respects_priority_and_budget(self):
+        from memory.retrieval import build_context_package
+
+        pkg = build_context_package(
+            "deploy service",
+            token_budget=25,
+            task_state=[{"key": "task:1", "text": "Finish deploy"}],
+            working_memory=[{"key": "wm:1", "text": "Check logs"}],
+            entities=[{"name": "prod", "text": "prod cluster"}],
+            retrieved=[
+                {"id": "low", "text": "old note " * 20, "score": 0.2},
+                {"id": "high", "text": "deploy guide", "score": 0.9},
+            ],
+        )
+        self.assertEqual(len(pkg["task_state"]), 1)
+        self.assertEqual(len(pkg["working_memory"]), 1)
+        self.assertEqual(len(pkg["entities"]), 1)
+        self.assertEqual([r["id"] for r in pkg["retrieved"]], ["high"])
+        self.assertTrue(pkg["truncated"])
+        self.assertLessEqual(pkg["tokens_used"], 25)
+
 
 if __name__ == "__main__":
     unittest.main()

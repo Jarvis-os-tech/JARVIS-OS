@@ -42,6 +42,33 @@ class MemoryManager:
     def recall(self, query='', category='all', scope='user', **kwargs):
         return self.bridge.recall(query, category=category, scope=scope, **kwargs)
 
+    def build_context_package(self, query='', token_budget=2048, *, category='all', scope='user', limit=20):
+        from .retrieval import build_context_package
+        working = self.working()
+        task_state = [item for item in working if str(item.get('key', '')).startswith(('task:', 'task_'))]
+        working_only = [item for item in working if item not in task_state]
+        now = time.time()
+        knowledge_rows = [
+            row for row in self.bridge.knowledge.list()
+            if row.get('expires_at') is None or row['expires_at'] > now
+        ]
+        for row in knowledge_rows:
+            if row.get('kind') == 'task':
+                task_state.append(row)
+        entities = [row for row in knowledge_rows if row.get('kind') == 'entity']
+        recalled = self.recall(query, category=category, scope=scope, limit=limit)
+        combined = []
+        for bucket in ('facts', 'memories', 'documents', 'conversation'):
+            combined.extend(recalled.get(bucket) or ())
+        return build_context_package(
+            query,
+            token_budget=token_budget,
+            working_memory=working_only,
+            task_state=task_state,
+            entities=entities,
+            retrieved=combined,
+        )
+
     def record_episode(self, event, outcome, *, occurred_at=None, scope='user'):
         from .categories import validate_selection
         validate_selection('episodes', scope)

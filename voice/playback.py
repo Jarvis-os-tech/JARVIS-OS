@@ -87,6 +87,8 @@ class Playback:
         self.first_chunk_write_ms = None
         self._arrival = asyncio.Event()
         self.reply_complete = False
+        self.drained_bytes = 0
+        self.last_sound_at = None
 
     def is_playing(self, tail: float = 0.0) -> bool:
         return ((self._writing and self._writing_generation == self.generation
@@ -291,6 +293,8 @@ class Playback:
                         self.first_chunk_write_ms = round((now - self.first_enqueued_at) * 1000)
                     self.playback_until = max(self.playback_until, now) + len(data) / 48000
                     if data.count(0) != len(data):
+                        self.drained_bytes += len(data)
+                        self.last_sound_at = now
                         self._speech_until = self.playback_until
                 finally:
                     self._writing = False

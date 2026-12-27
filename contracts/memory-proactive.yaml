@@ -1,0 +1,30 @@
+capability: memory_proactive
+approval: pending
+tier: [affected, full]
+source:
+  - memory/__main__.py
+  - memory/bridge.py
+  - memory/lifecycle.py
+  - memory/nim_highlights.py
+  - memory/proactive/runtime.py
+input: Isolated temp config/vault CLI calls via ./bin/memory and ./bin/memory mcp.
+preconditions:
+  - Isolated temporary directory for memory DB and Obsidian vault so owner state is untouched.
+  - GEMINI_API_KEY present when testing semantic_retrieval=true.
+expect:
+  outcomes:
+    - '01: ./bin/memory stats reports Semantic Retrieval: ready and local-hybrid-semantic-lexical.'
+    - '02: store -> search finds both exact lexical matches and paraphrased semantic matches.'
+    - '03: Sensitive memories queue in consent list and stay hidden until approved.'
+    - '04: erase -> trash list -> restore -> erase --purge leaves 0 matches and syncs Obsidian projections.'
+    - '05: capture pause/resume gates recording cleanly.'
+    - '06: ./bin/memory mcp responds to JSON-RPC initialize and tools/list.'
+    - '07: proactive add/tick/inbox/ack updates proactive.json.'
+  verify_with:
+    - Independent SQLite/file inspection of the isolated temp directory and Obsidian markdown files.
+  must_not:
+    - Mutate owner production memory DB or Obsidian vault during validation trials.
+    - Leak raw private memory content in cloud validation logs.
+safety: sandboxed
+cleanup:
+  - Delete the isolated temporary config, DB, and vault directory.

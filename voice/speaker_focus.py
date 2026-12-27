@@ -232,12 +232,10 @@ class SpeakerFocus:
         if sim_xvec is not None:
             if frames < 100 and sim_xvec < 0.58 and not mismatch:
                 return hint, None
-            if sim_xvec < 0.52 and ((sim_mfcc is not None and sim_mfcc < 0.72) or (dpitch is not None and dpitch > 3.5)):
-                return hint, min(sim_xvec, 0.35)
             return hint, sim_xvec
         if finish and self.mfcc_ref is not None and sim_mfcc is not None and dpitch is not None:
             if mismatch:
-                return hint, 0.35
+                return hint, sim_mfcc
             if sim_mfcc >= 0.78 and dpitch <= 2.5:
                 return hint, 0.70
         return hint, None

@@ -1,0 +1,25 @@
+capability: connectors
+approval: pending
+tier: [affected, full]
+source:
+  - connectors/credentials.py
+  - connectors/composio.py
+  - connectors/google_workspace.py
+  - connectors/github.py
+input: Non-destructive read-only readiness and tool-discovery calls.
+preconditions:
+  - Credentials stored in connectors/.secrets/credentials.env with mode 0600 (gitignored).
+expect:
+  outcomes:
+    - '01: Composio MCP authenticates with COMPOSIO_MCP_KEY and lists connected platforms.'
+    - '02: Google Workspace reads GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET and reports token state.'
+    - '03: GitHub reads GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET; gh CLI is authenticated.'
+  verify_with:
+    - File permissions (0600) and gitignore check on connectors/.secrets/credentials.env.
+    - Live read-only API response from Composio MCP and gh auth status.
+  must_not:
+    - Echo, log, or commit any secret keys or OAuth tokens.
+    - Send emails, create issues, or mutate remote repositories during validation.
+safety: reversible
+cleanup:
+  - None required (read-only checks).

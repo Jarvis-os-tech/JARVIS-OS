@@ -133,6 +133,7 @@ class SpeechTurnGate:
     ):
         self.detector = detector
         self.trigger_frames, self.silence_frames = trigger_frames, silence_frames
+        self.endpoint_frames = None
         self.tail_seconds = tail_seconds
         self.reference = reference
         self.echo_threshold = echo_threshold
@@ -152,6 +153,7 @@ class SpeechTurnGate:
 
     def reset(self, hold_until=0.0):
         self.active = False
+        self.endpoint_frames = None
         self._voiced = self._quiet = 0
         self._hold_until = hold_until
         self._preroll.clear()
@@ -205,7 +207,8 @@ class SpeechTurnGate:
         self.last_probability = score
         if self.active:
             self._quiet = self._quiet + 1 if score < self.offset_threshold else 0
-            if self._quiet >= self.silence_frames:
+            if self._quiet >= (self.endpoint_frames or self.silence_frames):
+                self.endpoint_frames = None
                 self.active = False
                 self._voiced = self._quiet = 0
                 self._needs_reset = True

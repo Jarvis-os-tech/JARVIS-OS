@@ -1120,6 +1120,14 @@ Lesson: count provider bytes for transport telemetry, but count only non-silent 
 
 Sources: `voice/daemon.py`, `voice/playback.py`, `tests/test_reply_guard.py`, `tests/test_action_speech_evidence.py`, `tests/behavior/test_reliability_turns.py`, `/home/gopi/jarvis-reference/OMA-JAR/voice_layer/voice_prd.txt`, `/home/gopi/jarvis-reference/OMA-JAR/voice_layer/omarchy_voice/coordinator.py`.
 
+## 2026-12-27 — Separate JARVIS mute state from system input mute
+
+Outcome: a live physical-microphone check found the voice service muted while the default PipeWire source was unmuted. After the owner authorized a bounded Gemini Live test, accepted speech and provider audio counters increased; the owner confirmed an ordinary answer was spoken and an explicit visual request produced a card that they closed. The native widget store was empty afterward and the service was re-muted. No transcript was read. The approved virtual-microphone replay and Sculta preview remain unverified because no recording or Sculta executable was available.
+
+Lesson: a healthy default input and valid audio dependencies do not prove JARVIS is listening; check the service mute state and accepted-turn counters. Bound every live unmute, restore the original privacy state, and distinguish a real physical-mic trial from a replayable virtual-mic contract.
+
+Sources: `contracts/openui-visual-only.yaml`, `voice/daemon.py`, `voice/microphone.py`, `skills/domains/widgets.py`, `widgets/openui_bridge.py`, `widgets/store.py`; redacted JARVIS status and widget-state checks during the 2026-12-27 live run.
+
 ## 2026-12-27 — Enable the existing echo-gated full-duplex path by default
 
 Outcome: aligned the no-config `Config.barge_in` default with the existing voice config example, kept explicit `barge_in = false` intact, and added spoken aside/pause guidance to the native persona. The existing `SpokenInterruption` echo/VAD evidence gate remains unchanged. Focused voice tests passed 272 cases; the behavior gate had 308 passes and one unrelated microphone-monitor fixture failure; the isolated memory evaluation passed all four checks.
@@ -1127,3 +1135,11 @@ Outcome: aligned the no-config `Config.barge_in` default with the existing voice
 Lesson: full-duplex should be the session default only when local echo/VAD evidence still controls interruption. Prompt instructions can guide aside resumption, but they do not prove that the provider resumes exactly once; keep that marked partial until a deterministic end-to-end test and audio evidence exist.
 
 Sources: `voice/config.py`, `voice/speech.py`, `voice/persona.py`, `tests/test_config.py`, `tests/test_system_persona.py`, `/home/gopi/jarvis-reference/OMA-JAR/voice_layer/voice_prd.txt`.
+
+## 2026-12-27 — Distinguish lost recognition from application mute and output failure
+
+The active service switched between muted and listening without a validator changing it. One accepted turn closed after 1,683 ms, uploaded, then cleared seven seconds later without a transcript. Other responses reached the provider-audio handler before local upload completion. Neither event proves what reached the speaker.
+
+Keep early output provisional until the turn is settled, and keep clarification separate from permission to repeat an action. Verify the loaded process before attributing any observation to changed source.
+
+Sources: redacted service and PipeWire observations in `.100x/voice-runtime-baseline.md` and `.100x/voice-runtime-validation.md`, `voice/daemon.py`, `voice/interaction.py`, `contracts/native-voice-core.yaml` (draft).

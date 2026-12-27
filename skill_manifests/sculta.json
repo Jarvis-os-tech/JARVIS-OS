@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "skills": [
+    {
+      "name": "sculta_create_preview",
+      "description": "For an explicit 3D modeling request only, build a strict Sculta-Pipe model and return a GLB plus PNG preview under JARVIS's private Sculta asset directory. After success, show only the returned preview_path with show_openui Image. Never treat the GLB as an image or accept output paths from the model.",
+      "adapter": "sculta.create_preview",
+      "parameters_json_schema": {
+        "type": "object",
+        "properties": {
+          "source": {"type": "string", "description": "Sculta-Pipe source only; not a shell command."},
+          "title": {"type": "string", "description": "Optional readable model title, at most 160 characters."}
+        },
+        "required": ["source"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

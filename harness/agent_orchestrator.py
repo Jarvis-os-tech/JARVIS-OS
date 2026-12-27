@@ -157,10 +157,12 @@ def command_for(agent, executable, prompt, model=None):
 
 
 class AgentOrchestrator:
-    def __init__(self, executables=None, command_builder=command_for, persist_path=None):
+    def __init__(self, executables=None, command_builder=command_for, persist_path=None,
+                 memory_context_provider=None):
         self.executables = (dict(executables) if executables is not None else
                             installed_executables())
         self._command_builder = command_builder
+        self._memory_context_provider = memory_context_provider
         self.jobs = {}
         self.workers = {}
         self.processes = {}
@@ -247,6 +249,18 @@ class AgentOrchestrator:
         if job_id in self.jobs:
             self._dirty = True
             self._save_state()
+
+    def _resolve_memory_context(self, explicit_context: str | None = None) -> str:
+        if isinstance(explicit_context, str) and explicit_context.strip():
+            return explicit_context.strip()[:2000]
+        if callable(self._memory_context_provider):
+            try:
+                ctx = self._memory_context_provider()
+                if isinstance(ctx, str) and ctx.strip():
+                    return ctx.strip()[:2000]
+            except Exception:  # noqa: BLE001
+                return ''
+        return ''
 
     def _persist_team_update(self, team_id: str):
         """Persist state when a team changes."""
@@ -548,6 +562,11 @@ class AgentOrchestrator:
                                 )
                                 if fallback:
                                     self.mark_agent_unhealthy(current_agent, reason=reason)
+                                    partial_state = (job.get('output') or '')[-2000:].strip()
+                                    if partial_state:
+                                        job['partial_state'] = partial_state
+                                    if not job.get('memory_context'):
+                                        job['memory_context'] = self._resolve_memory_context()
                                     job['failover_history'].append({
                                         'agent': current_agent,
                                         'exit_code': process.returncode,
@@ -805,6 +824,11 @@ class AgentOrchestrator:
                                 )
                                 if fallback:
                                     self.mark_agent_unhealthy(current_agent, reason=reason)
+                                    partial_state = (job.get('output') or '')[-2000:].strip()
+                                    if partial_state:
+                                        job['partial_state'] = partial_state
+                                    if not job.get('memory_context'):
+                                        job['memory_context'] = self._resolve_memory_context()
                                     job['failover_history'].append({
                                         'agent': current_agent,
                                         'exit_code': process.returncode,
@@ -876,7 +900,10 @@ class AgentOrchestrator:
                                          state=job['state'], output=job['output'])
 
     def _delegate_team_assignment(self, assignment, prompt, workspace, timeout_seconds, team_id=None):
-        return self.delegate(assignment['agent'], prompt, workspace, timeout_seconds,
+        team = self.teams.get(team_id) if team_id else None
+        mem_ctx = (team.get('memory_context') if team else '') or self._resolve_memory_context()
+        effective_prompt = f"[Memory Context]\n{mem_ctx}\n\n{prompt}" if mem_ctx else prompt
+        return self.delegate(assignment['agent'], effective_prompt, workspace, timeout_seconds,
                              model=assignment.get('model'), _team_id=team_id)
 
     def status(self, job_id, max_chars=6000):
@@ -963,7 +990,8 @@ class AgentOrchestrator:
         worker.add_done_callback(lambda done, key=team_id: self.team_workers.pop(key, None))
         return self.team_status(team_id)
 
-    async def start_team(self, assignments, workspace, timeout_seconds=3600, model=None, strategy='sequential'):
+    async def start_team(self, assignments, workspace, timeout_seconds=3600, model=None, strategy='sequential',
+                         memory_context: str | None = None):
         """Start a multi-agent team with a normalized plan."""
         validate_model(model)
         if self._closed:

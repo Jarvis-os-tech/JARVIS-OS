@@ -11,12 +11,14 @@ import json
 import logging
 import os
 import re
+import webbrowser
 from typing import Any
 
 import httpx
 
 from connectors import credentials
-from connectors.browser import open_url
+
+open_url = webbrowser.open
 
 log = logging.getLogger(__name__)
 

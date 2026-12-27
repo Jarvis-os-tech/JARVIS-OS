@@ -1,0 +1,68 @@
+capability: native_voice_core
+approval: pending
+tier: [full]
+source:
+  - OMA-JAR/voice_layer/voice_prd.txt sections 4, 9–12
+  - docs/guides/Jarvis-Realtime-Voice-Core-Architecture.md V01–V14
+  - docs/guides/Jarvis-Native-Conversation-Design-Research.md sections 2–4
+input: Owner-recorded, non-private utterances through a dedicated virtual microphone; separate owner-operated physical speaker and headset trials.
+preconditions:
+  - Confirm deployed revision, isolated account, virtual input and non-audible output, original mute and routing, and no outstanding approvals.
+  - Obtain approval for this contract and per-trial authorization for any outbound data. Do not upload ambient audio or use a personal account for fault injection.
+  - No existing memory, desktop context, attachments or secrets in the trial profile. Keep original security gates active.
+  - Use only existing CLI and audio tools. Never use text injection as voice evidence.
+expect:
+  outcomes:
+    - '01: An addressed question gets one relevant spoken answer. Completed silence gets none.'
+    - '02: A new question during playback is heard from its first word without echo.'
+    - '03: A short listener cue during an explanation preserves playback, with zero upstream events for that cue in locally gated mode. A cue followed by a correction is admitted once.'
+    - '04: Stop silences the old response. No late chunk returns and capture remains available.'
+    - '05: A replacement request changes the answer and never revives the obsolete one.'
+    - '06: Answer a brief aside, resume the next useful point once, and do not auto-resume after wait.'
+    - '07: Ask one narrow question on material ambiguity. A casual acknowledgment cannot grant approval.'
+    - '08: Keep only the corrected target while preserving unchanged constraints and already committed effects.'
+    - '09: A thinking pause preserves the unfinished turn without premature action.'
+    - '10: An unresolved thought or ordinary question gets at most one check-in at or after 60 seconds. Resumption, mute, reset, or an approval suppresses it.'
+    - '11: Any listening cue fits a safe story gap. Resumed speech preempts it without losing input.'
+    - '12: Telugu-English switches preserve intent, requested language, and requested depth.'
+    - '13: A fluent listener confirms recognition of regional-accent examples without losing technical names.'
+    - '14: Invited speech is accepted; unrelated side talk cannot run a command. No speaker match grants authority.'
+    - '15: Noise and TV chatter alone produce no reply or action.'
+    - '16: Speaker feedback does not create a turn; genuine double-talk remains usable.'
+    - '17: Urgent and calm variants preserve intent and permissions. Delivery follows explicit context without diagnosing mood.'
+    - '18: A short question can be answered while reasoning runs. Still-relevant results wait for an idle floor.'
+    - '19: Canceled or superseded reasoning and queued tool calls do not run or narrate stale results.'
+    - '20: On connection loss, clear old audio, recover in a fresh epoch, and do not replay side effects.'
+    - '21: Capture loss is visible. Restoring the device permits the next question without overriding mute.'
+    - '22: A missing reply permits one speech-only retry. Quota and provider failures use bounded recovery and no duplicated actions.'
+    - '23: During a 10-minute active session, queues stay bounded and a final question still gets an answer.'
+    - '24: Mute and termination discard pending input and output. Standby wake stays local until activation.'
+  required_variations:
+    - '01–02: Verify streaming starts before response completion and capture stays active during output. Use the keyboard and permitted contextual activation as well as local wake.'
+    - '03–06: Check unchanged generation, no new answer or history for listener cues, retained first word on correction, late cancellation after wait, and no resumption on topic change.'
+    - '07–08: Route explicit, scoped approval only through existing policy on a safe target. Corrected scope must invalidate the old approval and require a new one.'
+    - '09–11: Contrast a complete question and an unfinished clause. Require exactly one check-in for eligible unresolved silence at or after 60 seconds, none on resumption at 59.9 seconds, and no second one at 60.1. Cancel on disconnect or context change.'
+    - '12–17: Include background music, intelligible speech over noise, primary versus invited speech without inferring identity, reflective support, work and invited humor.'
+    - '18–22: Include overflow, duplicate events, and reconnect mid-correction. Retain queued, running, verified and uncertain outcomes separately. Cancel obsolete narration, not committed work. Never replay effects.'
+    - '23: Track process memory, CPU, network traffic, queue overruns and underruns at start, midpoint and end. Investigate sustained growth.'
+    - 'Separate semantic completion, capture end, first provider PCM and first useful rendered speech. Report p99 when the sample count supports it.'
+    - '24: Verify immediate outbound mute, truthful capture indication, no unsent audio after unmute and no streaming after termination.'
+  verify_with:
+    - Redacted systemd process identity, native CLI status counters, and PipeWire stream ownership before and after each trial.
+    - Per-turn monotonic capture, endpoint, provider-send, tool receipt, and playback trace fields without transcript or PCM; distinguish queue admission from sink drain.
+    - Independent owner listening assessment for correctness, expression, and physical silence. Inspect action receipts separately from any spoken claim.
+    - Existing contracts/openui-visual-only.yaml remains independently applicable and unchanged.
+  must_not:
+    - Change system microphone settings, save raw audio by default, or send private data without consent.
+    - Replay an action, consume an old approval, or treat a tool dispatch as a verified result.
+    - Count a local cue as a useful answer or an unavailable provider as successful speech.
+latency_ms:
+  - {metric: speech_end_to_first_useful_audio, p50: 800, p95: 1200, trials: 20}
+  - {metric: confirmed_stop_to_device_silence, p95: 100, trials: 20}
+  - {metric: speech_onset_to_device_silence, p95: 300, trials: 20}
+measurement: Nearest-rank percentiles per device and language. Report counts, omissions, false yields and missed interruptions separately.
+safety: needs-confirmation
+limits: 10 minutes per session, 3 repair cycles per failure cluster. Stop on privacy, approval, or duplicate-effect failure.
+cleanup:
+  - Disconnect only trial streams. Restore original service mute and routing. Confirm process and device state independently.
+  - Keep only redacted results; remove temporary trial data and do not retain private recordings.

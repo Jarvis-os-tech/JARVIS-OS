@@ -66,7 +66,7 @@
     },
     {
       "name": "show_openui",
-      "description": "Show an interactive native widget compiled from OpenUI Lang when the user asks for an on-screen visual or when a chart, table, or dashboard materially clarifies structured data. Use root = Stack([...]) and supported components: Container/Stack, Header/CardHeader, Text/TextContent, Metric, Table, Chart, and Form. Do not use it for routine spoken replies. Widgets stay visible until closed unless the user asks for a temporary display.",
+      "description": "Show an interactive native widget compiled from OpenUI Lang only when the user explicitly asks for an on-screen visual, card, chart, table, diagram or dashboard. Do not use it for routine spoken replies, including routine results that happen to contain structured data. Widgets stay visible until closed unless the user asks for a temporary display.",
       "adapter": "widgets.openui",
       "parameters_json_schema": {
         "type": "object",

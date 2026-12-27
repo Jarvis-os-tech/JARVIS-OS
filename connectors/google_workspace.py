@@ -15,14 +15,16 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import webbrowser
 from datetime import UTC, datetime
 from email.message import EmailMessage
 from email.policy import SMTP
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from connectors import credentials
-from connectors.browser import open_url
 from connectors.calendar_time import calendar_interval, calendar_zone
+
+open_url = webbrowser.open
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 OAUTH_PORT = 8085

@@ -56,7 +56,7 @@ CANONICAL_VOICE_TOOLS = frozenset({
     'yt_brain_search', 'yt_brain_get', 'yt_brain_topics', 'yt_brain_status',
 })
 DOMAINS = ('core', 'desktop', 'filesystem', 'memory', 'workspace', 'github',
-           'gui', 'cli_anything', 'api_anything', 'integrations', 'orchestration', 'learning', 'phone', 'vision', 'composio', 'linkedin', 'agent_reach', 'yt_brain', 'youtube_production')
+           'gui', 'cli_anything', 'api_anything', 'integrations', 'orchestration', 'learning', 'phone', 'vision', 'composio', 'linkedin', 'agent_reach', 'yt_brain', 'youtube_production', 'sculta')
 
 _ORCHESTRATION = frozenset({
     'get_hermes_events',
@@ -87,7 +87,8 @@ def domain_for_tool(name):
                            ('phone_', 'phone'), ('composio_', 'composio'), ('disconnect_platform', 'composio'),
                            ('linkedin_', 'linkedin'), ('youtube_production_', 'youtube_production'),
                            ('reach_', 'agent_reach'), ('agent_reach_', 'agent_reach'),
-                           ('yt_brain_', 'yt_brain'), ('yt_', 'yt_brain')):
+                           ('yt_brain_', 'yt_brain'), ('yt_', 'yt_brain'),
+                           ('sculta_', 'sculta')):
         if name.startswith(prefix):
             return domain
     if name in _ORCHESTRATION:
@@ -121,6 +122,7 @@ def intent_domains(command):
         'learning': r'\b(harness|research feedback|refinement|learning)\b',
         'phone': r'\b(phone|call|contact|dtmf|hang up)\b',
         'vision': r'\b(camera|vision|video|webcam)\b',
+        'sculta': r'\b(sculta|3d model|three.d model|mesh|cad part)\b',
         'agent_reach': r'\b(agent.reach|reach|bilibili|xiaohongshu|xhs|reddit|v2ex|xueqiu|transcript|subtitles)\b',
         'yt_brain': r'\b(yt|youtube|yt.brain|youtube.brain|video notes|video brain)\b',
         'filesystem': r'\b(file|directory|folder|path|copy|append|trash)\b',

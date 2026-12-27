@@ -149,3 +149,74 @@ def rank_candidates(query, candidates, limit=20):
         ranked.append(result)
     ranked.sort(key=lambda item: item["score"], reverse=True)
     return ranked[:limit]
+
+
+def estimate_tokens(text):
+    """Conservative token estimate (~4 chars per token, minimum 1 for non-empty text)."""
+    content = str(text or "")
+    if not content.strip():
+        return 0
+    return max(1, (len(content) + 3) // 4)
+
+
+def _item_text(item):
+    if isinstance(item, dict):
+        return str(item.get("text") or item.get("content") or item.get("name") or "")
+    return str(item or "")
+
+
+def build_context_package(
+    query,
+    *,
+    token_budget=2048,
+    working_memory=None,
+    task_state=None,
+    entities=None,
+    retrieved=None,
+):
+    """Reconstruct a bounded context package within ``token_budget``.
+
+    Priority order:
+    1. Active task state & working memory (highest priority)
+    2. Resolved entities
+    3. Hybrid retrieval results
+    """
+    if type(token_budget) is not int or token_budget < 0:
+        raise ValueError("token_budget must be a non-negative integer")
+    used_tokens = 0
+    truncated = False
+
+    def pack_section(items):
+        nonlocal used_tokens, truncated
+        packed = []
+        for item in items or ():
+            text = _item_text(item).strip()
+            if not text:
+                continue
+            cost = estimate_tokens(text)
+            if used_tokens + cost <= token_budget:
+                packed.append(item)
+                used_tokens += cost
+            else:
+                truncated = True
+        return packed
+
+    packed_tasks = pack_section(task_state)
+    packed_working = pack_section(working_memory)
+    packed_entities = pack_section(entities)
+    ordered_retrieved = sorted(
+        (item for item in (retrieved or ()) if isinstance(item, dict)),
+        key=lambda item: float(item.get("score") or 0.0),
+        reverse=True,
+    )
+    packed_retrieved = pack_section(ordered_retrieved)
+    return {
+        "query": str(query or ""),
+        "token_budget": token_budget,
+        "tokens_used": used_tokens,
+        "task_state": packed_tasks,
+        "working_memory": packed_working,
+        "entities": packed_entities,
+        "retrieved": packed_retrieved,
+        "truncated": truncated,
+    }

@@ -203,7 +203,12 @@ class SystemInformation:
                     continue
                 status = self._read(path / 'status', 64)
                 power_path = path / 'power_now'
-                power_now = int(self._read(power_path, 64)) if power_path.exists() else None
+                power_now = None
+                if power_path.exists():
+                    try:
+                        power_now = int(self._read(power_path, 64))
+                    except (OSError, ValueError):
+                        power_now = None
                 batteries.append({'name': path.name, 'capacity': capacity, 'status': status,
                                   'power_now': power_now})
             except (OSError, ValueError):

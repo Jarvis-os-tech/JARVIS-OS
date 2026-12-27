@@ -541,6 +541,21 @@ class MemoryLifecycle:
             ).fetchall()
             return [dict(r) for r in rows]
 
+    @staticmethod
+    def _is_unfinished_highlight(item: dict) -> bool:
+        """Return True if a highlight item represents an unfinished objective or task checkpoint."""
+        if not isinstance(item, dict):
+            return False
+        status = str(item.get("status", "")).lower()
+        if status in {"pending", "in_progress", "paused", "unfinished"}:
+            return True
+        if item.get("unfinished") is True or item.get("resume_checkpoint"):
+            return True
+        kind = str(item.get("type", "")).lower()
+        if kind in {"objective", "checkpoint", "task_checkpoint"} and status not in {"completed", "done", "cancelled"}:
+            return True
+        return False
+
     def save_highlights(
         self,
         day: str,
@@ -553,6 +568,33 @@ class MemoryLifecycle:
     ) -> None:
         now = self._clock()
         with self._connection(write=True) as conn:
+            merged = list(highlights)
+            row = conn.execute(
+                "SELECT highlights_json FROM daily_highlights WHERE day=?",
+                (day,),
+            ).fetchone()
+            if row is not None and row["highlights_json"]:
+                existing = json.loads(row["highlights_json"])
+                seen_ids = {
+                    item.get("task_id") or item.get("id")
+                    for item in merged
+                    if isinstance(item, dict) and (item.get("task_id") or item.get("id"))
+                }
+                seen_serialized = {
+                    json.dumps(item, sort_keys=True, ensure_ascii=False)
+                    for item in merged
+                }
+                for item in existing:
+                    if not self._is_unfinished_highlight(item):
+                        continue
+                    item_id = item.get("task_id") or item.get("id")
+                    if item_id and item_id in seen_ids:
+                        continue
+                    serialized = json.dumps(item, sort_keys=True, ensure_ascii=False)
+                    if serialized in seen_serialized:
+                        continue
+                    merged.append(item)
+
             conn.execute(
                 "INSERT OR REPLACE INTO daily_highlights "
                 "(day, source_digest, model, highlights_json, omitted, records_considered, created_at) "
@@ -561,7 +603,7 @@ class MemoryLifecycle:
                     day,
                     source_digest,
                     model,
-                    json.dumps(highlights, ensure_ascii=False),
+                    json.dumps(merged, ensure_ascii=False),
                     int(omitted),
                     int(records_considered),
                     now,

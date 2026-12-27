@@ -1,0 +1,24 @@
+capability: openui_visual_only
+tier: affected
+source: Owner instruction to show widgets only for requested visuals.
+input: Owner-recorded audio for one routine question and one explicit on-screen visual request.
+preconditions:
+  - Voice service is active and connected.
+  - Widget store starts with no mounted cards.
+expect:
+  outcomes:
+    - Routine spoken question produces a spoken answer and no new widget.
+    - Explicit visual request produces one visible native widget with the requested content.
+    - Closing that widget records dismissal; later routine speech does not reopen it.
+  verify_with:
+    - Voice service journal filtered to tool names and statuses.
+    - Native widget store status and saved dismissal marker.
+    - Direct inspection of the shown card after the explicit visual request.
+  must_not:
+    - Create an automatic result card for routine conversation or routine tool use.
+    - Duplicate a widget created by show_openui.
+    - Include private screen or terminal contents unless the user explicitly requests their display.
+safety: sandboxed
+cleanup:
+  - Close the test widget in the native shell.
+  - Leave the voice service active.

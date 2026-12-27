@@ -15,10 +15,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from connectors import credentials
-from connectors.browser import open_url
+
+open_url = webbrowser.open
 
 API = 'https://api.github.com'
 MAX_RESULTS = 50

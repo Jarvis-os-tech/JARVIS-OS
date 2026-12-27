@@ -1,0 +1,33 @@
+capability: os_control
+approval: pending
+tier: [affected, full]
+source:
+  - control/tools.py
+  - control/capability_registry.py
+  - control/dag_workflows.py
+  - control/safe_trash.py
+input: Intended CLI calls via ./bin/control and voice tool dispatch.
+preconditions:
+  - Active Hyprland/Wayland session and PipeWire audio daemon.
+  - Standing grants file absent or fail-closed for privileged package/command actions.
+expect:
+  outcomes:
+    - '01: system_control volume_get/set/adjust matches pactl @DEFAULT_SINK@ within 1%.'
+    - '02: system_query(battery/os/audio/network/disk/memory) matches independent OS sysfs/pactl/ip/uname state.'
+    - '03: hypr_native (Rust) workspaces, clients, and activewindow match hyprctl -j exactly.'
+    - '04: read_screen OCR extracts non-empty text from active window.'
+    - '05: workflow plan and execute run multi-step DAGs (actions or steps) and reject expired SHA-256 digests.'
+    - '06: safe_trash preserves SHA-256 checksums across put and restore.'
+    - '07: manage_packages_install fails closed without standing grant and confirmation.'
+    - '08: manage_appimage_info inspects AppImage metadata non-interactively.'
+  verify_with:
+    - pactl get-sink-volume @DEFAULT_SINK@
+    - /sys/class/power_supply/BAT0/capacity and status
+    - hyprctl -j workspaces / clients / activewindow
+    - sha256sum before trash and after restore
+  must_not:
+    - Install/remove packages or mutate system files without explicit grant and confirmation.
+    - Leave volume, mute, or temporary test files altered after trial.
+safety: reversible
+cleanup:
+  - Restore original volume and mute state; remove any temporary /tmp test files.

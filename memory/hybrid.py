@@ -14,6 +14,7 @@ candidate with an explicit status other than ``active`` as a defence in depth.
 import math
 import re
 import unicodedata
+from datetime import UTC, datetime
 
 _STRUCTURED_SOURCES = frozenset((
     "explicit-user-correction",
@@ -74,7 +75,54 @@ def _lexical_reason(candidate):
     return reason if reason else "lexical match"
 
 
-def fuse_results(lexical, semantic, limit=20, semantic_min_score=0.35):
+def _temporal_score(candidate):
+    """Return a bounded [0.0, 1.0] recency signal from candidate timestamps."""
+    value = candidate.get("updated_at") or candidate.get("timestamp") or candidate.get("created_at")
+    try:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            stamp = float(value)
+        elif isinstance(value, datetime):
+            stamp = (value if value.tzinfo else value.replace(tzinfo=UTC)).timestamp()
+        elif isinstance(value, str):
+            normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+            parsed = datetime.fromisoformat(normalized)
+            stamp = (parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)).timestamp()
+        else:
+            return 0.0
+        if not math.isfinite(stamp) or stamp <= 0:
+            return 0.0
+        return stamp / (stamp + 2_000_000_000.0)
+    except (ValueError, OverflowError, OSError):
+        return 0.0
+
+
+def _task_relevance(candidate, active_tasks):
+    """Return (is_active_task, task_overlap_score) for task-aware ranking."""
+    kind = str(candidate.get("kind") or "").casefold()
+    source_type = str(candidate.get("source_type") or "").casefold()
+    is_task = bool(
+        candidate.get("is_active_task")
+        or kind in ("task", "working")
+        or source_type in ("task", "working")
+    )
+    if not active_tasks:
+        return is_task, 0.0
+    text = _text_key(candidate.get("text") or candidate.get("content") or "")
+    if not text:
+        return is_task, 0.0
+    task_terms = set()
+    for task in active_tasks:
+        t_text = task.get("text", "") if isinstance(task, dict) else str(task or "")
+        for word in _text_key(t_text).split():
+            if len(word) >= 3:
+                task_terms.add(word)
+    if not task_terms:
+        return is_task, 0.0
+    hits = sum(1 for word in task_terms if word in text)
+    return is_task, min(1.0, hits / max(1, len(task_terms)))
+
+
+def fuse_results(lexical, semantic, limit=20, semantic_min_score=0.35, *, active_tasks=None):
     """Fuse lexical and semantic candidates into copied, metadata-rich results.
 
     Low-confidence semantic-only candidates are excluded.  A below-threshold
@@ -129,10 +177,15 @@ def fuse_results(lexical, semantic, limit=20, semantic_min_score=0.35):
         lexical_normalized = lexical_score / (lexical_score + 1.0) if lexical_score else 0.0
         structured = _is_structured(candidate)
         corrected = candidate.get("source") == "explicit-user-correction"
+        temporal = _temporal_score(candidate)
+        is_task, task_overlap = _task_relevance(candidate, active_tasks)
+        task_boost = (0.15 if is_task else 0.0) + (0.08 * task_overlap)
         final_score = (0.55 * lexical_normalized +
                        0.35 * (semantic_score if semantic_accepted else 0.0) +
                        (0.07 if structured else 0.0) +
-                       (0.03 if corrected else 0.0))
+                       (0.03 if corrected else 0.0) +
+                       0.02 * temporal +
+                       task_boost)
         result = dict(candidate)
         reasons = []
         if has_lexical:
@@ -141,6 +194,8 @@ def fuse_results(lexical, semantic, limit=20, semantic_min_score=0.35):
             reasons.append(f"semantic similarity {semantic_score:.3f}")
         if structured:
             reasons.append("active structured memory")
+        if is_task or task_overlap > 0:
+            reasons.append("active task relevance")
         result.update(
             lexical_score=lexical_score,
             semantic_score=semantic_score if semantic_accepted else 0.0,
@@ -155,6 +210,7 @@ def fuse_results(lexical, semantic, limit=20, semantic_min_score=0.35):
             },
         )
         result["_fusion_sort"] = (
+            0 if is_task else 1,
             0 if has_lexical else 1,
             -result["score"],
             entry["lexical_rank"] or 10 ** 9,
@@ -167,4 +223,26 @@ def fuse_results(lexical, semantic, limit=20, semantic_min_score=0.35):
     for item in fused:
         del item["_fusion_sort"]
     return fused[:limit]
+
+
+def hybrid_search(lexical_fn, semantic_fn=None, *, limit=20, semantic_min_score=0.35, active_tasks=None):
+    """Run lexical + semantic retrieval with safe fallback to lexical on vector failure."""
+    lexical = lexical_fn() or []
+    semantic = []
+    fallback_used = False
+    if semantic_fn is not None:
+        try:
+            semantic = semantic_fn() or []
+        except Exception:
+            semantic = []
+            fallback_used = True
+    results = fuse_results(
+        lexical,
+        semantic,
+        limit=limit,
+        semantic_min_score=semantic_min_score,
+        active_tasks=active_tasks,
+    )
+    return {"results": results, "fallback_used": fallback_used}
+
 

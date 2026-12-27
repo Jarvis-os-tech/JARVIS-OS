@@ -371,7 +371,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if args.wf_action == 'plan':
                 raw = json.loads(args.spec.read_text(encoding='utf-8'))
-                actions = raw['actions'] if isinstance(raw, dict) else raw
+                actions = (raw.get('actions') if 'actions' in raw else raw.get('steps')) if isinstance(raw, dict) else raw
                 plan = dag_workflows.create_plan(actions, ttl_seconds=args.ttl)
                 reviewed = store.review_plan(plan)
                 print(json.dumps({'plan': plan, **reviewed}, indent=2))
@@ -384,7 +384,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 0 if res.get('ok') else 1
             if args.wf_action == 'register':
                 raw = json.loads(args.spec.read_text(encoding='utf-8'))
-                actions = raw['actions'] if isinstance(raw, dict) else raw
+                actions = (raw.get('actions') if 'actions' in raw else raw.get('steps')) if isinstance(raw, dict) else raw
                 trigger = json.loads(args.trigger)
                 print(json.dumps(store.register_workflow(args.name, actions, trigger), indent=2))
                 return 0

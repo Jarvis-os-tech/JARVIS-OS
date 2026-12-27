@@ -6,6 +6,10 @@ import sys
 import time
 from pathlib import Path
 
+if any(arg in ("-h", "--help") for arg in sys.argv[1:]):
+    print("usage: jarvis-statusd\n\nPublish the unified status snapshot to $XDG_RUNTIME_DIR/jarvis/status.json every 1s.")
+    raise SystemExit(0)
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from foundation.awareness import readings
 from foundation.status import snapshot

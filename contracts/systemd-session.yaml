@@ -1,0 +1,25 @@
+capability: systemd_session
+approval: pending
+tier: [smoke, affected, full]
+source:
+  - bin/jarvis-session
+  - bin/jarvis-statusd
+  - control/diagnostics.py
+  - systemd/
+input: Systemd user queries and CLI health checks.
+preconditions:
+  - Active graphical user session with PipeWire and Hyprland.
+expect:
+  outcomes:
+    - '01: Core jarvis-* units and jarvis-memory-highlights.timer are active and enabled.'
+    - '02: ./bin/control doctor --check-only exits 0 with ALL SYSTEMS OPERATIONAL.'
+    - '03: ./bin/jarvis-statusd --help exits 0 with usage; live status.json updates every ~1s.'
+    - '04: ./bin/de --check and ./bin/widgets status return ok: true.'
+  verify_with:
+    - systemctl --user is-active / is-enabled
+    - stat /run/user/1000/jarvis/status.json
+  must_not:
+    - Leave failed systemd units or broken pipe tracebacks in journalctl.
+safety: reversible
+cleanup:
+  - None required.
