@@ -1,0 +1,6 @@
+ts	id	event	commit	hash	note	result
+2026-12-27T12:13:47Z	waived-voice-persona-py	waive	ea9974f8		Persona is declarative model guidance; its exact wording is covered by focused prompt assertions, not a state transition model.	waived
+2026-12-27T12:13:47Z	barge-in-default	add	ea9974f8	dc2149aa1a65a70e	Config.barge_in defaults to true for full-duplex sessions, and an explicit false override remains false.	unchecked
+2026-12-27T12:14:04Z	barge-in-default	run	ea9974f8	dc2149aa1a65a70e	exit 0, 0.6 s	holds
+2026-12-27T12:21:44Z	barge-in-default	amend	ea9974f8	dc2149aa1a65a70e	was {"property":"Config.barge_in defaults to true for full-duplex sessions, and an explicit false override remains false.","covers":"voice/config.py","command":".venv/bin/python -m pytest -q tests/test_config.py::test_default_config tests/test_config.py::test_load_from_toml","level":"sampled"} evidence: The isolated config tests run with system Python, so the mutation copy does not need the ignored project venv.	unchecked
+2026-12-27T12:21:44Z	barge-in-default	run	ea9974f8	dc2149aa1a65a70e	exit 0, 0.7 s	holds

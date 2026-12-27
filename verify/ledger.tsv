@@ -1,0 +1,3 @@
+id	kind	property	covers	covers_hash	command	level	red	status	checked_at	commit	ran_hash
+waived-voice-persona-py	waived	Persona is declarative model guidance; its exact wording is covered by focused prompt assertions, not a state transition model.	voice/persona.py	b86bc44bbb7faf71				waived	2026-12-27T12:13:47Z	ea9974f8	
+barge-in-default	invariant	Config.barge_in defaults to true for full-duplex sessions, and an explicit false override remains false.	voice/config.py	dc2149aa1a65a70e	python -m pytest -q tests/test_config.py::test_default_config tests/test_config.py::test_load_from_toml	sampled	verify/red/barge-in-default.txt	holds	2026-12-27T12:21:44Z	ea9974f8	dc2149aa1a65a70e

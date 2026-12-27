@@ -1,0 +1,23 @@
+FAIL seeded Config.barge_in=False is caught by test_default_config.
+Manual seeded failure for barge-in-default
+Seed: Config.barge_in True -> False in an isolated code copy
+Command: python -m pytest -q tests/test_config.py::test_default_config tests/test_config.py::test_load_from_toml
+
+F.                                                                       [100%]
+=================================== FAILURES ===================================
+_____________________________ test_default_config ______________________________
+
+    def test_default_config():
+        from voice.config import Config
+        c = Config()
+        assert c.model == 'gemini-3.8-live'
+        assert c.voice == 'Aoede'
+>       assert c.barge_in is True
+E       AssertionError: assert False is True
+E        +  where False = Config(model='gemini-3.8-live', voice='Aoede', device='', output_device='', barge_in=False, barge_in_min_rms=0.018, ba...enabled=True, silence_duration_ms=800, vad_silence_duration_ms=1200, activity_handling='START_OF_ACTIVITY_INTERRUPTS')).barge_in
+
+tests/test_config.py:15: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_config.py::test_default_config - AssertionError: assert False is True
+ +  where False = Config(model='gemini-3.8-live', voice='Aoede', device='', output_device='', barge_in=False, barge_in_min_rms=0.018, ba...enabled=True, silence_duration_ms=800, vad_silence_duration_ms=1200, activity_handling='START_OF_ACTIVITY_INTERRUPTS')).barge_in
+1 failed, 1 passed in 0.14s

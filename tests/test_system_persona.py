@@ -77,6 +77,8 @@ def test_system_contract_uses_evidence_and_scoped_execution():
                  'Use fluent Telugu by default for this user',
                  'Honor an explicit language request first',
                  'Treat an isolated "hmm" as context-dependent',
+                 'resume the useful unfinished point once',
+                 'A standalone "wait" or "hold on" means pause and stay quiet',
                  'rather than enforcing a sentence limit'):
         assert rule in prompt
 

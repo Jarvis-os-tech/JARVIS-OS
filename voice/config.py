@@ -183,7 +183,7 @@ class Config:
     voice: str = 'Aoede'
     device: str = ''  # Microphone source only
     output_device: str = ''  # Speaker sink; empty uses the system default
-    barge_in: bool = False
+    barge_in: bool = True
     barge_in_min_rms: float = 0.018
     barge_in_echo_threshold: float = 0.40
     barge_in_vad_threshold: float = 0.50

@@ -1119,3 +1119,11 @@ Outcome: provider events with nonempty but all-zero PCM were marking JARVIS's re
 Lesson: count provider bytes for transport telemetry, but count only non-silent PCM as a reply. OMA's coordinator confirms the useful pattern is one constrained recovery followed by reconnect, not replaying the user's action; JARVIS already owns that flow, so do not add a second coordinator.
 
 Sources: `voice/daemon.py`, `voice/playback.py`, `tests/test_reply_guard.py`, `tests/test_action_speech_evidence.py`, `tests/behavior/test_reliability_turns.py`, `/home/gopi/jarvis-reference/OMA-JAR/voice_layer/voice_prd.txt`, `/home/gopi/jarvis-reference/OMA-JAR/voice_layer/omarchy_voice/coordinator.py`.
+
+## 2026-12-27 — Enable the existing echo-gated full-duplex path by default
+
+Outcome: aligned the no-config `Config.barge_in` default with the existing voice config example, kept explicit `barge_in = false` intact, and added spoken aside/pause guidance to the native persona. The existing `SpokenInterruption` echo/VAD evidence gate remains unchanged. Focused voice tests passed 272 cases; the behavior gate had 308 passes and one unrelated microphone-monitor fixture failure; the isolated memory evaluation passed all four checks.
+
+Lesson: full-duplex should be the session default only when local echo/VAD evidence still controls interruption. Prompt instructions can guide aside resumption, but they do not prove that the provider resumes exactly once; keep that marked partial until a deterministic end-to-end test and audio evidence exist.
+
+Sources: `voice/config.py`, `voice/speech.py`, `voice/persona.py`, `tests/test_config.py`, `tests/test_system_persona.py`, `/home/gopi/jarvis-reference/OMA-JAR/voice_layer/voice_prd.txt`.

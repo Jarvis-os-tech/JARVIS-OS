@@ -107,7 +107,7 @@ async def test_utterance_can_close_before_old_interruption_acknowledgement():
     assert voice._waiting
     assert voice._speech_closed_at == 100.0
     assert voice.activity_end_sent_at == 100.1
-    new_pcm = bytes(960)
+    new_pcm = b'\x01\x00' * 480
     await voice.handle(audio_event(new_pcm))
     assert voice.player.queued_bytes == len(new_pcm)
 

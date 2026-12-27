@@ -12,7 +12,7 @@ def test_default_config():
     c = Config()
     assert c.model == 'gemini-3.8-live'
     assert c.voice == 'Aoede'
-    assert c.barge_in is False
+    assert c.barge_in is True
     assert c.autostart_listening is True
     assert c.api_key_env == 'GEMINI_API_KEY'
 
@@ -60,7 +60,7 @@ def test_setup_keys_require_private_file_and_its_own_live_consent(tmp_path, monk
     monkeypatch.setattr(setup, '__file__', str(tmp_path / 'install/foundation/setup.py'))
     monkeypatch.setattr(config, '__file__', str(tmp_path / 'install/voice/config.py'))
     monkeypatch.setattr(os, 'environ', {'XDG_CONFIG_HOME': str(tmp_path), 'JARVIS_LIVE': '1'})
-    path = tmp_path / 'jarvis/keys'
+    path = tmp_path / 'jarvis-voice' / 'keys'
     path.parent.mkdir(mode=0o700)
     path.write_text(f'GEMINI_API_KEY_2=synthetic-voice\nGROQ_API_KEY=synthetic-other\n{consent}')
     path.chmod(mode)
