@@ -22,7 +22,7 @@ def fixture(result=None):
 
 
 def audio(text='The browser is open.'):
-    return NS(server_content=NS(output_transcription=NS(text=text),model_turn=NS(parts=[NS(inline_data=NS(data=bytes(1920)))])))
+    return NS(server_content=NS(output_transcription=NS(text=text),model_turn=NS(parts=[NS(inline_data=NS(data=b'\x01\x00' * 960))])))
 
 
 def boundary():return NS(server_content=NS(turn_complete=True))
@@ -84,10 +84,10 @@ async def test_capability_discovery_is_not_evidence_that_an_action_happened():
 
 
 @pytest.mark.asyncio
-async def test_unverified_failure_does_not_enqueue_separate_voice():
-    voice,_,_=fixture()
+async def test_unverified_failure_uses_local_notice_when_provider_cannot_speak():
+    voice, _, _ = fixture()
     assert await voice._finish_unverified_action()
-    assert voice.player.queued_bytes==0
+    assert voice.player.queued_bytes == len(voice._reply_notices['reply_unavailable'])
 
 
 @pytest.mark.asyncio

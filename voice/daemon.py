@@ -2282,6 +2282,8 @@ class LiveVoice:
                         if self._reply_authorized and self._action_speech_blocked():
                             self._unverified_action_audio=True
                             continue
+                        if not any(blob.data):
+                            continue  # Digital silence doesn't start a spoken reply.
                         self._waiting = False
                         if (not self.muted and not self._drop_response
                                 and not self._turn_speaker_rejected and self._reply_authorized):

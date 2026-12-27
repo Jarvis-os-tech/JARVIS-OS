@@ -1111,3 +1111,11 @@ Outcome: kept the existing single no-tools retry for empty provider replies, the
 Lesson: a connected provider and a retry request are not audible feedback. Keep the retry bounded and side-effect-free, then tell the user locally when no answer was delivered. Do not announce failure while the user is speaking or after a real answer.
 
 Sources: `voice/daemon.py`, `tests/test_reply_guard.py`, `/home/gopi/jarvis-reference/OMA-JAR/voice_layer/voice_prd.txt` (failure handling and reuse existing components), `/home/gopi/jarvis-reference/OMA-JAR/voice_layer/omarchy_voice/coordinator.py` (one-shot reply recovery).
+
+## 2026-12-27 — Do not count silent PCM as a delivered voice answer
+
+Outcome: provider events with nonempty but all-zero PCM were marking JARVIS's reply as started even though playback accounting correctly classified the same data as silence. The handler now ignores those frames for reply state, so `turn_complete` keeps the one-shot no-tools recovery eligible. Updated provider fixtures to use audible samples and added a silent-provider regression. Focused voice checks passed 44 tests; memory evaluation passed all four checks. The required behavior gate had 308 passing checks and one unrelated pre-existing microphone-monitor fixture failure (`echo.active` missing).
+
+Lesson: count provider bytes for transport telemetry, but count only non-silent PCM as a reply. OMA's coordinator confirms the useful pattern is one constrained recovery followed by reconnect, not replaying the user's action; JARVIS already owns that flow, so do not add a second coordinator.
+
+Sources: `voice/daemon.py`, `voice/playback.py`, `tests/test_reply_guard.py`, `tests/test_action_speech_evidence.py`, `tests/behavior/test_reliability_turns.py`, `/home/gopi/jarvis-reference/OMA-JAR/voice_layer/voice_prd.txt`, `/home/gopi/jarvis-reference/OMA-JAR/voice_layer/omarchy_voice/coordinator.py`.

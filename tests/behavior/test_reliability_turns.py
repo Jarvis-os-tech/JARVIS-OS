@@ -231,7 +231,7 @@ async def test_replayed_question_event_after_turn_completion_is_silent():
         tool_call=None,
         server_content=NS(
             output_transcription=NS(text='Which folder should I use?'),
-            model_turn=NS(parts=[NS(inline_data=NS(data=b'\x00\x00'))]),
+            model_turn=NS(parts=[NS(inline_data=NS(data=b'\x01\x00'))]),
             turn_complete=True,
         ),
     )
@@ -240,5 +240,5 @@ async def test_replayed_question_event_after_turn_completion_is_silent():
     assert not voice._reply_authorized
     await voice.handle(event)
 
-    assert enqueued == [b'\x00\x00']
+    assert enqueued == [b'\x01\x00']
     assert not voice._reply_authorized

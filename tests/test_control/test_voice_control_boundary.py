@@ -337,7 +337,7 @@ async def test_spoken_acknowledgement_cannot_end_an_in_flight_action_batch():
         await asyncio.wait_for(started.wait(), 1)
         # A spoken preamble is not the completion of the requested actions.
         await voice.handle(SimpleNamespace(server_content=SimpleNamespace(model_turn=SimpleNamespace(parts=[
-            SimpleNamespace(inline_data=SimpleNamespace(data=bytes(960)))]))), session)
+            SimpleNamespace(inline_data=SimpleNamespace(data=b'\x01\x00' * 480))]))), session)
         await voice.handle(SimpleNamespace(server_content=SimpleNamespace(turn_complete=True)), session)
         assert voice._reply_authorized
     finally:

@@ -98,7 +98,7 @@ async def test_live_voice_handle_audio_and_turn():
             model_turn=SimpleNamespace(
                 parts=[SimpleNamespace(
                     inline_data=SimpleNamespace(
-                        data=b'\x00\x00' * 480,
+                        data=b'\x01\x00' * 480,
                         mime_type='audio/pcm;rate=24000',
                     )
                 )]
@@ -316,7 +316,7 @@ async def test_first_audio_latency_stays_fixed_across_response_chunks(monkeypatc
     voice._reply_authorized = True
     voice._speech_closed_at = 10.0
     event = SimpleNamespace(server_content=SimpleNamespace(model_turn=SimpleNamespace(
-        parts=[SimpleNamespace(inline_data=SimpleNamespace(data=bytes(960)))])))
+        parts=[SimpleNamespace(inline_data=SimpleNamespace(data=b'\x01\x00' * 480))])))
     monkeypatch.setattr('voice.daemon.time.monotonic', lambda: 10.25)
     await voice.handle(event)
     assert voice.status()['latency']['speech_end_to_first_audio_ms'] == 250
@@ -355,7 +355,7 @@ async def test_provider_latency_measured_from_actual_activity_end(monkeypatch):
     voice._speech_closed_at = 10.0
     voice.activity_end_sent_at = 10.2
     event = SimpleNamespace(server_content=SimpleNamespace(model_turn=SimpleNamespace(
-        parts=[SimpleNamespace(inline_data=SimpleNamespace(data=bytes(960)))])))
+        parts=[SimpleNamespace(inline_data=SimpleNamespace(data=b'\x01\x00' * 480))])))
     monkeypatch.setattr('voice.daemon.time.monotonic', lambda: 10.5)
     await voice.handle(event)
     assert voice.status()['latency']['activity_end_to_first_audio_ms'] == 300
@@ -387,7 +387,7 @@ async def test_delayed_audio_still_plays_after_warning(monkeypatch):
     assert voice.response_delayed
     assert voice._reply_authorized
     await voice.handle(SimpleNamespace(server_content=SimpleNamespace(model_turn=SimpleNamespace(
-        parts=[SimpleNamespace(inline_data=SimpleNamespace(data=bytes(960)))]))))
+        parts=[SimpleNamespace(inline_data=SimpleNamespace(data=b'\x01\x00' * 480))]))))
     assert voice.player.queued_bytes == 960
     assert not voice.response_delayed
 
@@ -507,7 +507,7 @@ async def test_provider_memory_tool_roundtrip_and_unknown_tool(tmp_path):
                 await voice.handle(SimpleNamespace(server_content=SimpleNamespace(turn_complete=True)))
                 assert voice._reply_authorized  # Intermediate tool boundary must not silence the answer.
                 await voice.handle(SimpleNamespace(server_content=SimpleNamespace(model_turn=SimpleNamespace(
-                    parts=[SimpleNamespace(inline_data=SimpleNamespace(data=bytes(960)))]))))
+                    parts=[SimpleNamespace(inline_data=SimpleNamespace(data=b'\x01\x00' * 480))]))))
                 assert voice.player.queued_bytes == 960
                 await voice.handle(SimpleNamespace(server_content=SimpleNamespace(turn_complete=True)))
                 assert not voice._reply_authorized

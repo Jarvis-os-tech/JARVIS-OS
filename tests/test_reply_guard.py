@@ -57,7 +57,7 @@ async def test_post_tool_audio_wins_while_stall_recovery_waits():
         recovery = asyncio.create_task(instance._recover_empty_reply(session, stalled=True))
         await asyncio.sleep(0)
         await instance.handle(NS(server_content=NS(model_turn=NS(parts=[
-            NS(inline_data=NS(data=bytes(960)))]))))
+            NS(inline_data=NS(data=b'\x01\x00' * 480))]))))
     assert not await recovery
     session.send_client_content.assert_not_awaited()
     assert instance.player.queued_bytes == 960
@@ -89,6 +89,23 @@ async def test_empty_answer_retries_once_then_speaks_failure_notice():
     assert instance.last_error == 'No spoken answer was received.'
 
 @pytest.mark.asyncio
+async def test_silent_provider_pcm_keeps_one_shot_recovery_eligible():
+    instance = voice()
+    session = NS(send_client_content=AsyncMock())
+    await instance.handle(
+        NS(server_content=NS(model_turn=NS(parts=[
+            NS(inline_data=NS(data=bytes(960)))]))),
+        session,
+    )
+    assert instance.provider_audio_bytes == 960
+    assert not instance._reply_started
+    assert instance._waiting
+    assert instance.player.queued_bytes == 0
+    await instance.handle(completed(), session)
+    assert instance._reply_recovery_active
+    session.send_client_content.assert_awaited_once()
+
+@pytest.mark.asyncio
 async def test_recovered_audio_plays_and_recovery_cannot_repeat_an_action():
     instance = voice()
     execute = AsyncMock()
@@ -100,7 +117,7 @@ async def test_recovered_audio_plays_and_recovery_cannot_repeat_an_action():
     execute.assert_not_awaited()
     assert not session.send_tool_response.call_args.kwargs['function_responses'][0].response['ok']
     await instance.handle(NS(server_content=NS(model_turn=NS(parts=[
-        NS(inline_data=NS(data=bytes(960)))]))), session)
+        NS(inline_data=NS(data=b'\x01\x00' * 480))]))), session)
     await instance.handle(completed(), session)
     assert instance.player.queued_bytes == 960
     assert not instance._reply_authorized
