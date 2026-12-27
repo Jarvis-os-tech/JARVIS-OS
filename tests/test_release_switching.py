@@ -202,6 +202,33 @@ def test_update_cannot_discard_active_history(release_history, code):
 def service_status(voice_pid, voice_state='active'):
     return f'Id=jarvis-voice.service\nMainPID={voice_pid}\nActiveState={voice_state}\n'
 
+@pytest.mark.parametrize("worker_failed", [False, True])
+def test_session_check_waits_for_workers(tmp_path, worker_failed):
+    manager = ReleaseManager(tmp_path)
+    manager._services = ("jarvis-session.service", "jarvis-voice.service", "jarvis-os-bridge.service")
+    running = set()
+    checked = []
+
+    def systemctl(command, **kwargs):
+        if command[2] != "restart":
+            return
+        if "jarvis-session.service" in command:
+            checked.append(running.copy())
+        elif worker_failed:
+            raise subprocess.CalledProcessError(1, command)
+        else:
+            running.update(command[3:])
+
+    with patch("harness.release_manager.subprocess.run", side_effect=systemctl):
+        if worker_failed:
+            with pytest.raises(subprocess.CalledProcessError):
+                manager._restart_services()
+            assert not checked
+        else:
+            manager._restart_services()
+            assert checked == [{"jarvis-voice.service", "jarvis-os-bridge.service"}]
+
+
 @pytest.mark.parametrize("state,result,code,expected", [
     ("exited", "success", 0, (0,)),
     ("start", "success", 0, None),
@@ -216,7 +243,6 @@ def test_session_check_requires_successful_oneshot(tmp_path, state, result, code
               f"SubState={state}\nResult={result}\nExecMainStatus={code}\n")
     with patch('harness.release_manager.subprocess.run', return_value=subprocess.CompletedProcess([], 0, output)):
         assert manager._release_pids(1) == expected
-
 
 
 @pytest.mark.parametrize('state', ['failed', 'activating', 'inactive'])

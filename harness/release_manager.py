@@ -350,11 +350,14 @@ class ReleaseManager:
             if not selected:
                 raise RuntimeError("No active or enabled JARVIS services to verify")
             self._services = tuple(selected)
-        subprocess.run(
-            ["systemctl", "--user", "restart", *self._services],
-            check=True,
-            timeout=30,
-        )
+        # A single restart transaction can run the session check while voice is
+        # still stopping. Wait for the workers before running that oneshot.
+        session = "jarvis-session.service"
+        workers = [unit for unit in self._services if unit != session]
+        if workers:
+            subprocess.run(["systemctl", "--user", "restart", *workers], check=True, timeout=30)
+        if session in self._services:
+            subprocess.run(["systemctl", "--user", "restart", session], check=True, timeout=25)
 
     def _voice_ready(self, timeout: float, pid: int) -> bool:
         from voice.config import SOCKET_PATH

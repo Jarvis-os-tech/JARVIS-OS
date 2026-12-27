@@ -1151,3 +1151,9 @@ A plan digest identifies reviewed content, not who authorized it. Consume the or
 The isolated candidate completed a battery → uptime workflow against live sysfs, rejected stale and replayed reviews, and answered through a private voice control socket without opening a microphone. The installed service ran from a separate release. These checks do not establish acoustic acceptance or deployment. In voice tests, provide a final transcript for a positive confirmation and assert provisional speech is denied; never wait indefinitely for a handler that authorization may have rejected.
 
 Sources: `control/dag_workflows.py`, `control/tools.py`, `tests/test_control/test_workflow_safety.py`, `tests/test_daemon.py`, `tests/behavior/test_reliability_approvals.py`, `docs/TEST_REPORT.md`.
+
+## 2026-12-28 — Run session verification after release workers restart
+
+The first P1 switch rolled back when `jarvis-session` checked voice and the OS bridge while systemd was still restarting them. Start the selected workers in a separate transaction before restarting the session check. Verify the successful exited oneshot separately from daemon PIDs and IPC ownership. Never overwrite a concurrent release: compare the active parent before promotion and retest inherited changes.
+
+Sources: `harness/release_manager.py`, `bin/jarvis-session`, `tests/test_release_switching.py`, user journal for `jarvis-session.service` during the first P1 activation.
