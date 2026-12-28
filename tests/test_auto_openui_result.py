@@ -57,6 +57,14 @@ async def test_explicit_visual_request_shows_card_without_openui_word():
 
 
 @pytest.mark.asyncio
+async def test_only_an_explicit_reopen_can_restore_a_dismissed_visual():
+    voice = LiveVoice(Playback('test'), skills=openui_skills())
+    voice._user_text = 'Reopen the result card.'
+    assert await voice._show_automatic_action_card('completed', 'Result ready.')
+    assert voice.skills.execute.await_args.args[1]['reopen'] is True
+
+
+@pytest.mark.asyncio
 async def test_pending_or_unverified_action_card_never_claims_completion():
     voice = LiveVoice(Playback('test'), skills=openui_skills())
     voice._user_text = 'Show the pending command status on screen.'

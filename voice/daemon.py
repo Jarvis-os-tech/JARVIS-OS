@@ -2447,7 +2447,7 @@ class LiveVoice:
         if 'openui' in text:
             return True
         return bool(re.search(
-            r'\b(?:show|display|put|create|make|build|draw|render|plot|chart|visualize|visualise)\b'
+            r'\b(?:show|display|reopen|put|create|make|build|draw|render|plot|chart|visualize|visualise)\b'
             r'.*\b(?:widget|card|dashboard|visual|chart|graph|table|diagram|on screen|'
             r'on the screen|live|feed|view)\b',
             text,
@@ -2500,7 +2500,7 @@ class LiveVoice:
                 'title': 'JARVIS · Request result',
                 'widget_id': 'voice_automatic_result',
                 'revision': time.time_ns() // 1_000_000,
-                'reopen': bool(re.search(r'\b(?:reopen|show (?:it|that|the result) again)\b', self._user_text, re.I)),
+                'reopen': bool(re.search(r'\breopen\b', self._user_text, re.IGNORECASE)),
                 'expires_seconds': 0,
             }), 4)
             response = json.loads(raw) if isinstance(raw, str) else raw
