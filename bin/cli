@@ -46,6 +46,9 @@ Usage:
   jarvis standby       Enter private local standby (Hey Jarvis wakes)
   jarvis send [text] [--file <path>] Send query, image, video or document to live JARVIS session
   jarvis widgets [cmd] Canvas, QR, PiP and input widgets in the existing shell
+  jarvis mission       Show current priorities and local status
+  jarvis ambient       Dismiss the briefing and target indicator
+  jarvis point X Y [circle|arrow|underline|spotlight]  Indicate a logical desktop point
   jarvis control [cmd] Desktop controlling & information retrieval (list|map|call)
   jarvis task [cmd]    Submit, inspect, read, cancel or resume durable work
   jarvis vision [cmd]  Camera start, inspect, status or stop
@@ -84,6 +87,16 @@ case "$cmd" in
         shift || true
         echo "The drone has been replaced by the JARVIS orbit in the desktop shell."
         exit 0
+        ;;
+    mission|ambient)
+        exec omarchy-shell jarvis-canvas control "$cmd"
+        ;;
+    point)
+        if (( $# < 3 || $# > 4 )) || [[ ! $2 =~ ^-?[0-9]+$ || ! $3 =~ ^-?[0-9]+$ || ! ${4:-circle} =~ ^(circle|arrow|underline|spotlight)$ ]]; then
+            echo "Usage: jarvis point X Y [circle|arrow|underline|spotlight]" >&2
+            exit 2
+        fi
+        omarchy-shell jarvis-canvas point "$2" "$3" "${4:-circle}" | jq -e '.ok == true'
         ;;
     widgets)
         shift || true
