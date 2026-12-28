@@ -14,6 +14,7 @@ Item {
         width: parent.width
         sourceComponent: root.node.type === "row" ? rowLayout : root.node.type === "column" ? columnLayout
             : root.node.type === "heading" || root.node.type === "text" ? textNode
+            : root.node.type === "image" ? imageNode
             : root.node.type === "metric" ? metricNode : root.node.type === "input" ? inputNode
             : root.node.type === "slider" ? sliderNode : root.node.type === "toggle" ? toggleNode
             : root.node.type === "select" ? selectNode : root.node.type === "button" ? buttonNode
@@ -47,6 +48,30 @@ Item {
                     Layout.alignment: Qt.AlignTop
                     Component.onCompleted: setSource(Qt.resolvedUrl("ViewNode.qml"), {node: modelData, context: root.context})
                 }
+            }
+        }
+    }
+    Component {
+        id: imageNode
+        Column {
+            spacing: 6
+            Image {
+                width: parent.width
+                height: Math.min(200, width * 0.65)
+                source: root.node.source
+                sourceSize.width: 960
+                asynchronous: true
+                fillMode: Image.PreserveAspectFit
+                Accessible.name: root.node.caption || ""
+            }
+            Text {
+                width: parent.width
+                text: root.node.caption || ""
+                visible: text.length > 0
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                color: "#90BDB8"
+                font.pixelSize: 13
             }
         }
     }

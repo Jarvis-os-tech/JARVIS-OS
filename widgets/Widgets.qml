@@ -12,11 +12,21 @@ Item {
   property bool inputOpen: false
   readonly property string release: identity.loaded ? identity.text().trim() : ""
   property string controls: ""
+  property bool missionOpen: false
+  Native.Mission {
+    visible: orb.visible && root.missionOpen
+    status: orb.status
+    onDismissed: root.missionOpen = false
+  }
+  Native.ActionPointer { id: pointer }
   Native.ApplicationStage { id: stage }
   Native.VoiceOrb {
     id: orb
     widgetRects: panel.rects
-    onVisibleChanged: if (!visible) { root.inputOpen = false; root.tasksOpen = false; root.controls = "" }
+    onVisibleChanged: if (!visible) {
+      root.inputOpen = false; root.tasksOpen = false; root.controls = ""
+      root.missionOpen = false; pointer.clear()
+    }
   }
   Native.Widgets { id: panel; readings: orb.status.readings || ({}) }
   FileView {
@@ -28,13 +38,22 @@ Item {
   IpcHandler {
     target: "jarvis-canvas"
     function status(): string {
-      return JSON.stringify({ok: true, engine: "jarvis-native-v1", visible: orb.visible, release: root.release})
+      return JSON.stringify({ok: true, engine: "jarvis-native-v1", visible: orb.visible, release: root.release,
+                             mode: root.missionOpen ? "mission" : "ambient", pointing: pointer.visible})
+    }
+    function point(x: string, y: string, style: string): string {
+      const px = Number(x), py = Number(y)
+      const valid = /^-?\d+$/.test(x) && /^-?\d+$/.test(y) && Number.isSafeInteger(px) && Number.isSafeInteger(py)
+      return JSON.stringify({ok: orb.visible && valid && pointer.point(px, py, style)})
     }
     function control(action: string): string {
       if (!orb.visible) return JSON.stringify({ok: false, error: "JARVIS theme is not selected"})
       switch (action) {
         case "open": panel.showDeck(true); break
-        case "close": panel.showDeck(false); root.tasksOpen = false; root.inputOpen = false; root.controls = ""; break
+        case "mission": root.missionOpen = true; break
+        case "ambient": root.missionOpen = false; pointer.clear(); break
+        case "close": panel.showDeck(false); root.tasksOpen = false; root.inputOpen = false; root.controls = ""
+                      root.missionOpen = false; pointer.clear(); break
         case "showSystem": case "showMedia": case "showAudio": case "showDevices":
           root.controls = action; break
         case "input": root.inputOpen = true; input.takeFocus(); break

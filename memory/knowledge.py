@@ -209,6 +209,21 @@ class KnowledgeStore:
                 previous = connection.execute(
                     "SELECT * FROM entries WHERE text=? AND kind=? AND key='' AND scope=? AND status='active'",
                     (text, kind, scope)).fetchone()
+            if (kind == "decision" and scope.startswith("project:") and
+                    source == "explicit-user-memory" and authority == "user"):
+                # A correction keeps its original key. Replaying the old text
+                # must not undo it, nor should repeating the new text fork it.
+                if previous and previous["text"] != text:
+                    raise ValueError("decision already superseded; correct its current ID instead")
+                if previous is None:
+                    repeated = connection.execute(
+                        "SELECT * FROM entries WHERE scope=? AND kind='decision' AND text=? "
+                        "AND status IN ('active','superseded') AND source='explicit-user-correction' "
+                        "AND authority='user' ORDER BY created_at DESC LIMIT 1", (scope, text)).fetchone()
+                    if repeated:
+                        if repeated["status"] == "superseded":
+                            raise ValueError("decision already superseded; correct its current ID instead")
+                        return self._entry(repeated)
             # Compare event times inside the same transaction as replacement.
             stale = self._older_observation(previous, observed_at)
             if previous and previous["text"] == text and previous["kind"] == kind:
@@ -254,6 +269,23 @@ class KnowledgeStore:
                            (superseded_by, time.time(), row["id"]))
         retired = connection.execute("SELECT * FROM entries WHERE id=?", (row["id"],)).fetchone()
         self._record(connection, retired, "superseded", reason)
+        self._discard_corrections(connection, row["id"])
+
+    @staticmethod
+    def _discard_corrections(connection, memory_id):
+        if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='consent_queue'").fetchone():
+            connection.execute("DELETE FROM consent_queue WHERE json_extract(payload_json, '$.correction_id')=?",
+                               (memory_id,))
+
+    def project_decisions(self, scope):
+        """Stream a single current project snapshot, not a capped recall page."""
+        with self._connection() as connection:
+            if connection is None or "scope" not in {r[1] for r in connection.execute("PRAGMA table_info(entries)")}:
+                return
+            for row in connection.execute(
+                    "SELECT * FROM entries WHERE scope=? AND kind='decision' AND status='active' "
+                    "AND (expires_at IS NULL OR expires_at>?) ORDER BY created_at,id", (scope, time.time())):
+                yield self._entry(row)
 
     def list(self, active_only=True):
         if not isinstance(active_only, bool):
@@ -310,7 +342,7 @@ class KnowledgeStore:
             return self._entry(committed)
 
     def correct(self, memory_id, text, reason="", *, author="user", agent_id="",
-                authority="user"):
+                authority="user", expected_updated_at=None, sensitive=False):
         self._id(memory_id)
         if not isinstance(reason, str):
             raise TypeError("reason must be a string")
@@ -327,10 +359,14 @@ class KnowledgeStore:
                 raise KeyError(memory_id)
             if row["status"] != "active":
                 raise ValueError("only active entries can be corrected")
+            if expected_updated_at is not None and row["updated_at"] != expected_updated_at:
+                raise ValueError("memory changed; inspect the current entry before correcting")
             replacement_id = uuid4().hex
             self._supersede(connection, row, reason, replacement_id)
             actor = agent_id or author or authority
             evidence_data = {"role": authority, "quote": text, "reason": reason}
+            if sensitive:
+                evidence_data.update(sensitive=True, consent="approved")
             if authority != "user":
                 evidence_data["actor"] = actor
             evidence = json.dumps(evidence_data)
@@ -369,17 +405,23 @@ class KnowledgeStore:
             row = connection.execute("SELECT family FROM entries WHERE id=?", (memory_id,)).fetchone()
             if row is None:
                 return {"deleted": 0}
-            # Older commits moved proposed entries, but left their first
-            # snapshot under the proposal ID rather than the final family.
-            connection.execute("DELETE FROM revisions WHERE family=? OR family IN "
-                               "(SELECT id FROM entries WHERE family=?)", (row[0], row[0]))
-            deleted = connection.execute("DELETE FROM entries WHERE family=?", (row[0],)).rowcount
-            return {"deleted": deleted}
+            return {"deleted": self._delete_family(connection, row[0])}
+
+    @staticmethod
+    def _delete_family(connection, family):
+        for row in connection.execute("SELECT id FROM entries WHERE family=? AND status='active'", (family,)):
+            KnowledgeStore._discard_corrections(connection, row[0])
+        # Older commits left the initial snapshot under the proposal ID.
+        connection.execute("DELETE FROM revisions WHERE family=? OR family IN "
+                           "(SELECT id FROM entries WHERE family=?)", (family, family))
+        return connection.execute("DELETE FROM entries WHERE family=?", (family,)).rowcount
 
     def clear(self):
         if not self.path.exists():
             return {"deleted": 0}
         with self._connection(write=True) as connection:
+            if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='consent_queue'").fetchone():
+                connection.execute("DELETE FROM consent_queue WHERE json_extract(payload_json, '$.correction_id') IS NOT NULL")
             connection.execute("DELETE FROM revisions")
             deleted = connection.execute("DELETE FROM entries").rowcount
             return {"deleted": deleted}

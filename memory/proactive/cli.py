@@ -12,6 +12,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfoNotFoundError
 
 from .attention import QuietHours
+from .routine import ACTIVITIES, DEFAULTS, DISCIPLINE_MODES
 from .runtime import ProactiveRuntime, default_root
 from .sources import SourceRevoked
 
@@ -72,6 +73,16 @@ def main(argv=None) -> int:
     add.add_argument("--checkpoint", default="")
     add.add_argument("--grace-minutes", type=int, default=120)
     add.add_argument("--goal-id")
+    add.add_argument("--urgent", action="store_true", help="mark this check-in important for focus review")
+
+    routine = commands.add_parser("routine", help="show or edit the local daily schedule (HH:MM)")
+    for field, default in DEFAULTS.items():
+        routine.add_argument("--" + field.replace("_", "-"), help=f"initially {default}",
+                             choices=DISCIPLINE_MODES if field == "discipline_mode" else None)
+
+    activity = commands.add_parser("activity", help="report current activity; protected modes last until changed")
+    activity.add_argument("state", choices=ACTIVITIES, nargs="?")
+    activity.add_argument("--application", default="", help="application ID required for off-task (valid five minutes)")
 
     checkpoint = commands.add_parser("checkpoint", help="save a fresh checkpoint on a goal or pending slot")
     checkpoint.add_argument("id")
@@ -117,6 +128,7 @@ def main(argv=None) -> int:
     sa.add_argument("--checkpoint", default="")
     sa.add_argument("--prompt", default="")
     sa.add_argument("--grace-minutes", type=int, default=120)
+    sa.add_argument("--urgent", action="store_true", help="mark this check-in important for focus review")
     ss = slot_commands.add_parser("show")
     ss.add_argument("id")
 
@@ -164,7 +176,11 @@ def main(argv=None) -> int:
                     raise ValueError("goal is not open")
                 if args.checkpoint and existing["checkpoint"] != args.checkpoint:
                     runtime.set_checkpoint(goal_id, args.checkpoint)
-            value = runtime.add_slot(goal_id, args.due, checkpoint="", grace_minutes=args.grace_minutes)
+            value = runtime.add_slot(goal_id, args.due, grace_minutes=args.grace_minutes, urgent=args.urgent)
+        elif command == "routine":
+            value = runtime.routine(**{key: vars(args)[key] for key in DEFAULTS if vars(args)[key] is not None})
+        elif command == "activity":
+            value = runtime.activity(args.state, application=args.application)
         elif command == "checkpoint":
             value = runtime.checkpoint(args.id, args.text)
         elif command == "snooze":
@@ -204,7 +220,8 @@ def main(argv=None) -> int:
                 value = runtime.set_checkpoint(args.id, args.text)
         elif command == "slot":
             if args.slot_command == "add":
-                value = runtime.add_slot(args.goal_id, args.due, checkpoint=args.checkpoint, prompt=args.prompt, grace_minutes=args.grace_minutes)
+                value = runtime.add_slot(args.goal_id, args.due, checkpoint=args.checkpoint, prompt=args.prompt,
+                                         grace_minutes=args.grace_minutes, urgent=args.urgent)
             else:
                 with runtime.store.connect() as db:
                     value = runtime._slot(runtime._slot_row(db, args.id))

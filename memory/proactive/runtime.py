@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import time
 import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -19,8 +20,9 @@ from ..config import load_config
 from ..paths import get_config_dir
 from .attention import QuietHours
 from .calendar import normalize_events, parse_instant, utc_iso
-from .policy import classify_calendar, classify_checkpoint, classify_explicit
+from .policy import Decision, classify_calendar, classify_checkpoint, classify_explicit
 from .prep import PrepResult, prepare
+from .routine import ACTIVITIES, DEFAULTS, PROTECTED, Routine, priority
 from .sources import SourceRevoked, calendar_records, checkpoint_records, read_feed
 from .store import Store
 
@@ -110,6 +112,7 @@ class ProactiveRuntime:
             "id": row["id"], "goal_id": row["goal_id"], "kind": row["kind"],
             "due_at": _iso(row["due_at"]), "grace_seconds": row["grace_seconds"],
             "checkpoint": row["checkpoint"], "prompt": row["prompt"], "status": row["status"],
+            "urgent": bool(row["urgent"]),
             "created_at": _iso(row["created_at"]), "updated_at": _iso(row["updated_at"]),
         }
 
@@ -184,6 +187,65 @@ class ProactiveRuntime:
         self.publish()
         return state
 
+    def routine(self, **changes) -> dict:
+        """Read or atomically edit the owner's schedule; the worker reloads it each tick."""
+        with self.store.connect(write=bool(changes)) as db:
+            row = db.execute("SELECT * FROM routine WHERE id=1").fetchone()
+            current = {**DEFAULTS, **json.loads(row["settings"])}
+            settings = {**current, **changes}
+            schedule = Routine.parse(settings)
+            if settings != current:
+                db.execute("UPDATE routine SET settings=? WHERE id=1", (json.dumps(settings),))
+                self._withdraw_focus(db, self.clock())
+                if any(settings[k] != current[k] for k in DEFAULTS if k != "discipline_mode"):
+                    db.execute("UPDATE cards SET status='superseded', updated_at=? "
+                               "WHERE kind='daily_briefing' AND status='ready'", (self.clock(),))
+                    zone = schedule.personal.zone
+                    day = datetime.fromtimestamp(self.clock(), zone).date()
+                    previous = Routine.parse(current)
+                    db.execute("UPDATE cards SET due_at=?, expires_at=? WHERE kind='daily_briefing' "
+                               "AND status='pending' AND occurrence_key=? AND due_at=?",
+                               (datetime.combine(day, schedule.start, zone).timestamp(),
+                                datetime.combine(day, schedule.review, zone).timestamp(),
+                                f"routine:daily_briefing:{day}",
+                                datetime.combine(day, previous.start, previous.personal.zone).timestamp()))
+                self.store.ledger(db, "routine_changed", json.dumps(settings, sort_keys=True))
+        if changes:
+            self.publish()
+        return settings
+
+    def activity(self, state=None, *, application: str = "") -> dict:
+        """Owner report only. No feed, URL, title or process name can assert off-task use."""
+        with self.store.connect(write=state is not None) as db:
+            if state is not None:
+                if state not in ACTIVITIES:
+                    raise ValueError("unknown activity")
+                if application != "" or state == "off-task":
+                    _identifier(application, "application ID")
+                instant = self.clock()
+                db.execute("UPDATE routine SET activity=?, application=?, observed_at=? WHERE id=1",
+                           (state, application, instant))
+                if state != "off-task":
+                    self._withdraw_focus(db, instant)
+                self.store.ledger(db, "owner_activity", state)
+            row = db.execute("SELECT activity, application, observed_at FROM routine WHERE id=1").fetchone()
+        if state is not None:
+            self.publish()
+        return {"activity": row["activity"], "application": row["application"],
+                "observed_at": _iso(row["observed_at"]) if row["observed_at"] else None}
+
+    @staticmethod
+    def _withdraw_focus(db, instant):
+        db.execute("UPDATE cards SET status='suppressed', updated_at=? "
+                   "WHERE kind='focus_review' AND status IN ('pending','ready')", (instant,))
+
+    @staticmethod
+    def _withdraw_slot_cards(db, slot_id, instant):
+        # A pending briefing reselects its priority at release, not when a slot changes.
+        db.execute("UPDATE cards SET status='suppressed', updated_at=? WHERE entity_id=? "
+                   "AND ((kind='focus_review' AND status IN ('pending','ready')) "
+                   "OR (kind='daily_briefing' AND status='ready'))", (instant, slot_id))
+
     # ---- goals, slots, checkpoint, completion ------------------------------
     def add_goal(self, goal_id: str, title: str, *, folder: str | None = None, checkpoint: str = "", now=None) -> dict:
         goal_id = _identifier(goal_id, "goal ID")
@@ -217,10 +279,13 @@ class ProactiveRuntime:
         checkpoint: str = "",
         prompt: str = "",
         grace_minutes: int = 120,
+        urgent: bool = False,
         now=None,
     ) -> dict:
         if type(grace_minutes) is not int or not 1 <= grace_minutes <= 1440:
             raise ValueError("grace period must be 1–1440 minutes")
+        if type(urgent) is not bool:
+            raise ValueError("urgent must be a boolean")
         due_at = _stamp(self._instant(due))
         checkpoint = _text(checkpoint, "checkpoint", 1200)
         prompt = _text(prompt, "prompt", 1200)
@@ -232,9 +297,9 @@ class ProactiveRuntime:
             if goal_row["status"] != "open":
                 raise ValueError("goal is not open")
             db.execute(
-                "INSERT INTO slots (id, goal_id, kind, due_at, grace_seconds, checkpoint, "
-                "prompt, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
-                (slot_id, goal_id, kind, due_at, grace_minutes * 60, checkpoint, prompt, instant, instant),
+                "INSERT INTO slots (id, goal_id, kind, due_at, grace_seconds, urgent, checkpoint, "
+                "prompt, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
+                (slot_id, goal_id, kind, due_at, grace_minutes * 60, urgent, checkpoint, prompt, instant, instant),
             )
             self.store.ledger(db, "slot_added", f"{kind} due {_iso(due_at)}", goal_id=goal_id)
             return self._slot(db.execute("SELECT * FROM slots WHERE id=?", (slot_id,)).fetchone())
@@ -322,6 +387,7 @@ class ProactiveRuntime:
                 if slot["status"] != "pending":
                     raise ValueError("only pending follow-ups can be closed")
                 db.execute("UPDATE slots SET status=?, updated_at=? WHERE id=?", (state, instant, identifier))
+                self._withdraw_slot_cards(db, identifier, instant)
                 self.store.ledger(db, "slot_" + state, identifier, goal_id=slot["goal_id"])
                 return {"kind": "slot", "item": self._slot(self._slot_row(db, identifier))}
             card = self._card_row(db, identifier)
@@ -406,6 +472,8 @@ class ProactiveRuntime:
                 if slot["status"] != "pending":
                     raise ValueError("only pending follow-ups can be rescheduled")
                 db.execute("UPDATE slots SET due_at=?, updated_at=? WHERE id=?", (due_at, instant, identifier))
+                if slot["due_at"] != due_at:
+                    self._withdraw_slot_cards(db, identifier, instant)
                 self.store.ledger(db, "slot_rescheduled", _iso(due_at) or "", goal_id=slot["goal_id"])
                 return {"kind": "slot", "item": self._slot(self._slot_row(db, identifier))}
             row = db.execute(
@@ -779,45 +847,106 @@ class ProactiveRuntime:
         now_dt = self._instant(now)
         instant = _stamp(now_dt)
         ready: list[str] = []
-        suppressed = False
+        notify_count = 0
         with self.store.connect(write=True) as db:
-            control = db.execute("SELECT * FROM control WHERE id=1").fetchone()
-            if control["paused"] or control["stop_all"]:
-                suppressed = True
-            elif quiet is not None and quiet.contains(now_dt):
-                suppressed = True
-            else:
-                self._tick_due(db, instant, ready, quiet)
+            db.execute("UPDATE cards SET status='expired', updated_at=? WHERE status IN ('pending','ready') "
+                       "AND kind IN ('daily_briefing','focus_review') AND expires_at<=?", (instant, instant))
+            if self._can_run(db) and not (quiet and quiet.contains(now_dt)):
+                activity = db.execute("SELECT * FROM routine WHERE id=1").fetchone()
+                schedule = Routine.parse({**DEFAULTS, **json.loads(activity["settings"])})
+                local = now_dt.astimezone(schedule.personal.zone)
+                if activity["activity"] not in PROTECTED:
+                    personal = schedule.personal.contains(local)
+                    self._tick_due(db, instant, ready, quiet, schedule.personal, personal)
+                    if not personal:
+                        notify_count = len(ready)
+                    self._tick_routine(db, schedule, activity, local, personal, ready)
         self.publish()
-        if not suppressed and ready and desktop_notify and self.control_state()["can_run"]:
-            self._pulse(len(ready))
+        if notify_count and desktop_notify and self.control_state()["can_run"]:
+            self._pulse(notify_count)
         return ready
 
-    def _tick_due(self, db, instant, ready, quiet) -> None:
+    def _tick_routine(self, db, schedule, activity, local, personal, ready):
+        phase = schedule.phase(local, activity)
+        if phase is None:
+            return
+        kind, release, expiry = phase
+        instant = local.timestamp()
+        focus = kind == "focus_review"
+        key = f"routine:{kind}:{local.date()}"
+        card = db.execute("SELECT * FROM cards WHERE occurrence_key=?", (key,)).fetchone()
+        if card and (card["status"] != "pending" or instant < max(release, card["due_at"])):
+            return
+        work = priority(db, local, focus=focus)
+        if not work:
+            if card:
+                db.execute("UPDATE cards SET status='suppressed', updated_at=? WHERE id=?", (instant, card["id"]))
+            return
+        due = datetime.fromtimestamp(work["due_at"], local.tzinfo).strftime("%H:%M %Z")
+        title = "Work briefing"
+        what = f"Priority check-in: {work['title']} at {due}."
+        why = "Scheduled follow-up for an open goal."
+        summary = f"Last checkpoint: {work['checkpoint'][:240]}" if work["checkpoint"] else None
+        if focus:
+            title = "Focus reminder"
+            what = f"Urgent check-in: {work['title']} at {due}."
+            why = "You marked this follow-up urgent."
+            summary = None
+            if schedule.discipline != "gentle":
+                title = "Focus proposal"
+                why += " You reported off-task activity."
+                summary = f"Return to {work['title']} before the check-in?"
+            expiry = min(expiry, work["due_at"])
+        citations = [{"goal_id": work["goal_id"], "slot_id": work["id"], "due_at": _iso(work["due_at"]),
+                      "urgent": bool(work["urgent"])}]
+        if focus:
+            citations.append({"source": "owner_activity", "observed_at": _iso(activity["observed_at"])})
+        urgency = "high" if work["urgent"] else "normal"
+        if card is None:
+            card_id = self._insert_card(
+                db, occurrence_key=key, goal_id=work["goal_id"], entity_id=work["id"], kind=kind,
+                title=title, what_changed=what, why_it_matters=why, prep=PrepResult("prepared", summary, citations),
+                due=release, expires=expiry, decision=Decision("notify", urgency, "high", "low", why), instant=instant,
+            )
+        else:
+            # Re-read the pending slot and checkpoint at release; preparation is not a commitment.
+            card_id = card["id"]
+            db.execute("UPDATE cards SET goal_id=?, entity_id=?, what_changed=?, prepared=?, citations=?, "
+                       "urgency=?, expires_at=?, updated_at=? WHERE id=?",
+                       (work["goal_id"], work["id"], what, summary, json.dumps(citations),
+                        urgency, expiry, instant, card_id))
+        if not personal and instant >= release:
+            self._ready(db, self._card_row(db, card_id), instant, ready)
+
+    def _tick_due(self, db, instant, ready, quiet, personal_hours, personal) -> None:
+        def deferred(slot):
+            due = datetime.fromtimestamp(slot["due_at"], UTC)
+            return ((quiet is not None and quiet.contains(due))
+                    or (instant - slot["due_at"] < 86400 and personal_hours.contains(due)))
+
         expired = db.execute(
             "SELECT * FROM slots WHERE status='pending' AND due_at + grace_seconds <= ?", (instant,)
         ).fetchall()
         for slot in expired:
-            if quiet is not None and quiet.contains(datetime.fromtimestamp(slot["due_at"], UTC)):
+            if deferred(slot):
                 continue
             db.execute("UPDATE slots SET status='expired', updated_at=? WHERE id=?", (instant, slot["id"]))
         slots = db.execute(
-            "SELECT * FROM slots WHERE status='pending' AND due_at <= ? ORDER BY due_at, id LIMIT 100", (instant,)
+            "SELECT * FROM slots WHERE status='pending' AND due_at <= ? "
+            "AND (?=0 OR urgent=1 OR kind='explicit') ORDER BY due_at, id LIMIT 100", (instant, personal)
         ).fetchall()
         for slot in slots:
-            released = (
-                quiet is not None
-                and slot["due_at"] + slot["grace_seconds"] <= instant
-                and quiet.contains(datetime.fromtimestamp(slot["due_at"], UTC))
-            )
+            released = slot["due_at"] + slot["grace_seconds"] <= instant and deferred(slot)
             self._process_slot(db, slot, instant, released_from_quiet=released)
         db.execute(
             "UPDATE cards SET status='expired', updated_at=? WHERE status='pending' AND expires_at IS NOT NULL AND expires_at <= ?",
             (instant, instant),
         )
         due_cards = db.execute(
-            "SELECT * FROM cards WHERE status='pending' AND due_at <= ? AND (expires_at IS NULL OR expires_at > ?) ORDER BY due_at, id LIMIT 100",
-            (instant, instant),
+            "SELECT * FROM cards WHERE status='pending' AND kind NOT IN ('daily_briefing','focus_review') "
+            "AND due_at <= ? AND (expires_at IS NULL OR expires_at > ?) "
+            "AND (?=0 OR urgency='high') ORDER BY due_at, id LIMIT 100",
+            (instant, instant, personal),
         ).fetchall()
         for card in due_cards:
             if card["source_id"] is not None:
@@ -831,9 +960,12 @@ class ProactiveRuntime:
                 if goal is None or goal["status"] != "open":
                     db.execute("UPDATE cards SET status='suppressed', updated_at=? WHERE id=?", (instant, card["id"]))
                     continue
-            db.execute("UPDATE cards SET status='ready', updated_at=? WHERE id=?", (instant, card["id"]))
-            self.store.ledger(db, "card_ready", card["title"], occurrence_key=card["occurrence_key"], source_id=card["source_id"], goal_id=card["goal_id"])
-            ready.append(card["id"])
+            self._ready(db, card, instant, ready)
+
+    def _ready(self, db, card, instant, ready):
+        db.execute("UPDATE cards SET status='ready', updated_at=? WHERE id=?", (instant, card["id"]))
+        self.store.ledger(db, "card_ready", card["title"], occurrence_key=card["occurrence_key"], source_id=card["source_id"], goal_id=card["goal_id"])
+        ready.append(card["id"])
 
     def _process_slot(self, db, slot, instant, *, released_from_quiet=False):
         goal_row = db.execute("SELECT * FROM goals WHERE id=?", (slot["goal_id"],)).fetchone()
@@ -872,6 +1004,8 @@ class ProactiveRuntime:
                 return
             occurrence = "question:" + slot["id"]
             decision = classify_checkpoint(goal, previous="", current="", has_question=False)
+            if slot["urgent"]:
+                decision = replace(decision, urgency="high")
             self._insert_card(
                 db, occurrence_key=occurrence, question_key=question_key,
                 goal_id=goal["id"], kind="question",
@@ -889,6 +1023,8 @@ class ProactiveRuntime:
             db.execute("UPDATE slots SET status='done', updated_at=? WHERE id=?", (instant, slot["id"]))
             return
         decision = classify_checkpoint(goal, previous="", current=checkpoint, has_question=False)
+        if slot["urgent"]:
+            decision = replace(decision, urgency="high")
         if decision.action == "silent":
             db.execute("UPDATE slots SET status='done', updated_at=? WHERE id=?", (instant, slot["id"]))
             return

@@ -18,6 +18,15 @@ CREATE TABLE IF NOT EXISTS control (
 );
 INSERT OR IGNORE INTO control VALUES (1, 0, 0, 0, 0);
 
+CREATE TABLE IF NOT EXISTS routine (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    settings TEXT NOT NULL DEFAULT '{}',
+    activity TEXT NOT NULL DEFAULT 'unknown',
+    application TEXT NOT NULL DEFAULT '',
+    observed_at REAL NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO routine (id) VALUES (1);
+
 CREATE TABLE IF NOT EXISTS goals (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
@@ -36,6 +45,7 @@ CREATE TABLE IF NOT EXISTS slots (
     kind TEXT NOT NULL CHECK (kind IN ('checkpoint', 'explicit')),
     due_at REAL NOT NULL,
     grace_seconds INTEGER NOT NULL,
+    urgent INTEGER NOT NULL DEFAULT 0 CHECK (urgent IN (0, 1)),
     checkpoint TEXT NOT NULL DEFAULT '',
     prompt TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL CHECK (status IN ('pending', 'done', 'completed', 'cancelled', 'expired', 'suppressed')),
@@ -143,7 +153,10 @@ class Store:
             os.close(fd)
         self.path.chmod(0o600)
         with self.connect() as db:
-            db.executescript(SCHEMA)
+            db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA)
+            if not any(row["name"] == "urgent" for row in db.execute("PRAGMA table_info(slots)")):
+                db.execute("ALTER TABLE slots ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0 CHECK (urgent IN (0, 1))")
+            db.commit()
 
     def _secure(self) -> None:
         for suffix in ("", "-wal", "-shm"):

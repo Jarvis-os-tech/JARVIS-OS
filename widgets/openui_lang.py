@@ -152,11 +152,17 @@ class Parser:
 
     def feed(self, chunk: str) -> ParseResult:
         """Append a text chunk and parse the accumulated stream so far."""
+        if len(self._buffer.encode()) + len(chunk.encode()) > 16_000:
+            raise ValueError("OpenUI source exceeds 16 KiB")
         self._buffer += chunk
         return self.parse(self._buffer)
 
     def parse(self, text: str) -> ParseResult:
         """Parse full OpenUI Lang text without modifying the stream buffer."""
+        if len(text.encode()) > 16_000:
+            raise ValueError("OpenUI source exceeds 16 KiB")
+        if re.search(r'<\s*/?\s*[a-z][^>]*>|\b(?:javascript\s*:|import\s+QtQuick|Qt\.createQmlObject|function\s*\w*\s*\()', text, re.I):
+            raise ValueError("Markup and executable UI source are not allowed")
         tokenizer = _Tokenizer(text)
         toks = tokenizer.tokenize()
         res = self._parse_tokens(toks, trailing_incomplete=tokenizer.unterminated_string)

@@ -2500,7 +2500,7 @@ class LiveVoice:
                 'title': 'JARVIS · Request result',
                 'widget_id': 'voice_automatic_result',
                 'revision': time.time_ns() // 1_000_000,
-                'reopen': True,
+                'reopen': bool(re.search(r'\b(?:reopen|show (?:it|that|the result) again)\b', self._user_text, re.I)),
                 'expires_seconds': 0,
             }), 4)
             response = json.loads(raw) if isinstance(raw, str) else raw

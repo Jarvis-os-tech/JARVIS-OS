@@ -191,6 +191,8 @@ class MemoryBridge:
 
     def remember(self, text, category='auto', scope='user', steps=None, outcome=None, occurred_at=None, approved=False):
         self._require()
+        if type(approved) is not bool:
+            raise MemoryError('explicit boolean approval is required')
         if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1000:
             raise MemoryError('memory text must be 1 to 1000 characters')
         validate_selection('all' if category == 'auto' else category, scope)
@@ -212,6 +214,9 @@ class MemoryBridge:
         if verdict == 'secret':
             return {'status': 'rejected', 'reason': 'secret', 'recallable': False, 'quarantined': True}
         clean = self.scanner.scan(text).is_clean and verdict != 'unsafe'
+        if scope != 'user' and (not clean or verdict == 'ambiguous'):
+            return {'status': 'rejected', 'reason': verdict if clean else 'unsafe',
+                    'recallable': False, 'quarantined': True}
         if clean and verdict == 'sensitive' and not approved:
             self._mkdir()
             return self.lifecycle.queue_consent(
@@ -250,9 +255,83 @@ class MemoryBridge:
                 observed_at=time.time())
             result['memory_id'] = entry['id']
             result.update(category=selected, scope=scope, sensitivity=entry['sensitivity'])
+            if selected == 'decisions' and scope != 'user':
+                view = self._decision_view(entry, scope)
+                result['confirmed'] = view is not None
+                result['recallable'] = bool(view and not view.get('withheld'))
             if verdict == 'sensitive':
                 result['sensitive'] = True
         return result
+
+    @staticmethod
+    def _confirmed_decision(entry, scope):
+        # Agent proposals may supply their own source label and evidence.
+        evidence = entry.get('evidence')
+        return (entry.get('scope') == scope and entry['kind'] == 'decision'
+                and entry['status'] in ('active', 'superseded')
+                and entry.get('source') in ('explicit-user-memory', 'explicit-user-correction')
+                and entry.get('authority') == 'user' and not entry.get('agent_id')
+                and entry.get('author') in ('', 'user') and entry.get('confidence') == 1
+                and entry.get('sensitivity') != 'secret-forbidden'
+                and isinstance(evidence, dict) and evidence.get('role') == 'user'
+                and evidence.get('quote') == entry['text']
+                and entry.get('source_hash') == sha256(entry['text'].encode()).hexdigest())
+
+    def _decision_view(self, entry, scope):
+        """Never expose arbitrary evidence, keys, or previous values as current data."""
+        if not self._confirmed_decision(entry, scope):
+            return None
+        data = {k: entry[k] for k in ('id', 'scope', 'kind', 'source', 'authority', 'confidence',
+                                      'status', 'created_at', 'observed_at', 'updated_at', 'superseded_by')}
+        data['confirmed'] = True
+        evidence = entry['evidence']
+        reason = evidence.get('reason', '')
+        if (evidence.get('sensitive') or not isinstance(reason, str)
+                or screen_event({'text': entry['text'], 'reason': reason}) != 'ordinary'
+                or not self.scanner.scan(entry['text'] + ' ' + reason).is_clean):
+            data['withheld'] = True
+        else:
+            data['text'] = entry['text']
+        return data
+
+    def inspect(self, memory_id, *, scope):
+        self._require()
+        validate_selection('decisions', scope)
+        entry = self.knowledge.get(memory_id)
+        view = self._decision_view(entry, scope) if entry and scope != 'user' else None
+        if not view or (entry.get('expires_at') is not None and entry['expires_at'] <= time.time()):
+            raise MemoryError('confirmed project decision not found in scope')
+        history = self.memory_history(memory_id, scope=scope)
+        return {**history, 'status': 'inspected', 'memory': view}
+
+    def export_decisions(self, path, *, scope):
+        self._require()
+        validate_selection('decisions', scope)
+        if scope == 'user':
+            raise MemoryError('export requires an explicit project:NAME scope')
+        target = Path(path).expanduser()
+        count = withheld = 0
+        fd, temporary = tempfile.mkstemp(dir=target.parent, prefix='.decisions-')
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+                stream.write('{"scope":' + json.dumps(scope) + ',"decisions":[')
+                for row in self.knowledge.project_decisions(scope):
+                    view = self._decision_view(row, scope)
+                    if not view or view.get('withheld'):
+                        withheld += 1
+                        continue
+                    if count:
+                        stream.write(',')
+                    json.dump(view, stream, ensure_ascii=False, allow_nan=False)
+                    count += 1
+                stream.write(']}\n')
+                stream.flush()
+                os.fsync(stream.fileno())
+            # Publish only complete 0600 files, without replacing even a dangling symlink.
+            os.link(temporary, target)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+        return {'status': 'exported', 'scope': scope, 'count': count, 'withheld': withheld, 'path': str(target)}
 
     def recall(self, query='', limit=20, device=None, category='all', scope='user'):
         self._require()
@@ -261,24 +340,35 @@ class MemoryBridge:
         allowed_scopes = validate_selection(category, scope)
         query_norm = query.strip()
         search_query = "" if query_norm.lower() in ("*", "all", "everything", "recent", "history") else query_norm
-        entries = self.knowledge.list(active_only=False)
+        decisions_only = scope != 'user' and category == 'decisions'
+        entries = (self.knowledge.project_decisions(scope) if decisions_only
+                   else self.knowledge.list(active_only=False))
         now = time.time()
         current = lambda entry: (entry['status'] == 'active' and entry.get('scope', 'user') in allowed_scopes
                                  and entry.get('sensitivity') != 'secret-forbidden'
                                  and (entry.get('expires_at') is None or entry['expires_at'] > now))
-        retired = {entry['text'].casefold() for entry in entries if not current(entry)}
-        active = {entry['text'].casefold() for entry in entries if current(entry)}
-        memory_candidates = [dict(entry, category=category_for(entry), canonical_key='memory:' + str(entry['id']),
-                                  memory_id=entry['id'], source_type='memory')
-                             for entry in entries if current(entry)
-                             and self.scanner.scan(entry['text']).is_clean
-                             and (category == 'all' or category_for(entry) == category)]
+        search_facts = category in ('all', 'facts')
+        retired, active = set(), set()
+        memory_candidates = []
+        for entry in entries:
+            eligible = current(entry)
+            if search_facts:
+                (active if eligible else retired).add(entry['text'].casefold())
+            if not eligible or (category != 'all' and category_for(entry) != category):
+                continue
+            if entry['scope'] != 'user' and entry['kind'] == 'decision':
+                entry = self._decision_view(entry, scope)
+                if not entry or entry.get('withheld'):
+                    continue
+            elif not self.scanner.scan(entry['text']).is_clean:
+                continue
+            memory_candidates.append(dict(entry, category=category_for(entry), canonical_key='memory:' + entry['id'],
+                                          memory_id=entry['id'], source_type='memory'))
         memories = rank_all(search_query, memory_candidates, limit)
         facts = [asdict(fact) for fact in reversed(self.store.list())
                  if fact.trusted_for_recall and self.scanner.scan(fact.text).is_clean
                  and (fact.text.casefold() not in retired or fact.text.casefold() in active)
-                 and category in ('all', 'facts')
-                 and (category == 'all' or category_for({'text': fact.text}) == 'facts')]
+                 and (category == 'all' or category_for({'text': fact.text}) == 'facts')] if search_facts else []
         for fact in facts:
             fact['canonical_key'] = 'fact:' + sha256(fact['text'].casefold().encode()).hexdigest()
             fact['source_type'] = 'fact'
@@ -479,7 +569,9 @@ class MemoryBridge:
         validate_selection('all', scope)
         needle = target.strip()
         by_id = self.knowledge.get(needle)
-        if by_id is not None and by_id.get('status') == 'active':
+        if by_id is not None:
+            if by_id['scope'] != scope or by_id['status'] != 'active':
+                raise MemoryError('matching active memory not found in scope')
             matches = [by_id]
         else:
             folded = needle.casefold()
@@ -487,25 +579,8 @@ class MemoryBridge:
                 entry for entry in self.knowledge.list(active_only=True)
                 if entry['scope'] == scope and entry['text'].casefold() == folded
             ]
-        if purge:
-            if not matches:
-                trashed = self.lifecycle.get_trash(needle)
-                if trashed is not None:
-                    res = self.lifecycle.purge_trash(needle)
-                    self.vectors.clear(('memory', 'fact'))
-                    return res
-                raise MemoryError('memory not found in active store or trash')
-            removed_facts = 0
-            for entry in matches:
-                revs = self.knowledge.history(entry['id'])
-                texts = {entry['text'].casefold(), *(r['text'].casefold() for r in revs)}
-                if entry.get('scope', 'user') == 'user':
-                    removed_facts += self.store.forget_texts(texts)
-                self.knowledge.forget(entry['id'])
-                self.lifecycle.purge_trash(entry['id'], reason='direct purge')
-            self.vectors.clear(('memory', 'fact'))
-            return {'operation': 'PURGED', 'removed_memories': len(matches), 'removed_facts': removed_facts}
-
+        if purge and not matches:
+            return self.purge(needle, scope=scope)
         if not matches:
             raise MemoryError('matching active memory not found')
         results = []
@@ -515,18 +590,21 @@ class MemoryBridge:
             texts = {entry['text'].casefold(), *(r['text'].casefold() for r in revs)}
             fact_backup = []
             if entry.get('scope', 'user') == 'user':
-                fact_backup = [asdict(f) for f in self.store.list() if f.text.casefold() in texts]
+                if not purge:
+                    fact_backup = [asdict(f) for f in self.store.list() if f.text.casefold() in texts]
                 removed_facts += self.store.forget_texts(texts)
             for ledger in self._legacy_device_ledgers():
                 for le in ledger.list(active_only=False):
                     if le['scope'] == entry['scope'] and le['text'].casefold() in texts:
                         ledger.forget(le['id'])
-            trash_res = self.lifecycle.move_to_trash(
-                entry, revisions=revs, facts=fact_backup, version=max(1, len(revs))
-            )
-            self.knowledge.forget(entry['id'])
-            results.append(trash_res)
+            if purge:
+                self.lifecycle.purge_trash(entry['id'], reason='direct purge', active=entry)
+            else:
+                results.append(self.lifecycle.move_to_trash(
+                    entry, revisions=revs, facts=fact_backup, version=max(1, len(revs))))
         self.vectors.clear(('memory', 'fact'))
+        if purge:
+            return {'operation': 'PURGED', 'removed_memories': len(matches), 'removed_facts': removed_facts}
         primary = dict(results[0])
         primary['removed_memories'] = len(results)
         primary['removed_facts'] = removed_facts
@@ -534,27 +612,48 @@ class MemoryBridge:
             primary['items'] = results
         return primary
 
-    def trash(self, *, offset=0, limit=50):
+    def trash(self, *, scope='user', offset=0, limit=50):
         self._require()
+        validate_selection('all', scope)
         self.lifecycle.maintain()
-        return self.lifecycle.list_trash(offset=offset, limit=limit)
+        items = self.lifecycle.list_trash(offset=offset, limit=limit, scope=scope)
+        for item in items:
+            if (item.get('sensitive') or item['sensitivity'] == 'secret-forbidden'
+                    or screen_event({'text': item['text']}) != 'ordinary'):
+                item['text'] = '[withheld]'
+                item.pop('key', None)
+        return items
 
-    def edit_trash(self, memory_id, text):
+    def _trash_item(self, memory_id, scope):
+        validate_selection('all', scope)
+        item = self.lifecycle.get_trash(memory_id)
+        if not item or item['scope'] != scope:
+            raise MemoryError('memory not found in trash in scope')
+        return item
+
+    def edit_trash(self, memory_id, text, *, scope='user'):
         self._require()
         try:
+            item = self._trash_item(memory_id, scope)
+            if scope != 'user' and item['kind'] == 'decision':
+                raise MemoryError('restore the decision and use correct to preserve its history')
             return self.lifecycle.edit_trash(memory_id, text)
         except (KeyError, ValueError) as error:
             raise MemoryError(str(error)) from None
 
-    def restore(self, memory_id):
+    def restore(self, memory_id, *, scope='user'):
         self._require()
         try:
-            item = self.lifecycle.get_trash(memory_id)
+            item = self._trash_item(memory_id, scope)
         except ValueError as error:
             raise MemoryError(str(error)) from None
-        if item is None:
-            raise MemoryError('memory not found in trash')
         entry = item['snapshot']['entry']
+        if scope != 'user' and entry['kind'] == 'decision':
+            view = self._decision_view(entry, scope)
+            if not view:
+                raise MemoryError('confirmed project decision not found in scope')
+            self.lifecycle.restore_decision(item)
+            return {'operation': 'RESTORE', 'memory_id': memory_id, 'memory': view}
         active = self.knowledge.list(active_only=True)
         for existing in active:
             if existing['scope'] == entry['scope'] and (
@@ -584,28 +683,39 @@ class MemoryBridge:
         self.vectors.clear(('memory', 'fact'))
         return {'operation': 'RESTORE', 'memory_id': restored['id'], 'previous_id': memory_id, 'memory': restored}
 
-    def purge(self, memory_id):
+    def purge(self, memory_id, *, scope='user'):
         self._require()
+        self._trash_item(memory_id, scope)
         return self.lifecycle.purge_trash(memory_id)
 
     def maintain(self):
         self._require()
         return self.lifecycle.maintain()
 
-    def pending_consent(self):
+    def pending_consent(self, *, scope='user'):
         self._require()
-        return self.lifecycle.pending_consent()
+        validate_selection('all', scope)
+        items = [item for item in self.lifecycle.pending_consent() if item['scope'] == scope]
+        if scope != 'user':
+            for item in items:
+                item['text'] = '[withheld]'
+        return items
 
-    def approve_consent(self, event_id, allow=True):
+    def approve_consent(self, event_id, allow=True, *, scope='user'):
         self._require()
+        validate_selection('all', scope)
         if type(allow) is not bool:
             raise MemoryError('explicit boolean allow is required')
         try:
-            payload = self.lifecycle.consume_consent(event_id, allow)
+            payload = self.lifecycle.consume_consent(event_id, allow, scope=scope)
         except KeyError:
             raise MemoryError('unknown or expired consent event_id') from None
         if payload is None:
             return {'operation': 'DISCARDED', 'event_id': event_id}
+        if 'correction_id' in payload:
+            result = self._correct(payload['correction_id'], payload['text'], payload['correction_reason'],
+                                   payload['scope'], approved_version=payload['updated_at'])
+            return dict(result, consent_event_id=event_id)
         res = self.remember(
             payload['text'],
             category=payload.get('category', 'auto'),
@@ -646,26 +756,61 @@ class MemoryBridge:
         self.vectors.clear(('memory', 'fact'))
         return result
 
-    def correct(self, memory_id, text, reason=''):
+    def correct(self, memory_id, text, reason='', *, scope='user'):
+        return self._correct(memory_id, text, reason, scope)
+
+    def _correct(self, memory_id, text, reason, scope, *, approved_version=None):
         self._require()
+        validate_selection('all', scope)
         if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1000:
             raise MemoryError('corrected memory text must be 1 to 1000 characters')
         if not isinstance(reason, str) or len(reason) > 1000 or not self.scanner.scan(text + ' ' + reason).is_clean:
             raise MemoryError('correction contains invalid or unsafe content')
+        verdict = screen_event({'text': text, 'reason': reason})
+        if verdict not in ('ordinary', 'sensitive'):
+            raise MemoryError('correction rejected by memory policy')
         try:
-            entry = self.knowledge.correct(memory_id, text.strip(), reason=reason)
+            original = self.knowledge.get(memory_id)
+            if (not original or original['scope'] != scope or original['status'] != 'active'
+                    or original.get('sensitivity') == 'secret-forbidden'
+                    or (original.get('expires_at') is not None and original['expires_at'] <= time.time())
+                    or (scope != 'user' and not self._confirmed_decision(original, scope))):
+                raise MemoryError('active memory not found in scope')
+            sensitive = verdict == 'sensitive'
+            if sensitive and approved_version is None:
+                return self.lifecycle.queue_consent(
+                    text=text.strip(), category=category_for(original), scope=scope, reason='sensitive',
+                    payload={'correction_id': memory_id, 'text': text.strip(), 'scope': scope,
+                             'correction_reason': reason, 'updated_at': original['updated_at']})
+            entry = self.knowledge.correct(memory_id, text.strip(), reason=reason, sensitive=sensitive,
+                                           expected_updated_at=original['updated_at'] if approved_version is None
+                                           else approved_version)
         except (ValueError, TypeError, KeyError) as error:
             raise MemoryError(str(error)) from None
-        return {'status': 'corrected', 'memory': entry}
+        result = self._decision_view(entry, scope) if scope != 'user' else entry
+        return {'status': 'corrected', 'memory_id': entry['id'], 'supersedes': memory_id, 'memory': result}
 
-    def memory_history(self, memory_id):
+    def memory_history(self, memory_id, *, scope='user'):
         self._require()
+        validate_selection('all', scope)
         try:
             history = self.knowledge.history(memory_id)
         except (ValueError, TypeError, KeyError) as error:
             raise MemoryError(str(error)) from None
-        return {'status': 'history', 'historical_data_not_current_facts': True,
-                'revisions': [entry for entry in history if self.scanner.scan(entry['text']).is_clean]}
+        restricted = {row['id'] for row in history if row.get('sensitivity') == 'secret-forbidden'}
+        revisions = []
+        for row in history:
+            if row['id'] in restricted or row.get('scope', 'user') != scope:
+                continue
+            if scope == 'user':
+                if self.scanner.scan(row['text']).is_clean:
+                    revisions.append(row)
+            elif view := self._decision_view(row, scope):
+                view['action'] = row['action']
+                if row['action'] == 'corrected' and not view.get('withheld'):
+                    view['reason'] = row['evidence'].get('reason', '')
+                revisions.append(view)
+        return {'status': 'history', 'historical_data_not_current_facts': True, 'revisions': revisions}
 
     def update_profile(self, name, content):
         self._require()

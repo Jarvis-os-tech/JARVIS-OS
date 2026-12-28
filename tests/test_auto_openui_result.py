@@ -51,7 +51,7 @@ async def test_explicit_visual_request_shows_card_without_openui_word():
     name, args = skills.execute.await_args.args
     assert name == 'show_openui'
     assert args['widget_id'] == 'voice_automatic_result'
-    assert args['reopen'] is True and args['expires_seconds'] == 0
+    assert args['reopen'] is False and args['expires_seconds'] == 0
     assert 'Status: Completed' in args['source']
     assert 'The project status is healthy.' in args['source']
 

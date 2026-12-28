@@ -272,6 +272,8 @@ class GuiControl:
                                    target_window_id: int | None = None,
                                    verify_active: bool = False) -> dict[str, Any]:
         self._require_desktop_point(x, y)
+        from control.guardian import check_action
+        generation = check_action('gui_input', {})
         if verify_active and target_window_id is None:
             raise GuiControlError('verify_active requires an exact target_window_id')
         target = None
@@ -311,6 +313,13 @@ class GuiControl:
                 raise GuiControlError(
                     f'Target window {target_window_id} has no verifiable bounds')
 
+        if os.environ.get('HYPRLAND_INSTANCE_SIGNATURE'):
+            from widgets.backend import _canvas
+            try:
+                await asyncio.to_thread(_canvas, 'point', str(x), str(y), 'circle')
+            except RuntimeError as exc:
+                raise GuiControlError('Cannot display the target; input paused') from exc
+            self._require_desktop_point(x, y)
         if verify_active:
             active = await self._query_active_window()
             requested_identity = self._window_address(
@@ -327,6 +336,7 @@ class GuiControl:
             if active.get('pid') != target['pid']:
                 raise GuiControlError('Active window process identity could not be verified')
             focus_verified = True
+        check_action('gui_input', {}, epoch=generation)
         return {'bounds_verified': bounds_verified, 'focus_verified': focus_verified,
                 'window_address': requested_identity if verify_active else None,
                 'target_pid': target['pid'] if target else None,

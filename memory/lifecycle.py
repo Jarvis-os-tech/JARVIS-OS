@@ -11,9 +11,11 @@ import sqlite3
 import time
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from itertools import chain
 from pathlib import Path
 from uuid import uuid4
 
+from .knowledge import KnowledgeStore
 from .policy import clean_text, screen_event
 
 TRASH_RETENTION_DAYS = 7
@@ -177,6 +179,10 @@ class MemoryLifecycle:
         eid = event_id or ("evt_" + uuid4().hex)
         expires = now + CONSENT_TTL_SECONDS
         with self._connection(write=True) as conn:
+            if "correction_id" in payload and not conn.execute(
+                    "SELECT 1 FROM entries WHERE id=? AND scope=? AND updated_at=? AND status='active'",
+                    (payload["correction_id"], scope, payload["updated_at"])).fetchone():
+                raise ValueError("memory changed before confirmation")
             conn.execute("DELETE FROM consent_queue WHERE expires_at <= ?", (now,))
             count = conn.execute("SELECT COUNT(*) FROM consent_queue").fetchone()[0]
             if count >= MAX_PENDING_CONSENT:
@@ -229,13 +235,13 @@ class MemoryLifecycle:
                 for r in rows
             ]
 
-    def consume_consent(self, event_id: str, allow: bool) -> dict | None:
+    def consume_consent(self, event_id: str, allow: bool, *, scope: str = "user") -> dict | None:
         if type(allow) is not bool:
             raise ValueError("explicit boolean allow is required")
         now = self._clock()
         with self._connection(write=True) as conn:
             row = conn.execute(
-                "SELECT * FROM consent_queue WHERE event_id=?", (event_id,)
+                "SELECT * FROM consent_queue WHERE event_id=? AND scope=?", (event_id, scope)
             ).fetchone()
             if row is None:
                 raise KeyError(event_id)
@@ -248,6 +254,15 @@ class MemoryLifecycle:
             return payload
 
     # ---- Soft delete / 7-day trash / restore / purge -----------------------
+
+    @staticmethod
+    def _remove_active(conn, entry):
+        row = conn.execute(
+            "SELECT family FROM entries WHERE id=? AND scope=? AND updated_at=? AND status='active'",
+            (entry["id"], entry["scope"], entry["updated_at"])).fetchone()
+        if row is None:
+            raise ValueError("memory changed before erasure")
+        KnowledgeStore._delete_family(conn, row["family"])
 
     def move_to_trash(
         self,
@@ -266,6 +281,7 @@ class MemoryLifecycle:
             "facts": facts or [],
         }
         with self._connection(write=True) as conn:
+            self._remove_active(conn, entry)
             existing = conn.execute(
                 "SELECT version, purge_after FROM trash_entries WHERE id=?", (mid,)
             ).fetchone()
@@ -299,15 +315,17 @@ class MemoryLifecycle:
             "message": "Removed from active memory; recoverable for seven days from removal.",
         }
 
-    def list_trash(self, *, offset: int = 0, limit: int = 50) -> list[dict]:
+    def list_trash(self, *, offset: int = 0, limit: int = 50, scope: str | None = None) -> list[dict]:
         now = self._clock()
         with self._connection(write=False) as conn:
             if conn is None:
                 return []
             rows = conn.execute(
-                "SELECT id, text, kind, key, scope, sensitivity, version, deleted_at, purge_after, edited_at "
-                "FROM trash_entries WHERE purge_after > ? ORDER BY deleted_at DESC, id LIMIT ? OFFSET ?",
-                (now, limit, offset),
+                "SELECT id, text, kind, key, scope, sensitivity, version, deleted_at, purge_after, edited_at, "
+                "json_extract(snapshot_json, '$.entry.evidence.sensitive') AS sensitive "
+                "FROM trash_entries WHERE purge_after > ? AND (? IS NULL OR scope=?) "
+                "ORDER BY deleted_at DESC, id LIMIT ? OFFSET ?",
+                (now, scope, scope, limit, offset),
             ).fetchall()
             return [
                 {
@@ -316,6 +334,7 @@ class MemoryLifecycle:
                     "kind": r["kind"],
                     "key": r["key"],
                     "scope": r["scope"],
+                    "sensitive": bool(r["sensitive"]),
                     "sensitivity": r["sensitivity"],
                     "version": r["version"],
                     "deleted_at": _iso(r["deleted_at"]),
@@ -376,6 +395,31 @@ class MemoryLifecycle:
             "edited_at": _iso(now),
         }
 
+    def restore_decision(self, item: dict) -> None:
+        """Move the entire audited family back atomically, preserving IDs and evidence."""
+        entry = item["snapshot"]["entry"]
+        revisions = item["snapshot"]["revisions"]
+        with self._connection(write=True) as conn:
+            if conn.execute("SELECT 1 FROM entries WHERE scope=? AND status='active' "
+                            "AND (key=? OR (text=? AND kind='decision'))",
+                            (entry["scope"], entry["key"], entry["text"])).fetchone():
+                raise ValueError("conflicting current memory prevents restore")
+            if not conn.execute("DELETE FROM trash_entries WHERE id=? AND version=? AND purge_after>?",
+                                (entry["id"], item["version"], self._clock())).rowcount:
+                raise ValueError("decision no longer available in trash")
+            retired = (revision for revision in revisions if revision['status'] == 'superseded')
+            for row in chain(retired, (entry,)):
+                conn.execute(
+                    "INSERT INTO entries (id,text,kind,key,source,evidence,confidence,status,created_at,updated_at,"
+                    "family,scope,author,agent_id,observed_at,expires_at,authority,sensitivity,superseded_by,"
+                    "source_hash,evidence_refs) VALUES (:id,:text,:kind,:key,:source,:evidence,:confidence,:status,"
+                    ":created_at,:updated_at,:family,:scope,:author,:agent_id,:observed_at,:expires_at,:authority,"
+                    ":sensitivity,:superseded_by,:source_hash,:evidence_refs)",
+                    dict(row, family=entry["id"], evidence=json.dumps(row["evidence"]),
+                         evidence_refs=json.dumps(row["evidence_refs"])))
+            conn.executemany("INSERT INTO revisions(family,snapshot) VALUES (?,?)",
+                             ((entry["id"], json.dumps(r)) for r in revisions))
+
     def pop_trash(self, memory_id: str) -> dict:
         now = self._clock()
         with self._connection(write=True) as conn:
@@ -394,9 +438,11 @@ class MemoryLifecycle:
                 "snapshot": snapshot,
             }
 
-    def purge_trash(self, memory_id: str, *, reason: str = "manual purge") -> dict:
+    def purge_trash(self, memory_id: str, *, reason: str = "manual purge", active: dict | None = None) -> dict:
         now = self._clock()
         with self._connection(write=True) as conn:
+            if active is not None:
+                self._remove_active(conn, active)
             row = conn.execute(
                 "SELECT id FROM trash_entries WHERE id=?", (memory_id,)
             ).fetchone()

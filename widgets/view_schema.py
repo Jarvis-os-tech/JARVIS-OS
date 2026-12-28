@@ -1,12 +1,15 @@
 """Bounded, composable UI descriptions. No generated program is executed."""
 import math
 import re
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,47}$")
 OPS = {"add", "subtract", "multiply", "divide", "min", "max", "round"}
 NODE_FIELDS = {
     "column": {"children"}, "row": {"children"},
     "text": {"text", "tone"}, "heading": {"text"}, "metric": {"label", "value"},
+    "image": {"source", "caption"},
     "input": {"label", "bind", "placeholder", "required"}, "slider": {"label", "bind", "min", "max", "step"},
     "toggle": {"label", "bind"}, "select": {"label", "bind", "options"},
     "button": {"label", "prompt"}, "choice": {"index", "label", "detail", "value", "prompt"},
@@ -26,6 +29,21 @@ def string(value, limit=2000):
     if not isinstance(value, str) or len(value) > limit:
         raise ValueError("Invalid view text")
     return value
+
+
+def runtime_image(raw):
+    """Only private, generated raster assets are available to model-authored views."""
+    if __package__:
+        from . import store
+    else:
+        import store
+    path = Path(string(raw, 4096)).resolve(strict=True)
+    roots = (store.runtime_dir() / 'assets', store.runtime_dir() / 'sculta', store.session_dir() / 'sculta')
+    if not any(path.is_relative_to(root) for root in roots):
+        raise ValueError("OpenUI Image path must be inside JARVIS runtime assets")
+    if not path.is_file() or path.suffix.lower() not in store.IMAGE_SUFFIXES or path.stat().st_size > 128 * 1024 * 1024:
+        raise ValueError("Choose a supported runtime image")
+    return path
 
 
 def validate_view(spec):
@@ -79,6 +97,12 @@ def validate_view(spec):
         for field in ("text", "label", "prompt"):
             if field in item: string(item[field])
         if kind in {"text", "heading"}: string(item.get("text"))
+        if kind == "image":
+            source = string(item.get("source"), 12288)
+            path = runtime_image(unquote(urlsplit(source).path))
+            if path.as_uri() != source:
+                raise ValueError("Expected a canonical runtime image URI")
+            string(item.get("caption", ""), 1000)
         if kind in {"metric", "button", "input", "slider", "select", "toggle", "choice"}: string(item.get("label"), 160)
         if kind == "input":
             string(item.get("placeholder", ""))

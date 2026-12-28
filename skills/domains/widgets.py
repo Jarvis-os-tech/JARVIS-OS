@@ -57,7 +57,7 @@ class WidgetsDomain:
         def present():
             result = openui_bridge.OpenUIWidgetBridge(title=title).feed(
                 source, complete=True, widget_id=widget_id or "openui_root",
-                presentation=presentation, expires_seconds=expires_seconds, reopen=True,
+                presentation=presentation, expires_seconds=expires_seconds, reopen=reopen, revision=revision,
             )
             if result["incomplete"]:
                 raise ValueError("OpenUI Lang input is incomplete")

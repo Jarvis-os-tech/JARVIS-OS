@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from .bridge import MemoryBridge, MemoryError
+from .bridge import MemoryBridge
 from .config import load_config
 
 
@@ -36,7 +36,8 @@ def cmd_stats(bridge: MemoryBridge, args: argparse.Namespace) -> int:
 
 def cmd_search(bridge: MemoryBridge, args: argparse.Namespace) -> int:
     query = " ".join(args.query)
-    results = bridge.recall(query=query, limit=args.limit)
+    category = args.category or ("decisions" if args.scope != "user" else "all")
+    results = bridge.recall(query=query, limit=args.limit, scope=args.scope, category=category)
     if args.json:
         print(json.dumps(results, indent=2))
         return 0
@@ -65,7 +66,7 @@ def cmd_search(bridge: MemoryBridge, args: argparse.Namespace) -> int:
     if memories:
         print("\n--- Structured Memories ---")
         for m in memories:
-            print(f"• [{m.get('kind', 'memory').upper()}] {m.get('text', '')}")
+            print(f"• [{m.get('kind', 'memory').upper()} {m['memory_id']}] {m.get('text', '')}")
     if docs:
         print("\n--- Documents ---")
         for d in docs:
@@ -106,12 +107,29 @@ def cmd_store(bridge: MemoryBridge, args: argparse.Namespace) -> int:
         if res.get("status") == "confirmation_required":
             print(
                 f"Consent required [{res.get('reason')}]: event_id={res.get('event_id')} "
-                f"(expires {res.get('expires_at')}). Run: jarvis-memory consent approve {res.get('event_id')}"
+                f"(expires {res.get('expires_at')}). Run: jarvis-memory consent approve {res.get('event_id')} --scope {args.scope}"
             )
         elif res.get("quarantined"):
             print(f"Warning: memory input was rejected/quarantined ({res.get('reason', 'untrusted')}).")
         else:
-            print(f"Memory recorded [{status}]: {text}")
+            print(f"Memory recorded [{status}]: {res['memory_id']}")
+    return 1 if res.get("quarantined") else 0
+
+
+def cmd_inspect(bridge: MemoryBridge, args: argparse.Namespace) -> int:
+    print(json.dumps(bridge.inspect(args.memory_id, scope=args.scope), indent=2))
+    return 0
+
+
+def cmd_correct(bridge: MemoryBridge, args: argparse.Namespace) -> int:
+    result = bridge.correct(args.memory_id, " ".join(args.text), reason=args.reason, scope=args.scope)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+def cmd_export(bridge: MemoryBridge, args: argparse.Namespace) -> int:
+    result = bridge.export_decisions(args.path, scope=args.scope)
+    print(json.dumps(result, indent=2))
     return 0
 
 
@@ -128,7 +146,7 @@ def cmd_erase(bridge: MemoryBridge, args: argparse.Namespace) -> int:
 def cmd_trash(bridge: MemoryBridge, args: argparse.Namespace) -> int:
     action = args.action
     if action == "list":
-        res = bridge.trash(limit=args.limit)
+        res = bridge.trash(scope=args.scope, limit=args.limit)
         if args.json:
             print(json.dumps(res, indent=2))
         else:
@@ -140,11 +158,11 @@ def cmd_trash(bridge: MemoryBridge, args: argparse.Namespace) -> int:
         print("Error: memory_id is required for restore/purge/edit", file=sys.stderr)
         return 2
     if action == "restore":
-        res = bridge.restore(args.memory_id)
+        res = bridge.restore(args.memory_id, scope=args.scope)
     elif action == "purge":
-        res = bridge.purge(args.memory_id)
+        res = bridge.purge(args.memory_id, scope=args.scope)
     elif action == "edit":
-        res = bridge.edit_trash(args.memory_id, " ".join(args.text))
+        res = bridge.edit_trash(args.memory_id, " ".join(args.text), scope=args.scope)
     else:
         return 2
     if args.json:
@@ -157,7 +175,7 @@ def cmd_trash(bridge: MemoryBridge, args: argparse.Namespace) -> int:
 def cmd_consent(bridge: MemoryBridge, args: argparse.Namespace) -> int:
     action = args.action
     if action == "list":
-        res = bridge.pending_consent()
+        res = bridge.pending_consent(scope=args.scope)
         if args.json:
             print(json.dumps(res, indent=2))
         else:
@@ -168,7 +186,7 @@ def cmd_consent(bridge: MemoryBridge, args: argparse.Namespace) -> int:
     if not args.event_id:
         print("Error: event_id is required for approve/deny", file=sys.stderr)
         return 2
-    res = bridge.approve_consent(args.event_id, allow=(action == "approve"))
+    res = bridge.approve_consent(args.event_id, allow=(action == "approve"), scope=args.scope)
     if args.json:
         print(json.dumps(res, indent=2))
     else:
@@ -277,6 +295,8 @@ def main(argv: list[str] | None = None) -> int:
     search_p = subparsers.add_parser("search", help="Search memory using hybrid retrieval")
     search_p.add_argument("query", nargs="+", help="Query string")
     search_p.add_argument("--limit", "-n", type=int, default=10, help="Max results to return")
+    search_p.add_argument("--category", help="Defaults to decisions for projects, all for user")
+    search_p.add_argument("--scope", default="user")
     search_p.set_defaults(func=cmd_search)
 
     hist_p = subparsers.add_parser("history", help="Show continuous conversation history")
@@ -298,6 +318,23 @@ def main(argv: list[str] | None = None) -> int:
     store_p.add_argument("--approve", action="store_true", help="Explicitly approve sensitive memory storage")
     store_p.set_defaults(func=cmd_store)
 
+    inspect_p = subparsers.add_parser("inspect", help="Inspect a confirmed project decision and its history")
+    inspect_p.add_argument("memory_id")
+    inspect_p.add_argument("--scope", required=True, help="project:NAME")
+    inspect_p.set_defaults(func=cmd_inspect)
+
+    correct_p = subparsers.add_parser("correct", help="Supersede a current memory by ID")
+    correct_p.add_argument("memory_id")
+    correct_p.add_argument("text", nargs="+", help="Replacement text")
+    correct_p.add_argument("--scope", default="user")
+    correct_p.add_argument("--reason", default="")
+    correct_p.set_defaults(func=cmd_correct)
+
+    export_p = subparsers.add_parser("export", help="Export current non-sensitive confirmed project decisions")
+    export_p.add_argument("path", help="New JSON file (will not overwrite)")
+    export_p.add_argument("--scope", required=True, help="project:NAME")
+    export_p.set_defaults(func=cmd_export)
+
     erase_p = subparsers.add_parser("erase", help="Soft-delete a memory into 7-day trash (or --purge)")
     erase_p.add_argument("target", nargs="+", help="Memory ID or exact text")
     erase_p.add_argument("--scope", default="user")
@@ -309,11 +346,13 @@ def main(argv: list[str] | None = None) -> int:
     trash_p.add_argument("memory_id", nargs="?", default="")
     trash_p.add_argument("text", nargs="*", default=[])
     trash_p.add_argument("--limit", "-n", type=int, default=50)
+    trash_p.add_argument("--scope", default="user")
     trash_p.set_defaults(func=cmd_trash)
 
     consent_p = subparsers.add_parser("consent", help="Manage pending sensitive-memory consent queue")
     consent_p.add_argument("action", nargs="?", default="list", choices=["list", "approve", "deny"])
     consent_p.add_argument("event_id", nargs="?", default="")
+    consent_p.add_argument("--scope", default="user")
     consent_p.set_defaults(func=cmd_consent)
 
     subparsers.add_parser("maintain", help="Purge expired 7-day trash and expired consent items").set_defaults(func=cmd_maintain)
@@ -384,7 +423,7 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_mcp(bridge, passthrough_tail)
         bridge.start()
         return args.func(bridge, args)
-    except MemoryError as error:
+    except (ValueError, OSError) as error:
         if args.json:
             print(json.dumps({"status": "ERROR", "error": str(error)}))
         else:

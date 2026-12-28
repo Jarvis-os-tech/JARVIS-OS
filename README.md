@@ -60,6 +60,14 @@ Select the JARVIS theme through Omarchy to display the panel. Changing themes do
 
 The mobile companion, pairing, and mobile update service are not included. Existing device-tagged memory remains available and is not deleted.
 
+`jarvis mission` opens the local briefing without taking keyboard focus. `jarvis ambient` dismisses it. `jarvis point 480 240 circle` highlights a point in logical desktop coordinates without moving the mouse. Other indicators: `arrow`, `underline`, `spotlight`. A dismissed OpenUI card needs an explicit reopen with a newer revision. Model-provided images must be in JARVIS runtime assets or generated Sculta storage.
+
+### Project decisions and daily routine
+
+`jarvis memory --json store --scope project:NAME --category decisions 'Decision text'` returns a memory ID. Use the same scope with `inspect ID`, `correct ID 'Replacement' --reason 'Why'`, `export NEW.json`, `erase ID` or `trash purge ID`. Export includes only current, confirmed, non-sensitive project decisions. Existing exports are independent files.
+
+`jarvis memory proactive routine` shows the local timezone, personal time, preparation, work start and focus review. `--discipline-mode contextual` enables suggestions, not application control. Mark a check-in with `add "Goal" --due ISO_DATE_TIME --urgent`. Use `activity research`, `activity recording` or `activity meeting` to protect that activity. A focus review needs fresh explicit `activity off-task --application APP_ID` evidence.
+
 `jarvis say 'Run in terminal: pwd'`, `jarvis say 'Type "Hello"'`, and `jarvis say 'Set volume to 35 percent'` run locally through the normal policy checks. Use the colon only for a literal shell command. Terminal output stays in the terminal; a launch receipt does not confirm success. Other requests use the configured planner.
 
 ### Reviewed workflows

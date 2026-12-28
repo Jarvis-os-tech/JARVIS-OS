@@ -10,9 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
-from pathlib import Path
 from typing import Any, Optional
 
 if __package__:
@@ -55,22 +53,6 @@ COMPONENT_TO_KIND = {
 
 CONTAINER_COMPONENTS = frozenset({"Stack", "Column", "Row", "Container"})
 _STATE_KEY_RE = re.compile(r"[^A-Za-z0-9_]")
-
-
-def _allowed_asset_dirs() -> list[Path]:
-    rt = store.runtime_dir()
-    dirs = [rt / "assets", rt / "sculta", rt, store.session_dir() / "sculta"]
-    for item in os.environ.get("OPENUI_ASSET_DIRS", "").split(os.pathsep):
-        if item.strip():
-            dirs.append(Path(item).expanduser())
-    return [p.resolve(strict=False) for p in dirs]
-
-
-def _check_image_path(raw_path: str) -> str:
-    path = Path(raw_path).expanduser().resolve(strict=True)
-    if not any(path.is_relative_to(root) for root in _allowed_asset_dirs()):
-        raise ValueError("OpenUI Image path must be inside JARVIS runtime assets")
-    return str(path)
 
 
 def library_prompt() -> str:
@@ -423,9 +405,14 @@ def _compile_view_node(node: Optional[Node], elements: dict[str, Node], state: d
         out.append({"type": "button", "label": submit[:160], "prompt": submit[:2000]})
         return out
     if ctype == "Image":
-        errors.append("Image nodes cannot be embedded inside a view layout; make Image the root widget")
-        caption = str(_eval_value(node.props.get("caption") or (node.children[1] if len(node.children) > 1 else None), elements, visiting))
-        return [{"type": "text", "text": f"[Image: {caption}]" if caption else "[Image]", "tone": "muted"}]
+        try:
+            image = _compile_standalone(node, elements, 'image', '', errors)
+        except (ValueError, OSError) as exc:
+            errors.append(str(exc))
+            return []
+        data = image['data']
+        return [{'type': 'image', 'source': view_schema.runtime_image(data['path']).as_uri(),
+                 'caption': data['caption']}]
     errors.append(f"Unsupported component {ctype!r}")
     return []
 
@@ -447,7 +434,7 @@ def _compile_standalone(node: Node, elements: dict[str, Node], widget_id: str,
     if ctype == "Image":
         raw_path = str(_eval_value(node.props.get("path") or node.props.get("src") or (node.children[0] if node.children else None), elements))
         caption = str(_eval_value(node.props.get("caption") or (node.children[1] if len(node.children) > 1 else None), elements))
-        safe_path = _check_image_path(raw_path)
+        safe_path = str(view_schema.runtime_image(raw_path))
         return {"kind": "image", "title": title_override or caption or "Image", "id": widget_id,
                 "data": {"path": safe_path, "caption": caption[:1000]}}
     if ctype == "Table":
@@ -540,12 +527,14 @@ class OpenUIWidgetBridge:
 
     def feed(self, chunk: str, *, complete: bool = False, widget_id: Optional[str] = None,
              presentation: str = "floating", expires_seconds: int = 0,
-             reopen: bool = False) -> dict:
+             reopen: bool = False, revision: int = 0) -> dict:
+        if type(revision) is not int or not 0 <= revision <= 2**53 - 1:
+            raise ValueError("Invalid widget revision")
         result = self.parser.feed(chunk)
         action, errors = compile_root(result, root_name=self.parser.root_name,
                                       widget_id=widget_id, title=self.title)
         actions: list[dict] = []
-        if action is not None:
+        if action is not None and not (complete and (errors or result.incomplete)):
             digest = hashlib.sha256(
                 json.dumps([action["kind"], action["title"], action["data"]],
                            sort_keys=True, ensure_ascii=False).encode("utf-8")
@@ -553,7 +542,7 @@ class OpenUIWidgetBridge:
             changed = digest != self._digests.get(action["id"])
             if changed or complete:
                 def _apply(manager: store.WidgetStore) -> dict:
-                    rev = self._next_revision(manager, action["id"]) if changed else self._revisions.get(action["id"], 1)
+                    rev = revision or (self._next_revision(manager, action["id"]) if changed else self._revisions.get(action["id"], 1))
                     action["revision"] = rev
                     candidate = store.make_native_widget(
                         action["kind"], action["title"], action["data"],
@@ -562,6 +551,7 @@ class OpenUIWidgetBridge:
                     )
                     resp = manager.present(candidate)
                     if resp.get("status") == "presented":
+                        self._revisions[action["id"]] = rev
                         self._digests[action["id"]] = digest
                     elif not resp.get("ok", True):
                         errors.append(str(resp.get("error", "present failed")))

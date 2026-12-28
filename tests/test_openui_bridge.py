@@ -93,6 +93,46 @@ class OpenUIIntegrationTest(unittest.TestCase):
         self.assertTrue(any(node["type"] == "choice" for node in card["data"]["layout"]["children"]))
 
 
+    def test_only_explicit_reopen_advances_a_dismissed_card(self):
+        bridge = openui_bridge.OpenUIWidgetBridge(widget_store=self.ws)
+        source = 'root = Stack([TextContent("Ready")])\n'
+        bridge.feed(source, widget_id='status', complete=True, revision=7)
+        self.ws.manage('status', 'dismiss')
+        for revision, reopen in ((8, False), (7, True), (9, True)):
+            bridge.reset()
+            result = bridge.feed(source, widget_id='status', complete=True, revision=revision, reopen=reopen)
+            self.assertEqual(bool(result['errors']), revision != 9)
+        self.assertEqual([card['revision'] for card in self.ws.visible_widgets()], [9])
+
+    def test_validated_inline_image_and_no_partial_mount_on_error(self):
+        with patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(self.run_dir)}):
+            assets = store.runtime_dir() / 'assets'
+            assets.mkdir()
+            image = assets / 'safe #1.png'
+            image.touch()
+            bridge = openui_bridge.OpenUIWidgetBridge(widget_store=self.ws)
+            source = 'root = Stack([TextContent("Source"), Image("%s", "Preview")])\n'
+            outside = self.tmp / 'outside.png'
+            outside.touch()
+            (assets / 'linked.png').symlink_to(outside)
+            rejected = bridge.feed(source % (assets / 'linked.png'), complete=True)
+            self.assertTrue(rejected['errors'])
+            self.assertFalse(self.ws.visible_widgets())
+            bridge.reset()
+            self.assertFalse(bridge.feed(source % image, complete=True)['errors'])
+            node = self.ws.visible_widgets()[0]['data']['layout']['children'][1]
+            self.assertEqual(node['source'], image.as_uri())
+            self.assertEqual(node['caption'], 'Preview')
+
+    def test_active_content_and_oversized_stream_never_mount(self):
+        for text in ('<script>alert(1)</script>', 'import QtQuick', 'javascript:alert(1)'):
+            with self.assertRaises(ValueError):
+                Parser().parse(f'root = TextContent("{text}")')
+        parser = Parser()
+        parser.feed(' ' * 15999)
+        with self.assertRaises(ValueError):
+            parser.feed('అ')
+
     def test_openui_source_has_a_hard_size_limit(self):
         domain = WidgetsDomain()
         with self.assertRaisesRegex(SkillError, "16 KiB"):
