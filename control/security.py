@@ -228,6 +228,10 @@ SENSITIVE_ADMIN_ACTIONS: dict[str, int] = {
     "files.unmount": 2,
     "file_operation:delete": 2,
     "file_operation:move": 1,
+
+    # External web chat messages (spoken confirmation before sending)
+    "web_chat:send": 2,
+    "web_chat:ask": 2,
     
     # System config
     "modify_system_config": 2,
@@ -348,6 +352,15 @@ def get_admin_tier(action: str, args: dict | None = None) -> int:
     if action == 'manage_system_service':
         return TIER_SAFE if sub in ('status', 'logs') else TIER_FORBIDDEN
     if action == 'system_control_extension':
+        category = (args or {}).get('category', '')
+        if category in ('audio_output', 'audio_input', 'user_service', 'media'):
+            # Legacy skills namespace: category-scoped actions, not EXTENSION_ACTIONS.
+            if category == 'user_service':
+                if sub == 'stop':
+                    return TIER_DANGEROUS
+                if sub in ('start', 'restart'):
+                    return TIER_ELEVATED
+            return TIER_SAFE
         from .system_control_extension import EXTENSION_ACTIONS
         if sub not in EXTENSION_ACTIONS:
             return TIER_FORBIDDEN

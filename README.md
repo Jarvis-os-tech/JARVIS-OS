@@ -6,35 +6,38 @@ JARVIS adds voice, desktop controls, tasks and memory to an existing Omarchy ses
 
 | Subsystem | Entry points |
 |-----------|--------------|
-| Voice | `jarvis-voice`, `voice/daemon.py` |
-| Control and tasks | `jarvis task`, `jarvis say`, `control/cli.py` |
-| Memory | `memory/store.py`, `memory/retrieval.py` |
-| Kernel | `kernel/jarvis_dev.py` |
-| Omarchy panel | `bin/jarvis-de`, `widgets/Widgets.qml` |
+| Voice | `bin/jarvis-voice`, `voice/daemon.py` |
+| Control and tasks | `bin/jarvis task`, `bin/jarvis say`, `bin/jarvis-control`, `control/cli.py` |
+| Memory | `bin/jarvis-memory`, `memory/store.py`, `memory/retrieval.py` |
+| Kernel | `kernel/jarvis_dev.py`, `kernel/workspace_observer.py` |
+| Omarchy panel & UI | `bin/jarvis-de`, `widgets/Widgets.qml`, `shell/Widgets.qml` |
 | Skills | `skills/skills.py` |
+| Harness & Orchestration | `harness/agent_orchestrator.py` |
 
 ## Repository Structure
 
 ```
 JARVIS-OS/
-├── voice/              # Voice daemon, VAD, TTS, local router (33 files)
-├── control/            # Policy, executor, tasks, workers, CLI (56 files)
-├── memory/             # SQLite, vectors, Obsidian sync, MCP (34 files)
-├── kernel/             # /dev/jarvis, self-healer, monitor (35 files)
-├── harness/            # Orchestration, Hermes, state graphs (31 files)
-├── shell/              # Quickshell desktop, widgets, HUD (165 QML/JS)
-├── widgets/            # Generative UI cards, QML bridge (10 files)
-├── connectors/         # External APIs (GitHub, Google, etc.) (13 files)
-├── department_agents/  # Specialized agent fleets (47 files)
-├── skills/             # Desktop control capabilities (25 files)
-├── bin/                # CLI entry points (jarvis, jarvis-voice, askpass)
+├── voice/              # Voice daemon, Gemini Live, VAD, TTS, local router (70 files)
+├── control/            # Policy, executor, tasks, workers, CLI (82 files)
+├── memory/             # SQLite, vectors, Obsidian sync, proactive follow-ups (65 files)
+├── kernel/             # /dev/jarvis, system monitor, workspace observer (35 files)
+├── harness/            # Orchestration, Hermes, tool routing, state graphs (30 files)
+├── shell/              # Quickshell desktop, widgets, HUD, Ada (174 QML/JS)
+├── widgets/            # Generative UI cards, QML bridge, visual store (21 files)
+├── connectors/         # External APIs (GitHub, Google Workspace, Composio) (21 files)
+├── department_agents/  # Specialized agent fleets (YouTube, LinkedIn, etc.) (105 files)
+├── skills/             # Desktop control capabilities (29 files)
+├── bin/                # CLI entry points (jarvis, jarvis-voice, jarvis-control, etc.) (16 tools)
 ├── config/             # Config templates, Omarchy plugins/themes
-├── systemd/            # User service units
-├── scripts/            # Install, behavior gate, maintenance
+├── systemd/            # User service units (14 units)
+├── scripts/            # Install, behavior gate, evaluation, maintenance
+├── contracts/          # Schemas (systemd, connectors, memory, voice) (9 files)
+├── knowledge-base/     # Post-mortems, prompt guides, crash healing patterns
 ├── packaging/          # Arch panel package and historical experiments
-├── contracts/          # JSON schemas (task-event-v1.json)
-├── tests/              # 2800+ tests (control, skills, memory, voice, orchestration)
-├── docs/               # Roadmap, architecture, awareness
+├── tests/              # 3500+ unit and integration tests
+├── tests_e2e/          # End-to-end and boundary self-validation tests
+├── docs/               # Architecture, build guide, roadmap, status, decisions, security
 └── youtube_brain/      # YouTube analysis module
 
 ## Quick Start
@@ -136,11 +139,14 @@ Task spec example (`spec.json`):
 - **TTS**: `voice/fish_speaker.py` (Fish Audio) + `voice/os_speaker.py` (system)
 - **Standby**: `voice/standby.py` — Vosk + OpenWakeWord hotword
 
-Frozen components (do not modify): `voice/engine.py`, `voice/downstream.py`, `voice/echo_cancel.py`
+Frozen components (do not modify): `voice/engine.py`, `voice/downstream.py`, `voice/echo_cancel.py`, and `voice/assets/`
 
-## Kernel Interface
+## System Invariants & Security Boundaries
 
-`/dev/jarvis` character device (ioctls 1–8, 10, 20–23, 30–32) via `kernel/jarvis_dev.py`. Requires `linux-jarvisos` kernel (signed modules, `CONFIG_MODULE_SIG_FORCE=y`).
+- **Policy & Confirmation Gates**: Never weaken confirmation gates in `control/tools.py` or policy boundaries in `control/security.py`. Dangerous operations (deletions, drafts, root execution) require explicit user confirmation.
+- **Kernel ABI**: Preserve `/dev/jarvis` character device ABI contracts in `kernel/jarvis_dev.py` (ioctls 1–3, 8, 10, 20–23). Requires `linux-jarvisos` kernel (signed modules, `CONFIG_MODULE_SIG_FORCE=y`).
+- **Voice Assets**: Frozen voice assets (`voice/assets/`) and engine pipeline (`voice/engine.py`, `voice/downstream.py`, `voice/echo_cancel.py`) are strictly preserved.
+- **Test Isolation**: Development and install tests must keep the host OS intact—run tests against isolated temporary `HOME` and `XDG_*` directories (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`).
 
 ## Development
 
@@ -157,13 +163,18 @@ Frozen components (do not modify): `voice/engine.py`, `voice/downstream.py`, `vo
 # Full suite (excludes e2e)
 .venv/bin/python -m pytest tests/ -q --ignore=tests_e2e
 
-# Behavior gate
-python scripts/behavior_gate.py --report behavior-gate.json
-```
+# Deterministic behavior gate
+.venv/bin/python scripts/behavior_gate.py --report behavior-gate.json
+
+# Memory evaluation benchmark
+.venv/bin/python scripts/evaluate_memory.py --report memory-eval.json
+
+# E2E boundary and self-validation suite
+.venv/bin/python -m pytest tests_e2e/test_tier2_boundaries.py tests_e2e/test_self_validation.py -q
 
 ## Roadmap
 
-[Track progress on GitHub](https://github.com/Jarvis-os-tech/JARVIS-OS/issues/7) · [Browse the nine guides](docs/guides/README.md) · [Read the engineering plan](docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md)
+[Documentation index](docs/README.md) · [Full visual build guide](docs/BUILD_GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [System status](docs/STATUS.md) · [Roadmap](docs/ROADMAP.md) · [Omarchy integration](docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md)
 
 JARVIS uses the existing Omarchy shell and login. The historical standalone ISO and compositor proposals are not release targets. Physical voice and recovery checks on the target laptop are still required.
 

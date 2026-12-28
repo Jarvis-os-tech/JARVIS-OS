@@ -31,7 +31,7 @@ CORE_TOOLS = frozenset({
     'omarchy_cli', 'omarchy_help',
 })
 META_TOOLS = frozenset({'discover_domain_tools', 'execute_domain_tool', 'parse_command_values'})
-# Canonical deduplicated live schema set (<=50) exposed to the low-latency voice turn.
+# Canonical deduplicated live schema set (<=51) exposed to the low-latency voice turn.
 # All 320+ domain & alias tools stay executable via UnifiedSkills.execute() and execute_domain_tool().
 CANONICAL_VOICE_TOOLS = frozenset({
     # Meta, standby, companion & confirmation
@@ -51,7 +51,7 @@ CANONICAL_VOICE_TOOLS = frozenset({
     'list_files', 'read_file', 'search_files', 'recent_files', 'move_path', 'trash_path',
     # Web, memory, orchestration & widgets
     'internet_search', 'open_website', 'remember_memory', 'recall_memory',
-    'start_task', 'list_tasks', 'jarvis_follow_up', 'show_openui', 'manage_widget',
+    'start_task', 'list_tasks', 'jarvis_follow_up', 'show_openui', 'manage_widget', 'web_chat',
     # Knowledge domains
     'yt_brain_search', 'yt_brain_get', 'yt_brain_topics', 'yt_brain_status',
 })

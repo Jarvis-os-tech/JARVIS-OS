@@ -303,6 +303,15 @@ requested agent. Do not delegate greetings or simple desktop commands.
     return instruction
 
 
+# These public spellings travel with the native-audio prompt. Local overrides never do.
+PUBLIC_TERMS = {
+    'JARVIS': 'Jarvis', 'Hyprland': 'Hyper land', 'PipeWire': 'Pipe Wire',
+    'API': 'A P I', 'CPU': 'C P U', 'GPU': 'G P U', 'AI': 'A I',
+    'USB': 'U S B', 'INR': 'Indian rupees', 'UPI': 'U P I',
+    'Namaskaram': 'నమస్కారం', 'cheddam': 'చేద్దాం', 'dhanyavaad': 'धन्यवाद',
+}
+
+
 SPOKEN_UPDATES = """
 NATURAL SPOKEN UPDATES
 Fast answers should go straight to the answer.
@@ -315,7 +324,9 @@ Later updates must add a concrete finding, changed stage, result or blocker.
 Use context, not a fixed phrase list.
 Never say 'I am still working on your request', 'I am still processing your request',
 or repeat a generic waiting message. Before claiming pending work, verify an active tool or job.
-"""
+For pronunciation only, use these readings. Keep the original spelling in
+text, transcripts and tool arguments. Follow the requested language.
+""" + '; '.join(f'{term}: {reading}' for term, reading in PUBLIC_TERMS.items()) + '\n'
 
 
 MEMORY_RULES = """

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#11171d">
+  <title>Inbox · Jarvis</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<main>
+  <header><img src="/icon.svg" width="36" height="36" alt=""> Jarvis <span>Companion</span></header>
+  <h1>Inbox</h1>
+  <form id="login">
+    <label for="password">Owner token</label>
+    <input id="password" type="password" required autocomplete="off" spellcheck="false" aria-describedby="hint">
+    <p id="hint">Use the owner.token file shown at startup. This app keeps the token in memory only.</p>
+    <button>Unlock inbox</button>
+  </form>
+  <p id="message" role="status"></p>
+  <section id="inbox" aria-label="Ready items" hidden>
+    <nav aria-label="Inbox actions"><button id="refresh">Refresh</button><button id="lock">Lock</button></nav>
+    <p id="heartbeat"></p>
+    <p id="result" role="status"></p>
+    <ul id="cards"></ul>
+    <p id="empty"></p>
+    <footer>Up to 50 ready items. Marking one read does not complete a task or approve an action. Unsent requests stay on this device until you reconnect and unlock.</footer>
+  </section>
+</main>
+</body>
+</html>

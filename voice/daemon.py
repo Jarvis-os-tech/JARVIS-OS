@@ -35,6 +35,7 @@ import filesystem as fs
 
 from .config import Config, load as load_config, load_env
 
+from .background import proactive_allowed
 from .config import control_config
 from memory.config import Config as MemoryConfig
 from .persona import system_persona, SPOKEN_UPDATES, MEMORY_RULES
@@ -1815,6 +1816,9 @@ class LiveVoice:
                 return False
             if self._approval_pending(idle=True):
                 return False
+            # Voice Readiness: check proactive_allowed before authorizing background
+            if not await proactive_allowed():
+                return False
             self._background_active = True
             self._start_reply_watch()
             turn_token = (self.gate.accepted_turns, self.player.generation)
@@ -3569,7 +3573,9 @@ class LiveVoice:
                     and token == (self.gate.accepted_turns, self.player.generation)
                     and not self.muted and not self.standby.engaged and not self.gate.active):
                 from .offline_speech import result_text
-                pcm = await self.local_router.synthesize(result_text(name, arguments, outcome))
+                from .pronunciation import speech_text
+                # Voice Readiness: wrap result_text in speech_text for isolated testing
+                pcm = await self.local_router.synthesize(speech_text(result_text(name, arguments, outcome)))
                 if (pcm and token == (self.gate.accepted_turns, self.player.generation)
                         and not self.muted and not self.standby.engaged and not self.gate.active):
                     self.player.begin_reply()
@@ -4144,6 +4150,7 @@ async def _run_voice(args, key: str, config, skills):
     recovery = ConnectionRecovery(retry_budget=getattr(args, 'retries', 5))
     live_key_index = 0
     from .background import monitor as monitor_background
+    from .pronunciation import speech_text
     background_worker = asyncio.create_task(monitor_background(voice, skills))
     local_speech_worker = asyncio.create_task(voice.local_speech.maintain())
     needle_worker = asyncio.create_task(voice.local_router.maintain())

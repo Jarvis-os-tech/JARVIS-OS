@@ -69,7 +69,18 @@ def now():
 
 
 def _safe_dir(path: Path) -> Path:
-    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # Create missing parents privately too: mkdir(parents=True) applies mode
+    # only to the leaf, leaving intermediate state directories world-readable.
+    missing = []
+    cursor = path
+    while not (cursor.exists() or cursor.is_symlink()):
+        missing.append(cursor)
+        if cursor == cursor.parent:
+            break
+        cursor = cursor.parent
+    for directory in reversed(missing):
+        directory.mkdir(mode=0o700)
+    path.mkdir(exist_ok=True, mode=0o700)
     info = path.lstat()
     if (stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode)
             or info.st_uid != os.getuid() or info.st_mode & 0o077):

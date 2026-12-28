@@ -121,7 +121,7 @@ def path_for(value: str) -> Path:
     if not isinstance(value, str) or not value.strip() or '\x00' in value or len(value) > 4096:
         raise FileOperationError('invalid file path')
     stripped = value.strip()
-    home_str = str(Path.home())
+    home_str = os.environ.get('HOME', str(Path.home()))
     home_prefix = home_str.rstrip('/') + '/'
     if stripped == home_str or stripped.startswith(home_prefix):
         clean = stripped

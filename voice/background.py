@@ -2,13 +2,72 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import os
 import shutil
+import sqlite3
+import stat
 import subprocess
+from contextlib import closing
+from datetime import UTC, datetime
+
+from control import guardian
+from memory.proactive import QuietHours, default_root
+from memory.proactive.routine import ACTIVITIES, DEFAULTS, PROTECTED, Routine
 
 from .progress import ProgressUpdates, announce_progress
 
 log = logging.getLogger('voice_layer')
+
+
+def _can_interrupt(now: datetime) -> bool:
+    quiet = os.getenv('JARVIS_PROACTIVE_QUIET_HOURS')
+    if quiet and QuietHours.parse(quiet, os.getenv('JARVIS_PROACTIVE_TIMEZONE') or 'UTC').contains(now):
+        return False
+    if os.getenv('RESOURCE_PROFILE', '').strip().casefold() in ('gaming', 'recording'):
+        return False
+
+    # Do not create, migrate or publish memory state just to check admission.
+    path = default_root().absolute() / 'proactive.db'
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return True  # No routine configured.
+    root = path.parent.lstat()
+    if (not stat.S_ISDIR(root.st_mode) or not stat.S_ISREG(info.st_mode)
+            or any(s.st_uid != os.getuid() or s.st_mode & 0o077 for s in (root, info))):
+        return False
+    with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=.1)) as db:
+        has_routine = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='routine'"
+        ).fetchone()
+        if not has_routine:
+            return True  # Uninitialized routine; no owner policy to enforce.
+        row = db.execute(
+            'SELECT activity, settings FROM routine JOIN control USING (id) '
+            'WHERE id=1 AND paused=0 AND stop_all=0'
+        ).fetchone()
+    if not row or row[0] not in ACTIVITIES or row[0] in PROTECTED:
+        return False
+    routine = Routine.parse({**DEFAULTS, **json.loads(row[1])})
+    return not routine.personal.contains(now)
+
+
+def _admit_proactive() -> bool:
+    try:
+        if not _can_interrupt(datetime.now(UTC)):
+            return False
+        guardian.check_action('proactive_announcement', {})
+        return True
+    except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, RecursionError):
+        # A damaged or unavailable policy must not disclose an alert.
+        return False
+
+
+async def proactive_allowed() -> bool:
+    """Check current owner activity and Guardian off the audio loop, at dispatch."""
+    return await asyncio.to_thread(_admit_proactive)
 
 
 def desktop_notification(text: str) -> bool:
@@ -32,7 +91,7 @@ async def deliver_once(voice, control, notify=desktop_notification) -> None:
         offline = (not voice.connected or voice.muted or voice.standby_active
                    or voice.standby.engaged)
         if offline:
-            if not control.config.notify:
+            if not control.config.notify or not await proactive_allowed():
                 return
             delivered = await asyncio.to_thread(notify, event['text'])
         else:

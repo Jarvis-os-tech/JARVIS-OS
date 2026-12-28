@@ -1,0 +1,9 @@
+{
+  "name": "Jarvis Companion Inbox",
+  "short_name": "Inbox",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#11171d",
+  "theme_color": "#11171d",
+  "icons": [{"src":"/icon.svg","sizes":"any","type":"image/svg+xml"}]
+}

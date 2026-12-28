@@ -43,6 +43,9 @@ graphify-out/
 /.orbit-*.png
 /behavior-gate.json
 /memory-quality.json
+/.q/
+/verify/p1-*/
+/verify/phase1-*/
 /final-status.txt
 /final.txt
 /ponytail_done.txt
