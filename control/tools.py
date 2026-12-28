@@ -32,9 +32,11 @@ from urllib.parse import parse_qs, quote_plus, urlparse
 
 from . import page_text
 from .config import Config
+from . import guardian, lifecycle
+from .lifecycle import State, TaskEnvelope
 from .keys import normalise_key, normalise_mods
 from .security import child_env, dispatch_literal_error
-from .system_control import SCHEMA as SYSTEM_CONTROL_SCHEMA
+from .system_control import ACTIONS as SYSTEM_ACTIONS, SCHEMA as SYSTEM_CONTROL_SCHEMA
 from .system_control_extension import SCHEMA as SYSTEM_CONTROL_EXTENSION_SCHEMA
 
 QUERY_KINDS = {
@@ -148,7 +150,7 @@ class Policy:
                 )
             if tier == TIER_ELEVATED:
                 logging.getLogger("jarvis.policy").info(
-                    "ELEVATED admin action: %s args=%s", tool_name, args
+                    "ELEVATED admin action: %s", tool_name
                 )
 
 @dataclass
@@ -2269,6 +2271,14 @@ class Executor:
 
     def call_workflow_step(self, name: str, args: dict, cancelled: Callable[[], bool]) -> Result:
         """Never leave a separately confirmable action behind a failed or stopped plan."""
+        task = TaskEnvelope('workflow_step', name, trigger='workflow')
+        with task.bind():
+            task.record(State.QUEUED, State.PLANNED)
+            result = self._dispatch_step(name, args, cancelled)
+            task.finish(result.as_tool_result())
+            return result
+
+    def _dispatch_step(self, name, args, cancelled):
         with self._lock:
             if cancelled():
                 return Result(False, "cancelled")
@@ -2285,6 +2295,14 @@ class Executor:
         self, name: str, args: dict, *, parallel: bool = False,
     ) -> tuple[Result, str | None]:
         """Run a call and return the identity only if this call created an approval."""
+        task = TaskEnvelope('control', name)
+        with task.bind():
+            task.record(State.QUEUED, State.PLANNED)
+            result, receipt = self._dispatch(name, args, parallel)
+            task.finish(result.as_tool_result())
+            return result, receipt
+
+    def _dispatch(self, name, args, parallel):
         args = deepcopy(args)
         if parallel and self.parallel_key(name, args) is not None:
             with self._lock:
@@ -2319,6 +2337,14 @@ class Executor:
 
     def hold_for_confirmation_with_id(self, name: str, args: dict) -> tuple[Result, str | None]:
         """Hold a request and return its identity only when this call created it."""
+        task = TaskEnvelope('control', name)
+        with task.bind():
+            task.record(State.QUEUED, State.PLANNED)
+            result, receipt = self._hold(name, args)
+            task.finish(result.as_tool_result())
+            return result, receipt
+
+    def _hold(self, name, args):
         with self._lock:
             previous_id = self._pending_id
             result = self._prepare_call(name, deepcopy(args), force_confirmation=True)
@@ -2330,10 +2356,17 @@ class Executor:
         handler = getattr(self, f"_tool_{name}", None)
         if handler is None:
             return Result(False, f"unknown tool {name!r}")
+        task = lifecycle.current()
+        try:
+            generation = guardian.check_action(name, args)
+        except PermissionError as exc:
+            return Result(False, f"refused: {exc}")
+        if task:
+            task.guardian_epoch = generation
         description = self.describe(name, args)
         read_only = name in READ_ONLY_TOOLS or (
             name == 'system_control' and (
-                str(args.get('action', '')).endswith('_get') or
+                (args.get('action') in SYSTEM_ACTIONS and args['action'].endswith('_get')) or
                 str(args.get('action', '')) == 'media_status'
             )
         ) or (
@@ -2386,6 +2419,12 @@ class Executor:
                 if error:
                     return Result(False, error)
             return Result(True, f"[dry-run] would run: {description}")
+        if task:
+            task.record(State.RUNNING)
+        try:
+            guardian.check_action(name, args, epoch=generation)
+        except PermissionError as exc:
+            return Result(False, f"refused: {exc}")
         return handler
 
     @property
@@ -2394,6 +2433,7 @@ class Executor:
             if (self._pending is not None and self._pending_time is not None
                     and time.monotonic() - self._pending_time > 60.0):
                 held = self.describe(*self._pending)
+                self._pending_task.record(State.CANCELLED)
                 self._pending = None
                 self._pending_time = None
                 self._pending_id = None
@@ -2407,6 +2447,11 @@ class Executor:
             self._pending = deepcopy(val)
             self._pending_time = time.monotonic() if val is not None else None
             self._pending_id = uuid.uuid4().hex if val is not None else None
+            if val is not None:
+                self._pending_task = lifecycle.current() or TaskEnvelope('control', val[0])
+                if self._pending_task.guardian_epoch is None:
+                    self._pending_task.guardian_epoch = guardian.check_action(*val)
+                self._pending_task.deadline = time.time() + 60
 
     def pending_approval(self) -> dict | None:
         # Status runs on the voice loop while the worker can hold the execution lock.
@@ -2441,7 +2486,13 @@ class Executor:
             if not item:
                 return Result(False, "nothing was waiting for confirmation")
             name, args = item
+            task = self._pending_task
             self.pending = None
+            try:
+                guardian.check_action(name, args, epoch=task.guardian_epoch)
+            except PermissionError as exc:
+                task.record(State.BLOCKED)
+                return Result(False, f"refused: {exc}")
             handler = getattr(self, f"_tool_{name}", None)
             if handler is None:
                 return Result(False, f"unknown tool {name!r}")
@@ -2449,6 +2500,7 @@ class Executor:
             try:
                 self.policy.check(description, tool_name=name, args=args)
             except Denied as exc:
+                task.record(State.BLOCKED)
                 self.transcript.append(f"DENIED  {description} ({exc})")
                 return Result(False, f"refused: {exc}. Tell the user you will not do that.")
             except NeedsConfirmation:
@@ -2456,11 +2508,24 @@ class Executor:
             self.transcript.append(f"CONFIRM {description}")
             self.on_action(name, description)
             if self.config.dry_run and name not in READ_ONLY_TOOLS:
+                task.record(State.BLOCKED)
                 return Result(True, f"[dry-run] would run: {description}")
             if name != "workflow_dag":
-                return self._invoke(handler, args)
+                return self._approved(task, name, handler, args)
         # DAG worker threads re-enter this executor for each step.
-        return self._invoke(handler, args)
+        return self._approved(task, name, handler, args)
+
+    def _approved(self, task, name, handler, args):
+        with task.bind():
+            try:
+                guardian.check_action(name, args, epoch=task.guardian_epoch)
+            except PermissionError as exc:
+                task.record(State.BLOCKED)
+                return Result(False, f"refused: {exc}")
+            task.record(State.RUNNING)
+            result = self._invoke(handler, args)
+            task.finish(result.as_tool_result())
+            return result
 
     def drop_pending(self) -> str | None:
         with self._lock:
@@ -2468,6 +2533,7 @@ class Executor:
             if not item:
                 return None
             held = self.describe(*item)
+            self._pending_task.record(State.CANCELLED)
             self.pending = None
             self.transcript.append(f"CANCEL  {held}")
             return held

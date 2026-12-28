@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from control.execution_policy import requires_confirmation
+from tests.budget_fixtures import budget_scope
 from voice.acknowledgements import (
     DECISION_ACK_CRITERIA,
     get_decision_ack_phrase,
@@ -118,7 +119,8 @@ async def test_decision_router_with_mock_client():
     mock_client.aio.decisions.create = AsyncMock(return_value=mock_response)
 
     router = DecisionRouter(client=mock_client)
-    result = await router.evaluate(b'\x00\x00' * 800, text='Set brightness to 80%')
+    with budget_scope(('gemini', router.model)):
+        result = await router.evaluate(b'\x00\x00' * 800, text='Set brightness to 80%')
 
     assert isinstance(result, DecisionResult)
     assert result.is_for_jarvis is True
@@ -154,7 +156,9 @@ async def test_decision_router_safety_override():
     mock_client.aio.decisions.create = AsyncMock(return_value=mock_response)
 
     router = DecisionRouter(client=mock_client)
-    result = await router.evaluate(b'', text='rm -rf /home/user/data')
+    with budget_scope(('gemini', router.model)):
+        result = await router.evaluate(b'', text='rm -rf /home/user/data')
+    mock_client.aio.decisions.create.assert_awaited_once()
 
     # Local safety policy caught it and forced requires_confirmation=True
     assert result.requires_confirmation is True

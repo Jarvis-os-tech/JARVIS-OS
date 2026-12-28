@@ -100,6 +100,8 @@ class ControlSkills:
         return self._worker
 
     async def _run(self, fn, *args, timeout: float | None = None):
+        from contextvars import copy_context
+        context = copy_context()
         if self._closed:
             raise RuntimeError('Control worker is closed')
         if timeout is None:
@@ -111,7 +113,7 @@ class ControlSkills:
             started = time.monotonic()
             log.info('Control %s started; queue_ms=%d', label, round((started - queued_at) * 1000))
             try:
-                return fn(*args)
+                return context.run(fn, *args)
             finally:
                 log.info('Control %s finished; handler_ms=%d', label, round((time.monotonic() - started) * 1000))
 
@@ -394,6 +396,25 @@ class UnifiedSkills:
         return result
 
     async def execute_with_approval(self, name: str, args: dict[str, Any]) -> tuple[str, str | None]:
+        from .guardian import check_action
+        from .lifecycle import State, TaskEnvelope
+        from .security import domain_call
+        if name == 'execute_domain_tool' and domain_call(args) is None:
+            from skills.errors import SkillError
+            raise SkillError('domain arguments must be a single valid JSON object')
+        task = TaskEnvelope('skill', name, trigger='request')
+        try:
+            task.guardian_epoch = check_action(name, args)
+        except PermissionError as exc:
+            task.record(State.BLOCKED)
+            return f'ERROR: {exc}', None
+        with task.bind():
+            task.record(State.QUEUED, State.PLANNED, State.RUNNING)
+            result, receipt = await self._dispatch_skill(name, args)
+            task.finish(result)
+            return result, receipt
+
+    async def _dispatch_skill(self, name, args):
         if name == 'enter_standby':
             if getattr(self, 'on_standby_request', None) and callable(self.on_standby_request):
                 res = self.on_standby_request()
@@ -485,22 +506,8 @@ class UnifiedSkills:
                 if domain_for_tool(tool_name) != domain:
                     from skills.errors import SkillError
                     raise SkillError('tool is not registered in the requested domain')
-                raw_json = args.get('arguments_json')
-                if raw_json is not None:
-                    try:
-                        parsed_args = json.loads(raw_json) if isinstance(raw_json, str) else None
-                    except (ValueError, RecursionError):
-                        from skills.errors import SkillError
-                        raise SkillError('domain arguments must be valid JSON') from None
-                elif 'args' in args:
-                    parsed_args = args.get('args')
-                elif 'arguments' in args:
-                    parsed_args = args.get('arguments')
-                else:
-                    parsed_args = {}
-                if not isinstance(parsed_args, dict):
-                    from skills.errors import SkillError
-                    raise SkillError('domain arguments must be a JSON object')
+                from .security import domain_call
+                _, parsed_args = domain_call(args)
                 return await self.control.execute_with_approval(tool_name, parsed_args)
         if name in self._desktop_names or desktop_status:
             if name == 'open_website' and isinstance(args, dict) and 'url' in args:

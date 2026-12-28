@@ -18,7 +18,6 @@ from connectors import internet_search as web_search
 
 log = logging.getLogger(__name__)
 
-GROUNDING_MODELS = web_search.GROUNDING_MODELS
 SearchProviderError = web_search.SearchProviderError
 _search_key_cooldown: dict = {}
 
@@ -101,6 +100,7 @@ async def brave_search(query: str, *, api_key: str | None = None) -> dict[str, A
     key = api_key or os.environ.get("BRAVE_SEARCH_API_KEY")
     if not key:
         raise SearchProviderError("Brave Search API key is not configured", retryable=False)
+    await web_search.reserve_search("brave")
     url = "https://api.search.brave.com/res/v1/web/search?" + urlencode({"q": query, "count": 5})
     try:
         data = await asyncio.wait_for(
@@ -146,6 +146,7 @@ async def wikipedia_search(query: str) -> dict[str, Any]:
     """Search Wikimedia's public REST API for stable encyclopedic background."""
     if not encyclopedia_eligible(query):
         raise SearchProviderError("Wikipedia cannot verify current information", retryable=False)
+    await web_search.reserve_search("wikipedia")
     url = "https://en.wikipedia.org/w/rest.php/v1/search/page?" + urlencode({"q": query, "limit": 5})
     try:
         data = await asyncio.wait_for(
@@ -238,10 +239,12 @@ async def background_google_grounding(
     """
     configured_key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
     keys = [configured_key] if isinstance(configured_key, str) else list(configured_key or [])
-    for name in ('GEMINI_API_KEY_1', 'GEMINI_API_KEY_4', 'GEMINI_API_KEY_3', 'GEMINI_API_KEY_5'):
-        key = os.environ.get(name)
-        if key and key not in keys:
-            keys.append(key)
+    if not keys:
+        for name in ('GEMINI_API_KEY_1', 'GEMINI_API_KEY_4', 'GEMINI_API_KEY_3', 'GEMINI_API_KEY_5'):
+            key = os.environ.get(name)
+            if key:
+                keys.append(key)
+                break
     error = "No GEMINI_API_KEY configured"
     deadline = time.monotonic() + timeout
     try:

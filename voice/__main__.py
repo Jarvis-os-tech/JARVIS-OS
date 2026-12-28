@@ -40,7 +40,8 @@ def _systemd_command(action: str) -> int:
 def _ipc_command(args):
     """Send a command to the running daemon via its control socket."""
     import json
-    import socket
+
+    from kernel.ipc import user_socket
 
     from .config import SOCKET_PATH
 
@@ -83,9 +84,7 @@ def _ipc_command(args):
         cmd = args.command
 
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-            sock.settimeout(3)
-            sock.connect(str(SOCKET_PATH))
+        with user_socket(SOCKET_PATH, 3) as sock:
             sock.sendall((cmd + '\n').encode())
             chunks = []
             size = 0

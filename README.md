@@ -66,7 +66,9 @@ The mobile companion, pairing, and mobile update service are not included. Exist
 
 `jarvis-control workflow review NAME` prints a short-lived plan for a registered workflow. Save it privately, inspect its actions, then run `jarvis-control workflow run NAME --plan REVIEW.json --digest DIGEST` with the reviewed digest. Changing or disabling the workflow invalidates the review. The digest identifies the plan; it is not permission to bypass tool confirmations. Voice requests need a separate owner confirmation. Run steps that need individual confirmation separately.
 
-`jarvis-control workflow stop` blocks further workflow steps across processes using the same state directory. Already dispatched operations may finish. `jarvis-control workflow resume` allows fresh reviews only; it never replays interrupted work.
+`jarvis-control workflow stop` blocks new actions and invalidates pending approvals across processes sharing the state directory. Background tasks, workers and browser steps check the stop generation. An already dispatched external effect may finish. `jarvis-control workflow resume` allows fresh work only. `AUTONOMY_MODE=Observer` limits tools to permitted reads and cancellation. Balanced (default) and Autonomous both retain tool confirmations and reviewed workflow requirements.
+
+`jarvis-control history [--correlation-id ID]` shows recent action transitions without arguments or outputs. `jarvis-control budget` shows remaining UTC daily quotas. Remote model calls require an owner-only `~/.config/jarvis/budget.json` (mode `0600`). Only list exact models verified to have no paid overage, for example `{"routes":[{"provider":"gemini-live","model":"EXACT_MODEL_ID","verified_free":true,"paid_overage":false,"daily_calls":12}]}`. Each connection attempt counts, including retries across keys. The local limit cannot verify a provider's billing terms.
 
 Gmail draft sends and Calendar deletions require a scoped control confirmation. The standalone desktop connector cannot authorize them. A voice service restart in the same login preserves microphone mute. If the last state was standby, dictation or unreadable, the service starts muted.
 

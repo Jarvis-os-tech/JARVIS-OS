@@ -1,6 +1,8 @@
 import json
+import os
+import struct
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -74,7 +76,7 @@ async def test_failed_plan_stops_before_delegation(monkeypatch):
 @pytest.mark.asyncio
 async def test_service_dispatches_a_plan_and_rejects_execution(monkeypatch):
     import asyncio
-    from unittest.mock import Mock
+    import socket
 
     from department_agents.cli_agent import service
 
@@ -86,12 +88,29 @@ async def test_service_dispatches_a_plan_and_rejects_execution(monkeypatch):
         reader = asyncio.StreamReader()
         reader.feed_data(json.dumps({'operation': operation, 'arguments': {'request': 'desktop app'}}).encode() + b'\n')
         writer = Mock(drain=AsyncMock())
-        await server.handle(reader, writer)
+        peer, client = socket.socketpair()
+        with peer, client:
+            writer.get_extra_info.return_value = peer
+            await server.handle(reader, writer)
         return json.loads(writer.write.call_args.args[0])
 
     assert (await send('plan'))['plan']['model'] == 'nano'
     assert (await send('execute'))['ok'] is False
     planner.assert_called_once_with('desktop app')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('credentials', [None, b'short', struct.pack('iII', 1, os.getuid() ^ 1, 0)])
+async def test_service_rejects_unverified_clients_before_reading(credentials):
+    from department_agents.cli_agent import service
+
+    reader = Mock(readline=AsyncMock(return_value=b'{"operation":"health","arguments":{}}\n'))
+    writer = Mock(drain=AsyncMock())
+    writer.get_extra_info.return_value.getsockopt.return_value = credentials
+    await service.CLIAgentService().handle(reader, writer)
+    reader.readline.assert_not_called()
+    writer.write.assert_not_called()
+    writer.close.assert_called_once_with()
 
 
 def test_every_existing_integration_tool_has_one_owner():

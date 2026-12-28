@@ -9,6 +9,7 @@ from department_agents.youtube_production import (
 )
 from harness.model_routes import ModelJobs
 from skills import DesktopSkills
+from tests.budget_fixtures import budget_scope
 
 
 def _draft(department, episode_id, suffix="one"):
@@ -65,9 +66,14 @@ def test_invalid_transitions_and_paths_do_not_mutate_state(tmp_path):
     assert department.status(episode_id) == before
 
 
+@pytest.fixture
+def draft_budget():
+    with budget_scope(('gemini', 'gemini-3.5-flash-lite')):
+        yield
+
+
 @pytest.mark.asyncio
-async def test_registered_tools_and_agent_catalog(tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+async def test_registered_tools_and_agent_catalog(draft_budget):
     desktop = DesktopSkills()
     try:
         declarations = {item["name"] for item in desktop.declarations}

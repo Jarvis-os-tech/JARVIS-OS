@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import json
 import os
-import socket
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+from kernel.ipc import user_socket
 
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 
@@ -28,9 +29,7 @@ def _voice_reply() -> dict | None:
     if not sock_path.exists():
         return None
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
-            peer.settimeout(0.25)
-            peer.connect(str(sock_path))
+        with user_socket(sock_path, 0.25) as peer:
             peer.sendall(b"status --json\n")
             chunks: list[bytes] = []
             while True:

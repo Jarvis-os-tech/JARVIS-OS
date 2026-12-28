@@ -12,6 +12,7 @@ connectors/.secrets/
 .agents/
 .jarvis-learning/
 .jarvis-orchestration/
+/.jarvis-references/
 .claude/
 pairing_qr.png
 conversations/

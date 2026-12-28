@@ -6,7 +6,8 @@ import os
 import socket
 import stat
 import struct
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -14,15 +15,40 @@ log = logging.getLogger("jarvis.ipc")
 _UCRED = struct.Struct("iII")  # Linux struct ucred: pid, uid, gid
 
 
-def same_user_peer(writer: asyncio.StreamWriter) -> bool:
+def same_user_socket(peer: socket.socket) -> bool:
     """Authenticate the connected peer, not the socket pathname."""
     try:
-        peer = writer.get_extra_info("socket")
         credentials = peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, _UCRED.size)
         _, uid, _ = _UCRED.unpack(credentials)
     except (AttributeError, OSError, TypeError, struct.error):
         return False
     return uid == os.getuid()
+
+
+def same_user_peer(writer: asyncio.StreamWriter) -> bool:
+    try:
+        return same_user_socket(writer.get_extra_info("socket"))
+    except (AttributeError, OSError, TypeError):
+        return False
+
+
+@contextmanager
+def user_socket(path: Path, timeout: float) -> Iterator[socket.socket]:
+    """Only hand the caller a connected, authenticated JARVIS socket."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+        peer.settimeout(timeout)
+        peer.connect(str(path))
+        if not same_user_socket(peer):
+            raise PermissionError("Cannot verify JARVIS socket peer")
+        yield peer
+
+
+async def open_user_connection(path: Path, **kwargs):
+    reader, writer = await asyncio.open_unix_connection(str(path), **kwargs)
+    if not same_user_peer(writer):
+        writer.close()
+        raise PermissionError("Cannot verify JARVIS socket peer")
+    return reader, writer
 
 
 def unlink_owned_socket(path: Path, identity) -> None:

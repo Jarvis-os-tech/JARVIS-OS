@@ -128,6 +128,11 @@ class GroqReasoner:
         return {'error': 'Reasoning unavailable' if self.unauthorized else 'Reasoning rate limited'}
 
     async def _ask(self, key: str, question: str, memory_context: str = '') -> dict[str, str] | None:
+        from control.budget import reserve
+        try:
+            await asyncio.to_thread(reserve, 'groq', 'openai/gpt-oss-20b')
+        except PermissionError as exc:
+            return {'error': str(exc)}
         client = self._http()
         system_prompt = 'Return concise, accurate notes for a spoken answer. No tools.'
         if memory_context:

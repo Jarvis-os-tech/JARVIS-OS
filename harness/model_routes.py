@@ -4,9 +4,9 @@ import os
 import uuid
 
 ROUTES = {
-    'fast': ('gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'),
-    'background': ('gemini-3.6-flash', 'gemini-3.8-flash'),
-    'reasoning': ('gemini-4-argon', 'gemini-3.6-flash'),
+    'fast': ('gemini-3.5-flash-lite',),
+    'background': ('gemini-3.6-flash',),
+    'reasoning': ('gemini-4-argon',),
 }
 
 SUBSYSTEM_ROUTES = {
@@ -58,23 +58,12 @@ class ModelJobs:
         job = self.jobs[key]
         job['status'] = 'running'
         try:
-            models = ROUTES[job['route']]
-            override = os.environ.get('JARVIS_' + job['route'].upper() + '_MODEL')
-            if override:
-                models = (override, *tuple(m for m in models if m != override))[:2]
-            for index, model in enumerate(models):
-                job['model'] = model
-                try:
-                    text = await asyncio.wait_for(self._generate(model, prompt), 60)
-                    if not text or not text.strip():
-                        raise ValueError('Empty model response')
-                    job.update(status='completed', result=text[:16000])
-                    break
-                except Exception as error:
-                    code = getattr(error, 'code', None)
-                    retryable = isinstance(error, (TimeoutError, OSError)) or code in (404, 429, 500, 502, 503, 504)
-                    if not retryable or index == len(models) - 1:
-                        raise
+            route = job['route']
+            model = os.environ.get('JARVIS_' + route.upper() + '_MODEL') or ROUTES[route][0]
+            text = await asyncio.wait_for(self._generate(model, prompt), 60)
+            if not text or not text.strip():
+                raise ValueError('Empty model response')
+            job.update(status='completed', model=model, result=text[:16000])
         except asyncio.CancelledError:
             job['status'] = 'cancelled'
             raise
@@ -87,17 +76,22 @@ class ModelJobs:
             self.events.put_nowait(dict(job))
 
     async def _generate(self, model, prompt):
+        from control.budget import reserve
+        keys = self.keys if isinstance(self.keys, (list, tuple)) else [self.keys]
+        if self.generate is None and (not keys or not keys[0]):
+            raise ValueError('Gemini API key unavailable')
+        await asyncio.to_thread(reserve, 'gemini', model)
         if self.generate is not None:
             return await self.generate(model, prompt)
         from google import genai
-        keys = self.keys if isinstance(self.keys, (list, tuple)) else [self.keys]
-        if not keys or not keys[0]:
-            raise ValueError('Gemini API key unavailable')
-        async with genai.Client(api_key=keys[0], http_options={'api_version': 'v1beta'}).aio as client:
+        options = {'api_version': 'v1beta', 'retry_options': {'attempts': 1},
+                   'base_url': 'https://generativelanguage.googleapis.com',
+                   'async_client_args': {'follow_redirects': False}}
+        async with genai.Client(api_key=keys[0], vertexai=False, http_options=options).aio as client:
             response = await client.models.generate_content(
                 model=model, contents=prompt,
-                config={'max_output_tokens': 4096, 'system_instruction':
-                        REASONING_INSTRUCTION})
+                config={'max_output_tokens': 4096, 'automatic_function_calling': {'disable': True},
+                        'system_instruction': REASONING_INSTRUCTION})
             return response.text
 
     async def close(self):

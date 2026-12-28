@@ -5,6 +5,7 @@ import pytest
 
 from control import __main__ as cli
 from control.tools import Result
+from tests.budget_fixtures import budget_scope
 
 
 @pytest.fixture
@@ -275,8 +276,12 @@ def test_unresponsive_provider_is_not_success_or_missing_credentials(monkeypatch
     monkeypatch.setenv(config.api_key_env, 'test-only')
     monkeypatch.setattr(planner, '_system_prompt', lambda _: '')
     if isinstance(response, Exception):
-        monkeypatch.setattr(planner.urllib.request, 'urlopen', Mock(side_effect=response))
+        monkeypatch.setattr(planner.httpx, 'post', Mock(side_effect=response))
     else:
         monkeypatch.setattr(planner, '_chat', Mock(return_value=response))
-    turn = planner.Planner(config, Executor(config)).think('Explain the weather')
+    with budget_scope(('openai', config.planner_model)):
+        turn = planner.Planner(config, Executor(config)).think('Explain the weather')
+    if isinstance(response, Exception):
+        planner.httpx.post.assert_called_once()
+        assert 'timed out' in turn.error
     assert turn.error and 'unavailable' in turn.reply

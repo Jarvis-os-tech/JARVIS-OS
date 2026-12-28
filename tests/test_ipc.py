@@ -636,6 +636,7 @@ async def test_dictation_ipc_text_and_json_commands(socket_path):
 def test_cli_listen_dictation_and_toggle_script(tmp_path, monkeypatch):
     import os
     import socket as pysocket
+    import struct
     import subprocess
 
     from voice import __main__ as cli
@@ -655,6 +656,9 @@ def test_cli_listen_dictation_and_toggle_script(tmp_path, monkeypatch):
 
         def connect(self, path):
             pass
+
+        def getsockopt(self, level, option, size):
+            return struct.pack('iII', os.getpid(), os.getuid(), os.getgid())
 
         def sendall(self, data):
             sent_cmds.append(data.decode().strip())

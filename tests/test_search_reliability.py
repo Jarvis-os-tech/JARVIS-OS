@@ -12,6 +12,7 @@ from control import grounding
 from control.config import Config
 from control.skills import ControlSkills
 from skills import DesktopSkills, SkillError
+from tests.budget_fixtures import budget_scope
 
 SOURCE = {'answer': 'Fresh report', 'sources': [
     {'title': 'Official report', 'url': 'https://example.org/report'}],
@@ -39,7 +40,8 @@ def providers(monkeypatch):
     monkeypatch.setattr(search, 'bing_search', bing)
     monkeypatch.setattr(search, 'wikipedia_search', wiki)
     monkeypatch.setattr(grounding, 'wikipedia_search', wiki)
-    yield ddg, bing, wiki
+    with budget_scope(('gemini-grounding', search.GROUNDING_MODEL)):
+        yield ddg, bing, wiki
     grounding.clear_cooldowns()
 
 
@@ -54,7 +56,7 @@ def mock_google(monkeypatch, generate):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('api', ['desktop', 'control'])
-async def test_quota_missing_model_challenge_then_live_fallback(monkeypatch, providers, api):
+async def test_quota_does_not_retry_another_model_before_live_fallback(monkeypatch, providers, api):
     ddg, bing, wiki = providers
     attempts = []
 
@@ -74,7 +76,7 @@ async def test_quota_missing_model_challenge_then_live_fallback(monkeypatch, pro
     second = await request('latest report')
     assert first['sources'] == SOURCE['sources']
     assert second['provider'] == 'Bing Search'
-    assert attempts == ['gemini-3.8-flash', 'gemini-2.5-flash']
+    assert attempts == [search.GROUNDING_MODEL]
     ddg.assert_awaited_once()
     assert bing.await_count == 2
     wiki.assert_not_awaited()
@@ -112,21 +114,21 @@ async def test_failure_after_success_never_returns_previous_answer(monkeypatch, 
 async def test_missing_model_cooldown_expires_without_caching_answers(monkeypatch, providers):
     clock = [0.0]
     monkeypatch.setattr(search, 'time', SimpleNamespace(monotonic=lambda: clock[0]))
-    models = search.GROUNDING_MODELS[:2]
-    monkeypatch.setattr(search, 'GROUNDING_MODELS', models)
     result = SimpleNamespace(text='Verified', candidates=[SimpleNamespace(
         grounding_metadata=SimpleNamespace(grounding_chunks=[SimpleNamespace(
             web=SimpleNamespace(title='Source', uri='https://example.org/fact'))]))])
-    generate = AsyncMock(side_effect=[StatusError(404), result, result, result])
+    generate = AsyncMock(side_effect=[StatusError(404), result])
     mock_google(monkeypatch, generate)
     state = {}
-    await search.gemini_search('current fact', ['key'], state, 10)
+    with pytest.raises(search.SearchProviderError, match='unavailable'):
+        await search.gemini_search('current fact', ['key'], state, 10)
     clock[0] = 1
-    await search.gemini_search('another current fact', ['key'], state, 10)
+    with pytest.raises(search.SearchProviderError, match='cooling down'):
+        await search.gemini_search('another current fact', ['key'], state, 10)
     clock[0] = 3601
-    await search.gemini_search('new fact', ['key'], state, 3610)
-    assert [call.kwargs['model'] for call in generate.await_args_list] == [
-        models[0], models[1], models[1], models[0]]
+    fresh = await search.gemini_search('new fact', ['key'], state, 3610)
+    assert fresh['answer'] == 'Verified'
+    assert [call.kwargs['model'] for call in generate.await_args_list] == [search.GROUNDING_MODEL] * 2
 
 
 @pytest.mark.asyncio
@@ -174,7 +176,7 @@ async def test_ddg_202_preserves_nonretryable_challenge(monkeypatch):
     client_type = httpx.AsyncClient
     transport = httpx.MockTransport(lambda request: httpx.Response(202, text='challenge'))
     monkeypatch.setattr(search.httpx, 'AsyncClient', lambda **kwargs: client_type(transport=transport, **kwargs))
-    with pytest.raises(search.SearchProviderError) as error:
+    with budget_scope(('duckduckgo', 'search')), pytest.raises(search.SearchProviderError) as error:
         await search.duckduckgo_lite_search('current report')
     assert error.value.retryable is False
     assert 'CAPTCHA' in str(error.value)
@@ -216,7 +218,8 @@ async def test_bing_pairs_results_and_decodes_public_redirects(monkeypatch):
     client_type = httpx.AsyncClient
     transport = httpx.MockTransport(lambda request: httpx.Response(200, text=html))
     monkeypatch.setattr(search.httpx, 'AsyncClient', lambda **kwargs: client_type(transport=transport, **kwargs))
-    result = await search.bing_search('current report')
+    with budget_scope(('bing', 'search')):
+        result = await search.bing_search('current report')
     assert result['sources'] == [
         {'title': 'First', 'url': 'https://example.org/no-snippet', 'snippet': ''},
         {'title': 'Second', 'url': target, 'snippet': 'Second summary'}]

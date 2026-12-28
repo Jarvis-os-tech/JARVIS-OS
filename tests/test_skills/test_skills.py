@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 
 from connectors import internet_search as web_search
 from skills import DesktopSkills, SkillError, system_control
+from tests.budget_fixtures import budget_scope
 
 
 def manifest(skills):
@@ -55,6 +56,7 @@ class DynamicManifestTests(unittest.IsolatedAsyncioTestCase):
             await skills._adapter_control_microphone('toggle')
 
     async def test_brave_search_returns_bounded_public_sources(self):
+        self.enterContext(budget_scope(('brave', 'search')))
         payload = {'web': {'results': [
             {'title': 'Example <b>result</b>', 'url': 'https://example.org/fact',
              'description': 'A <em>source</em> summary'},
@@ -71,6 +73,7 @@ class DynamicManifestTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('X-Subscription-Token', get_json.call_args.kwargs['headers'])
 
     async def test_brave_search_uses_private_connector_credential_store(self):
+        self.enterContext(budget_scope(('brave', 'search')))
         payload = {'web': {'results': [
             {'title': 'Result', 'url': 'https://example.org/result'}]}}
         with patch.object(web_search.credentials, 'get', return_value='private-key') as secret, \
@@ -83,6 +86,7 @@ class DynamicManifestTests(unittest.IsolatedAsyncioTestCase):
                          'private-key')
 
     async def test_current_query_does_not_fall_back_to_encyclopedia(self):
+        self.enterContext(budget_scope(('gemini-grounding', web_search.GROUNDING_MODEL)))
         self.assertFalse(web_search.encyclopedia_eligible('What is the stock price today?'))
         self.assertTrue(web_search.encyclopedia_eligible('How do stars form?'))
         with patch.object(web_search, 'brave_available', return_value=False), \
@@ -98,6 +102,7 @@ class DynamicManifestTests(unittest.IsolatedAsyncioTestCase):
             wiki.assert_not_awaited()
 
     async def test_stable_query_uses_wikipedia_after_grounding_quota(self):
+        self.enterContext(budget_scope(('gemini-grounding', web_search.GROUNDING_MODEL)))
         class QuotaError(Exception):
             code = 429
         wiki_result = {'answer': 'Encyclopedia background for: stars',
@@ -116,6 +121,7 @@ class DynamicManifestTests(unittest.IsolatedAsyncioTestCase):
             wiki.assert_awaited_once()
 
     async def test_internet_search_returns_grounded_sources_to_voice(self):
+        self.enterContext(budget_scope(('gemini-grounding', web_search.GROUNDING_MODEL)))
         result = SimpleNamespace(
             text='Current answer',
             candidates=[SimpleNamespace(grounding_metadata=SimpleNamespace(
@@ -130,7 +136,8 @@ class DynamicManifestTests(unittest.IsolatedAsyncioTestCase):
             async def __aexit__(self, *args):
                 pass
 
-        with patch('google.genai.Client', return_value=SimpleNamespace(aio=FakeAio())):
+        with patch.object(web_search, 'brave_available', return_value=False), \
+                patch('google.genai.Client', return_value=SimpleNamespace(aio=FakeAio())):
             output = await DesktopSkills(api_key='test-key').execute(
                 'internet_search', {'query': 'current fact'})
         self.assertEqual(output['answer'], 'Current answer')
@@ -138,100 +145,28 @@ class DynamicManifestTests(unittest.IsolatedAsyncioTestCase):
             {'title': 'Official source', 'url': 'https://example.org/fact'}])
         self.assertEqual(generate.await_args.kwargs['model'], 'gemini-3.8-flash')
 
-    async def test_grounded_search_tries_next_account_after_quota(self):
-        class QuotaError(Exception):
-            code = 429
+    async def test_grounded_search_never_rotates_accounts_or_models_on_failure(self):
+        class ProviderError(Exception):
+            pass
 
-        result = SimpleNamespace(text='Verified answer', candidates=[SimpleNamespace(
-            grounding_metadata=SimpleNamespace(grounding_chunks=[SimpleNamespace(
-                web=SimpleNamespace(title='Source', uri='https://example.org/fact'))]))])
-        attempts = []
-
-        class FakeAio:
-            def __init__(self, key):
-                async def generate_content(**kwargs):
-                    attempts.append((key, kwargs['model']))
-                    if key == 'first-key':
-                        raise QuotaError()
-                    return result
-                self.models = SimpleNamespace(generate_content=generate_content)
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *args):
-                pass
-
-        with patch.object(web_search, 'brave_available', return_value=False), \
-                patch('google.genai.Client', side_effect=lambda api_key: SimpleNamespace(
-                    aio=FakeAio(api_key))):
-            skills = DesktopSkills(api_key=['first-key', 'second-key'])
-            output = await skills.execute('internet_search', {'query': 'price today'})
-            self.assertEqual(output['answer'], 'Verified answer')
-            self.assertEqual(attempts, [('first-key', 'gemini-3.8-flash'),
-                                        ('first-key', 'gemini-2.5-flash'),
-                                        ('second-key', 'gemini-3.8-flash')])
-            attempts.clear()
-            await skills.execute('internet_search', {'query': 'price now'})
-            self.assertEqual(attempts, [('second-key', 'gemini-3.8-flash')])
-
-    async def test_grounded_search_tries_next_model_when_unavailable(self):
-        class ModelUnavailable(Exception):
-            code = 404
-
-        result = SimpleNamespace(text='Verified answer', candidates=[SimpleNamespace(
-            grounding_metadata=SimpleNamespace(grounding_chunks=[SimpleNamespace(
-                web=SimpleNamespace(title='Source', uri='https://example.org/fact'))]))])
-        attempts = []
-
-        async def generate_content(**kwargs):
-            attempts.append(kwargs['model'])
-            if len(attempts) == 1:
-                raise ModelUnavailable()
-            return result
-
-        class FakeAio:
-            async def __aenter__(self):
-                return SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
-
-            async def __aexit__(self, *args):
-                pass
-
-        with patch.object(web_search, 'brave_available', return_value=False), \
-                patch('google.genai.Client', return_value=SimpleNamespace(aio=FakeAio())):
-            output = await DesktopSkills(api_key=['test-key']).execute(
-                'internet_search', {'query': 'price today'})
-        self.assertEqual(output['model'], 'gemini-3.7-flash')
-        self.assertEqual(attempts, ['gemini-3.8-flash', 'gemini-3.7-flash'])
-
-    async def test_grounded_search_uses_older_quota_after_newer_quota(self):
-        class QuotaError(Exception):
-            code = 429
-
-        result = SimpleNamespace(text='Verified answer', candidates=[SimpleNamespace(
-            grounding_metadata=SimpleNamespace(grounding_chunks=[SimpleNamespace(
-                web=SimpleNamespace(title='Source', uri='https://example.org/fact'))]))])
-        attempts = []
-
-        async def generate_content(**kwargs):
-            attempts.append(kwargs['model'])
-            if kwargs['model'].startswith('gemini-3.'):
-                raise QuotaError()
-            return result
-
-        class FakeAio:
-            async def __aenter__(self):
-                return SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
-
-            async def __aexit__(self, *args):
-                pass
-
-        with patch.object(web_search, 'brave_available', return_value=False), \
-                patch('google.genai.Client', return_value=SimpleNamespace(aio=FakeAio())):
-            output = await DesktopSkills(api_key=['test-key']).execute(
-                'internet_search', {'query': 'price today'})
-        self.assertEqual(output['model'], 'gemini-2.5-flash')
-        self.assertEqual(attempts, ['gemini-3.8-flash', 'gemini-2.5-flash'])
+        self.enterContext(budget_scope(('gemini-grounding', web_search.GROUNDING_MODEL),
+                                       ('gemini-grounding', 'gemini-3.7-flash'),
+                                       ('gemini-grounding', 'gemini-2.5-flash')))
+        for code in (429, 404, 503):
+            with self.subTest(code=code), patch.object(web_search, 'brave_available', return_value=False), \
+                    patch('google.genai.Client') as client:
+                error = ProviderError()
+                error.code = code
+                generate = AsyncMock(side_effect=error)
+                client.return_value.aio.__aenter__.return_value.models.generate_content = generate
+                skills = DesktopSkills(api_key=['first-key', 'second-key'])
+                with self.assertRaises(SkillError):
+                    await skills.execute('internet_search', {'query': 'price today'})
+                client.assert_called_once()
+                self.assertEqual(client.call_args.kwargs['api_key'], 'first-key')
+                self.assertEqual(client.call_args.kwargs['http_options']['retry_options']['attempts'], 1)
+                generate.assert_awaited_once()
+                self.assertEqual(generate.await_args.kwargs['model'], web_search.GROUNDING_MODEL)
 
     def make_desktop_skills(self, manifest_dirs=None, **kwargs):
         skills = DesktopSkills(manifest_dirs=manifest_dirs, **kwargs)

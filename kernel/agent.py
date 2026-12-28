@@ -2092,6 +2092,8 @@ async def run(args, key, *, config=None, semantic_api_keys=None):
                         bundle=learning.bundle if learning is not None else None)
                     if learning is not None:
                         learning.configure(session_config, live_models[live_model_index])
+                    from control.budget import reserve
+                    await asyncio.to_thread(reserve, 'gemini-live', live_models[live_model_index])
                     async with connect_live(
                         client, model=live_models[live_model_index], config=session_config,
                         timeout=config.agent.connect_timeout_seconds,

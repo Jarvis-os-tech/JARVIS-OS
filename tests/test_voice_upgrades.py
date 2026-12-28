@@ -41,7 +41,9 @@ def test_retry_delay_parses_seconds_and_bounds():
 
 
 @pytest.mark.asyncio
-async def test_groq_reasoner_429_cooldown_and_failover():
+async def test_groq_reasoner_429_cooldown_and_failover(monkeypatch):
+    reservations = []
+    monkeypatch.setattr('control.budget.reserve', lambda *route: reservations.append(route))
     calls = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -66,10 +68,13 @@ async def test_groq_reasoner_429_cooldown_and_failover():
         res2 = await reasoner('Second question')
         assert res2 == {'output': 'Use binary search.'}
         assert calls == ['Bearer k2']
+        assert reservations == [('groq', 'openai/gpt-oss-20b')] * 3
 
 
 @pytest.mark.asyncio
-async def test_groq_reasoner_401_marks_unauthorized():
+async def test_groq_reasoner_401_marks_unauthorized(monkeypatch):
+    from unittest.mock import Mock
+    monkeypatch.setattr('control.budget.reserve', Mock())
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: httpx.Response(401))
     ) as client:

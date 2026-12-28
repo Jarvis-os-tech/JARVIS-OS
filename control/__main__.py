@@ -21,6 +21,9 @@ def main(argv: list[str] | None = None) -> int:
 
     # list
     subparsers.add_parser("list", help="List all available tools")
+    subparsers.add_parser('budget', help='Show local provider quotas and usage')
+    journal = subparsers.add_parser('history', help='Inspect recent action transitions')
+    journal.add_argument('--correlation-id')
 
     # map / discovery
     map_parser = subparsers.add_parser("map", help="Query system architecture and discovery")
@@ -172,11 +175,30 @@ def main(argv: list[str] | None = None) -> int:
     intent_p.add_argument('text', nargs='+')
     intent_p.add_argument('--exec', dest='do_exec', action='store_true', help='Execute the resolved command via Executor')
     args = parser.parse_args(argv)
+    if args.command == 'budget':
+        from .budget import status
+        print(json.dumps(status(), indent=2))
+        return 0
+    if args.command == 'history':
+        from .lifecycle import history
+        print(json.dumps(history(args.correlation_id), indent=2))
+        return 0
     if args.command == 'workflow' and args.wf_action in ('stop', 'resume'):
         from .dag_workflows import WorkflowStore
         stopped, epoch = WorkflowStore().emergency_stop(args.wf_action == 'stop')
         print(json.dumps({'stopped': stopped, 'epoch': epoch}))
         return 0
+    if (args.command == 'browser' or args.command == 'doctor' and args.fix
+            or args.command == 'trash' and args.trash_action != 'list'
+            or args.command == 'appimage' and args.ai_action != 'info'
+            or args.command == 'vision' and args.action in ('start', 'inspect')
+            or args.command == 'workflow' and args.wf_action in ('register', 'unschedule')):
+        from .guardian import check_action
+        try:
+            check_action(args.command, {})
+        except PermissionError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
     try:
         voice_config = load()
         config = control_config(voice_config)

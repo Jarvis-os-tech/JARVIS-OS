@@ -8,6 +8,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 
 async def _run_command(command: list[str], *, capture_output: bool = False) -> subprocess.CompletedProcess:
     process = await asyncio.create_subprocess_exec(
@@ -67,10 +70,12 @@ def configure_hypr_autostart(enable: bool, autostart_path: Path | None = None) -
 
 
 async def send_command(socket_path: Path, cmd_payload: dict) -> dict:
+    from kernel.ipc import open_user_connection
+
     if not socket_path.exists():
         raise FileNotFoundError(f"Daemon not running (socket {socket_path} does not exist)")
     try:
-        reader, writer = await asyncio.open_unix_connection(str(socket_path))
+        reader, writer = await open_user_connection(socket_path)
     except (ConnectionRefusedError, FileNotFoundError, OSError) as exc:
         raise ConnectionError(f"Daemon not running: {exc}") from exc
 
@@ -88,11 +93,13 @@ async def send_command(socket_path: Path, cmd_payload: dict) -> dict:
 
 
 async def subscribe_stream(socket_path: Path, max_events: int | None = None) -> int:
+    from kernel.ipc import open_user_connection
+
     if not socket_path.exists():
         sys.stderr.write(f"Error: JARVIS daemon not running (socket {socket_path} does not exist)\n")
         return 1
     try:
-        reader, writer = await asyncio.open_unix_connection(str(socket_path))
+        reader, writer = await open_user_connection(socket_path)
     except (ConnectionRefusedError, FileNotFoundError, OSError) as exc:
         sys.stderr.write(f"Error: JARVIS daemon not running: {exc}\n")
         return 1
@@ -209,11 +216,7 @@ async def run_async(argv: list[str]) -> int:
         return proc.returncode
 
     if args.subcommand == "heal":
-        try:
-            from kernel.self_healer import AutoHealer
-        except ImportError:
-            sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-            from kernel.self_healer import AutoHealer
+        from kernel.self_healer import AutoHealer
 
         results = AutoHealer.scan_and_heal()
         if getattr(args, "json", False):

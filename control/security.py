@@ -288,14 +288,37 @@ SENSITIVE_ADMIN_ACTIONS: dict[str, int] = {
 }
 
 
+def domain_call(args):
+    """Decode exactly one argument representation before policy or dispatch."""
+    import json
+    if not isinstance(args, dict):
+        return None
+    name = args.get('tool_name')
+    if not isinstance(name, str) or not re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_.-]*', name) or name == 'execute_domain_tool':
+        return None
+    wrappers = args.keys() & {'arguments_json', 'arguments', 'args'}
+    if len(wrappers) > 1:
+        return None
+    payload = args[next(iter(wrappers))] if wrappers else {}
+    if 'arguments_json' in wrappers:
+        if not isinstance(payload, str) or len(payload.encode('utf-8')) > 65536:
+            return None
+        try:
+            payload = json.loads(payload)
+        except (ValueError, RecursionError):
+            return None
+    return (name, payload) if isinstance(payload, dict) else None
+
+
 def get_admin_tier(action: str, args: dict | None = None) -> int:
     """Get the policy tier for an admin action (0=SAFE, 1=ELEVATED, 2=DANGEROUS, 3=FORBIDDEN)."""
-    if not isinstance(action, str):
-        return TIER_SAFE
+    if not isinstance(action, str) or not action.strip() or (args is not None and not isinstance(args, dict)):
+        return TIER_FORBIDDEN
     action = action.strip()
-    if not action:
-        return TIER_SAFE
-    sub = str(args.get("action") or "").strip() if isinstance(args, dict) else ""
+    sub = (args or {}).get('action', '')
+    sub = sub.strip() if isinstance(sub, str) else ''
+    if action == 'manage_packages' and sub not in ('install', 'remove', 'search', 'list_installed', 'update_system'):
+        return TIER_FORBIDDEN
     if sub:
         qualified = f"{action}:{sub}"
         if qualified in SENSITIVE_ADMIN_ACTIONS:
@@ -314,15 +337,28 @@ def get_admin_tier(action: str, args: dict | None = None) -> int:
         "process_kill", "wifi_forget", "bt_remove",
     ):
         return TIER_DANGEROUS
-    if action == "execute_domain_tool" and isinstance(args, dict):
-        inner = str(args.get("tool_name") or "").strip()
-        if inner and inner != "execute_domain_tool":
-            inner_args = args.get("arguments") if isinstance(args.get("arguments"), dict) else None
-            return get_admin_tier(inner, inner_args)
-    if action.startswith("framework:"):
-        inner = action.split(":", 1)[1].strip()
-        if inner and not inner.startswith("framework:"):
-            return get_admin_tier(inner, args)
+    if action == 'execute_domain_tool':
+        call = domain_call(args)
+        return get_admin_tier(*call) if call else TIER_FORBIDDEN
+    if action.startswith('framework:'):
+        inner = action.removeprefix('framework:').strip()
+        if ':' in inner or inner == 'execute_domain_tool':
+            return TIER_FORBIDDEN
+        return get_admin_tier(inner, args)
+    if action == 'manage_system_service':
+        return TIER_SAFE if sub in ('status', 'logs') else TIER_FORBIDDEN
+    if action == 'system_control_extension':
+        from .system_control_extension import EXTENSION_ACTIONS
+        if sub not in EXTENSION_ACTIONS:
+            return TIER_FORBIDDEN
+    if action == 'system_control':
+        from .system_control import ACTIONS
+        if sub not in ACTIONS:
+            return TIER_FORBIDDEN
+    if action == 'system_power' and sub not in ('lock', 'lock_screen', 'cancel', 'suspend', 'hibernate', 'logout'):
+        return TIER_FORBIDDEN
+    if action.startswith(('admin.', 'admin:', 'root.', 'root:', 'sudo:', 'power.', 'packages.', 'manage_system_')):
+        return TIER_FORBIDDEN
     return TIER_SAFE
 
 

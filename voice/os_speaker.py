@@ -14,6 +14,8 @@ import time
 from pathlib import Path
 from typing import ClassVar
 
+from kernel.ipc import open_user_connection
+
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s [%(levelname)s] %(name)s: %(message)s'
@@ -66,13 +68,15 @@ class SpeechClient:
             if sock_path.exists():
                 try:
                     reader, writer = await asyncio.wait_for(
-                        asyncio.open_unix_connection(str(sock_path)), timeout=0.5
+                        open_user_connection(sock_path), timeout=0.5
                     )
-                    writer.write(payload.encode())
-                    await writer.drain()
-                    await asyncio.wait_for(reader.readline(), timeout=0.8)
-                    writer.close()
-                    await writer.wait_closed()
+                    try:
+                        writer.write(payload.encode())
+                        await writer.drain()
+                        await asyncio.wait_for(reader.readline(), timeout=0.8)
+                    finally:
+                        writer.close()
+                        await writer.wait_closed()
                     log.info("Dispatched alert via %s (silent=%s, priority=%s): '%s'", sock_path.name, silent, priority, text)
                     return True
                 except (OSError, TimeoutError, RuntimeError) as err:
@@ -183,6 +187,8 @@ class SpeechArbiter:
                     'max_tokens': 30,
                     'temperature': 0.2
                 }
+                from control.budget import reserve
+                await asyncio.to_thread(reserve, 'groq', body['model'])
                 async with httpx.AsyncClient(timeout=1.0) as http_client:
                     res = await http_client.post('https://api.groq.com/openai/v1/chat/completions', json=body, headers=headers)
                     if res.status_code == 200:

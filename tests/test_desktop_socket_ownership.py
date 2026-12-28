@@ -1,6 +1,9 @@
 import asyncio
 import json
 import os
+import socket
+import struct
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -131,3 +134,101 @@ async def test_shutdown_preserves_replaced_socket_path(tmp_path, monkeypatch, ki
     path.write_text('replacement')
     await server.close()
     assert path.read_text() == 'replacement'
+
+
+@pytest.mark.parametrize('same_uid', [True, False])
+def test_session_authenticates_accepted_socket_before_dispatch(tmp_path, monkeypatch, same_uid):
+    from control import session
+
+    monkeypatch.setattr(session, 'RUNTIME_DIR', tmp_path)
+    monkeypatch.setattr(session, 'SOCKET_PATH', tmp_path / 'control.sock')
+    handler = Mock(return_value='ack')
+    server = session.ControlServer(handler)
+    peer, client = socket.socketpair()
+    with peer, client:
+        client.settimeout(1)
+        client.sendall(b'confirm')
+        if not same_uid:
+            other_uid = os.getuid() ^ 1
+            monkeypatch.setattr(os, 'getuid', lambda: other_uid)
+        with patch.object(socket.socket, 'accept', side_effect=[(peer, None), OSError()]):
+            server._serve()
+        if same_uid:
+            handler.assert_called_once_with('confirm')
+            assert client.recv(3) == b'ack'
+        else:
+            handler.assert_not_called()
+        assert peer.fileno() == -1
+
+
+def test_desktop_clients_never_send_to_a_foreign_peer(tmp_path, monkeypatch):
+    from control import privileged, session
+    from control.bridge import service as bridge
+    from foundation import status
+    from kernel.system_monitor import JarvisVoiceSpeaker
+    from voice import config
+    from voice.__main__ import main
+
+    path = tmp_path / 'jarvis' / 'control.sock'
+    path.parent.mkdir()
+    path.touch()
+    monkeypatch.setattr(session, 'SOCKET_PATH', path)
+    monkeypatch.setattr(config, 'SOCKET_PATH', path)
+    monkeypatch.setattr(status, 'RUNTIME', tmp_path)
+    monkeypatch.setattr(bridge, 'SPEAK_SOCKET_PATH', path)
+    monkeypatch.setattr(privileged, 'SPEAK_SOCK', path)
+    monkeypatch.setattr(privileged, 'CONTROL_SOCK', path)
+    speaker = JarvisVoiceSpeaker(path)
+    with patch('kernel.ipc.socket.socket') as factory:
+        peer = factory.return_value.__enter__.return_value
+        peer.getsockopt.return_value = struct.pack('iII', os.getpid(), os.getuid() ^ 1, os.getgid())
+        peer.recv.return_value = b'{"status":"ok","connected":true}\n'
+        assert not session.daemon_running()
+        with pytest.raises(PermissionError):
+            session.send_control('confirm')
+        assert main(['send', 'private message']) == 1
+        assert status._voice_reply() is None
+        assert not speaker.is_available()
+        assert not speaker.speak_alert('private alert')
+        assert privileged.get_voice_listening_muted() is None
+        assert not privileged.set_voice_listening_paused(True)
+        privileged.speak_explanation('private reason')
+        bridge.speak_alert('private alert')
+        peer.sendall.assert_not_called()
+        peer.recv.assert_not_called()
+        peer.makefile.assert_not_called()
+    assert path.exists()
+
+
+@pytest.mark.asyncio
+async def test_async_clients_close_foreign_connections_without_sending(tmp_path, monkeypatch):
+    from department_agents.cli_agent import service
+    from scripts import ctl
+    from voice import os_speaker
+
+    path = tmp_path / 'peer.sock'
+    monkeypatch.setattr(service, 'socket_path', lambda: path)
+    monkeypatch.setattr(os_speaker, 'SPEAK_SOCKET', path)
+    monkeypatch.setattr(os_speaker, 'CONTROL_SOCKET', tmp_path / 'absent.sock')
+    received = asyncio.Queue()
+
+    async def capture(reader, writer):
+        try:
+            received.put_nowait(await reader.readline())
+        finally:
+            writer.close()
+
+    server = await asyncio.start_unix_server(capture, str(path))
+    async with server:
+        other_uid = os.getuid() ^ 1
+        monkeypatch.setattr(os, 'getuid', lambda: other_uid)
+        with pytest.raises(ValueError, match='identity'):
+            await service.request('plan', {'request': 'private task'})
+        assert await asyncio.wait_for(received.get(), 1) == b''
+        with pytest.raises(ConnectionError):
+            await ctl.send_command(path, {'command': 'interrupt'})
+        assert await asyncio.wait_for(received.get(), 1) == b''
+        assert await ctl.subscribe_stream(path, 1) == 1
+        assert await asyncio.wait_for(received.get(), 1) == b''
+        assert not await os_speaker.SpeechClient().speak('private alert')
+        assert await asyncio.wait_for(received.get(), 1) == b''

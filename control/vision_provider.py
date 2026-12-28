@@ -115,6 +115,17 @@ def analyse(s, image, question, previous=""):
         def redirect_request(self, *args, **kwargs):
             return None
     request = urllib.request.Request(s["base_url"].rstrip("/") + endpoint, json.dumps(body).encode(), headers)
+    from urllib.parse import urlsplit
+    from .budget import reserve
+    from .guardian import check_action
+    check_action('vision', {})
+    url = urlsplit(request.full_url)
+    if url.hostname not in ('localhost', '127.0.0.1', '::1'):
+        provider = {'api.openai.com': 'openai', 'generativelanguage.googleapis.com': 'gemini',
+                    'integrate.api.nvidia.com': 'nim', 'api.groq.com': 'groq'}.get(url.hostname)
+        if not provider or url.scheme != 'https' or url.port not in (None, 443):
+            raise RuntimeError('Unapproved remote vision endpoint')
+        reserve(provider, s['model'])
     start = time.monotonic()
     try:
         with urllib.request.build_opener(NoRedirect).open(request, timeout=s["timeout_seconds"]) as response:

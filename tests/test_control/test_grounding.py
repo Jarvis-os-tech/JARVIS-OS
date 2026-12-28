@@ -21,12 +21,15 @@ from control.grounding import (
     get_key_cooldown,
 )
 from control.tools import Executor
+from tests.budget_fixtures import budget_scope
 
 
 @pytest.fixture(autouse=True)
-def isolated_search_state():
+def isolated_search_state(monkeypatch):
+    monkeypatch.delenv("BRAVE_SEARCH_API_KEY", raising=False)
     clear_cooldowns()
-    yield
+    with budget_scope(('gemini-grounding', 'gemini-3.8-flash'), ('brave', 'search'), ('wikipedia', 'search')):
+        yield
     clear_cooldowns()
 
 def test_public_url_validation():

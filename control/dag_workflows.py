@@ -237,6 +237,13 @@ class WorkflowStore:
                     epoch INTEGER NOT NULL DEFAULT 0
                 );
                 INSERT OR IGNORE INTO policy(id, stopped, epoch) VALUES (1, 0, 0);
+                CREATE TABLE IF NOT EXISTS action_history (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL,
+                    correlation_id TEXT NOT NULL, source TEXT NOT NULL, operation TEXT NOT NULL,
+                    project_scope TEXT NOT NULL, trigger TEXT NOT NULL, deadline REAL, epoch INTEGER,
+                    state TEXT NOT NULL, timestamp REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS history_correlation ON action_history(correlation_id, sequence);
                 CREATE TABLE IF NOT EXISTS executions (
                     task_id TEXT PRIMARY KEY,
                     request_id TEXT NOT NULL,
@@ -481,6 +488,17 @@ class DAGEngine:
         *,
         approval_digest: str | None = None,
     ) -> dict[str, Any]:
+        from .lifecycle import State, TaskEnvelope
+        task = TaskEnvelope('workflow', 'execute', trigger='reviewed')
+        with task.bind():
+            task.record(State.QUEUED, State.PLANNED)
+            result = self._execute_reviewed(plan, executor, approval_digest, task)
+            task.finish(result)
+            return result
+
+    def _execute_reviewed(self, plan, executor, approval_digest, task):
+        from contextvars import copy_context
+        from .lifecycle import State
         stopped, epoch = self.store.policy()
         if stopped:
             raise WorkflowError("emergency_stop")
@@ -512,6 +530,9 @@ class DAGEngine:
                 (task_id, request_id, idem_key, expected_digest, _canonical_json(plan["actions"]), now, now),
             )
 
+        task.guardian_epoch = epoch
+        task.deadline = plan['deadline_ms'] / 1000
+        task.record(State.RUNNING)
         cancel_ev = threading.Event()
         pause_ev = threading.Event()
         skip_set: set[str] = set()
@@ -523,7 +544,7 @@ class DAGEngine:
 
         def cancelled() -> bool:
             # A stop followed by a resume must not revive already queued work.
-            if not cancel_ev.is_set() and self.store.policy() != (False, epoch):
+            if not cancel_ev.is_set() and (self.store.policy() != (False, epoch) or _now_ms() >= plan['deadline_ms']):
                 cancel_ev.set()
             return cancel_ev.is_set()
 
@@ -612,7 +633,7 @@ class DAGEngine:
                                 }
                                 continue
 
-                        running[aid] = pool.submit(run_one, action)
+                        running[aid] = pool.submit(copy_context().run, run_one, action)
 
                     if running:
                         time.sleep(0.02)
@@ -640,6 +661,7 @@ class DAGEngine:
             "status": overall,
             "task_id": task_id,
             "request_id": request_id,
+            "correlation_id": task.correlation_id,
             "plan_digest": expected_digest,
             "results": ordered,
         }

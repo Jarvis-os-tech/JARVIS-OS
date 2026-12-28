@@ -111,7 +111,7 @@ def test_policy_admin_tiers_enforce_forbidden_dangerous_elevated_and_safe(monkey
     assert "ELEVATED admin action: manage_system_service" in caplog.text
 
     assert security.get_admin_tier("file_operation", {"action": "recent"}) == security.TIER_SAFE
-    assert security.get_admin_tier("manage_system_service", {"action": None}) == security.TIER_SAFE
+    assert security.get_admin_tier("manage_system_service", {"action": None}) == security.TIER_FORBIDDEN
     policy.check("list recent files", tool_name="file_operation", args={"action": "recent"})
 
 
@@ -173,11 +173,8 @@ def test_get_admin_tier_strips_whitespace_and_handles_unhashable_action():
     assert security.get_admin_tier(" shutdown_system ") == security.TIER_DANGEROUS
     assert security.get_admin_tier(" manage_system_service ", {"action": "stop"}) == security.TIER_DANGEROUS
     assert security.get_admin_tier(" manage_system_service ", {"action": "  start  "}) == security.TIER_ELEVATED
-    assert security.get_admin_tier("   ") == security.TIER_SAFE
-    assert security.get_admin_tier(["shutdown_system"]) == security.TIER_SAFE
-    assert security.get_admin_tier({"a": 1}) == security.TIER_SAFE
-    assert security.get_admin_tier(None) == security.TIER_SAFE
-    assert security.get_admin_tier(123) == security.TIER_SAFE
+    for invalid in ("   ", ["shutdown_system"], {"a": 1}, None, 123):
+        assert security.get_admin_tier(invalid) == security.TIER_FORBIDDEN
 
     policy = Policy(Config())
     with pytest.raises(NeedsConfirmation):

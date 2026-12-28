@@ -3,6 +3,8 @@ and full-range system tools.
 """
 import io
 import json
+import os
+import struct
 import subprocess
 from unittest.mock import DEFAULT, MagicMock, call, patch
 
@@ -103,10 +105,11 @@ def test_run_privileged_action_normal(mock_speak, mock_pause, _status, mock_run)
 ])
 def test_askpass_only_restores_a_confirmed_voice_transition(status, ack, restore):
     replies = [status, ack, {"status": "ok", "muted": False}]
-    with patch("control.privileged.socket.socket") as factory, \
+    with patch("kernel.ipc.socket.socket") as factory, \
             patch("control.privileged.child_env", return_value={}), \
             patch("control.privileged.subprocess.run", return_value=subprocess.CompletedProcess([], 0, "", "")):
         sock = factory.return_value.__enter__.return_value
+        sock.getsockopt.return_value = struct.pack("iII", os.getpid(), os.getuid(), os.getgid())
         sock.makefile.side_effect = [io.BytesIO((json.dumps(reply) + "\n").encode()) for reply in replies]
         run_privileged_action(["true"], reason="")
         requests = [json.loads(c.args[0]) for c in sock.sendall.call_args_list]

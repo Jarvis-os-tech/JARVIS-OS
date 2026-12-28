@@ -866,6 +866,8 @@ class LiveVoice:
                 method='POST',
             )
             try:
+                from control.budget import reserve
+                reserve('groq-transcription', 'whisper-large-v3-turbo')
                 with urllib.request.urlopen(req, timeout=8) as resp:
                     payload = json.loads(resp.read().decode('utf-8', errors='replace'))
                     text = str(payload.get('text', '')).strip()
@@ -883,7 +885,9 @@ class LiveVoice:
             try:
                 from google import genai
                 from google.genai import types
-                client = genai.Client(api_key=gemini_key)
+                from control.budget import reserve
+                reserve('gemini', 'gemini-2.5-flash')
+                client = genai.Client(api_key=gemini_key, http_options={'retry_options': {'attempts': 1}})
                 resp = client.models.generate_content(
                     model='gemini-2.5-flash',
                     contents=types.Content(
@@ -4197,6 +4201,15 @@ async def _run_voice(args, key: str, config, skills):
                                           barge_in=voice.barge_in_enabled, tools=tools,
                                           skills=skills, config=replace(config, model=model), memory_context=context,
                                           desktop_context=voice.get_desktop_context() or None)
+                from control.budget import reserve
+                try:
+                    await asyncio.to_thread(reserve, 'gemini-live', model)
+                except PermissionError as exc:
+                    voice.last_error = str(exc)
+                    voice.offline = True
+                    log.warning('Live voice paused: %s', exc)
+                    live_keys = ()
+                    continue
                 async with genai.Client(api_key=live_keys[live_key_index], http_options={'api_version': 'v1beta'}).aio as client, connect_session(client, model=model, config=session_cfg) as session:
                     await stop_offline()
                     if voice.standby.engaged:

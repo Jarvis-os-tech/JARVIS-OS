@@ -15,6 +15,8 @@ import socket
 import threading
 from collections.abc import Callable
 
+from kernel.ipc import same_user_socket, user_socket
+
 from .config import RUNTIME_DIR, SOCKET_PATH, dir_is_private
 
 _FILLERS = frozenset({
@@ -78,7 +80,7 @@ class ControlServer:
         if not dir_is_private(RUNTIME_DIR):
             raise PermissionError(
                 f"{RUNTIME_DIR} is not owner-only (mode 700); refusing to bind "
-                "an unauthenticated control socket")
+                "a control socket")
         self._thread = threading.Thread(target=self._serve, daemon=True)
         self._thread.start()
 
@@ -112,6 +114,8 @@ class ControlServer:
             except OSError:
                 break
             with conn:
+                if not same_user_socket(conn):
+                    continue
                 conn.settimeout(1.0)
                 try:
                     command = conn.recv(65536).decode().strip()
@@ -130,29 +134,18 @@ class ControlServer:
 
 def daemon_running() -> bool:
     """A socket file can outlive the daemon that made it, so connect to check."""
-    if not SOCKET_PATH.exists():
-        return False
-    probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    probe.settimeout(0.5)
     try:
-        probe.connect(str(SOCKET_PATH))
-        return True
+        with user_socket(SOCKET_PATH, 0.5):
+            return True
     except OSError:
-        with contextlib.suppress(OSError):
-            SOCKET_PATH.unlink()
         return False
-    finally:
-        probe.close()
 
 
 def send_control(command: str, timeout: float = 5.0) -> str:
     """Talk to a running daemon from the CLI."""
-    if not daemon_running():
-        raise ConnectionError("no omarchy-voice daemon is running")
-    client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    client.settimeout(timeout)
-    client.connect(str(SOCKET_PATH))
-    client.sendall(command.encode())
-    reply = client.recv(65536).decode()
-    client.close()
-    return reply
+    try:
+        with user_socket(SOCKET_PATH, timeout) as client:
+            client.sendall(command.encode())
+            return client.recv(65536).decode()
+    except (FileNotFoundError, ConnectionRefusedError) as error:
+        raise ConnectionError("no omarchy-voice daemon is running") from error

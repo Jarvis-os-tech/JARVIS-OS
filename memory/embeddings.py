@@ -246,6 +246,8 @@ class GeminiEmbeddingProvider(EmbeddingProvider):
                 request = Request(self.url, data=body, method="POST",
                                   headers={"Content-Type": "application/json", "Accept": "application/json",
                                            "x-goog-api-key": self._api_keys[index]})
+                from control.budget import reserve
+                reserve('gemini-embedding', self.model)
                 try:
                     with self._opener.open(request, timeout=self.timeout) as response:
                         raw = response.read(self.max_response_bytes + 1)

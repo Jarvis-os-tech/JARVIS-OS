@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from connectors import internet_search as search
+from tests.budget_fixtures import budget_scope
 
 
 class SearchResultURLTests(unittest.IsolatedAsyncioTestCase):
@@ -15,6 +16,7 @@ class SearchResultURLTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(search._public_url('https://example.com/article'))
 
     async def test_bad_result_does_not_hide_later_valid_result(self):
+        self.enterContext(budget_scope(('brave', 'search')))
         payload = {'web': {'results': [
             {'url': 'https://[invalid', 'title': 'Bad'},
             {'url': 'https://example.com/article', 'title': 'Useful',
@@ -26,6 +28,7 @@ class SearchResultURLTests(unittest.IsolatedAsyncioTestCase):
                          ['https://example.com/article'])
 
     async def test_all_bad_results_return_normal_provider_error(self):
+        self.enterContext(budget_scope(('brave', 'search')))
         payload = {'web': {'results': [{'url': 'https://[invalid'}]}}
         with patch.object(search, '_get_json', new=AsyncMock(return_value=payload)), self.assertRaisesRegex(search.SearchProviderError, 'no usable results'):
             await search.brave_search('test query', api_key='synthetic')

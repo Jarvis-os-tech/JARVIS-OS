@@ -191,6 +191,8 @@ class FrameworkBridge:
         # Policy check (deny_patterns and TIER_FORBIDDEN take precedence over confirmation)
         try:
             control_tool_name = framework_tool_name(capability, actual_tool)
+            from .guardian import check_action
+            check_action(control_tool_name, args)
             self.policy.check(
                 description=f"Framework tool: {tool_name}",
                 tool_name=control_tool_name,
@@ -200,7 +202,7 @@ class FrameworkBridge:
                 raise Denied(f"Forbidden framework tool: {tool_name} (tier={tier})")
             if tier == TIER_DANGEROUS:
                 raise NeedsConfirmation(f"Framework tool: {tool_name}")
-        except Denied as e:
+        except (Denied, PermissionError) as e:
             return Result(False, f"Policy denied: {e}")
         except NeedsConfirmation as e:
             if tier >= TIER_FORBIDDEN:

@@ -237,6 +237,8 @@ def summarize_with_nim(
     ).encode("utf-8")
 
     for key in keys:
+        from control.budget import reserve
+        reserve('nim', model)
         client = (
             connection_factory()
             if connection_factory is not None

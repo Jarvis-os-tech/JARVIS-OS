@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from kernel.ipc import user_socket
+
 log = logging.getLogger(__name__)
 
 # Supported alert types mapped to descriptive names
@@ -1218,9 +1220,7 @@ class JarvisVoiceSpeaker:
         if not self.socket_path.exists():
             return False
         try:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-                s.settimeout(0.5)
-                s.connect(str(self.socket_path))
+            with user_socket(self.socket_path, 0.5) as s:
                 s.sendall(b"status\n")
                 data = s.recv(512)
                 return bool(data)
@@ -1234,9 +1234,7 @@ class JarvisVoiceSpeaker:
 
         prompt = f"tell Announcement for user: {text.strip()} Please state this concisely.\n"
         try:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-                s.settimeout(timeout)
-                s.connect(str(self.socket_path))
+            with user_socket(self.socket_path, timeout) as s:
                 s.sendall(prompt.encode("utf-8"))
                 resp = s.recv(512)
                 return bool(resp)

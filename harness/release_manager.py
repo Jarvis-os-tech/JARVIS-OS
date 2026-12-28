@@ -338,15 +338,16 @@ class ReleaseManager:
             if not candidates:
                 raise RuntimeError("Release has no user service definitions")
             listing = subprocess.run(
-                ["systemctl", "--user", "show", "-p", "Id,ActiveState,UnitFileState", *candidates],
+                ["systemctl", "--user", "show", "-p", "Id,ActiveState", *candidates],
                 capture_output=True, text=True, check=True, timeout=10)
             selected = []
             for block in listing.stdout.strip().split("\n\n"):
                 unit = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
-                if unit.get("Id") in candidates and (
-                        unit.get("ActiveState") in {"active", "activating", "reloading"}
-                        or unit.get("UnitFileState") in {"enabled", "enabled-runtime"}):
+                # Enabled at login does not authorize starting a stopped microphone.
+                if unit.get("Id") in candidates and unit.get("ActiveState") in {"active", "activating", "reloading"}:
                     selected.append(unit["Id"])
+            if "jarvis-voice.service" not in selected and "jarvis-session.service" in selected:
+                selected.remove("jarvis-session.service")  # Wants= would start voice.
             if not selected:
                 raise RuntimeError("No active or enabled JARVIS services to verify")
             self._services = tuple(selected)

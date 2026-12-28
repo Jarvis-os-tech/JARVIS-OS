@@ -101,7 +101,9 @@ class EmbeddingTests(unittest.TestCase):
         opener.open.return_value = Response({"embeddings": [
             {"values": [1.0] * 128}, {"values": [2.0] * 128}]})
         provider = GeminiEmbeddingProvider("secret-key", "gemini-embedding-2", 128, opener=opener)
-        self.assertEqual(provider.embed_texts(["one", "two"]), [[1.0] * 128, [2.0] * 128])
+        with patch('control.budget.reserve') as reserve:
+            self.assertEqual(provider.embed_texts(["one", "two"]), [[1.0] * 128, [2.0] * 128])
+        reserve.assert_called_once_with('gemini-embedding', 'gemini-embedding-2')
         request = opener.open.call_args.args[0]
         self.assertEqual(request.get_header("X-goog-api-key"), "secret-key")
         payload = json.loads(request.data)

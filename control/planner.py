@@ -12,20 +12,24 @@ import json
 import os
 import re
 import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass, field
+
+import httpx
 
 from kernel.awareness import prompt_context, read_snapshot
 from kernel.workspace_observer import current_workspace
 
-from . import capabilities
+from . import budget, capabilities
 from .config import Config
 from .nlu import NLUEngine, workspace_action
 from .persona import PERSONA
 from .tools import TOOL_SCHEMAS, Executor, model_terminal_output, tools_for
 
-CHAT_URL = "https://api.openai.com/v1/chat/completions"
+_BASE_URLS = {
+    "openai": "https://api.openai.com/v1",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "nim": "https://integrate.api.nvidia.com/v1",
+}
 
 
 @dataclass
@@ -147,12 +151,17 @@ class Planner:
             model = self.config.gemini_planner_model
             max_turns = self.config.gemini_max_turns
             label = "Gemini"
-        else:
-            api_key_env = self.config.api_key_env
-            base_url = (self.config.base_url or "https://api.openai.com/v1").rstrip("/")
+        elif self.config.provider in ("openai", "nim"):
+            nim = self.config.provider == "nim"
+            api_key_env = "NVIDIA_NIM_API_KEY" if nim else self.config.api_key_env
+            base_url = (self.config.base_url or _BASE_URLS[self.config.provider]).rstrip("/")
             model = self.config.planner_model
             max_turns = self.config.max_turns
-            label = "OpenAI"
+            label = "NIM" if nim else "OpenAI"
+        else:
+            raise PlannerUnavailable("Unknown planner provider.")
+        if base_url != _BASE_URLS[self.config.provider]:
+            raise PlannerUnavailable("Unverified planner endpoint.")
 
         key = os.environ.get(api_key_env, "")
         if not key:
@@ -239,7 +248,7 @@ def _chat(
     model: str,
     url: str,
     key: str,
-    label: str = "API",
+    label: str,
 ) -> dict:
     body = json.dumps({
         "model": model,
@@ -247,23 +256,18 @@ def _chat(
         "tools": tools,
         "tool_choice": "auto",
     }, ensure_ascii=False, separators=(",", ":")).encode()
-    request = urllib.request.Request(
-        url,
-        data=body,
-        headers={
-            "Authorization": f"Bearer {key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            return json.loads(response.read())
-    except TimeoutError as exc:
-        raise PlannerUnavailable(f"{label} timed out waiting for a reply.") from exc
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode()[:400]
-        raise PlannerUnavailable(f"{label} HTTP {exc.code}: {detail}") from exc
-    except urllib.error.URLError as exc:
-        raise PlannerUnavailable(f"could not reach {label}: {exc.reason}") from exc
+        budget.reserve(label.lower(), model)
+    except PermissionError as exc:
+        raise PlannerUnavailable(str(exc)) from None
+    try:
+        response = httpx.post(url, content=body, timeout=20, follow_redirects=False,
+                              headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    except (httpx.TimeoutException, TimeoutError):
+        raise PlannerUnavailable(f"{label} timed out waiting for a reply.") from None
+    except httpx.RequestError:
+        raise PlannerUnavailable(f"Could not reach {label}.") from None
+    if not response.is_success:
+        raise PlannerUnavailable(f"{label} HTTP {response.status_code}.")
+    return response.json()
 

@@ -422,7 +422,9 @@ class AgentOrchestrator:
             del self.jobs[oldest]
 
         job_id = uuid.uuid4().hex[:12]
+        from control.guardian import check_action
         job = {
+            'guardian_epoch': check_action('delegate_agent', {}),
             'id': job_id,
             'agent': specialist.executor,
             'initial_agent': specialist.executor,
@@ -519,6 +521,9 @@ class AgentOrchestrator:
                     arguments = (job['agent'], self.executables[job['agent']], current_prompt)
                     command = (command_for(*arguments, model=task_model)
                                if self._command_builder is command_for else self._command_builder(*arguments))
+                    if self._command_builder is command_for:
+                        from control.budget import reserve
+                        reserve('agent-' + current_agent, task_model)
                     process = await self._spawn_worker(job, command)
                     if job['cancel_requested']:
                         break
@@ -528,7 +533,9 @@ class AgentOrchestrator:
                     readers = [asyncio.create_task(self._read(job, stream))
                                for stream in (process.stdout, process.stderr)]
                     try:
-                        await asyncio.wait_for(process.wait(), timeout_seconds)
+                        from control.guardian import interruptible
+                        async with interruptible(job['guardian_epoch']):
+                            await asyncio.wait_for(process.wait(), timeout_seconds)
                         await asyncio.wait_for(asyncio.gather(*readers), 3)
                         if job['cancel_requested']:
                             job['state'] = 'cancelled'
@@ -671,7 +678,9 @@ class AgentOrchestrator:
             del self.jobs[oldest]
         job_id = uuid.uuid4().hex[:12]
         job_role = role or task_type or PERSONAS.get(agent, {}).get('role')
+        from control.guardian import check_action
         job = {'id': job_id, 'agent': agent, 'initial_agent': agent, 'model': model, 'role': job_role, 'workspace': str(root), 'state': 'queued',
+               'guardian_epoch': check_action('delegate_agent', {}),
                'task_summary': prompt.strip()[:200],
                'created_at': now(), 'updated_at': now(), 'exit_code': None,
                'output': '', 'output_truncated': False, 'cancel_requested': False,
@@ -704,6 +713,8 @@ class AgentOrchestrator:
         self._append(job, decoder.decode(b'', final=True))
 
     async def _spawn_worker(self, job, command):
+        from control.guardian import check_action
+        check_action('delegate_agent', {}, epoch=job['guardian_epoch'])
         # Cancellation may land after fork but before the child handle is returned.
         spawn = asyncio.create_task(asyncio.create_subprocess_exec(
             *command, cwd=job['workspace'], stdin=asyncio.subprocess.DEVNULL,
@@ -795,6 +806,9 @@ class AgentOrchestrator:
                     # Existing injected builders use the original three-argument contract.
                     command = (command_for(*arguments, model=job.get('model'))
                                if self._command_builder is command_for else self._command_builder(*arguments))
+                    if self._command_builder is command_for:
+                        from control.budget import reserve
+                        reserve('agent-' + current_agent, job.get('model'))
                     process = await self._spawn_worker(job, command)
                     if job['cancel_requested']:
                         break
@@ -803,7 +817,9 @@ class AgentOrchestrator:
                     readers = [asyncio.create_task(self._read(job, stream))
                                for stream in (process.stdout, process.stderr)]
                     try:
-                        await asyncio.wait_for(process.wait(), max(0, deadline - time.monotonic()))
+                        from control.guardian import interruptible
+                        async with interruptible(job['guardian_epoch']):
+                            await asyncio.wait_for(process.wait(), max(0, deadline - time.monotonic()))
                         await asyncio.wait_for(
                             asyncio.gather(*readers), min(3, max(0, deadline - time.monotonic())))
                         if job['cancel_requested']:
@@ -855,6 +871,10 @@ class AgentOrchestrator:
                         break
                 except asyncio.CancelledError:
                     job['state'] = 'cancelled'
+                    break
+                except PermissionError as error:
+                    job['state'] = 'failed'
+                    self._append(job, str(error))
                     break
                 except Exception as error:  # noqa: BLE001 - provider failures require safe failover.
                     if job['cancel_requested']:

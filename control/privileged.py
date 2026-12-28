@@ -9,10 +9,11 @@ import os
 import re
 import shlex
 import shutil
-import socket
 import subprocess
 from pathlib import Path
 from typing import Any
+
+from kernel.ipc import user_socket
 
 from .security import child_env, redact_text, validate_package_removal
 
@@ -64,9 +65,7 @@ def speak_explanation(text: str) -> None:
     for sock_path in (SPEAK_SOCK, CONTROL_SOCK):
         if sock_path.exists():
             try:
-                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-                    s.settimeout(0.5)
-                    s.connect(str(sock_path))
+                with user_socket(sock_path, 0.5) as s:
                     s.sendall(payload.encode())
                     _ = s.recv(1024)
                     return
@@ -77,9 +76,7 @@ def speak_explanation(text: str) -> None:
 def _voice_mute_request(request: dict[str, Any]) -> bool | None:
     """Read a complete control reply; desktop context can make status several KiB."""
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(0.5)
-            s.connect(str(CONTROL_SOCK))
+        with user_socket(CONTROL_SOCK, 0.5) as s:
             s.sendall((json.dumps(request) + "\n").encode())
             with s.makefile("rb") as stream:
                 line = stream.readline(1024 * 1024)

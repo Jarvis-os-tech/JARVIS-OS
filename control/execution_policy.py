@@ -42,10 +42,9 @@ def requires_confirmation(action_or_command: str, arguments: dict | None = None)
     normalized = action_or_command.strip()
     args = arguments if isinstance(arguments, dict) else {}
     if normalized == 'execute_domain_tool':
-        inner = args.get('tool_name')
-        if isinstance(inner, str) and inner.strip() and inner.strip() != 'execute_domain_tool':
-            inner_args = args.get('arguments') if isinstance(args.get('arguments'), dict) else {}
-            return requires_confirmation(inner, inner_args)
+        from .security import domain_call
+        call = domain_call(args)
+        return requires_confirmation(*call) if call else True
     if normalized in DESTRUCTIVE_TOOL_NAMES:
         return True
     action = str(args.get('action', ''))

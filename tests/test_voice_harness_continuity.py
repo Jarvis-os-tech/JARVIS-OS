@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from harness.agent_orchestrator import AgentOrchestrator
 from voice.interaction import Dialogue
@@ -42,7 +42,8 @@ class TestGroqReasonerContinuity(unittest.IsolatedAsyncioTestCase):
         client = MagicMock()
         client.post = AsyncMock(side_effect=fake_post)
         reasoner = GroqReasoner(['gsk_test_key_123456'], client=client, context_provider=lambda: 'User prefers concise answers.')
-        res = await reasoner('How should I auth?')
+        with patch('control.budget.reserve'):
+            res = await reasoner('How should I auth?')
         self.assertEqual(res, {'output': 'Use cached token.'})
         sys_msg = captured['json']['messages'][0]['content']
         self.assertIn('User prefers concise answers.', sys_msg)

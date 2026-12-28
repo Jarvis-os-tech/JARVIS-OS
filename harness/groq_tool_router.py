@@ -185,6 +185,8 @@ class GroqToolRouter:
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             response = None
             for index in indexes:
+                from control.budget import reserve
+                reserve('groq', self.model)
                 response = await client.post(
                     'https://api.groq.com/openai/v1/chat/completions', json=payload,
                     headers={'Authorization': f'Bearer {self.api_keys[index]}'})

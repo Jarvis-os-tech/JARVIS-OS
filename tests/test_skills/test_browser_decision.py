@@ -6,6 +6,11 @@ import pytest
 from skills.browser_decision import BrowserDecisionLoop
 
 
+@pytest.fixture(autouse=True)
+def authorized_transport(monkeypatch):
+    monkeypatch.setattr('control.budget.reserve', MagicMock())
+
+
 def response(operation, target='0'):
     value = MagicMock()
     value.answers = {'operation': NS(choice=operation, confidence=.9),

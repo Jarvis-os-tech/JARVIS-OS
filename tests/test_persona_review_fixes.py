@@ -12,6 +12,7 @@ import scripts.prepare_persona_release as deploy
 from control.skills import UnifiedSkills
 from harness.model_routes import ModelJobs
 from harness.release_manager import ReleaseManager
+from tests.budget_fixtures import budget_scope
 from voice.background import deliver_once
 
 
@@ -20,8 +21,9 @@ async def test_completed_reasoning_is_retained_until_voice_accepts_delivery():
     queue = asyncio.Queue(maxsize=4)
     async def generate(model, prompt): return 'The supplied log shows a timeout; inspect the service.'
     jobs = ModelJobs(['fixture'], queue, generate=generate)
-    receipt = jobs.start('Diagnose the supplied log', 'reasoning')
-    await asyncio.gather(*tuple(jobs.workers.values()))
+    with budget_scope(('gemini', 'gemini-4-argon')):
+        receipt = jobs.start('Diagnose the supplied log', 'reasoning')
+        await asyncio.gather(*tuple(jobs.workers.values()))
     skills = UnifiedSkills(desktop_skills=NS(_model_jobs=jobs))
     voice = NS(connected=True, muted=False, standby_active=False, standby=NS(engaged=False),
                announce_background=AsyncMock(side_effect=[False, True]))

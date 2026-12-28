@@ -34,7 +34,7 @@ class BrowserDecisionLoop:
             key = os.environ.get('GEMINI_API_KEY', '')
             if not key:
                 raise GuiControlError('GEMINI_API_KEY is required for browser decisions')
-            self.client = genai.Client(api_key=key, http_options={'api_version': 'v1beta'})
+            self.client = genai.Client(api_key=key, http_options={'api_version': 'v1beta', 'retry_options': {'attempts': 1}})
         return self.client
 
     async def _observe(self, target_id: str, tab_id: str) -> dict:
@@ -80,6 +80,8 @@ class BrowserDecisionLoop:
             for operation, candidates in groups.items() for i, item in enumerate(candidates)
         ]}, ensure_ascii=False)
         async with asyncio.timeout(8):
+            from control.budget import reserve
+            reserve('gemini', self.model)
             response = await self._client().aio.decisions.create(
                 model=self.model, input=payload, questions=questions)
         answers = getattr(response, 'answers', {}) or {}
@@ -111,8 +113,11 @@ class BrowserDecisionLoop:
                   text: str = '', max_steps: int = 8, expected_heading: str = '') -> dict:
         if not goal.strip() or not 1 <= max_steps <= 20 or len(text) > 4000:
             raise GuiControlError('Use a goal, 1-20 steps, and at most 4000 text characters')
+        from control.guardian import check_action
+        generation = check_action('browser', {})
         history: list[dict[str, Any]] = []
         for step in range(1, max_steps + 1 + bool(expected_heading)):
+            check_action('browser', {}, epoch=generation)
             snapshot = await self._observe(target_id, tab_id)
             elements = _elements(snapshot)
             fingerprint = hashlib.sha256(json.dumps(elements, sort_keys=True).encode()).hexdigest()[:12]
@@ -143,6 +148,7 @@ class BrowserDecisionLoop:
             if selected is None:
                 raise GuiControlError('Gemini selected an unavailable browser target')
             entry.update({'role': selected['role'], 'name': selected['name']})
+            check_action('browser', {}, epoch=generation)
             if operation == 'type':
                 await self.gui.browser_type(target_id, tab_id, selected['ref'], text, replace=True)
                 text = ''

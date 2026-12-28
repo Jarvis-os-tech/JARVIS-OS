@@ -142,6 +142,11 @@ class SystemPowerManager:
         if confirm or norm in ("confirm", "proceed"):
             return {"status": "error", "message": "Confirmation requires the original approval receipt."}
 
+        from control.guardian import check_action
+        try:
+            generation = check_action('system_power', {'action': norm})
+        except PermissionError as exc:
+            return {'status': 'error', 'message': str(exc)}
         friendly = self._get_friendly_name(norm)
         cmd = self._get_action_command(norm)
         with self._lock:
@@ -150,6 +155,7 @@ class SystemPowerManager:
             approval_id = f"power:{uuid.uuid4().hex}"
             self._pending = {
                 "approval_id": approval_id,
+                "guardian_epoch": generation,
                 "action": norm,
                 "command": cmd,
                 "friendly": friendly,
@@ -187,7 +193,12 @@ class SystemPowerManager:
         if decision == ConfirmationDecision.DECLINED:
             return {"status": "cancelled", "action": pending["action"],
                     "message": f"Cancelled {pending['friendly']}."}
-        return self._execute_action(pending["action"], pending["command"], delay=delay)
+        from control.guardian import check_action
+        try:
+            check_action('system_power', {}, epoch=pending['guardian_epoch'])
+        except PermissionError as exc:
+            return {'status': 'error', 'message': str(exc)}
+        return self._execute_action(pending["action"], pending["command"], pending['guardian_epoch'], delay=delay)
 
     def cancel_action(self) -> dict[str, Any]:
         """Cancel the currently pending power action."""
@@ -203,7 +214,7 @@ class SystemPowerManager:
             "message": f"Cancelled {pending['friendly']}.",
         }
 
-    def _execute_action(self, action: str, cmd: list[str], delay: float = 2.0) -> dict[str, Any]:
+    def _execute_action(self, action: str, cmd: list[str], generation: int, delay: float = 2.0) -> dict[str, Any]:
         """Execute or schedule execution of the power action command."""
         friendly = self._get_friendly_name(action)
 
@@ -212,6 +223,11 @@ class SystemPowerManager:
             def _deferred_exec():
                 if delay > 0:
                     time.sleep(delay)
+                from control.guardian import check_action
+                try:
+                    check_action('system_power', {}, epoch=generation)
+                except PermissionError:
+                    return
                 self._run_cmd(cmd)
 
             thread = threading.Thread(target=_deferred_exec, daemon=True)

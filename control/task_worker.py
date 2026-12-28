@@ -33,6 +33,8 @@ else:
     from .trace import Trace
     from .workspace_files import open_file, write_text
 
+from control import budget, guardian
+
 PROMPT = """You are OMA's general-purpose coding and experiment worker.
 Complete the provided goal in the task workspace. Choose an appropriate plan,
 inspect the environment, write readable files, execute programs, and verify
@@ -144,6 +146,7 @@ def sandbox_command(workspace, argv, network=False):
 
 
 def request(payload, key):
+    budget.reserve('openai', payload['model'])
     req = urllib.request.Request("https://api.openai.com/v1/responses", json.dumps(payload).encode(),
                                  {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
     try:
@@ -168,11 +171,15 @@ class Worker:
         self.done = False
 
     def check(self):
+        try:
+            guardian.check_action('task_worker', {}, epoch=self.task.get('guardian_epoch', -1))
+        except PermissionError as exc:
+            raise Cancelled(str(exc)) from exc
         current = self.store.get(self.task_id)
         if (self.cancelled or not self.store.owns_attempt(current, self.task) or current["status"] not in ACTIVE
                 or current.get("cancel_requested")):
             raise Cancelled("Task cancellation requested")
-        if time.monotonic() >= self.deadline:
+        if time.monotonic() >= self.deadline or time.time() >= self.task.get('deadline', float('inf')):
             raise TimeoutError("Task time budget reached; inspect partial artifacts")
 
     def update(self, **values):
@@ -467,7 +474,10 @@ class Worker:
                           "\nYou are the external Codex adapter: use your native file and shell tools. "
                           "Return the required JSON result instead of calling finish. Check argv vectors "
                           "will be re-run in /workspace in OMA's isolated verifier. Keep those paths relative.\n" + self.initial_prompt())
+        self.check()
+        budget.reserve('agent-codex', self.settings['model'])
         command = [executable, "exec", "--ignore-user-config", "--ephemeral", "--skip-git-repo-check",
+                   "--model", self.settings['model'],
                    "--sandbox", "workspace-write", "-c", 'approval_policy="never"',
                    "-c", "sandbox_workspace_write.network_access=" + str(self.task["spec"]["network"]).lower(),
                    "--cd", str(self.workspace), "--output-schema", str(schema),

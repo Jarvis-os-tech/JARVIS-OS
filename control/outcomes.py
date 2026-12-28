@@ -6,7 +6,8 @@ from dataclasses import dataclass
 
 PENDING = frozenset({'queued', 'running', 'started', 'submitted', 'accepted',
                      'pending', 'waiting', 'validating', 'cancelling', 'in_progress',
-                     'awaiting_authorization'})
+                     'awaiting_authorization', 'planned', 'verifying', 'executing',
+                     'waiting_for_approval', 'waiting_confirmation'})
 FAILURES = frozenset({'error', 'failed', 'blocked', 'unavailable', 'rejected',
                       'denied', 'not_run', 'cancelled', 'interrupted', 'partial',
                       'unknown', 'needs_confirmation', 'stopped', 'timed_out',

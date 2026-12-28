@@ -202,6 +202,24 @@ def test_update_cannot_discard_active_history(release_history, code):
 def service_status(voice_pid, voice_state='active'):
     return f'Id=jarvis-voice.service\nMainPID={voice_pid}\nActiveState={voice_state}\n'
 
+def test_release_does_not_wake_stopped_voice_via_session(tmp_path):
+    manager = ReleaseManager(tmp_path)
+    manager._services = ()
+    units = manager.current_link / 'systemd'
+    units.mkdir(parents=True)
+    states = {'voice': 'inactive', 'monitor': 'inactive', 'session': 'active', 'os-bridge': 'active'}
+    blocks = []
+    for name, state in states.items():
+        unit = f'jarvis-{name}.service'
+        (units / unit).touch()
+        blocks.append(f'Id={unit}\nActiveState={state}\nUnitFileState=enabled')
+    with patch('harness.release_manager.subprocess.run') as run:
+        run.return_value.stdout = '\n\n'.join(blocks)
+        manager._restart_services()
+        restarts = [call.args[0][3:] for call in run.call_args_list if call.args[0][2] == 'restart']
+    assert restarts == [['jarvis-os-bridge.service']]
+
+
 @pytest.mark.parametrize("worker_failed", [False, True])
 def test_session_check_waits_for_workers(tmp_path, worker_failed):
     manager = ReleaseManager(tmp_path)

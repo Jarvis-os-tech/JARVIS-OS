@@ -1041,6 +1041,14 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
 
         if not self._arguments_match(arguments, spec['parameters_json_schema']):
             raise SkillError(f'invalid arguments for {name}')
+        from control.guardian import check_action
+        from control.security import TIER_FORBIDDEN, get_admin_tier
+        try:
+            check_action(name, arguments)
+        except PermissionError as exc:
+            raise SkillError(str(exc)) from exc
+        if get_admin_tier(name, arguments) == TIER_FORBIDDEN:
+            raise SkillError('Forbidden administrator action')
 
         from department_agents.cli_agent import CLIAgentDepartment
         if CLIAgentDepartment.handles(name, arguments):

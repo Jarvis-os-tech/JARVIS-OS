@@ -8,6 +8,7 @@ from google.genai import types
 
 from harness.model_routes import ModelJobs
 from harness.tool_tiers import CORE_TOOLS
+from tests.budget_fixtures import budget_scope
 from voice.daemon import build_instruction, live_config
 from voice.persona import system_persona
 
@@ -92,9 +93,10 @@ async def test_reasoning_job_preserves_evidence_and_reports_completion():
     events = asyncio.Queue(maxsize=4)
     jobs = ModelJobs(['synthetic-key'], events, generate=generate)
     try:
-        receipt = jobs.start('Observed: one network timeout. Goal: diagnose without changes.', 'reasoning')
-        assert receipt['status'] == 'queued'
-        completed = await asyncio.wait_for(events.get(), 2)
+        with budget_scope(('gemini', 'gemini-4-argon')):
+            receipt = jobs.start('Observed: one network timeout. Goal: diagnose without changes.', 'reasoning')
+            assert receipt['status'] == 'queued'
+            completed = await asyncio.wait_for(events.get(), 2)
         assert completed['status'] == 'completed'
         assert 'Observed: one network timeout' in calls[0][1]
         assert 'inspect service status' in completed['result']

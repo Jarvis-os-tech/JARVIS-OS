@@ -61,7 +61,15 @@ class SharedToolExecutor:
 
     async def _execute(self, identity, name, args):
         try:
-            output = await self.skills.execute(name, args)
+            from .guardian import check_action
+            from .lifecycle import State, TaskEnvelope
+            task = TaskEnvelope('device', name, task_id=hashlib.sha256(identity.encode()).hexdigest(), trigger='ipc')
+            with task.bind():
+                task.record(State.QUEUED, State.PLANNED)
+                task.guardian_epoch = check_action(name, args)
+                task.record(State.RUNNING)
+                output = await self.skills.execute(name, args)
+                task.finish(output)
             outcome = classify_result(output)
             result = {'status': outcome.status, 'device': 'pc', 'output': output,
                       'ok': outcome.ok, 'completed': outcome.completed}
@@ -69,6 +77,8 @@ class SharedToolExecutor:
                 result['error'] = outcome.detail or outcome.status
         except asyncio.CancelledError:
             raise
+        except PermissionError as exc:
+            result = {'status': 'blocked', 'device': 'pc', 'ok': False, 'completed': False, 'error': str(exc)}
         except Exception:  # noqa: BLE001 - persist unknown outcome without replay
             result = {'status': 'unknown', 'device': 'pc', 'ok': False, 'completed': False,
                       'error': 'Execution did not return a result; inspect effects. Action will not be replayed.'}

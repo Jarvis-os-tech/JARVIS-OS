@@ -17,21 +17,25 @@ import httpx
 
 from connectors import credentials
 
-# All support Google Search grounding. Gemini 2.5 uses a separate grounding
-# allowance, so it can still work after the shared Gemini 3.x allowance fails.
-GROUNDING_MODELS = (
-    'gemini-3.8-flash',
-    'gemini-3.7-flash',
-    'gemini-3.6-flash',
-    'gemini-3.5-flash-lite',
-    'gemini-2.5-flash',
-)
+GROUNDING_MODEL = 'gemini-3.8-flash'
 
 
 class SearchProviderError(Exception):
     def __init__(self, message: str, *, retryable: bool = True):
         super().__init__(message)
         self.retryable = retryable
+
+
+class SearchBudgetError(SearchProviderError):
+    """Local denials must not put newly approved routes on provider cooldown."""
+
+
+async def reserve_search(provider: str, model: str = 'search') -> None:
+    from control.budget import reserve
+    try:
+        await asyncio.to_thread(reserve, provider, model)
+    except PermissionError as error:
+        raise SearchBudgetError(str(error), retryable=False) from None
 
 
 async def run_provider(provider, query: str, cooldowns: dict, deadline: float, *, name: str) -> dict:
@@ -46,82 +50,68 @@ async def run_provider(provider, query: str, cooldowns: dict, deadline: float, *
         if not result.get('answer') or not result.get('sources') or result.get('ok') is False:
             raise SearchProviderError('search provider returned no source-backed answer')
         return result
+    except SearchBudgetError:
+        raise
     except (SearchProviderError, TimeoutError) as error:
         cooldowns[name] = time.monotonic() + (300 if not getattr(error, 'retryable', True) else 60)
         raise SearchProviderError('search provider unavailable: ' + name) from error
 
 
 async def gemini_search(query: str, keys: list[str], cooldowns: dict, deadline: float) -> dict:
-    """Try available accounts/models within one budget, with scoped cooldowns."""
+    """Try one account and one separately approved grounding model, without SDK retries."""
+    if not keys or not keys[0]:
+        raise SearchProviderError('internet search API key is unavailable', retryable=False)
+    key = keys[0]
+    model = os.environ.get('JARVIS_GROUNDING_MODEL') or GROUNDING_MODEL
+    now = time.monotonic()
+    if max(cooldowns.get(key, 0), cooldowns.get((key, model), 0)) > now:
+        raise SearchProviderError('internet search is cooling down')
+    if deadline <= now:
+        raise SearchProviderError('internet search timed out')
+    await reserve_search('gemini-grounding', model)
     from google import genai
-
-    failure = 'internet search returned no source-backed answer'
-    for key in keys:
-        if cooldowns.get(key, 0) > time.monotonic():
-            continue
-        for model in GROUNDING_MODELS:
-            family = 'gemini-3' if model.startswith('gemini-3.') else model
-            if max(cooldowns.get((key, model), 0),
-                   cooldowns.get((key, family), 0)) > time.monotonic():
-                continue
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise SearchProviderError('internet search timed out')
-            try:
-                async with genai.Client(api_key=key).aio as client:
-                    result, = await asyncio.wait_for(asyncio.gather(
-                        client.models.generate_content(
-                            model=model, contents=query,
-                            config={'tools': [{'google_search': {}}], 'temperature': 0,
-                                    'automatic_function_calling': {'disable': True}}),
-                        return_exceptions=True,
-                    ), timeout=min(8, remaining))
-            except TimeoutError:
-                cooldowns[key] = time.monotonic() + 60
-                failure = 'internet search timed out'
-                break
-            if isinstance(result, BaseException):
-                if not isinstance(result, Exception):
-                    raise result
-                error = result
-                code = str(getattr(error, 'code', getattr(error, 'status_code', '')))
-                if code == '429':
-                    cooldowns[(key, family)] = time.monotonic() + 300
-                    failure = 'internet search quota is currently exhausted'
-                    if family == 'gemini-3':
-                        continue
-                    cooldowns[key] = time.monotonic() + 300
-                    break
-                if code in ('401', '403'):
-                    cooldowns[key] = time.monotonic() + 300
-                    failure = 'internet search API credentials cannot access Search'
-                    break
-                if code in ('400', '404'):
-                    cooldowns[(key, model)] = time.monotonic() + 3600
-                    failure = 'internet search model is unavailable for this account'
-                    continue
-                cooldowns[key] = time.monotonic() + 60
-                failure = 'internet search is temporarily unavailable'
-                break
-            answer = (getattr(result, 'text', '') or '').strip()
-            candidates = getattr(result, 'candidates', None) or []
-            grounding = getattr(candidates[0], 'grounding_metadata', None) if candidates else None
-            sources = []
-            seen = set()
-            for chunk in getattr(grounding, 'grounding_chunks', None) or []:
-                web = getattr(chunk, 'web', None)
-                uri = getattr(web, 'uri', None)
-                if _public_url(uri) and uri not in seen:
-                    seen.add(uri)
-                    sources.append({'title': _clean(getattr(web, 'title', '') or uri, 200),
-                                    'url': uri})
-                if len(sources) == 5:
-                    break
-            if answer and sources:
-                return {'answer': answer[:6000], 'sources': sources,
-                        'search_queries': list(getattr(grounding, 'web_search_queries', None) or []),
-                        'provider': 'Google Search Grounding', 'model': model}
-    raise SearchProviderError(failure)
+    options = {'retry_options': {'attempts': 1}, 'base_url': 'https://generativelanguage.googleapis.com',
+               'async_client_args': {'follow_redirects': False}}
+    try:
+        async with genai.Client(api_key=key, vertexai=False, http_options=options).aio as client:
+            result = await asyncio.wait_for(client.models.generate_content(
+                model=model, contents=query,
+                config={'tools': [{'google_search': {}}], 'temperature': 0,
+                        'automatic_function_calling': {'disable': True}}),
+                timeout=min(8, deadline - time.monotonic()))
+    except TimeoutError:
+        cooldowns[key] = time.monotonic() + 60
+        raise SearchProviderError('internet search timed out') from None
+    except Exception as error:  # noqa: BLE001 - never expose provider payloads or keys.
+        code = str(getattr(error, 'code', getattr(error, 'status_code', '')))
+        if code in ('400', '404'):
+            cooldowns[key, model] = time.monotonic() + 3600
+            raise SearchProviderError('internet search model is unavailable for this account') from None
+        if code in ('401', '403', '429'):
+            cooldowns[key] = time.monotonic() + 300
+            if code == '429':
+                raise SearchProviderError('internet search quota is currently exhausted') from None
+            raise SearchProviderError('internet search API credentials cannot access Search') from None
+        cooldowns[key] = time.monotonic() + 60
+        raise SearchProviderError('internet search is temporarily unavailable') from None
+    answer = (getattr(result, 'text', '') or '').strip()
+    candidates = getattr(result, 'candidates', None) or []
+    grounding = getattr(candidates[0], 'grounding_metadata', None) if candidates else None
+    sources = []
+    seen = set()
+    for chunk in getattr(grounding, 'grounding_chunks', None) or []:
+        web = getattr(chunk, 'web', None)
+        uri = getattr(web, 'uri', None)
+        if _public_url(uri) and uri not in seen:
+            seen.add(uri)
+            sources.append({'title': _clean(getattr(web, 'title', '') or uri, 200), 'url': uri})
+        if len(sources) == 5:
+            break
+    if not answer or not sources:
+        raise SearchProviderError('internet search returned no source-backed answer')
+    return {'answer': answer[:6000], 'sources': sources,
+            'search_queries': list(getattr(grounding, 'web_search_queries', None) or []),
+            'provider': 'Google Search Grounding', 'model': model}
 
 
 def brave_available() -> bool:
@@ -188,6 +178,7 @@ async def brave_search(query: str, *, api_key: str | None = None) -> dict:
     key = api_key if api_key is not None else credentials.get('BRAVE_SEARCH_API_KEY')
     if not key:
         raise SearchProviderError('Brave Search API key is not configured', retryable=False)
+    await reserve_search('brave')
     url = 'https://api.search.brave.com/res/v1/web/search?' + urlencode({'q': query, 'count': 5})
     try:
         data = await asyncio.wait_for(_get_json(
@@ -219,13 +210,14 @@ async def bing_search(query: str) -> dict:
     """Search Bing HTML for live web results as fallback."""
     if os.environ.get("PYTEST_CURRENT_TEST"):
         raise SearchProviderError("unmocked network call prohibited during test", retryable=False)
+    await reserve_search('bing')
     url = "https://www.bing.com/search"
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     }
     params = {"q": query}
     try:
-        async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
             resp = await client.get(url, params=params, headers=headers)
             if resp.status_code != 200:
                 raise SearchProviderError(f"Bing returned status {resp.status_code}")
@@ -279,6 +271,7 @@ async def duckduckgo_lite_search(query: str) -> dict:
     """Search DuckDuckGo Lite for live web results when API quota is exhausted."""
     if os.environ.get("PYTEST_CURRENT_TEST"):
         raise SearchProviderError("unmocked network call prohibited during test", retryable=False)
+    await reserve_search('duckduckgo')
     url = "https://lite.duckduckgo.com/lite/"
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -286,7 +279,7 @@ async def duckduckgo_lite_search(query: str) -> dict:
     }
     data = urlencode({"q": query})
     try:
-        async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
             resp = await client.post(url, content=data, headers=headers)
             if resp.status_code == 202:
                 # DuckDuckGo returns 202 with CAPTCHA challenge page
@@ -347,6 +340,7 @@ async def wikipedia_search(query: str) -> dict:
     """Search Wikimedia's public REST API for stable encyclopedic background."""
     if not encyclopedia_eligible(query):
         raise SearchProviderError('Wikipedia cannot verify current information', retryable=False)
+    await reserve_search('wikipedia')
     url = 'https://en.wikipedia.org/w/rest.php/v1/search/page?' + urlencode({'q': query, 'limit': 5})
     try:
         data = await asyncio.wait_for(_get_json(

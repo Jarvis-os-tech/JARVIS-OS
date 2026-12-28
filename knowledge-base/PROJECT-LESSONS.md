@@ -1157,3 +1157,9 @@ Sources: `control/dag_workflows.py`, `control/tools.py`, `tests/test_control/tes
 The first P1 switch rolled back when `jarvis-session` checked voice and the OS bridge while systemd was still restarting them. Start the selected workers in a separate transaction before restarting the session check. Verify the successful exited oneshot separately from daemon PIDs and IPC ownership. Never overwrite a concurrent release: compare the active parent before promotion and retest inherited changes.
 
 Sources: `harness/release_manager.py`, `bin/jarvis-session`, `tests/test_release_switching.py`, user journal for `jarvis-session.service` during the first P1 activation.
+
+## 2026-12-28 — Verify action receipts and preserve stopped services
+
+An earlier status report described undeployed control code as live. The installed manifest still identified `0cd7b96a299b`; the edited checkout had replaced durable worker and replay handling. Compare the release manifest, process working directories and cross-process journal evidence, not task checkboxes. A session restart can start a stopped microphone through `Wants=` even when the voice unit is disabled.
+
+Sources: `control/tasks.py`, `tests/test_lifecycle_states.py`, `tests/test_release_switching.py`, `systemd/jarvis-session.service`, `harness/release_manager.py`.

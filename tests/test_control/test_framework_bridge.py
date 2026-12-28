@@ -130,5 +130,5 @@ async def test_execute_enforces_tier2_confirmation_and_forbidden_precedence(monk
 
     # Regression guards for get_admin_tier
     assert get_admin_tier("framework:files.delete") == 2
-    assert get_admin_tier("framework:framework:files.delete") == 0
+    assert get_admin_tier("framework:framework:files.delete") == TIER_FORBIDDEN
     assert get_admin_tier("power.lock") == 0

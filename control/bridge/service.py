@@ -10,13 +10,13 @@ import asyncio
 import json
 import logging
 import signal
-import socket
 import time
 from collections import deque
 from typing import Any
 
 from kernel import jarvis_dev
 from kernel.awareness import write_snapshot
+from kernel.ipc import user_socket
 
 from .constants import (
     EVENT_DEVICE_DISPLAY_CHANGED,
@@ -60,9 +60,7 @@ def speak_alert(text: str, priority: str = "normal", dedup_key: str | None = Non
     }) + "\n"
 
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(0.3)
-            s.connect(str(SPEAK_SOCKET_PATH))
+        with user_socket(SPEAK_SOCKET_PATH, 0.3) as s:
             s.sendall(payload.encode("utf-8"))
             try:
                 _ = s.recv(1024)

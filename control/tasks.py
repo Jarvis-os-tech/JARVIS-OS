@@ -21,6 +21,8 @@ from pathlib import Path
 
 from . import config as cfg
 from .workspace_files import open_file
+from . import guardian, lifecycle
+from .lifecycle import State, TaskEnvelope
 
 TERMINAL = {"completed", "failed", "blocked", "cancelled", "interrupted"}
 ACTIVE = {"queued", "running", "validating"}
@@ -159,6 +161,7 @@ class SystemdSupervisor:
         command = ["systemd-run", "--user", "--quiet", "--collect", "--service-type=exec",
                    "--unit=" + task["unit"], "--property=KillMode=control-group",
                    "--property=TimeoutStopSec=5", "--property=UMask=0077",
+                   "--property=NoNewPrivileges=yes",
                    "--property=RuntimeMaxSec=" + str(task["settings"]["timeout_seconds"] + 15),
                    "--", sys.executable, str(entry), str(root), task["id"], str(task["attempt"]), task["unit"]]
         result = subprocess.run(command, capture_output=True, text=True, timeout=10, check=False)
@@ -241,14 +244,18 @@ class TaskStore:
         return task["attempt"] == expected["attempt"] and task["unit"] == expected["unit"]
 
     def update(self, task_id, *, expected=None, **values):
+        changed = False
         with self.transaction() as db:
             task = self._current(db, task_id)
             if (task["status"] not in ACTIVE or
                     expected is not None and not self.owns_attempt(task, expected) or
                     task.get("cancel_requested") and not values.get("cancel_requested")):
                 return None
+            changed = 'status' in values and values['status'] != task['status']
             task.update(values)
             self.save(db, task)
+        if changed:
+            _record_status(task)
         return task
 
     def finish(self, task_id, status, summary, *, expected=None, stopped=False, **values):
@@ -265,6 +272,7 @@ class TaskStore:
             self.save(db, task)
             db.execute("INSERT INTO notices(task_id,text) VALUES(?,?)",
                        (task_id, f"Task {task_id}: {status}. {summary[:1200]}"))
+        _record_status(task)
         return task
 
     def active(self):
@@ -294,6 +302,21 @@ class TaskStore:
     def acknowledge(self, identity):
         with self.connect() as db:
             db.execute("UPDATE notices SET delivered=1 WHERE id=?", (identity,))
+
+
+def _record_status(task):
+    action = TaskEnvelope('worker', 'task', task_id=task['id'], correlation_id=task.get('correlation_id', task['id']),
+                          project_scope=task['id'], trigger='worker', deadline=task.get('deadline'),
+                          guardian_epoch=task.get('guardian_epoch'))
+    status = task['status']
+    if status == 'queued':
+        action.record(State.QUEUED, State.PLANNED)
+    elif status == 'completed':
+        action.finish({'status': status, 'verified': bool(task.get('result', {}).get('checks'))})
+    elif status in ('running', 'validating'):
+        action.record(State.RUNNING if status == 'running' else State.VERIFYING)
+    else:
+        action.finish({'status': status})
 
 
 class TaskManager:
@@ -365,11 +388,14 @@ class TaskManager:
             # Resolve the executable while the voice daemon still has its configured PATH.
             settings["codex_executable"] = shutil.which("codex")
             identity = uuid.uuid4().hex
+            generation = guardian.check_action('task_submit', {})
             task_root = self.store.root / identity
             task_root.mkdir(mode=0o700)
             workspace = task_root / "workspace"
             workspace.mkdir(mode=0o700)
             task = {"id": identity, "request_key": request_key, "fingerprint": fingerprint,
+                    "guardian_epoch": generation, "correlation_id": lifecycle.correlation_id(),
+                    "deadline": time.time() + settings['timeout_seconds'],
                     "spec": spec, "workspace": str(workspace), "settings": settings,
                     "status": "queued", "summary": "Worker queued", "attempt": 1,
                     "unit": f"oma-task-{identity}-1.service", "created_at": time.time(),
@@ -380,7 +406,9 @@ class TaskManager:
         return self._start(task)
 
     def _start(self, task):
+        _record_status(task)
         try:
+            guardian.check_action('task_submit', {}, epoch=task['guardian_epoch'])
             self.supervisor.start(self.store.root, task)
         except Exception as exc:
             # An ambiguous supervisor timeout might still have launched work. Never resubmit.
@@ -417,6 +445,7 @@ class TaskManager:
     def view(self, task):
         return {k: task[k] for k in ("id", "status", "summary", "workspace", "spec", "attempt", "updated_at")} | {
             "phase": task["status"] if task["status"] in TERMINAL else task.get("phase", "starting"),
+            "correlation_id": task.get('correlation_id', task['id']),
             "current_job_id": task.get("current_job_id"),
             "jobs": [{k: x.get(k) for k in ("id", "status", "exit_code", "seconds", "stdout", "stderr", "error",
                                              "started_at", "finished_at")} |
@@ -457,6 +486,8 @@ class TaskManager:
             if task["status"] not in TERMINAL - {"completed"}:
                 raise ValueError("Only stopped, unfinished work can resume")
             self._check_capacity(db)
+            task['guardian_epoch'] = guardian.check_action('task_resume', {})
+            task['deadline'] = time.time() + task['settings']['timeout_seconds']
             task["attempt"] += 1
             for key in ("phase", "current_job_id", "result", "usage", "last_response"):
                 task.pop(key, None)

@@ -59,6 +59,11 @@ async def dispatch_local(operation, arguments):
     if operation == 'health':
         return {'ok': True, 'service': 'jarvis-api-agent', 'status': 'ready',
                 'operations': list(DEADLINES), 'scope': 'transport_only'}
+    from control.guardian import check_action
+    try:
+        check_action('api_' + operation, arguments)
+    except PermissionError as exc:
+        return {'ok': False, 'status': 'blocked', 'completed': False, 'error': str(exc)}
     text_fields = {'search': ('query',), 'operations': ('site',), 'call': ('site', 'op'),
                    'propose': ('problem',), 'learn': ()}
     if any(not isinstance(arguments.get(key), str) or not arguments[key].strip()

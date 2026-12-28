@@ -119,6 +119,8 @@ class BackgroundTaskManager:
         **kwargs: Any,
     ) -> BackgroundTask:
         """Submit a coroutine target to execute concurrently in the background."""
+        from control.guardian import check_action
+        generation = check_action(tool or 'background_task', arguments or {})
         task_id = f"task-{uuid.uuid4().hex[:8]}"
         task = BackgroundTask(
             id=task_id,
@@ -131,7 +133,7 @@ class BackgroundTaskManager:
         self._tasks[task_id] = task
 
         async_task = asyncio.create_task(
-            self._run_task(task, target, *args, **kwargs),
+            self._run_task(task, target, generation, *args, **kwargs),
             name=f"jarvis-bg-{task_id}",
         )
         task._asyncio_task = async_task
@@ -224,19 +226,27 @@ class BackgroundTaskManager:
         self,
         task: BackgroundTask,
         target: Callable[..., Coroutine[Any, Any, Any]],
+        generation: int,
         *args: Any,
         **kwargs: Any,
     ) -> None:
         task.status = "running"
         task.started_at = time.time()
         try:
-            # Check if name_arg / arguments_arg were forwarded for tool dispatch
-            if "name_arg" in kwargs and "arguments_arg" in kwargs:
-                n = kwargs.pop("name_arg")
-                a = kwargs.pop("arguments_arg")
-                result = await target(n, a, *args, **kwargs)
-            else:
-                result = await target(*args, **kwargs)
+            from control.guardian import check_action, interruptible
+            from control.lifecycle import State, TaskEnvelope
+            action = TaskEnvelope('background', task.tool or 'task', task_id=task.id,
+                                  guardian_epoch=generation, trigger='background')
+            with action.bind():
+                action.record(State.QUEUED, State.PLANNED)
+                check_action(task.tool or 'background_task', task.arguments, epoch=generation)
+                action.record(State.RUNNING)
+                async with interruptible(generation):
+                    if "name_arg" in kwargs and "arguments_arg" in kwargs:
+                        result = await target(kwargs.pop("name_arg"), kwargs.pop("arguments_arg"), *args, **kwargs)
+                    else:
+                        result = await target(*args, **kwargs)
+                action.finish(result)
             self._record_result(task, result)
         except asyncio.CancelledError:
             task.status = "cancelled"

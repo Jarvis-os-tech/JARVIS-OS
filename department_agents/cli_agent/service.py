@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 
+from kernel.ipc import open_user_connection, same_user_peer
+
 from .planning import plan_connection
 
 LIMIT = 65536
@@ -20,7 +22,9 @@ async def request(operation, arguments):
         raise ValueError('CLI Agent request exceeds the size limit')
     try:
         reader, writer = await asyncio.wait_for(
-            asyncio.open_unix_connection(str(socket_path()), limit=LIMIT), 2)
+            open_user_connection(socket_path(), limit=LIMIT), 2)
+    except PermissionError as error:
+        raise ValueError('Cannot verify CLI Agent service identity') from error
     except (OSError, TimeoutError) as error:
         raise ValueError('CLI Agent service is unavailable') from error
     try:
@@ -43,6 +47,9 @@ class CLIAgentService:
         self.planning = False
 
     async def handle(self, reader, writer):
+        if not same_user_peer(writer):
+            writer.close()
+            return
         try:
             packet = json.loads(await asyncio.wait_for(reader.readline(), 3))
             if not isinstance(packet, dict):
@@ -56,6 +63,8 @@ class CLIAgentService:
                     raise ValueError('Connection request must be 1 to 12000 characters')
                 if self.planning:
                     raise ValueError('CLI Agent is already planning a connection')
+                from control.guardian import check_action
+                check_action('plan_connection', arguments)
                 self.planning = True
                 try:
                     result = {'ok': True, 'plan': await asyncio.to_thread(plan_connection, task)}
@@ -65,6 +74,8 @@ class CLIAgentService:
                 raise ValueError('Unknown CLI Agent operation or invalid arguments')
         except (TypeError, ValueError, TimeoutError) as error:
             result = {'ok': False, 'error': str(error) or 'CLI Agent request timed out'}
+        except PermissionError as exc:
+            result = {'ok': False, 'status': 'blocked', 'error': str(exc)}
         except (ImportError, OSError, RuntimeError):
             result = {'ok': False, 'error': 'CLI Agent planning failed'}
         try:

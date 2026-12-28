@@ -97,7 +97,7 @@ class DecisionRouter:
         if not key:
             raise ValueError('GEMINI_API_KEY is not configured for DecisionRouter')
         self._loop = loop
-        self._client = genai.Client(api_key=key, http_options={'api_version': 'v1beta'})
+        self._client = genai.Client(api_key=key, http_options={'api_version': 'v1beta', 'retry_options': {'attempts': 1}})
         return self._client
 
     def _build_questions(self) -> dict[str, dict[str, Any]]:
@@ -180,6 +180,8 @@ class DecisionRouter:
         try:
             client = self._get_client()
             async with asyncio.timeout(self.timeout_seconds):
+                from control.budget import reserve
+                await asyncio.to_thread(reserve, 'gemini', self.model)
                 response = await client.aio.decisions.create(
                     model=self.model,
                     input=input_param,
@@ -258,7 +260,7 @@ class DecisionRouter:
 
         except Exception as error:  # noqa: BLE001  # Provider call failures deliberately use the local heuristic fallback.
             elapsed_ms = round((time.monotonic() - started) * 1000)
-            log.warning('Gemini Decision 1 call failed (%s); using local heuristic fallback: %s', type(error).__name__, error)
+            log.warning('Decision routing unavailable (%s); using local fallback', type(error).__name__)
             return self._fallback_decision(transcript, elapsed_ms)
 
     def _fallback_decision(self, transcript: str, elapsed_ms: int) -> DecisionResult:
