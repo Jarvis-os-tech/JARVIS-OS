@@ -96,6 +96,21 @@ async def test_local_action_never_reaches_cloud():
 
 
 @pytest.mark.asyncio
+async def test_local_pronunciation_changes_only_speech_not_input_or_window_target(tmp_path, monkeypatch):
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    config = tmp_path / 'jarvis-voice'
+    config.mkdir()
+    (config / 'pronunciations.json').write_text('{"kitty": "కిట్టీ"}', encoding='utf-8')
+    voice = instance('focus kitty')
+    voice.local_router = NS(ready=True, synthesize=AsyncMock(return_value=b''))
+    token = (voice.gate.accepted_turns, voice.player.generation)
+    assert await voice._try_local_command(bytes(640), token)
+    voice.skills.execute.assert_awaited_once_with('system_control', {'action': 'window_focus', 'target': 'kitty'})
+    assert voice._last_turn_text == 'focus kitty'
+    voice.local_router.synthesize.assert_awaited_once_with('Focused కిట్టీ.')
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('text', ['tell me a story', None])
 async def test_unmatched_or_uncertain_short_speech_forwards_original_audio_once(text):
     voice = instance(text)

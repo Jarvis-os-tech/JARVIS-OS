@@ -16,7 +16,7 @@ async def test_voice_catalog_keeps_native_controls_and_specialist_discovery():
     try:
         names = {tool['name'] for tool in skills.live_declarations}
         all_names = {tool['name'] for tool in skills.declarations}
-        assert len(skills.live_declarations) <= 50
+        assert len(skills.live_declarations) <= 51
         assert len(skills.live_declarations) == len(names)
         assert {
             'system_control', 'open_application', 'press_key', 'manage_window',

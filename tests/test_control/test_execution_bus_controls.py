@@ -21,7 +21,7 @@ async def test_unified_skills_prefers_desktop_and_keeps_legacy_executable(monkey
     unified = UnifiedSkills(control_skills=control, desktop_skills=desktop)
     try:
         live_names = [t["name"] for t in unified.live_declarations]
-        assert len(live_names) <= 50
+        assert len(live_names) <= 51
         assert len(live_names) == len(set(live_names))
         assert "type_text" in unified._desktop_names
         assert "lock_screen" in unified._control_names

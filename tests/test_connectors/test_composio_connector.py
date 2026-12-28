@@ -1,4 +1,5 @@
 import asyncio
+import os
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -6,6 +7,15 @@ from connectors import composio
 
 
 class ComposioConnectorTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self._api_key = os.environ.get('COMPOSIO_API_KEY')
+        os.environ['COMPOSIO_API_KEY'] = 'test-key'
+
+    def tearDown(self):
+        if self._api_key is None:
+            os.environ.pop('COMPOSIO_API_KEY', None)
+        else:
+            os.environ['COMPOSIO_API_KEY'] = self._api_key
     def test_unsupported_tool(self):
         async def run():
             return await composio.dispatch('unknown_tool', {})

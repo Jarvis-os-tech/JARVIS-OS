@@ -203,7 +203,9 @@ async def test_startup_wires_service_and_declares_voice_tools(tmp_path):
         raise asyncio.CancelledError()
 
     args = SimpleNamespace(microphone=None, transcripts=False, no_ipc=True, retries=0, learning_dir=str(tmp_path))
-    with patch.object(agent, 'EchoCancellation', return_value=echo), \
+    from tests.budget_fixtures import budget_scope
+    with budget_scope(('gemini-live', 'unit-test-live')), \
+         patch.object(agent, 'EchoCancellation', return_value=echo), \
          patch.object(agent, 'NativeAudioEngine', return_value=engine), \
          patch.object(agent, 'DesktopSkills', return_value=skills), \
          patch('google.genai.Client', return_value=SimpleNamespace(aio=client_context())), \

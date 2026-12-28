@@ -80,6 +80,7 @@ class MemoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
             config.memory.record_sessions = True
             skills.memory.start()
             voice = LiveVoice(SimpleNamespace(interrupt=AsyncMock()), skills=skills, config=config)
+            voice._reply_authorized = True  # Authorized live turn admits input transcripts.
             for text, completed in [('I prefer ', False), ('English.', True)]:
                 event = SimpleNamespace(session_resumption_update=None, go_away=None,
                     tool_call_cancellation=None, tool_call=None,

@@ -74,7 +74,7 @@ def test_kernel_config_override_stays_in_selected_root(readers, tmp_path, monkey
     write_config(tmp_path / 'config.json', tmp_path / 'cwd-vault')
     assert load_config().memory.obsidian_vault == ''
     vault = tmp_path / 'selected-vault'
-    write_config(root / 'jarvis/config.json', vault)
+    write_config(root / 'jarvis-voice/config.json', vault)
     assert load_config().memory.obsidian_vault == str(vault)
 
 

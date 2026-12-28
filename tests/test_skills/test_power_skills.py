@@ -15,7 +15,7 @@ def power_skills(monkeypatch):
     monkeypatch.setattr(POWER_MANAGER, "_show_confirmation_widget", lambda *args: None)
     monkeypatch.setattr(POWER_MANAGER, "_dismiss_confirmation_widget", lambda *args: None)
     POWER_MANAGER.clear_pending()
-    dispatch = Mock(side_effect=lambda action, cmd, delay=2:
+    dispatch = Mock(side_effect=lambda action, cmd, generation, delay=2:
                     {"status": "locked" if action == "lock_screen" else "executing",
                      "action": action, "confirmed": True})
     monkeypatch.setattr(POWER_MANAGER, "_execute_action", dispatch)

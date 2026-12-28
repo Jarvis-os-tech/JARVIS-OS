@@ -1,38 +1,9 @@
 import json
 import os
-import socket
 import subprocess
 from pathlib import Path
 
-from widgets import backend
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def _create_live_authority(tmp_path, *, include_marker=True, marker_data=None):
-    runtime = tmp_path / "runtime"
-    runtime.mkdir(mode=0o700)
-    wayland_socket = socket.socket(socket.AF_UNIX)
-    wayland_socket.bind(str(runtime / "wayland-test"))
-    state = runtime / "jarvis"
-    state.mkdir(mode=0o700)
-    launcher_pid = os.getpid()
-    (state / "live-intent").write_text(f"{launcher_pid}\n")
-    (state / "live-intent").chmod(0o600)
-    data = {
-        "entry": str(ROOT / "bin/de"),
-        "wayland_display": "wayland-test",
-        "signature": "test-session",
-        "owner_pid": launcher_pid,
-        "launcher_pid": launcher_pid,
-        "token": f"test-session:{launcher_pid}",
-    }
-    if marker_data:
-        data.update(marker_data)
-    if include_marker:
-        marker = state / "live-shell.json"
-        marker.write_text(json.dumps(data))
-        marker.chmod(0o600)
-    return runtime, state, wayland_socket, data
 
 
 def test_live_setup_launches_only_canonical_desktop_idempotently(tmp_path):
@@ -40,77 +11,42 @@ def test_live_setup_launches_only_canonical_desktop_idempotently(tmp_path):
     state = tmp_path / "state"
     runtime = tmp_path / "runtime"
     runtime.mkdir(mode=0o700)
-    socket_path = runtime / "wayland-test"
-    wayland_socket = socket.socket(socket.AF_UNIX)
-    wayland_socket.bind(str(socket_path))
-    runtime_state = runtime / "jarvis"
-    runtime_state.mkdir(mode=0o700)
-    intent = runtime_state / "live-intent"
-    intent.write_text(f"{os.getpid()}\n")
-    intent.chmod(0o600)
     binary = tmp_path / "bin"
     binary.mkdir(parents=True)
-    log = tmp_path / "qs.log"
-    marker_log = tmp_path / "markers.jsonl"
-    qs = binary / "qs"
-    qs.write_text("""#!/usr/bin/env bash
-marker="$XDG_RUNTIME_DIR/jarvis/live-shell.json"
-[[ -f "$marker" && ! -L "$marker" && "$(stat -c %a "$marker")" == 600 ]] || exit 10
-cat "$marker" >>"$MARKER_LOG"
-printf "%s|%s\\n" "${JARVIS_PRIMARY_OUTPUT:-}" "$*" >>"$QS_LOG"
-""")
-    qs.chmod(0o755)
-    hyprctl = binary / "hyprctl"
-    hyprctl.write_text("""#!/usr/bin/env bash
-if [[ "$1" == keyword ]]; then
-    printf "%s\\n" "$*" >>"$HYPRCTL_LOG"
-else
-    printf '%s\\n' '[{"name":"DP-1","focused":false},{"name":"DP-2","focused":true}]'
+    shell_calls = tmp_path / "shell-calls.log"
+    omarchy_shell = binary / "omarchy-shell"
+    omarchy_shell.write_text("""#!/usr/bin/env bash
+printf '%s\\n' "$*" >>"$SHELL_CALLS"
+if [[ "$1" == "shell" && "$2" == "reloadPlugins" ]]; then exit 0; fi
+if [[ "$1" == "jarvis-canvas" && "$2" == "status" ]]; then
+    printf '{"ok":true,"engine":"jarvis-native-v1","release":"%s/widgets"}\\n' "$JARVIS_TEST_ROOT"
+    exit 0
 fi
+exit 2
 """)
-    hyprctl.chmod(0o755)
-    jq = binary / "jq"
-    jq.write_text("""#!/usr/bin/env python3
-import json, sys
-args = sys.argv[1:]
-if args[0] == "-r":
-    monitors = json.load(sys.stdin)
-elif args[0] == "-w":
-    print(json.dumps(json.load(sys.stdin)))
-elif args[0] == "-c":
-    print(json.dumps(json.load(sys.stdin)))
-elif args[0] == "-d":
-    for m in json.load(sys.stdin):
-        print(m.get("name", ""))
-elif args[0] == "-e":
-    i = args.index("--arg")
-    token = args[i + 2]
-    with open(args[-1]) as marker:
-        sys.exit(0 if json.load(marker).get("token") == token else 1)
-else:
-    sys.exit(2)
-""")
-    jq.chmod(0o755)
+    omarchy_shell.chmod(0o755)
     env = dict(os.environ, HOME=str(home), XDG_STATE_HOME=str(state), XDG_CONFIG_HOME=str(tmp_path / "config"),
                XDG_RUNTIME_DIR=str(runtime), WAYLAND_DISPLAY="wayland-test",
-               PATH=f"{binary}:{os.environ['PATH']}", QS_LOG=str(log), MARKER_LOG=str(marker_log),
-               HYPRCTL_LOG=str(tmp_path / "hyprctl.log"), JARVIS_LIVE_SHELL="1",
+               PATH=f"{binary}:{os.environ['PATH']}", JARVIS_LIVE_SHELL="1",
+               JARVIS_TEST_ROOT=str(ROOT), SHELL_CALLS=str(shell_calls),
                HYPRLAND_INSTANCE_SIGNATURE="isolated-test")
     env.pop("OMARCHY_PATH", None)
+    shell_config = tmp_path / "config/omarchy/shell.json"
+    shell_config.parent.mkdir(parents=True)
+    shell_config.write_text('{"version": 1, "plugins": []}\n')
+    setup = subprocess.run([str(ROOT / "bin/theme-setup")], check=False, env=env, capture_output=True, text=True)
+    assert setup.returncode == 0, setup.stderr
 
     for _ in range(2):
         result = subprocess.run([str(ROOT / "bin/de")], check=False, env=env, capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
 
-    assert log.read_text().splitlines() == [
-        f"DP-2|--no-duplicate --path {ROOT / 'bin/de'}",
-        f"DP-2|--no-duplicate --path {ROOT / 'bin/de'}",
-    ]
-    records = [json.loads(line) for line in marker_log.read_text().splitlines()]
-
-    assert all(record["entry"] == str(ROOT / "bin/de") for record in records)
-
-    assert log.read_text().splitlines()[-1] == f"DP-2|--no-duplicate --path {ROOT / 'bin/de'}"
+    plugin = tmp_path / "config/omarchy/plugins/jarvis.widgets"
+    assert (plugin / "release").read_text() == str(ROOT / "widgets")
+    assert (plugin / "widgets/Widgets.qml").is_file()
+    calls = shell_calls.read_text().splitlines()
+    assert calls.count("shell reloadPlugins") == 3  # 1 setup + 2 deploys
+    assert "jarvis-canvas status" in calls
 
 
 def test_launchers_only_address_running_shell(tmp_path):
