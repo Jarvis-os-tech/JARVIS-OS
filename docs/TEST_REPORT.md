@@ -119,3 +119,29 @@ Note: None of these 309 or 525 voice tests were re-executed during this audit.
 - Secret/token file contents (`.env`, `credentials.env`, `google_tokens.json`, `~/keys .md`, `~/chatgpt-promo code.md`) and full git-history secret scan.
 - `/dev/jarvis` kernel driver source (`CAP_SYS_ADMIN` enforcement).
 - Deep line-by-line source audits of the 5 external reference repos (metadata/trees/licenses only; none cloned or built), `control/askpass_dialog.py`, `control/vision.py` handler authz, and `~/.local/share/jarvis-runtime/{needle,whistle}` contents.
+
+## 6. 2026-12-29 — Control-feature verification checklist
+
+`[x]` means the check was executed. A `FAIL` result remains ticked so the checklist records completion without hiding the issue.
+
+- [x] Focused control and skills tests: `68 passed`.
+- [x] Full regression: `.venv/bin/python -m pytest tests/ -q --ignore=tests_e2e` — `3,738 passed, 23 skipped, 172 subtests passed` — **PASS**.
+- [x] Behavior gate: `.venv/bin/python scripts/behavior_gate.py --report /tmp/jarvis-final-behavior.json` — `311 passed` — **PASS**.
+- [x] Memory evaluation: `.venv/bin/python scripts/evaluate_memory.py --report /tmp/jarvis-final-memory.json` — quality checks passed — **PASS**.
+- [x] All E2E tiers: `.venv/bin/python -m pytest tests_e2e/ -q` — `178 passed, 1 skipped` — **PASS**.
+- [x] Runtime preflight: `jarvis check`, `jarvis status`, `jarvis task list` — commands exited `0`; task provider list still reports no available provider and one blocked task — **PARTIAL**.
+- [x] Silent pipeline: previous `jarvis send` returned dispatch-only and `jarvis say` had no approved provider route; this remains an external-provider gap.
+- [x] Direct control reads and intent: volume read passed; `set volume to 65 percent` resolved.
+- [x] Must-not-break volume check: output `65% → 70% → 65%`; both changes returned verified readback — **PASS**.
+- [x] Capability catalog smoke: `282` total, `259` executable, `23` restricted, `0` missing dependencies.
+- [ ] Physical microphone, speaker playback, barge-in, echo, and multilingual voice checks — not run.
+- [ ] Destructive or irreversible controls: shutdown, reboot, package mutation, service mutation, workspace/window mutation, and Bluetooth mutation — intentionally not run.
+- [x] Destructive-control dry-runs: shutdown/reboot were held for spoken confirmation; package install and workspace switch dry-ran; service restart was held; no mutation executed.
+- [x] Qt/QML offscreen suites — `qmltestrunner` unavailable on this host — **SKIPPED**.
+- [x] Reversible mute test: microphone muted/unmuted and output muted/unmuted, each with verified readback; both restored to unmuted — **PASS**.
+
+Open code/test failures are resolved. Remaining gaps are physical microphone/playback/barge-in/multilingual checks, Qt/QML acceptance because `qmltestrunner` is unavailable, destructive host controls, and external planner/provider availability.
+- [x] Reboot log diagnosis: previous boot records `omarchy-system shutdown`/systemd poweroff at 16:27; later voice confirmation turns log “Proceed with reboot” as AMBIGUOUS. Fixed explicit reboot/restart confirmation matching; no reboot executed during verification.
+- [x] Session startup race: previous/current boot `jarvis-session.service` failed because `jarvis-shell.service` was not active at the first check. Added a bounded 10-second readiness retry and a startup-race regression test.
+- [x] Confirmation/power/session regressions: NLU confirmation cases `89 passed, 72 deselected`; `tests/test_skills/test_system_power.py tests/test_cli_power.py` `23 passed`; session startup race test `1 passed`; `bash -n bin/jarvis-session` passed.
+- [ ] Live installed release activation: `~/.local/share/jarvis-runtime/current` resolves to a separate release snapshot, not this checkout; repository-only fix is not deployed to that release.

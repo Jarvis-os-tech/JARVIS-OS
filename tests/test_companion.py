@@ -17,7 +17,7 @@ from connectors.companion.__main__ import Server, origin, sync, token
 from control import lifecycle
 from memory.proactive import ProactiveRuntime
 
-NOW = datetime(2026, 12, 28, 11, tzinfo=UTC)
+NOW = datetime(2099, 1, 5, 11, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -33,7 +33,7 @@ def runtime(tmp_path, monkeypatch):
 
 @contextmanager
 def running(root, rt=None):
-    with Server(root, runtime=rt) as server:
+    with Server(root, runtime=rt, clock=NOW.timestamp) as server:
         thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
         thread.start()
         try:
@@ -76,6 +76,16 @@ def test_local_private_scope_and_ack(runtime, tmp_path, capsys):
         assert server.owner not in capsys.readouterr().err
 
 
+def test_sensitive_card_title_is_hidden(runtime, tmp_path):
+    runtime.add_goal('sensitive', 'My medical diagnosis is asthma')
+    runtime.add_slot('sensitive', NOW)
+    runtime.tick()
+    with running(tmp_path / 'local', runtime) as (_, client):
+        titles = [card['title'] for card in client.get('/inbox').json()['cards'].values()]
+    assert 'My medical diagnosis is asthma' not in titles
+    assert 'Private item — review on desktop' in titles
+
+
 def test_node_desktop_offline_restart_and_lost_response(runtime, tmp_path):
     root = tmp_path / 'node'
     credential = root / 'desktop.token'
@@ -91,7 +101,7 @@ def test_node_desktop_offline_restart_and_lost_response(runtime, tmp_path):
         assert client.post('/ack', json={'key': key}).json() == {'status': 'queued'}
         assert runtime.inbox() and client.get('/inbox').json()['heartbeat'] == view['heartbeat']
     # Simulate a disconnect between committing the acknowledgement and returning its result.
-    box = Mailbox(root)
+    box = Mailbox(root, clock=NOW.timestamp)
     lost = desktop_update(runtime, box.cursor())
     assert not runtime.inbox()
     with running(root) as (node, client):
@@ -136,7 +146,8 @@ def test_queued_action_never_overrides_newer_state(change, runtime, tmp_path, mo
 def test_transport_and_credential_boundaries(tmp_path):
     assert origin('https://inbox.internal:9443') == 'https://inbox.internal:9443'
     for value in ('http://localhost', 'http://192.168.1.2', 'https://owner@host',
-                  'https://host?secret', 'https://host/path', 'https://host#token', 'file:///inbox'):
+                  'https://host?secret', 'https://host/path', 'https://host#token', 'file:///inbox',
+                  'https://..:443', 'https://-bad:443', 'https://bad-.example:443'):
         with pytest.raises(ValueError):
             origin(value)
     path = tmp_path / 'credential'
@@ -177,7 +188,7 @@ def test_mobile_offline_replay(runtime, tmp_path):
             page = next(t for t in targets if t['type'] == 'page')
             with connect(page['webSocketDebuggerUrl'], proxy=None) as socket:
                 def cdp(method, **params):
-                    socket.send(json.dumps({'id': 1, 'method': method, 'params': params}))
+                    socket.send(json.dumps({'id':  1, 'method': method, 'params': params}))
                     while True:
                         reply = json.loads(socket.recv(timeout=4))
                         if reply.get('id') == 1:
@@ -191,8 +202,8 @@ def test_mobile_offline_replay(runtime, tmp_path):
                     pytest.fail(expression)
 
                 def press(key, code):
-                    for event in ('rawKeyDown', 'keyUp'):
-                        cdp('Input.dispatchKeyEvent', type=event, key=key, windowsVirtualKeyCode=code)
+                    for event in ('keyDown', 'keyUp'):
+                        cdp('Input.dispatchKeyEvent', type=event, key=key, code=key, windowsVirtualKeyCode=code)
 
                 cdp('Emulation.setDeviceMetricsOverride', width=360, height=740, deviceScaleFactor=1, mobile=True)
                 cdp('Page.navigate', url=server.origin)
@@ -200,15 +211,20 @@ def test_mobile_offline_replay(runtime, tmp_path):
                 tree = cdp('Accessibility.getFullAXTree')['nodes']
                 assert any(n.get('name', {}).get('value') == 'Unlock inbox' for n in tree)
                 press('Tab', 9)
+                assert cdp('Runtime.evaluate', expression='document.activeElement.id')['result']['value'] == 'password'
                 cdp('Input.insertText', text=server.owner)
-                press('Enter', 13)
+                assert cdp('Runtime.evaluate', expression='document.querySelector("input").value')['result']['value'] == server.owner
+                press('Tab', 9)
+                assert cdp('Runtime.evaluate', expression='document.activeElement.textContent')['result']['value'] == 'Unlock inbox'
+                press(' ', 32)
                 wait_for('document.body.innerText.includes("Edit captions")')
                 wait_for('document.documentElement.scrollWidth <= innerWidth')
                 cdp('Network.enable')
                 cdp('Network.emulateNetworkConditions', offline=True, latency=0, downloadThroughput=-1, uploadThroughput=-1)
                 for _ in range(3):
                     press('Tab', 9)
-                press('Enter', 13)
+                assert cdp('Runtime.evaluate', expression='document.activeElement.textContent')['result']['value'] == 'Mark read'
+                press(' ', 32)
                 wait_for('document.body.innerText.includes("Sync unavailable") && localStorage.length === 1')
                 assert runtime.inbox()
                 cdp('Network.emulateNetworkConditions', offline=False, latency=0, downloadThroughput=-1, uploadThroughput=-1)

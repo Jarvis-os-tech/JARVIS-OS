@@ -63,11 +63,23 @@ class OpenUIIntegrationTest(unittest.TestCase):
     def test_image_path_outside_runtime_rejected(self):
         outside = self.tmp / "outside.png"
         outside.write_bytes(b"\x89PNG\r\n\x1a\n")
-        with patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.run_dir)}):
+        with patch.dict(os.environ, {
+                "XDG_RUNTIME_DIR": str(self.run_dir), "XDG_STATE_HOME": str(self.state_dir.parent)}):
+            with self.assertRaisesRegex(ValueError, "runtime assets"):
+                store.validate("image", {"source": outside.as_uri()}, compiled=True)
             action, errors, _ = openui_bridge.compile_openui(f'root = Image("{outside}", "bad")\n')
         self.assertIsNone(action)
         self.assertTrue(any("runtime assets" in e for e in errors))
 
+    def test_reference_expansion_has_a_work_budget(self):
+        elements = {"leaf": openui_bridge.Node(type="literal", value="x")}
+        for index in range(13):
+            elements[f"n{index}"] = openui_bridge.Node(
+                type="array",
+                children=[openui_bridge.Node(type="ref", name="leaf" if index == 0 else f"n{index - 1}")] * 2,
+            )
+        with self.assertRaisesRegex(ValueError, "expansion exceeds"):
+            openui_bridge._eval_value(openui_bridge.Node(type="ref", name="n12"), elements)
     def test_skill_adapter_presents_compiled_openui_in_native_store(self):
         domain = WidgetsDomain()
         schema = asyncio.run(domain._adapter_widget_schema())
@@ -105,7 +117,8 @@ class OpenUIIntegrationTest(unittest.TestCase):
         self.assertEqual([card['revision'] for card in self.ws.visible_widgets()], [9])
 
     def test_validated_inline_image_and_no_partial_mount_on_error(self):
-        with patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(self.run_dir)}):
+        with patch.dict(os.environ, {
+                'XDG_RUNTIME_DIR': str(self.run_dir), 'XDG_STATE_HOME': str(self.state_dir.parent)}):
             assets = store.runtime_dir() / 'assets'
             assets.mkdir()
             image = assets / 'safe #1.png'

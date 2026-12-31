@@ -85,6 +85,16 @@ def standby_request(text):
         text.strip().replace('’', "'"), re.IGNORECASE))
 
 
+def wake_request(text):
+    """Only direct requests resume from standby; mentioning wake is not a request."""
+    return isinstance(text, str) and len(text) <= MAX_TEXT and bool(re.fullmatch(
+        _COMMAND_PREFIX +
+        r"(?:(?:jarvis\s+)?(?:wake\s+up|wake|come\s+back|resume)|"
+        r"(?:are\s+you\s+there|jarvis\s+are\s+you\s+there))"
+        r"(?:[, ]+(?:please|jarvis|now))?[.!?]?",
+        text.strip().replace('’', "'"), re.IGNORECASE))
+
+
 def parse_control_command(text):
     """Exact single PC command only. No clamping, rounding or discarded suffixes."""
     if not isinstance(text, str) or len(text) > MAX_TEXT or protected_ranges(text):
@@ -92,6 +102,8 @@ def parse_control_command(text):
     prefix = _COMMAND_PREFIX
     if standby_request(text):
         return 'enter_standby', {}
+    if wake_request(text):
+        return 'wake', {}
     match = re.fullmatch(prefix + r'(?:set\s+)?(?:the\s+)?(volume|brightness)(?:\s+to)?\s+(.+?)(?:\s+please)?[.!?]?\s*',
                          text.strip(), re.IGNORECASE)
     workspace = re.fullmatch(prefix + r'(?:(?:switch|go)\s+to\s+)?workspace\s+(.+?)(?:\s+please)?[.!?]?\s*',
@@ -141,6 +153,8 @@ def control_value_guidance(tool_name, arguments, text):
         return ''
     if parsed[0] == 'enter_standby':
         return 'The user requested JARVIS standby, not a system control. Use enter_standby.'
+    if parsed[0] == 'wake':
+        return 'The user requested JARVIS wake, not a system control. Use wake.'
     expected = parsed[1]
     if tool_name == 'system_control':
         if isinstance(arguments.get('action'), str) and arguments['action'].endswith('_status'):

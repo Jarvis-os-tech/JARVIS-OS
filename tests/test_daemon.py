@@ -67,10 +67,16 @@ def test_live_voice_mute_and_interrupt():
     player = Playback(sink='default')
     voice = LiveVoice(player)
     assert not voice.muted
+    voice._reply_authorized = voice._waiting = True
+    player.enqueue(b'\x01\x00' * 480)
+    generation = player.generation
 
     voice.set_muted(True)
     assert voice.muted
     assert voice.status()['muted'] is True
+    assert player.queue.empty() and player.queued_bytes == 0
+    assert player.generation != generation
+    assert not voice._reply_authorized and not voice._waiting
 
     voice.set_muted(False)
     assert not voice.muted
@@ -451,6 +457,17 @@ def test_restart_respects_microphone_consent(tmp_path, monkeypatch, autostart, p
     assert daemon._startup_muted(config.Config(autostart_listening=autostart)) is expected
 
 
+def test_explicit_mute_provenance_is_reported_in_status():
+    from voice.daemon import LiveVoice
+    from voice.playback import Playback
+
+    voice = LiveVoice(Playback(sink='default'))
+    voice.set_muted(True)
+    assert voice.status()['mute_provenance'] == 'explicit'
+    voice.set_muted(False)
+    assert voice.status()['mute_provenance'] == 'explicit_unmute'
+
+
 @pytest.mark.asyncio
 async def test_production_setup_attaches_memory_and_drains_on_exit(tmp_path, monkeypatch):
     from google.genai import types
@@ -462,6 +479,8 @@ async def test_production_setup_attaches_memory_and_drains_on_exit(tmp_path, mon
     from voice.echo import MonitorEchoCancellation
 
     monkeypatch.setattr(voice_config, "STATE_HOME", tmp_path)
+    monkeypatch.setattr(voice_config, "STATE_FILE", tmp_path / "state.json")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg_state"))
     monkeypatch.setattr(MonitorEchoCancellation, "start", AsyncMock(return_value=False))
     config = Config(autostart_listening=False)
     config.memory.path = str(tmp_path / 'memory')
@@ -469,15 +488,19 @@ async def test_production_setup_attaches_memory_and_drains_on_exit(tmp_path, mon
     bridge.remember('Prefers cobalt notebooks')
     bridge.close()
     seen = {}
+
     class StopSetup(BaseException):
         pass
+
     original = daemon.live_config
+
     def capture_config(**kwargs):
         seen.update(kwargs)
         result = original(**kwargs)
         assert 'cobalt' in result['system_instruction']
         types.LiveConnectConfig(**result)
         raise StopSetup
+
     monkeypatch.setattr(daemon, 'live_config', capture_config)
     ipc = MagicMock()
     ipc.start = AsyncMock()
@@ -486,8 +509,6 @@ async def test_production_setup_attaches_memory_and_drains_on_exit(tmp_path, mon
     with pytest.raises(StopSetup):
         await daemon.run(SimpleNamespace(config_obj=config), 'not-sent')
     assert seen['skills']._closed
-    # The daemon uses dataclasses.replace() to resolve the model, so config is a new object.
-    # Check that the passed config has the same key attributes as the original.
     passed_config = seen['config']
     assert passed_config.model == config.model or passed_config.model == 'gemini-3.8-live'
     assert passed_config.voice == config.voice
@@ -510,6 +531,7 @@ async def test_provider_memory_tool_roundtrip_and_unknown_tool(tmp_path):
     from voice.config import Config
     from voice.daemon import LiveVoice
     from voice.playback import Playback
+
     config = Config()
     config.memory.path = str(tmp_path)
     skills = MemorySkills(config)
@@ -519,16 +541,18 @@ async def test_provider_memory_tool_roundtrip_and_unknown_tool(tmp_path):
         voice._reply_authorized = True
         session = SimpleNamespace(send_tool_response=AsyncMock())
         for name, args in [('remember_memory', {'text': 'Prefers copper notebooks'}), ('unsupported', {})]:
-            event = SimpleNamespace(tool_call=SimpleNamespace(function_calls=[SimpleNamespace(id='call-1', name=name, args=args)]))
+            event = SimpleNamespace(tool_call=SimpleNamespace(function_calls=[
+                SimpleNamespace(id='call-1', name=name, args=args)]))
             await voice.handle(event, session)
             response = session.send_tool_response.call_args.kwargs['function_responses'][0]
             assert response.id == 'call-1'
             assert ('error' in response.response) == (name == 'unsupported')
             if name == 'remember_memory':
                 await voice.handle(SimpleNamespace(server_content=SimpleNamespace(turn_complete=True)))
-                assert voice._reply_authorized  # Intermediate tool boundary must not silence the answer.
-                await voice.handle(SimpleNamespace(server_content=SimpleNamespace(model_turn=SimpleNamespace(
-                    parts=[SimpleNamespace(inline_data=SimpleNamespace(data=b'\x01\x00' * 480))]))))
+                assert voice._reply_authorized
+                await voice.handle(SimpleNamespace(server_content=SimpleNamespace(
+                    model_turn=SimpleNamespace(parts=[
+                        SimpleNamespace(inline_data=SimpleNamespace(data=b'\x01\x00' * 480))]))))
                 assert voice.player.queued_bytes == 960
                 await voice.handle(SimpleNamespace(server_content=SimpleNamespace(turn_complete=True)))
                 assert not voice._reply_authorized
@@ -536,6 +560,18 @@ async def test_provider_memory_tool_roundtrip_and_unknown_tool(tmp_path):
         assert 'copper' in recalled['facts'][0]['text']
     finally:
         await skills.close_agent_jobs()
+
+
+def test_live_config_omits_memory_when_disabled():
+    from voice.config import Config
+    from voice.daemon import live_config
+
+    config = Config()
+    config.memory.enabled = False
+    skills = SimpleNamespace(memory_context=MagicMock(return_value='private memory'))
+    instruction = live_config(skills=skills, config=config)['system_instruction']
+    assert 'Active Memory Context' not in instruction
+    assert 'private memory' not in instruction
 
 
 @pytest.mark.asyncio
@@ -935,6 +971,35 @@ def test_omarchy_routing_only_when_attached():
     assert live_config()['session_resumption'] == {}
 
 
+def test_desktop_capability_instruction_requires_schema_before_run():
+    from voice.daemon import build_instruction
+
+    instruction = build_instruction(['discover_domain_tools', 'execute_domain_tool'])
+    assert 'domain="desktop", query=<requested capability>' in instruction
+    assert '"query": <query>, "limit": <limit>' in instruction
+    assert '"capability": <capability>, "target": <target>, "params": <params>' in instruction
+    assert 'discover core.list_workspaces' in instruction
+    assert 'system_control workspace_get' in instruction
+
+
+
+def test_terminal_instruction_uses_focused_shell_and_routes_dns():
+    from voice.daemon import build_instruction
+
+    instruction = build_instruction(['run_in_terminal', 'execute_domain_tool'])
+    assert 'Use the focused terminal only' in instruction
+    assert 'never open or attach tmux as a fallback' in instruction
+    assert 'network.dns' in instruction
+    assert 'Do not use run_in_terminal or shell commands' in instruction
+
+def test_power_routing_requires_one_matching_confirmation():
+    from voice.daemon import build_instruction
+    instruction = build_instruction(['system_power', 'confirm_system_action'])
+    assert 'never route these actions through `run_in_terminal`' in instruction
+    assert 'Ask for confirmation once' in instruction
+    assert 'If it fails or is denied, report the error without asking again' in instruction
+
+
 def test_standby_status_and_confirm_wake():
     from voice.daemon import LiveVoice
     from voice.playback import Playback
@@ -1225,6 +1290,18 @@ async def test_attachment_waiting_to_send_cannot_inherit_intervening_speech():
         worker.cancel()
         with pytest.raises(asyncio.CancelledError):
             await worker
+
+
+def test_voice_input_queue_is_bounded_without_mutating_dropped_input():
+    from voice.daemon import LiveVoice
+    from voice.playback import Playback
+
+    voice = LiveVoice(Playback('default'))
+    for index in range(voice._input_queue.maxsize + 1):
+        voice.send_input({'text': f'command {index}'})
+
+    assert voice._input_queue.qsize() == 32
+    assert voice.gate.accepted_turns == 32
 
 
 @pytest.mark.asyncio
@@ -1564,6 +1641,71 @@ async def test_unified_dictation_mode_isolates_mic_and_streams_text():
     assert voice.dictation_mode is False
     assert voice.status()['mode'] == 'conversation'
     assert emitted == ['Hello world.', 'Second line. Next.']
+
+
+def test_dictation_transcription_uses_connector_stored_groq_key(monkeypatch):
+    from voice.daemon import LiveVoice
+
+    voice = LiveVoice.__new__(LiveVoice)
+    voice.config = SimpleNamespace(api_key='', api_key_env='GEMINI_API_KEY')
+    monkeypatch.delenv('GROQ_API_KEY', raising=False)
+    monkeypatch.setattr(
+        'connectors.credentials.get',
+        lambda name: 'test-groq-key' if name == 'GROQ_API_KEY' else '',
+    )
+    monkeypatch.setattr('control.budget.reserve', lambda *_args: None)
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        @staticmethod
+        def read():
+            return b'{"text":"recognized phrase"}'
+
+    request_body = {}
+
+    def fake_urlopen(request, **_kwargs):
+        request_body['body'] = request.data
+        return Response()
+
+    monkeypatch.setattr('urllib.request.urlopen', fake_urlopen)
+    assert voice._transcribe_dictation_cloud_sync(b'wav bytes') == 'recognized phrase'
+    assert b'name="language"' not in request_body['body']
+
+
+@pytest.mark.asyncio
+async def test_dictation_uses_virtual_keyboard_when_external_typers_are_missing(monkeypatch):
+    from voice.daemon import LiveVoice
+
+    voice = LiveVoice.__new__(LiveVoice)
+    voice._dictation_emitter = None
+    voice._dictation_segments = []
+    calls = {}
+
+    class Process:
+        returncode = 0
+
+        async def communicate(self, payload):
+            calls['payload'] = payload
+            return b'', b''
+
+    async def spawn(*args, **kwargs):
+        calls['args'] = args
+        calls['kwargs'] = kwargs
+        return Process()
+
+    monkeypatch.setattr('voice.daemon.shutil.which', lambda _name: None)
+    monkeypatch.setattr('kernel.desktop_session.recover_desktop_environment', lambda _env: {})
+    monkeypatch.setattr('kernel.secret_env.sanitized_subprocess_env', lambda _env: {})
+    monkeypatch.setattr('voice.daemon.asyncio.create_subprocess_exec', spawn)
+
+    assert await voice._type_dictated_text('spoken text')
+    assert calls['args'][1].endswith('/control/wayland_keyboard.py')
+    assert calls['payload'] == b'spoken text'
 
 
 @pytest.mark.asyncio

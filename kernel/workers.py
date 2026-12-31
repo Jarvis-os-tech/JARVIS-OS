@@ -2,9 +2,26 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
+
+
+def _validate_timeout(timeout: float | None, *, allow_none: bool = True) -> float | None:
+    if timeout is None:
+        if allow_none:
+            return None
+        raise ValueError('timeout must be a non-negative finite number')
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+        raise ValueError('timeout must be a non-negative finite number')
+    try:
+        value = float(timeout)
+    except OverflowError as error:
+        raise ValueError('timeout must be a non-negative finite number') from error
+    if not math.isfinite(value) or value < 0:
+        raise ValueError('timeout must be a non-negative finite number')
+    return value
 
 
 class WorkerBusyError(RuntimeError):
@@ -46,7 +63,8 @@ class BoundedWorker:
         with self._lock:
             self._jobs.discard(job)
 
-    async def run(self, fn, *args, **kwargs):
+    async def run(self, fn, *args, timeout: float | None = None, **kwargs):
+        timeout = _validate_timeout(timeout, allow_none=True)
         with self._lock:
             if self._closed:
                 raise WorkerClosedError(f'{self.name} is closed')
@@ -55,11 +73,23 @@ class BoundedWorker:
             job = self._get_executor().submit(fn, *args, **kwargs)
             self._jobs.add(job)
             job.add_done_callback(self._finished)
+        deadline = None if timeout is None else time.monotonic() + timeout
+        wrapped = asyncio.wrap_future(job)
         try:
-            wrapped = asyncio.wrap_future(job)
             while not wrapped.done():
+                if deadline is not None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        job.cancel()
+                        if not wrapped.done():
+                            wrapped.add_done_callback(
+                                lambda fut: None if fut.cancelled() else fut.exception())
+                        raise TimeoutError(f'{self.name} job timed out after {timeout}s')
+                    wait_step = min(.05, remaining)
+                else:
+                    wait_step = .05
                 try:
-                    await asyncio.wait_for(asyncio.shield(wrapped), .05)
+                    await asyncio.wait_for(asyncio.shield(wrapped), wait_step)
                 except TimeoutError:
                     continue
             return wrapped.result()
@@ -67,6 +97,9 @@ class BoundedWorker:
             # Explicitly cancel now: wrap_future's cancellation propagation can
             # otherwise wait until the next event-loop callback is processed.
             job.cancel()
+            if not wrapped.done():
+                wrapped.add_done_callback(
+                    lambda fut: None if fut.cancelled() else fut.exception())
             raise
 
     async def close(self, finalizer=None, timeout=5):
@@ -76,6 +109,7 @@ class BoundedWorker:
         after the current job; queued ordinary jobs are canceled. A timeout
         leaves shutdown owned by this instance, so a later close can await it.
         """
+        timeout = _validate_timeout(timeout, allow_none=False)
         with self._lock:
             if self._shutdown_task is None:
                 self._closed = True
@@ -101,9 +135,15 @@ class BoundedWorker:
                     try:
                         result = join()
                     except BaseException as error:  # noqa: BLE001  # Forward every worker-thread failure to its waiter.
-                        loop.call_soon_threadsafe(done.set_exception, error)
+                        try:
+                            loop.call_soon_threadsafe(done.set_exception, error)
+                        except RuntimeError:
+                            pass
                     else:
-                        loop.call_soon_threadsafe(done.set_result, result)
+                        try:
+                            loop.call_soon_threadsafe(done.set_result, result)
+                        except RuntimeError:
+                            pass
 
                 threading.Thread(target=finish_join, name=f'{self.name}-shutdown',
                                  daemon=True).start()

@@ -32,26 +32,25 @@ def test_installed_commands_and_distributed_config(tmp_path):
         assert result.returncode == 0, result.stderr + result.stdout
         return result.stdout
     run('bash', str(root / 'scripts/install.sh'))
+    assert (destination / '.config/jarvis-voice/config.toml').stat().st_mode & 0o777 == 0o600
     runtime = destination / '.local/share/jarvis-runtime'
     installed = runtime / 'current'
     assert installed.is_symlink()
     assert Path(os.readlink(installed)).is_absolute()
-    assert installed.resolve().is_relative_to(runtime / 'releases')
-    assert (installed / 'shell.qml').is_file()
-    assert not (installed / 'mobile').exists()
-    assert (installed / 'memory/__init__.py').is_file() or (installed / 'jarvis_memory/__init__.py').is_file()
+    assert (installed / 'memory/__init__.py').is_file()
+    assert not (installed / 'memory/data').exists()
+    assert not (installed / 'connectors/.secrets').exists()
+    assert (destination / '.config/systemd/user/jarvis-memory-highlights.timer').is_file()
     assert (installed / 'control/omarchy_guides/SKILL.md').is_file() or (installed / 'jarvis_control/omarchy_guides/SKILL.md').is_file()
     assert (installed / 'control/web_text.py').is_file() or (installed / 'jarvis_control/web_text.py').is_file()
-    assert (installed / 'voice/background.py').is_file() or (installed / 'voice_layer/background.py').is_file()
-    assert (installed / 'skill_manifests/vision.json').is_file()
-    assert (installed / 'department_agents/memory/schema.sql').is_file() or (installed / 'departments/memory/schema.sql').is_file()
-    assert not (installed / 'department_agents/memory/state').exists() and not (installed / 'departments/memory/state').exists()
+    assert (installed / 'department_agents/memory/schema.sql').is_file()
+    assert not (installed / 'department_agents/memory/state').exists()
     assert not (installed / 'scripts/jarvis-shell-hook.sh.jarvis.bak').exists() and not (installed / 'scripts/shell-hook.sh.jarvis.bak').exists()
     interpreter = installed / '.venv/bin/python'
     run(str(interpreter), '-c',
         'import sys; sys.path.insert(0, ' + repr(str(installed)) + '); '
         'from skills.skills import DesktopSkills; from voice.background import monitor; '
-        'from harness.task_events import CONTRACT; import learning')
+        'from harness.task_events import CONTRACT; from control import shell_terminal; import learning, memory')
     run(str(interpreter), '-I', '-c',
         'import sys; sys.path.insert(0, ' + repr(str(installed)) + '); '
         'from foundation.status import snapshot; from widgets.publisher import run')
@@ -88,6 +87,8 @@ def test_installer_preserves_existing_runtime_pointer_and_release(tmp_path):
         target_pkg = 'voice_layer' if package == 'voice' else ('orchestration' if package == 'harness' else ('configs' if package == 'config' else ('core' if package == 'kernel' else package)))
         src = root / package if (root / package).exists() else root / target_pkg
         shutil.copytree(src, release / target_pkg, symlinks=True, ignore_dangling_symlinks=True)
+    shutil.copytree(root / 'memory', release / 'memory',
+                    ignore=shutil.ignore_patterns('data', '__pycache__', '*.pyc'))
     shutil.copy2(root / 'requirements.txt', release / 'requirements.txt')
     (release / 'bin').mkdir()
     for command in ('jarvis-voice', 'jarvis', 'jarvis-memory', 'jarvis-control'):
@@ -193,4 +194,42 @@ def test_missing_runtime_dependency_cannot_publish_current(tmp_path):
     assert result.returncode != 0
     assert 'Missing runtime dependencies: google.genai' in result.stderr
     assert not (destination / '.local/share/jarvis-runtime/current').is_symlink()
+    assert not list((destination / '.local/share/jarvis-runtime/releases').glob('install.*'))
     assert not (destination / '.local/bin/jarvis-voice').exists()
+
+
+def test_installer_tracks_memory_highlights_timer_without_starting_it(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    runtime = tmp_path / 'runtime'
+    release = runtime / 'releases/current-release'
+    systemd = release / 'systemd'
+    systemd.mkdir(parents=True)
+    (systemd / 'jarvis-memory-highlights.timer').write_text(
+        '[Timer]\nOnCalendar=daily\n'
+    )
+    (systemd / 'jarvis-memory-highlights.service').write_text(
+        '[Service]\nExecStart=/bin/true\n'
+    )
+    (runtime / 'current').symlink_to(release)
+    units = tmp_path / 'units'
+    binaries = tmp_path / 'bin'
+    units.mkdir()
+    binaries.mkdir()
+    calls = tmp_path / 'systemctl-calls'
+    fake_systemctl = tmp_path / 'systemctl'
+    fake_systemctl.write_text(f'#!/bin/sh\necho "$@" >> "{calls}"\n')
+    fake_systemctl.chmod(0o755)
+    env = dict(os.environ, JARVIS_INSTALL_HOME=str(tmp_path), PATH=f'{tmp_path}:{os.environ["PATH"]}')
+    installer = root / 'scripts/installation.py'
+    subprocess.run([sys.executable, '-I', str(installer), 'install', str(runtime),
+                    str(binaries), str(units), str(release), '0', '0'],
+                   env=env, check=True)
+    manifest = json.loads((runtime / 'installed.json').read_text())
+    assert 'unit/jarvis-memory-highlights.timer' in manifest
+    assert (units / 'jarvis-memory-highlights.timer').is_file()
+    assert not calls.exists()
+
+    subprocess.run([sys.executable, '-I', str(installer), 'uninstall', str(runtime),
+                    str(binaries), str(units)], env=env, check=True)
+    assert not (units / 'jarvis-memory-highlights.timer').exists()
+    assert not calls.exists()

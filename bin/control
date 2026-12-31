@@ -13,6 +13,9 @@ if [[ -f "${SCRIPT_DIR}/bin/_env.sh" ]]; then
         jarvis_load_env "${XDG_CONFIG_HOME:-$HOME/.config}/jarvis-voice/.env"
     fi
 fi
+if declare -F jarvis_select_runtime >/dev/null 2>&1; then
+    jarvis_select_runtime jarvis-control
+fi
 
 if [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
     PYTHON="${SCRIPT_DIR}/.venv/bin/python"
@@ -23,4 +26,4 @@ else
 fi
 
 export PYTHONPATH="${SCRIPT_DIR}:${PYTHONPATH:-}"
-exec "$PYTHON" -m control "$@"
+exec "$PYTHON" -P -m control "$@"

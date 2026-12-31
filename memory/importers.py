@@ -238,7 +238,7 @@ class SiblingSessionImporter:
         path = Path(source.path)
         if path.is_symlink() or path.stat().st_size > 2 * 1024 * 1024 * 1024:
             raise SessionImportError("unsafe Hermes SQLite source")
-        connection = sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)
+        connection = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
         try:
             rows = connection.execute(
                 "SELECT id,session_id,role,content,timestamp FROM messages "
@@ -292,6 +292,8 @@ class SiblingSessionImporter:
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
                 json.dump(checkpoints, stream, sort_keys=True)
+                stream.flush()
+                os.fsync(stream.fileno())
             os.chmod(temporary, 0o600)
             os.replace(temporary, self.checkpoint_path)
         finally:

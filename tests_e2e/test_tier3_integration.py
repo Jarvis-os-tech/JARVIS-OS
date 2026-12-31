@@ -178,7 +178,8 @@ def test_t3_f5_f1_privileged_package_removal_and_askpass_resolution(repo_root: P
     from control.config import Config
     from control.tools import Denied, Policy
 
-    assert privileged.ASKPASS_BIN.resolve() == (repo_root / "bin/askpass").resolve()
+    assert privileged.ASKPASS_BIN.name == "jarvis-askpass"
+    assert privileged.ASKPASS_BIN.is_file()
     with pytest.raises(Denied):
         Policy(Config()).check(
             "",
@@ -220,8 +221,12 @@ def test_t3_f7_f9_shell_json_manifests_widget_install_and_inspector(repo_root: P
         result = install(config_home=cfg_home)
         plugin_dir = Path(result["plugin"])
         assert plugin_dir == cfg_home / "omarchy/plugins/jarvis.widgets"
-        for asset in ("manifest.json", "Widgets.qml", "inspector/viewer.html"):
-            assert (plugin_dir / asset).read_bytes() == (repo_root / "widgets" / asset).read_bytes()
+        installed_manifest = json.loads((plugin_dir / "manifest.json").read_text(encoding="utf-8"))
+        source_manifest = json.loads((repo_root / "widgets/manifest.json").read_text(encoding="utf-8"))
+        source_manifest["entryPoints"]["panel"] = "widgets/Widgets.qml"
+        assert installed_manifest == source_manifest
+        assert (plugin_dir / "widgets/Widgets.qml").read_bytes() == (repo_root / "widgets/Widgets.qml").read_bytes()
+        assert (plugin_dir / "inspector/viewer.html").read_bytes() == (repo_root / "widgets/inspector/viewer.html").read_bytes()
         backup = Path(result["backup"]) / "shell.json"
         assert json.loads(backup.read_text(encoding="utf-8")) == original
         assert json.loads(shell_config.read_text(encoding="utf-8")) == expected
@@ -367,8 +372,8 @@ def test_t3_f10_f7_f8_build_jarvis_de_bundles_canonical_shell_widgets_systemd_bi
     session = tmp_path / "extracted/session"
     for rel in ("bin/jarvis-de", "scripts/install_widget_plugin.py", "bin/jarvis-lock", "display_server/hypr/lock.conf",
                 "systemd/jarvis-shell.service", "shell.qml", "widgets/manifest.json",
-                "widgets/ui/VoiceOrb.qml", "widgets/ui/Widgets.qml",
-                "widgets/Widgets.qml", "LICENSE", "ATTRIBUTION.md"):
+                "shell/VoiceOrb.qml", "widgets/Widgets.qml",
+                "LICENSE", "ATTRIBUTION.md"):
         assert (session / rel).is_file(), f"Missing {rel} in staged tarball"
     validate_shell_plugin_consistency(session).assert_ok()
 

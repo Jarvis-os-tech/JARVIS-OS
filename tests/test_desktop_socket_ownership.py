@@ -11,6 +11,34 @@ from kernel.ipc import JarvisIPCServer
 from voice import ipc
 
 
+def test_widget_publisher_preserves_live_socket_and_replacement(tmp_path):
+    from widgets.publisher import _publisher_socket
+
+    path = tmp_path / 'widgets.sock'
+    with _publisher_socket(path):
+        with pytest.raises(RuntimeError, match='already running'), _publisher_socket(path):
+            pytest.fail('second publisher replaced the first')
+        with socket.socket(socket.AF_UNIX) as client:
+            client.connect(str(path))
+        path.unlink()
+        path.write_text('replacement')
+    with pytest.raises(PermissionError), _publisher_socket(path):
+        pytest.fail('publisher replaced an ordinary file')
+    assert path.read_text() == 'replacement'
+
+
+def test_widget_publisher_recovers_dead_socket(tmp_path):
+    from widgets.publisher import _publisher_socket
+
+    path = tmp_path / 'widgets.sock'
+    with socket.socket(socket.AF_UNIX) as stale:
+        stale.bind(str(path))
+    with _publisher_socket(path):
+        with socket.socket(socket.AF_UNIX) as client:
+            client.connect(str(path))
+    assert not path.exists()
+
+
 @pytest.mark.asyncio
 async def test_core_second_server_preserves_running_socket(tmp_path):
     path = tmp_path / 'kernel.sock'

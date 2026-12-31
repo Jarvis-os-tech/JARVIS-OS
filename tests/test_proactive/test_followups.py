@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 
 from kernel.proactive.control import AutonomyControl
 from kernel.proactive.followups import Followups, QuietHours
+from kernel.proactive.followup_cli import _default_root
 
 DUE = datetime(2026, 12, 4, 12, 30, tzinfo=UTC)
 
@@ -102,6 +103,7 @@ class FollowupTests(unittest.TestCase):
         self.assertEqual(notice["id"], item["id"])
         self.assertIn("resume from pipes", notice["message"])
 
+
     def test_rejects_naive_times_and_invalid_quiet_hours(self):
         with self.assertRaises(ValueError):
             self.store.add("Test", DUE.replace(tzinfo=None))
@@ -109,6 +111,17 @@ class FollowupTests(unittest.TestCase):
             QuietHours.parse("25:00-06:00", "UTC")
         with self.assertRaises(ValueError):
             self.store.add("Test", DUE, grace_minutes=0)
+
+def test_default_root_honors_configured_paths(tmp_path, monkeypatch):
+    monkeypatch.delenv("JARVIS_PROACTIVE_ROOT", raising=False)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.delenv("JARVIS_MEMORY_PATH", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    assert _default_root() == tmp_path / "state/jarvis/memory/proactive"
+
+    override = tmp_path / "custom/proactive"
+    monkeypatch.setenv("JARVIS_PROACTIVE_ROOT", str(override))
+    assert _default_root() == override
 
 
 if __name__ == "__main__":

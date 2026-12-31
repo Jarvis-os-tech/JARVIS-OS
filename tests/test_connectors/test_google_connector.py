@@ -12,6 +12,21 @@ from connectors import google_workspace as google
 
 
 class GoogleConnectorTests(unittest.TestCase):
+    def test_oauth_requests_least_privilege_gmail_and_calendar_scopes(self):
+        self.assertEqual(
+            google.SCOPES,
+            (
+                "https://www.googleapis.com/auth/gmail.readonly",
+                "https://www.googleapis.com/auth/gmail.compose",
+                "https://www.googleapis.com/auth/gmail.send",
+                "https://www.googleapis.com/auth/calendar.events",
+                "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+                "https://www.googleapis.com/auth/calendar.calendars",
+                "https://www.googleapis.com/auth/tasks",
+                google.DRIVE_READ_SCOPE,
+            ),
+        )
+
     def test_authenticated_checks_configuration_without_network(self):
         tokens = {"refresh_token": "refresh", "client_id": "id", "client_secret": "secret"}
         with patch.object(google, "_load_tokens", return_value=tokens), patch.object(google, "_http_json", side_effect=AssertionError("network")):

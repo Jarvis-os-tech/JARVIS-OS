@@ -74,22 +74,30 @@ def main(argv: list[str] | None = None) -> int:
         "lock": "lock the screen",
     }.get(action, action)
 
-    # Check confirmation
+    # Always create the pending receipt first. `-y` bypasses the prompt, not the
+    # original-receipt requirement enforced by SystemPowerManager.
+    confirmed = True
     if not args.yes:
         confirmed = confirm_prompt(f"Are you sure you want to {friendly}?")
         if not confirmed:
             print(f"{friendly.capitalize()} cancelled.")
             return 1
-    else:
-        confirmed = True
 
     delay = 0.0 if args.now else (0.0 if action == "lock" else 2.0)
-    res = POWER_MANAGER.request_action(action, confirm=confirmed, delay=delay)
-
+    res = POWER_MANAGER.request_action(action, confirm=False, delay=delay)
     if res.get("status") == "error":
         print(f"Error: {res.get('message')}")
         return 1
-
+    if not confirmed:
+        return 1
+    approval_id = res.get("approval_id")
+    if not approval_id:
+        print("Error: power action did not return an approval receipt.")
+        return 1
+    res = POWER_MANAGER.confirm_action("yes", delay=delay, approval_id=approval_id)
+    if res.get("status") == "error":
+        print(f"Error: {res.get('message')}")
+        return 1
     print(res.get("message", "Action accepted."))
     return 0
 

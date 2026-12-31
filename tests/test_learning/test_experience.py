@@ -1,6 +1,8 @@
 """Scoped experience checks using synthetic trial and human-review records."""
 import asyncio
 import json
+import sqlite3
+
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -219,6 +221,32 @@ async def test_startup_wires_service_and_declares_voice_tools(tmp_path):
     engine.terminate.assert_called_once()
     echo.close.assert_awaited_once()
 
+
+
+def test_legacy_research_ledger_is_preserved_and_gains_revision_history(tmp_path):
+    library = ExperienceLibrary(tmp_path)
+    with sqlite3.connect(library.path) as db:
+        db.execute("""CREATE TABLE entries (
+            id TEXT PRIMARY KEY, text TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL,
+            source TEXT NOT NULL, evidence TEXT, confidence REAL NOT NULL, status TEXT NOT NULL,
+            created_at REAL NOT NULL, updated_at REAL NOT NULL, family TEXT NOT NULL,
+            scope TEXT NOT NULL DEFAULT 'user', author TEXT NOT NULL DEFAULT '',
+            agent_id TEXT NOT NULL DEFAULT '', observed_at REAL, expires_at REAL,
+            authority TEXT NOT NULL DEFAULT 'agent', sensitivity TEXT NOT NULL DEFAULT 'private',
+            superseded_by TEXT, source_hash TEXT NOT NULL DEFAULT '',
+            evidence_refs TEXT NOT NULL DEFAULT '[]')""")
+        db.execute("INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                   ("legacy", "private research note", "observation", "", "old", "{}", 0.5,
+                    "proposed", 1, 1, "legacy", "research:scope", "", "", None, None,
+                    "agent", "private", "", "", "[]"))
+
+    assert library.store.get("legacy")["text"] == "private research note"
+    current = library.store.propose("new note", kind="observation", source="test",
+                                    evidence={}, scope="research:scope", authority="agent",
+                                    author="test", agent_id="", sensitivity="private",
+                                    confidence=0.5, source_hash="test")
+    assert library.store.get("legacy")["text"] == "private research note"
+    assert library.store.history(current["id"])
 
 def test_symlink_experience_database_is_rejected(tmp_path):
     library = ExperienceLibrary(tmp_path)

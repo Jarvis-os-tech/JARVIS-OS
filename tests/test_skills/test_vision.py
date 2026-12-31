@@ -1,5 +1,7 @@
 """Offline unit tests for JARVIS Vision & Video Streaming skills."""
 import json
+import os
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -25,15 +27,20 @@ class VisionSkillsTests(unittest.IsolatedAsyncioTestCase):
 
         skills.on_vision_mode_change = on_change
 
-        orig_exists = Path.exists
         orig_which = shutil.which
-        def fake_exists(self, *args, **kwargs):
-            if str(self) == '/dev/video0':
-                return True
-            return orig_exists(self, *args, **kwargs)
-
-        with patch.object(Path, 'exists', fake_exists), \
-             patch('shutil.which', side_effect=lambda cmd: '/usr/bin/' + cmd if cmd == 'ffmpeg' else orig_which(cmd)):
+        orig_exists = Path.exists
+        def fake_exists(path, *args, **kwargs):
+            return True if str(path) == '/dev/video0' else orig_exists(path, *args, **kwargs)
+        with (
+            tempfile.TemporaryDirectory() as runtime,
+            patch.dict(os.environ, {'XDG_RUNTIME_DIR': runtime}),
+            patch.object(skills, '_validated_camera_device', side_effect=lambda device: device),
+            patch.object(skills, '_screen_stream_loop', new=AsyncMock()),
+            patch.object(skills, '_start_camera_stream'),
+            patch.object(skills, '_stop_camera_stream'),
+            patch('shutil.which', side_effect=lambda cmd: '/usr/bin/' + cmd if cmd == 'ffmpeg' else orig_which(cmd)),
+            patch.object(Path, 'exists', fake_exists),
+        ):
             # 1. Turn on screen sharing
             res = await skills.execute('control_vision_mode', {'mode': 'screen'})
             self.assertEqual(res['status'], 'ok')
@@ -72,25 +79,23 @@ class VisionSkillsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_capture_camera_frame(self):
         skills = self.make_desktop_skills()
-        sample_path = '/tmp/test_webcam_frame.jpg'
-        Path(sample_path).write_bytes(b'\xff\xd8\xff\xe0test_jpg_data')
-        try:
+        with tempfile.TemporaryDirectory() as directory:
+            sample_path = Path(directory) / 'test_webcam_frame.jpg'
+            sample_path.write_bytes(b'\xff\xd8\xff\xe0test_jpg_data')
             mock_out = json.dumps({
                 'status': 'ok',
                 'action': 'capture_frame',
-                'path': sample_path,
+                'path': str(sample_path),
                 'file_size': 20,
                 'method': 'ffmpeg-mjpeg',
             })
             skills._run = AsyncMock(return_value=mock_out)
-
-            res = await skills.execute('capture_camera_frame', {'device': '/dev/video0'})
+            with patch.dict(os.environ, {'XDG_RUNTIME_DIR': directory}), \
+                    patch.object(skills, '_validated_camera_device', side_effect=lambda device: device):
+                res = await skills.execute('capture_camera_frame', {'device': '/dev/video0'})
             self.assertEqual(res['status'], 'captured')
-            self.assertEqual(res['screenshot_path'], sample_path)
+            self.assertEqual(res['screenshot_path'], str(sample_path))
             self.assertEqual(res['method'], 'ffmpeg-mjpeg')
-        finally:
-            if Path(sample_path).exists():
-                Path(sample_path).unlink()
 
     async def test_check_vision_hardware(self):
         skills = self.make_desktop_skills()
@@ -113,3 +118,20 @@ class VisionSkillsTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(res['hardware_status']['camera_ready'])
         self.assertEqual(len(res['cameras']), 1)
         self.assertEqual(res['cameras'][0]['device'], '/dev/video0')
+
+    def test_camera_device_validation_rejects_paths_and_regular_files(self):
+        skills = self.make_desktop_skills()
+        with tempfile.TemporaryDirectory() as directory:
+            regular_file = Path(directory) / 'video0'
+            regular_file.write_text('not a camera')
+            for device in ('/dev/video0;touch /tmp/pwned', str(regular_file)):
+                with self.assertRaises(SkillError):
+                    skills._validated_camera_device(device)
+
+    def test_private_runtime_directory_rejects_symlinks(self):
+        skills = self.make_desktop_skills()
+        with tempfile.TemporaryDirectory() as runtime, tempfile.TemporaryDirectory() as outside:
+            (Path(runtime) / 'jarvis_webcam').symlink_to(outside)
+            with patch.dict(os.environ, {'XDG_RUNTIME_DIR': runtime}):
+                with self.assertRaises(SkillError):
+                    skills._private_runtime_dir('jarvis_webcam')

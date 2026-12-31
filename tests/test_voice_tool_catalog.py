@@ -4,6 +4,7 @@ import pytest
 
 from control.config import Config
 from control.skills import ControlSkills, UnifiedSkills
+from memory.skills import MemorySkills
 from skills.skills import DesktopSkills
 from voice.daemon import build_instruction
 
@@ -11,8 +12,9 @@ from voice.daemon import build_instruction
 @pytest.mark.asyncio
 async def test_voice_catalog_keeps_native_controls_and_specialist_discovery():
     control = ControlSkills(Config())
+    memory = MemorySkills()
     desktop = DesktopSkills()
-    skills = UnifiedSkills(control_skills=control, desktop_skills=desktop)
+    skills = UnifiedSkills(memory_skills=memory, control_skills=control, desktop_skills=desktop)
     try:
         names = {tool['name'] for tool in skills.live_declarations}
         all_names = {tool['name'] for tool in skills.declarations}
@@ -27,6 +29,12 @@ async def test_voice_catalog_keeps_native_controls_and_specialist_discovery():
             'parse_command_values', 'discover_domain_tools', 'execute_domain_tool', 'jarvis_follow_up',
             'show_openui',
         } <= names
+        assert 'recall_conversation' not in names and 'recall_conversation' in all_names
+        conversation = await skills.execute(
+            'discover_domain_tools', {'domain': 'memory', 'query': 'recall conversation'})
+        assert any(item['name'] == 'recall_conversation'
+                   for item in json.loads(conversation)['tools'])
+        assert 'yt_brain_status' in names
         assert 'run_in_terminal' in names
         assert 'show_widget' not in names and 'show_widget' in all_names
         moves = await skills.execute('discover_domain_tools', {'domain': 'desktop', 'query': 'move_window_to_workspace'})
@@ -54,3 +62,4 @@ async def test_voice_catalog_keeps_native_controls_and_specialist_discovery():
         assert 'Do not use it for routine spoken replies' in openui['description']
     finally:
         await skills.close_agent_jobs()
+        await memory.close_agent_jobs()

@@ -1,5 +1,6 @@
 """Bounded local workspace observations; command IPC never carries command arguments."""
 import argparse
+import fcntl
 import json
 import os
 import re
@@ -9,6 +10,7 @@ import socket
 import stat
 import struct
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -326,104 +328,143 @@ async def control(action: str) -> dict:
     return await asyncio.to_thread(request, {'action': action})
 
 
+def _acquire_observer_lock(root: Path) -> int | None:
+    lock_path = root / 'workspace.lock'
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise PermissionError('unsafe observer lock file')
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fd
+    except BlockingIOError:
+        os.close(fd)
+        return None
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def serve():
     from concurrent.futures import ThreadPoolExecutor
 
     def stop(_signum, _frame):
         raise KeyboardInterrupt
-    if threading.current_thread() is threading.main_thread():
-        signal.signal(signal.SIGTERM, stop)
+    is_main = threading.current_thread() is threading.main_thread()
+    previous_sigterm = None
     root = awareness_root()
+    lock_fd = _acquire_observer_lock(root)
+    if lock_fd is None:
+        raise RuntimeError('observer already running')
     path, marker = root / 'workspace.sock', root / 'paused'
-    if path.exists() or path.is_symlink():
-        safe_socket(path)
-        with socket.socket(socket.AF_UNIX) as probe:
-            probe.settimeout(.1)
+    try:
+        if is_main:
+            previous_sigterm = signal.getsignal(signal.SIGTERM)
+            signal.signal(signal.SIGTERM, stop)
+        if path.exists() or path.is_symlink():
             try:
-                probe.connect(str(path))
-            except ConnectionRefusedError:
-                path.unlink()
+                safe_socket(path)
+            except FileNotFoundError:
+                pass
             else:
-                raise RuntimeError('observer already running')
-    paused, generation, commands = paused_marker(marker), 0, {}
-    data, future, due = empty('paused' if paused else 'unavailable'), None, 0
-    sample_generation: int | None = None
-    write_snapshot('workspace', data)
-    with ThreadPoolExecutor(max_workers=1) as worker, socket.socket(socket.AF_UNIX) as server:
-        server.bind(str(path))
-        os.chmod(path, 0o600)
-        server.listen(16)
-        server.settimeout(.025)
-        try:
-            while True:
-                now = time.monotonic()
-                if paused and now >= due:
-                    write_snapshot('workspace', data)
-                    due = now + 4
-                if future and future.done():
-                    if generation == sample_generation and not paused:
-                        data = future.result()
-                        if data['status'] != 'available':
-                            commands.clear()
-                        write_snapshot('workspace', data)
-                    future = None
-                    due = now + 2
-                if not paused and future is None and now >= due:
-                    sample_generation = generation
-                    # Never leave previous contents readable while a new lock/focus check runs.
-                    data = empty('lock_unknown' if data['locked'] else 'unavailable')
-                    write_snapshot('workspace', data)
-                    future = worker.submit(snapshot, False, {pid: dict(event) for pid, event in commands.items()})
-                try:
-                    client, _ = server.accept()
-                except TimeoutError:
-                    continue
-                with client:
-                    client.settimeout(.025)
-                    peer_pid, uid, _ = struct.unpack('3i', client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
-                    if uid != os.getuid():
-                        continue
+                with socket.socket(socket.AF_UNIX) as probe:
+                    probe.settimeout(.1)
                     try:
-                        raw = bytearray()
-                        while len(raw) <= 1024 and not raw.endswith(b'\n'):
-                            part = client.recv(min(256, 1025 - len(raw)))
-                            if not part:
-                                break
-                            raw.extend(part)
-                        if len(raw) > 1024:
-                            continue
-                        payload = json.loads(raw)
-                        if not isinstance(payload, dict):
-                            continue
-                        action = payload.get('action')
-                        accepted = False
-                        if action == 'pause':
-                            paused_marker(marker, create=True)
-                            paused = True
-                            generation += 1
-                            commands.clear()
-                            data = empty('paused')
+                        probe.connect(str(path))
+                    except ConnectionRefusedError:
+                        path.unlink(missing_ok=True)
+                    else:
+                        raise RuntimeError('observer already running')
+        paused, generation, commands = paused_marker(marker), 0, {}
+        data, future, due = empty('paused' if paused else 'unavailable'), None, 0
+        sample_generation: int | None = None
+        write_snapshot('workspace', data)
+        with ThreadPoolExecutor(max_workers=1) as worker, socket.socket(socket.AF_UNIX) as server:
+            server.bind(str(path))
+            os.chmod(path, 0o600)
+            server.listen(16)
+            server.settimeout(.025)
+            try:
+                while True:
+                    now = time.monotonic()
+                    if paused and now >= due:
+                        write_snapshot('workspace', data)
+                        due = now + 4
+                    if future and future.done():
+                        if generation == sample_generation and not paused:
+                            data = future.result()
+                            if data['status'] != 'available':
+                                commands.clear()
                             write_snapshot('workspace', data)
-                        elif action == 'resume':
-                            if paused_marker(marker):
-                                marker.unlink()
-                            paused = False
-                            generation += 1
-                            due = 0
-                            data = empty()
-                            write_snapshot('workspace', data)
-                        elif action == 'event' and not paused and not data['locked']:
-                            accepted = accept_event(payload, peer_pid, commands)
-                        reply = {'status': data['status'], 'paused': paused, 'locked': data['locked'],
-                                 'command_hook': 'available' if commands else 'unavailable'}
-                        if action == 'event':
-                            reply['accepted'] = accepted
-                        client.sendall(json.dumps(reply).encode())
-                    except (ValueError, OSError):
-                        pass
-        finally:
-            path.unlink(missing_ok=True)
-            write_snapshot('workspace', empty('paused' if paused else 'unavailable'))
+                        future = None
+                        due = now + 2
+                    if not paused and future is None and now >= due:
+                        sample_generation = generation
+                        # Never leave previous contents readable while a new lock/focus check runs.
+                        data = empty('lock_unknown' if data['locked'] else 'unavailable')
+                        write_snapshot('workspace', data)
+                        future = worker.submit(snapshot, False, {pid: dict(event) for pid, event in commands.items()})
+                    try:
+                        client, _ = server.accept()
+                    except TimeoutError:
+                        continue
+                    with client:
+                        client.settimeout(.025)
+                        peer_pid, uid, _ = struct.unpack('3i', client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+                        if uid != os.getuid():
+                            continue
+                        try:
+                            raw = bytearray()
+                            while len(raw) <= 1024 and not raw.endswith(b'\n'):
+                                part = client.recv(min(256, 1025 - len(raw)))
+                                if not part:
+                                    break
+                                raw.extend(part)
+                            if len(raw) > 1024:
+                                continue
+                            payload = json.loads(raw)
+                            if not isinstance(payload, dict):
+                                continue
+                            action = payload.get('action')
+                            accepted = False
+                            if action == 'pause':
+                                paused_marker(marker, create=True)
+                                paused = True
+                                generation += 1
+                                commands.clear()
+                                data = empty('paused')
+                                write_snapshot('workspace', data)
+                            elif action == 'resume':
+                                if paused_marker(marker):
+                                    marker.unlink()
+                                paused = False
+                                generation += 1
+                                due = 0
+                                data = empty()
+                                write_snapshot('workspace', data)
+                            elif action == 'event' and not paused and not data['locked']:
+                                accepted = accept_event(payload, peer_pid, commands)
+                            reply = {'status': data['status'], 'paused': paused, 'locked': data['locked'],
+                                     'command_hook': 'available' if commands else 'unavailable'}
+                            if action == 'event':
+                                reply['accepted'] = accepted
+                            client.sendall(json.dumps(reply).encode())
+                        except (ValueError, OSError):
+                            pass
+            finally:
+                path.unlink(missing_ok=True)
+                write_snapshot('workspace', empty('paused' if paused else 'unavailable'))
+    finally:
+        if previous_sigterm is not None:
+            signal.signal(signal.SIGTERM, previous_sigterm)
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        try:
+            os.close(lock_fd)
+        except OSError:
+            pass
 
 
 def main():
@@ -439,6 +480,11 @@ def main():
             serve()
         except KeyboardInterrupt:
             pass
+        except RuntimeError as error:
+            if 'already running' in str(error):
+                print(f'workspace observer: {error}', file=sys.stderr, flush=True)
+                return
+            raise
         return
     payload = {'action': args.action}
     if args.action == 'event':

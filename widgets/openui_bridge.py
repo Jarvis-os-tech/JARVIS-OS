@@ -91,7 +91,8 @@ def _unique_key(raw: str, state: dict, prefix: str = "field") -> str:
     return key
 
 
-def _resolve_ref(node: Optional[Node], elements: dict[str, Node], visiting: frozenset[str]) -> Optional[Node]:
+def _resolve_ref(node: Optional[Node], elements: dict[str, Node], visiting: frozenset[str],
+                 budget: list[int]) -> Optional[Node]:
     if node is None:
         return None
     if node.type != "ref":
@@ -101,11 +102,19 @@ def _resolve_ref(node: Optional[Node], elements: dict[str, Node], visiting: froz
         return node
     if target in visiting:
         return None
-    return _resolve_ref(elements[target], elements, visiting | {target})
+    budget[0] += 1
+    if budget[0] > 4096:
+        raise ValueError("OpenUI value expansion exceeds its limit")
+    return _resolve_ref(elements[target], elements, visiting | {target}, budget)
 
 
-def _eval_value(node: Optional[Node], elements: dict[str, Node], visiting: frozenset[str] = frozenset()) -> Any:
-    resolved = _resolve_ref(node, elements, visiting)
+def _eval_value(node: Optional[Node], elements: dict[str, Node], visiting: frozenset[str] = frozenset(),
+                budget: Optional[list[int]] = None) -> Any:
+    budget = budget if budget is not None else [0]
+    budget[0] += 1
+    if budget[0] > 4096:
+        raise ValueError("OpenUI value expansion exceeds its limit")
+    resolved = _resolve_ref(node, elements, visiting, budget)
     if resolved is None:
         return ""
     if resolved.type == "literal":
@@ -116,16 +125,21 @@ def _eval_value(node: Optional[Node], elements: dict[str, Node], visiting: froze
         return f"${resolved.name}"
     if resolved.type == "array":
         next_visiting = visiting | {node.name} if (node is not None and node.type == "ref" and node.name) else visiting
-        return [_eval_value(c, elements, next_visiting) for c in resolved.children]
-    return _extract_text(resolved, elements, visiting)
+        return [_eval_value(c, elements, next_visiting, budget) for c in resolved.children]
+    return _extract_text(resolved, elements, visiting, budget)
 
 
-def _extract_text(node: Node, elements: dict[str, Node], visiting: frozenset[str] = frozenset()) -> str:
+def _extract_text(node: Node, elements: dict[str, Node], visiting: frozenset[str] = frozenset(),
+                  budget: Optional[list[int]] = None) -> str:
+    budget = budget if budget is not None else [0]
+    budget[0] += 1
+    if budget[0] > 4096:
+        raise ValueError("OpenUI value expansion exceeds its limit")
     for key in ("text", "label", "title", "value"):
         if key in node.props:
-            return str(_eval_value(node.props[key], elements, visiting))
+            return str(_eval_value(node.props[key], elements, visiting, budget))
     if node.children:
-        val = _eval_value(node.children[0], elements, visiting)
+        val = _eval_value(node.children[0], elements, visiting, budget)
         if not isinstance(val, list):
             return str(val)
     return ""
@@ -490,15 +504,19 @@ def compile_root(result: ParseResult, root_name: str = "root",
 
     state: dict = {}
     ctx = {"choice_idx": 1}
-    children = _compile_view_node(root_node, result.elements, state, ctx, errors, frozenset({target_name}), 0)
-    if not children:
-        return None, errors
+    try:
+        children = _compile_view_node(root_node, result.elements, state, ctx, errors, frozenset({target_name}), 0)
+        if not children:
+            return None, errors
 
-    layout = children[0] if len(children) == 1 and children[0]["type"] in ("column", "row") else {
-        "type": "column",
-        "children": children[:32],
-    }
-    spec = view_schema.validate_view({"state": state, "layout": layout, "width": 480})
+        layout = children[0] if len(children) == 1 and children[0]["type"] in ("column", "row") else {
+            "type": "column",
+            "children": children[:32],
+        }
+        spec = view_schema.validate_view({"state": state, "layout": layout, "width": 480})
+    except (OSError, ValueError, RecursionError) as exc:
+        errors.append(str(exc))
+        return None, errors
     return {"id": wid, "kind": "view", "title": title or "JARVIS", "data": spec}, errors
 
 

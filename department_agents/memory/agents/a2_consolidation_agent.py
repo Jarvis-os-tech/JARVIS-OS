@@ -52,9 +52,13 @@ class ConsolidationAgent(BaseMemoryAgent):
                 node_id=target_id, layer=candidate.layer, category=candidate.category,
                 content=exact["content"] if exact else candidate.content,
                 title=exact["title"] if exact else candidate.title,
-                importance=max(exact["importance"], candidate.importance) if exact else candidate.importance,
+                importance=max(top_match["importance"], candidate.importance) if decision in ("NO-OP", "UPDATE") and top_match else candidate.importance,
                 provenance=candidate.provenance,
-                ttl_expires_at=exact["ttl_expires_at"] if exact else candidate.ttl_expires_at,
+                ttl_expires_at=exact["ttl_expires_at"] if exact else (
+                    candidate.ttl_expires_at if candidate.ttl_expires_at is not None else (
+                        top_match["ttl_expires_at"] if decision == "UPDATE" and top_match else None
+                    )
+                ),
                 obsidian_path=str(relative_path),
             )
             if superseded_id and superseded_id != target_id:

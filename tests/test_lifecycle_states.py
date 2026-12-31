@@ -51,6 +51,13 @@ def test_no_success_on_pending_or_unverified_result():
         task.record(lifecycle.State.RUNNING)
 
 
+def test_memory_consent_waits_in_action_history():
+    task = lifecycle.TaskEnvelope('skill', 'remember_memory')
+    task.record(lifecycle.State.RUNNING)
+    task.finish({'status': 'confirmation_required', 'recallable': False})
+    assert lifecycle.history()[-1]['state'] == 'waiting_for_approval'
+
+
 def test_stop_resume_fences_held_approval_and_new_work():
     executor = Executor(Config())
     executor._tool_gmail_send_draft = Mock(return_value=Result(True, 'sent'))

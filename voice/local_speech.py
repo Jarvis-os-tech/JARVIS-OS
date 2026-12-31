@@ -69,10 +69,31 @@ def command_for(text, apps):
     )
     if not isinstance(text, str) or protected_ranges(text):
         return None
+    raw_clean = normalize(text.replace("'", ""))
+    # Never swallow compound/multi-task utterances (English or Telugu/Telglish)
+    # into a single-action local shortcut; let the live model handle every part.
+    if re.search(r'\b(and|then|also|plus|after that|మరియు|అండ్|తర్వాత|దాంతో పాటు|కూడా)\b', raw_clean) or any(
+            token in text for token in ('మరియు', 'తర్వాత', 'దాంతో పాటు', 'కూడా')):
+        return None
     parsed = parse_control_command(text)
     if parsed:
         return parsed
-    raw_clean = normalize(text.replace("'", ""))
+    from control.nlu import NLUEngine
+    power = NLUEngine.resolve_local_command(text)
+    if power and power[0] in {'shutdown_system', 'restart_system', 'lock_screen'}:
+        return power
+    if re.match(r'^(?:(?:hey |ok |okay )?jarvis )?(?:please )?(?:what|which|list|check|show|inspect|diagnose|get|tell|dns)\b', raw_clean):
+        from control.nlu import NLUEngine
+        command = NLUEngine.resolve_local_command(text)
+        if command:
+            tool, args = command
+            if (tool == 'hypr_query' and args.get('kind') in ('workspaces', 'activewindow', 'clients', 'monitors')
+                    or tool == 'system_control' and args.get('action', '').endswith('_get')
+                    or tool == 'capability_run' and args.get('capability') in (
+                        'network.dns', 'network.diagnose', 'network.signal', 'package.state',
+                        'system.health', 'service.state', 'service.inspect', 'system_service.inspect',
+                        'timer.inspect', 'system_timer.inspect', 'app.running', 'usb.list', 'storage.list')):
+                return command
     if re.search(
         r'\b(dont|do not|not|never|avoid|except|unless|if|why|explain|what|how|whether|and|then|or|phone|mobile|android|smartphone)\b',
         raw_clean,
@@ -87,6 +108,10 @@ def command_for(text, apps):
         return ('stop', {})
     if text in ('standby', 'stand by', 'go to standby', 'go to sleep'):
         return ('enter_standby', {})
+    if text in ('wake up', 'jarvis wake up', 'wake up jarvis', 'wake', 'jarvis wake',
+                'are you there', 'jarvis are you there', 'come back', 'jarvis come back',
+                'resume'):
+        return ('wake', {})
     if text in ('orbit disappear', 'orbit disapear', 'disappear orbit', 'orbit hide', 'hide orbit',
                 'orbit vanish', 'orbit go away'):
         return ('orbit_visibility', {'visible': False})
@@ -206,14 +231,20 @@ def could_be_command(text):
     text = re.sub(r'^(?:(?:hey |okay |ok )?jarvis(?: |$))', '', text)
     text = re.sub(r'^(?:can|could|would|will) you(?: |$)', '', text)
     text = re.sub(r'^please(?: |$)', '', text)
-    return bool(text and text.split()[0] in {
+    words = text.split()
+    if not words:
+        return False
+    if words[0] == 'what':
+        return len(words) == 1 or words[1] in {'is', 'are', 'workspace', 'window'}
+    return words[0] in {
+        'which', 'list', 'check', 'inspect', 'diagnose', 'get', 'tell',
         'open', 'launch', 'start', 'volume', 'brightness', 'set', 'increase',
         'decrease', 'turn', 'switch', 'change', 'workspace', 'go', 'stop', 'be',
-        'standby', 'stand', 'mute', 'unmute', 'navigate', 'previous', 'prev', 'last',
+        'standby', 'stand', 'wake', 'mute', 'unmute', 'navigate', 'previous', 'prev', 'last',
         'hide', 'show', 'toggle', 'make', 'bring', 'close', 'fullscreen',
         'full', 'minimize', 'minimise', 'focus', 'activate', 'move', 'send', 'put',
         'take', 'capture', 'screenshot', 'lock', 'screen', 'play', 'pause', 'resume',
-        'skip', 'next', 'audio', 'sound', 'media', 'music', 'window'})
+        'skip', 'next', 'audio', 'sound', 'media', 'music', 'window'}
 
 
 class WhistleClient:

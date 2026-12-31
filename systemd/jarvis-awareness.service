@@ -2,6 +2,8 @@
 Description=JARVIS local workspace awareness
 After=graphical-session.target
 PartOf=graphical-session.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 WorkingDirectory=%h/.local/share/jarvis-runtime/current
@@ -10,6 +12,9 @@ Environment=PYTHONPATH=%h/.local/share/jarvis-runtime/current
 Environment=XDG_RUNTIME_DIR=%t
 Restart=on-failure
 RestartSec=5
+KillMode=mixed
+TimeoutStopSec=10
+SendSIGKILL=yes
 UMask=0077
 NoNewPrivileges=true
 

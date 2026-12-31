@@ -11,6 +11,8 @@ from control.outcomes import classify_result
     ({'status': 'dispatched', 'reobserve_required': True}, 'unverified'),
     ({'status': 'unverified_effect'}, 'unverified'),
     ({'status': 'queued', 'id': 'task'}, 'queued'),
+    ({'status': 'confirmation_required', 'recallable': False}, 'confirmation_required'),
+    ({'output': {'status': 'confirmation_required'}}, 'confirmation_required'),
     ({'task': {'status': 'running'}}, 'running'),
     ({'status': 'completed', 'total_steps': 3, 'completed_steps': 1}, 'partial'),
     ({'status': 'completed', 'steps': [{'status': 'completed'}, {'status': 'failed'}]}, 'partial'),

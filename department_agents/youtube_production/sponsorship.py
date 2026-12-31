@@ -5,21 +5,22 @@ import hashlib
 import re
 from datetime import date
 
+from memory.policy import screen_event
+
 KINDS = ("deliverable", "asset", "approval", "publication")
 MAX_TEXT = 32_768
+
 _LABEL = re.compile(r"^(?:[-*]\s*)?(?:deliverables?\s*:|(?:please\s+)?(?:send|deliver|provide)\s+|"
                     r"(?P<publish>publish|upload|go live|publication)\b[: ]*)\s*", re.I)
 _DUE = re.compile(r"\b(?:by|due(?: date)?|deadline)\s*:?\s*(\d{4}-\d{2}-\d{2})\b", re.I)
-_STATUS = re.compile(r"\b(?:status\s*:\s*)?(not confirmed|unconfirmed|pending|proposed|confirmed|tentative)\b", re.I)
+_STATUS = re.compile(r"\bstatus\s*:\s*(not confirmed|unconfirmed|pending|proposed|confirmed|tentative)\b", re.I)
 
 
 def field(value: str) -> str:
-    from memory.policy import screen_event
-
     if not isinstance(value, str) or not 1 <= len(value.strip()) <= 400 or not value.isprintable():
         raise ValueError("Expected 1–400 printable characters")
-    if screen_event({"speaker_id": "owner", "text": value}) in {"secret", "unsafe"}:
-        raise ValueError("Remove secrets and unsafe instructions from the excerpt")
+    if screen_event({"speaker_id": "owner", "text": value}) in {"secret", "unsafe", "sensitive"}:
+        raise ValueError("Remove sensitive, secret, or unsafe content from the excerpt")
     return value.strip()
 
 
@@ -33,17 +34,19 @@ def extract(text: str, sponsor: str, source: str, now: str) -> dict[str, dict]:
     if not isinstance(text, str) or not 1 <= len(text) <= MAX_TEXT:
         raise ValueError(f"Share 1–{MAX_TEXT} characters")
     sponsor, source = field(sponsor), field(source)
-    digest = hashlib.sha256(text.encode()).hexdigest()
+    digest = hashlib.sha256(text.strip().encode()).hexdigest()
     items = {}
     current = None
-    for number, line in enumerate(text.splitlines(), 1):
+    for number, line in enumerate(text.strip().splitlines(), 1):
         line = line.strip()
         label = _LABEL.match(line)
         if label:
             if len(items) >= 50:
                 raise ValueError("Share at most 50 deliverables at once")
-            description = re.split(r"[|;]|\b(?:by|due|deadline|status)\b(?=[: ])", line[label.end():],
-                                   maxsplit=1, flags=re.I)[0].strip(" .,-")
+            description = re.split(
+                r"[|;]|\b(?:due(?: date)?|deadline|status)\s*:|\b(?:by|due(?: date)?|deadline)\s*:?\s*\d{4}-\d{2}-\d{2}\b",
+                line[label.end():], maxsplit=1, flags=re.I,
+            )[0].strip(" .,-")
             if not description and not label['publish']:
                 current = None
                 continue
@@ -54,7 +57,7 @@ def extract(text: str, sponsor: str, source: str, now: str) -> dict[str, dict]:
                 "kind": "publication" if label['publish'] else "deliverable",
                 "description": field(description or label['publish']), "due": None,
             }
-        elif not re.match(r"^(?:deadline|due|status)\b", line, re.I):
+        elif not re.match(r"^(?:by\s*:|by\s+\d{4}-\d{2}-\d{2}\b|deadline\b|due\b|status\b)", line, re.I):
             current = None
         if current is not None:
             for match in _DUE.finditer(line):

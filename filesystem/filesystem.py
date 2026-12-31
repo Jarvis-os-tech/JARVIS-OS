@@ -1,7 +1,8 @@
 """Bounded filesystem operations exposed to the voice skill registry with full autonomy."""
 from __future__ import annotations
 
-import fcntl
+import ctypes
+import errno
 import hashlib
 import json
 import os
@@ -78,6 +79,40 @@ def _open_regular_nonblocking(path: Path, *, follow_symlinks: bool = False) -> i
         raise
     return fd
 
+def _open_regular_noncritical(path: Path, *, follow_symlinks: bool = True) -> int:
+    fd = _open_regular_nonblocking(path, follow_symlinks=follow_symlinks)
+    try:
+        actual = Path(os.readlink(f'/proc/self/fd/{fd}'))
+        if _is_critical(actual):
+            raise FileOperationError('cannot read a protected path')
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _file_input(path: Path, fd: int | None) -> str:
+    return f'/proc/self/fd/{fd}' if fd is not None else str(path)
+
+
+def _run_file_inspector(command, **kwargs):
+    fds = {
+        int(match.group(1))
+        for argument in command
+        if (match := re.fullmatch(r'/proc/self/fd/([0-9]+)', str(argument)))
+    }
+    if fds:
+        kwargs['pass_fds'] = tuple(sorted(fds))
+    return subprocess.run(command, **kwargs)
+
+
+def _with_pinned_file(path: Path, reader):
+    fd = _open_regular_noncritical(path)
+    try:
+        return reader(path, fd=fd)
+    finally:
+        os.close(fd)
+
 
 def _content_snapshot(path: Path) -> bytes | None:
     """Bound verification memory and do not follow symbolic links."""
@@ -121,13 +156,17 @@ def path_for(value: str) -> Path:
     if not isinstance(value, str) or not value.strip() or '\x00' in value or len(value) > 4096:
         raise FileOperationError('invalid file path')
     stripped = value.strip()
-    home_str = os.environ.get('HOME', str(Path.home()))
-    home_prefix = home_str.rstrip('/') + '/'
-    if stripped == home_str or stripped.startswith(home_prefix):
-        clean = stripped
-    else:
-        clean = re.sub(r'^/home/[^/]+', home_str, stripped)
-    return Path(clean).expanduser().absolute()
+    home_str = os.environ.get('HOME', '').strip()
+    if not home_str:
+        import pwd
+        home_str = pwd.getpwuid(os.getuid()).pw_dir
+    home = Path(home_str).expanduser().absolute()
+    requested = Path(stripped).expanduser()
+    normalized = Path(os.path.abspath(requested))
+    if (normalized.is_absolute() and normalized.parts[:2] == ('/', 'home')
+            and normalized != Path('/home') and not normalized.is_relative_to(home)):
+        raise FileOperationError('paths in other users’ home directories are not allowed')
+    return requested.absolute()
 
 
 def _target_path(path: Path) -> Path:
@@ -139,41 +178,178 @@ def _target_path(path: Path) -> Path:
 
 def _is_critical(path: Path) -> bool:
     target = _target_path(path)
-    return target == Path('/') or any(target == _target_path(critical) for critical in CRITICAL_PATHS)
+    critical = { _target_path(root) for root in CRITICAL_PATHS }
+    if target in critical:
+        return True
+    system_roots = critical - {Path('/'), Path('/home'), Path.home()}
+    if any(root in target.parents for root in system_roots):
+        return True
+    home = Path(os.environ.get('HOME') or Path.home()).expanduser().absolute()
+    sensitive_home = (home / '.ssh', home / '.gnupg', home / '.config')
+    return any(root == target or root in target.parents for root in sensitive_home)
+
+def _is_protected_read(path: Path) -> bool:
+    return _is_critical(path) or (path.is_symlink() and _is_critical(path.resolve()))
+
+def _open_parent(path: Path) -> tuple[int, str]:
+    """Open the containing directory without following any path component."""
+    absolute = path.absolute()
+    parts = absolute.parts
+    fd = os.open(parts[0], os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for component in parts[1:-1]:
+            next_fd = os.open(component, os.O_RDONLY | os.O_DIRECTORY | getattr(os, 'O_NOFOLLOW', 0),
+                              dir_fd=fd)
+            os.close(fd)
+            fd = next_fd
+        return fd, parts[-1]
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _entry_exists(fd: int, name: str) -> bool:
+    try:
+        os.stat(name, dir_fd=fd, follow_symlinks=False)
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def _remove_at(fd: int, name: str) -> None:
+    info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+    if stat.S_ISDIR(info.st_mode):
+        shutil.rmtree(name, dir_fd=fd)
+    else:
+        os.unlink(name, dir_fd=fd)
 
 
 def _remove_path(path: Path) -> None:
-    if path.is_dir() and not path.is_symlink():
-        shutil.rmtree(path)
-    else:
-        path.unlink()
-
-
-def _replace_path(source: Path, destination: Path) -> dict | None:
-    """Install source at destination and keep an overwritten entry recoverable on failure."""
-    backup = destination.with_name('.' + destination.name + '.' + uuid.uuid4().hex + '.bak')
-    had_destination = destination.exists() or destination.is_symlink()
-    if had_destination:
-        destination.rename(backup)
+    fd, name = _open_parent(path)
     try:
-        source.rename(destination)
-    except OSError as error:
-        if destination.exists() or destination.is_symlink():
+        _remove_at(fd, name)
+    finally:
+        os.close(fd)
+
+
+_LIBC = None
+
+
+def _rename_noreplace_at(source_fd: int, source: str, destination_fd: int, destination: str) -> None:
+    global _LIBC
+    if _LIBC is None:
+        _LIBC = ctypes.CDLL(None, use_errno=True)
+    try:
+        renameat2 = _LIBC.renameat2
+    except AttributeError as error:
+        raise OSError(errno.ENOSYS, 'renameat2 is unavailable on this platform') from error
+    renameat2.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+    renameat2.restype = ctypes.c_int
+    if renameat2(source_fd, os.fsencode(source), destination_fd, os.fsencode(destination), 1) == -1:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), destination)
+
+
+def _rename_noreplace(source: Path, destination: Path) -> None:
+    """Atomically rename without replacing any destination entry."""
+    source_fd, source_name = _open_parent(source)
+    try:
+        destination_fd, destination_name = _open_parent(destination)
+        try:
+            _rename_noreplace_at(source_fd, source_name, destination_fd, destination_name)
+        finally:
+            os.close(destination_fd)
+    finally:
+        os.close(source_fd)
+
+
+def _copy_entry_at(source_fd: int, source_name: str, destination_fd: int, destination_name: str) -> None:
+    info = os.stat(source_name, dir_fd=source_fd, follow_symlinks=False)
+    if stat.S_ISDIR(info.st_mode):
+        os.mkdir(destination_name, info.st_mode & 0o777, dir_fd=destination_fd)
+        src = os.open(source_name, os.O_RDONLY | os.O_DIRECTORY | getattr(os, 'O_NOFOLLOW', 0), dir_fd=source_fd)
+        dst = os.open(destination_name, os.O_RDONLY | os.O_DIRECTORY | getattr(os, 'O_NOFOLLOW', 0), dir_fd=destination_fd)
+        try:
+            for child in os.listdir(src):
+                _copy_entry_at(src, child, dst, child)
+            os.fchmod(dst, info.st_mode & 0o777)
+            os.utime(destination_name, ns=(info.st_atime_ns, info.st_mtime_ns),
+                     dir_fd=destination_fd, follow_symlinks=False)
+        except BaseException:
+            _remove_at(destination_fd, destination_name)
+            raise
+        finally:
+            os.close(src)
+            os.close(dst)
+    elif stat.S_ISLNK(info.st_mode):
+        os.symlink(os.readlink(source_name, dir_fd=source_fd), destination_name, dir_fd=destination_fd)
+    elif stat.S_ISREG(info.st_mode):
+        src = os.open(source_name, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0), dir_fd=source_fd)
+        try:
+            if not stat.S_ISREG(os.fstat(src).st_mode):
+                raise FileOperationError('source is not a regular file')
+            dst = os.open(destination_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+                          getattr(os, 'O_NOFOLLOW', 0), info.st_mode & 0o777, dir_fd=destination_fd)
+            os.fchmod(dst, info.st_mode & 0o777)
+            with os.fdopen(src, 'rb', closefd=False) as inp, os.fdopen(dst, 'wb') as out:
+                shutil.copyfileobj(inp, out)
+            os.utime(destination_name, ns=(info.st_atime_ns, info.st_mtime_ns),
+                     dir_fd=destination_fd, follow_symlinks=False)
+        finally:
+            os.close(src)
+    else:
+        raise FileOperationError('source is not a regular file, directory, or symlink')
+
+
+def _copy_entry(source: Path, destination: Path) -> None:
+    source_fd, source_name = _open_parent(source)
+    destination_fd, destination_name = _open_parent(destination)
+    try:
+        _copy_entry_at(source_fd, source_name, destination_fd, destination_name)
+    finally:
+        os.close(destination_fd)
+        os.close(source_fd)
+
+def _replace_path(source: Path, destination: Path, *, expected: bytes | None = None) -> dict | None:
+    """Install source at destination and keep an overwritten entry recoverable on failure."""
+    source_fd, source_name = _open_parent(source)
+    destination_fd, destination_name = _open_parent(destination)
+    backup = '.' + destination_name + '.' + uuid.uuid4().hex + '.bak'
+    had_destination = _entry_exists(destination_fd, destination_name)
+    try:
+        if had_destination:
+            os.rename(destination_name, backup, src_dir_fd=destination_fd, dst_dir_fd=destination_fd)
+        if expected is not None:
+            if not had_destination:
+                raise FileOperationError('file changed since it was read')
+            fd = os.open(backup, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0), dir_fd=destination_fd)
+            with os.fdopen(fd, 'rb') as stream:
+                if stream.read(len(expected) + 1) != expected:
+                    _rename_noreplace(destination.parent / backup, destination)
+                    raise FileOperationError('file changed since it was read')
+        try:
+            _rename_noreplace(source, destination)
+        except OSError as error:
+            if _entry_exists(destination_fd, destination_name):
+                if had_destination:
+                    raise OSError(f'{error}; replacement entry was preserved and the previous destination remains at {destination.parent / backup}') from error
+                raise
             if had_destination:
-                raise OSError(f'{error}; replacement entry was preserved and the previous destination remains at {backup}') from error
+                try:
+                    _rename_noreplace(destination.parent / backup, destination)
+                except OSError as restore_error:
+                    raise OSError(f'{error}; could not restore the previous destination, which remains at {destination.parent / backup}: {restore_error}') from error
             raise
         if had_destination:
             try:
-                backup.rename(destination)
-            except OSError as restore_error:
-                raise OSError(f'{error}; could not restore the previous destination, which remains at {backup}: {restore_error}') from error
-        raise
-    if had_destination:
-        try:
-            _remove_path(backup)
-        except OSError as error:
-            return {'backup_path': str(backup), 'cleanup_error': str(error)}
-    return None
+                _remove_path(destination.parent / backup)
+            except OSError as error:
+                return {'backup_path': str(destination.parent / backup), 'cleanup_error': str(error)}
+        return None
+    finally:
+        os.close(destination_fd)
+        os.close(source_fd)
+
 
 
 def details(path: Path) -> dict:
@@ -190,10 +366,29 @@ def details(path: Path) -> dict:
         'mode': oct(info.st_mode & 0o777),
         'modified': datetime.fromtimestamp(info.st_mtime).astimezone().isoformat(timespec='seconds'),
     }
-
-
 def inspect_path(value: str) -> dict:
     path = path_for(value)
+    if _is_protected_read(path):
+        raise FileOperationError('cannot inspect a protected path')
+    if not path.exists() and not path.is_symlink():
+        return {'exists': False, 'path': str(path)}
+    item = details(path)
+    item['exists'] = True
+    item['is_readable'] = os.access(path, os.R_OK)
+    item['is_writable'] = os.access(path, os.W_OK)
+    if item['type'] == 'file' and item['size'] <= 1024 * 1024:
+        try:
+            fd = _open_regular_nonblocking(path, follow_symlinks=False)
+            with os.fdopen(fd, 'r', encoding='utf-8', errors='ignore') as stream:
+                item['line_count'] = sum(1 for _ in stream)
+        except (OSError, ValueError):
+            pass
+    return item
+
+
+    path = path_for(value)
+    if _is_protected_read(path):
+        raise FileOperationError('cannot inspect a protected path')
     if not path.exists() and not path.is_symlink():
         return {'exists': False, 'path': str(path)}
     item = details(path)
@@ -212,6 +407,8 @@ def inspect_path(value: str) -> dict:
 
 def list_directory(value: str, limit: int = 100, include_hidden: bool = True) -> dict:
     path = path_for(value)
+    if _is_protected_read(path):
+        raise FileOperationError('cannot list a protected path')
     if not path.is_dir():
         raise FileOperationError('path is not a directory')
     if not 1 <= limit <= 500:
@@ -256,18 +453,23 @@ def _python_extract_pdf_stream_text(data: bytes) -> str:
             texts.extend(filtered[:100])
     return '\n'.join(texts).strip()
 
+def _extract_pdf_text(path: Path, *, fd: int | None = None) -> tuple[str, int]:
+    """Extract text from PDF via pdftotext, OCR, or a bounded stream fallback."""
+    if fd is None:
+        return _with_pinned_file(path, _extract_pdf_text)
 
-def _extract_pdf_text(path: Path) -> tuple[str, int]:
-    """Extract text from PDF via pdftotext, OCR (pdftoppm+tesseract), or stream fallback."""
-    file_size = path.stat().st_size
+    read_path = _file_input(path, fd)
+    file_size = os.fstat(fd).st_size if fd is not None else path.stat().st_size
     name = path.name
+    if file_size > OFFICE_MAX_MEMBER_BYTES:
+        return f"[PDF Document: {name} ({file_size:,} bytes; exceeds extraction size limit)]", file_size
     pdftotext_bin = shutil.which('pdftotext')
     pdf_text = ""
 
     if pdftotext_bin:
         try:
-            proc = subprocess.run(
-                [pdftotext_bin, '-enc', 'UTF-8', '-layout', str(path), '-'],
+            proc = _run_file_inspector(
+                [pdftotext_bin, '-enc', 'UTF-8', '-layout', read_path, '-'],
                 capture_output=True, text=True, timeout=15, check=False
             )
             if proc.returncode == 0 and proc.stdout.strip():
@@ -277,8 +479,8 @@ def _extract_pdf_text(path: Path) -> tuple[str, int]:
 
         if not pdf_text:
             try:
-                proc = subprocess.run(
-                    [pdftotext_bin, '-enc', 'UTF-8', str(path), '-'],
+                proc = _run_file_inspector(
+                    [pdftotext_bin, '-enc', 'UTF-8', read_path, '-'],
                     capture_output=True, text=True, timeout=15, check=False
                 )
                 if proc.returncode == 0 and proc.stdout.strip():
@@ -294,8 +496,8 @@ def _extract_pdf_text(path: Path) -> tuple[str, int]:
                 import tempfile
                 with tempfile.TemporaryDirectory() as td:
                     prefix = str(Path(td) / 'p')
-                    ppm = subprocess.run(
-                        [pdftoppm_bin, '-png', '-r', '150', '-f', '1', '-l', '5', str(path), prefix],
+                    ppm = _run_file_inspector(
+                        [pdftoppm_bin, '-png', '-r', '150', '-f', '1', '-l', '5', read_path, prefix],
                         capture_output=True, timeout=20, check=False
                     )
                     if ppm.returncode == 0:
@@ -314,7 +516,7 @@ def _extract_pdf_text(path: Path) -> tuple[str, int]:
 
     if not pdf_text:
         try:
-            raw_bytes = path.read_bytes()
+            raw_bytes = os.pread(fd, file_size, 0) if fd is not None else path.read_bytes()
             pdf_text = _python_extract_pdf_stream_text(raw_bytes)
         except OSError:
             pass
@@ -385,15 +587,19 @@ def _extract_xlsx_cells(zf: zipfile.ZipFile, shared_strings: list[str]) -> tuple
     return cells, len(sheet_files)
 
 
-def _extract_office_document(path: Path) -> tuple[str, int]:
+def _extract_office_document(path: Path, *, fd: int | None = None) -> tuple[str, int]:
     """Extract text from Word, PowerPoint, Excel, or OpenDocument formats."""
-    file_size = path.stat().st_size
+    if fd is None:
+        return _with_pinned_file(path, _extract_office_document)
+
+    read_path = _file_input(path, fd)
+    file_size = os.fstat(fd).st_size if fd is not None else path.stat().st_size
     ext = path.suffix.lower()
     name = path.name
 
     if ext == '.docx':
         try:
-            with zipfile.ZipFile(path, 'r') as zf:
+            with zipfile.ZipFile(read_path, 'r') as zf:
                 xml_data = _read_zip_member(zf, 'word/document.xml')
                 tree = ET.fromstring(xml_data)
                 paras = []
@@ -408,7 +614,7 @@ def _extract_office_document(path: Path) -> tuple[str, int]:
 
     elif ext == '.pptx':
         try:
-            with zipfile.ZipFile(path, 'r') as zf:
+            with zipfile.ZipFile(read_path, 'r') as zf:
                 slide_files = sorted([n for n in zf.namelist() if n.startswith('ppt/slides/slide') and n.endswith('.xml')])
                 slides = []
                 for idx, sfile in enumerate(slide_files, start=1):
@@ -424,7 +630,7 @@ def _extract_office_document(path: Path) -> tuple[str, int]:
 
     elif ext == '.xlsx':
         try:
-            with zipfile.ZipFile(path, 'r') as zf:
+            with zipfile.ZipFile(read_path, 'r') as zf:
                 shared_strings = []
                 if 'xl/sharedStrings.xml' in zf.namelist():
                     tree = ET.fromstring(_read_zip_member(zf, 'xl/sharedStrings.xml'))
@@ -447,7 +653,7 @@ def _extract_office_document(path: Path) -> tuple[str, int]:
 
     elif ext in ('.odt', '.ods', '.odp'):
         try:
-            with zipfile.ZipFile(path, 'r') as zf:
+            with zipfile.ZipFile(read_path, 'r') as zf:
                 tree = ET.fromstring(_read_zip_member(zf, 'content.xml'))
                 texts = [node.text for node in tree.iter() if node.text and node.text.strip()]
                 return f"[OpenDocument: {name}]\n\n" + '\n'.join(texts[:500]), file_size
@@ -457,10 +663,13 @@ def _extract_office_document(path: Path) -> tuple[str, int]:
     return f"[Document: {name}]", file_size
 
 
-def _inspect_image(path: Path) -> tuple[str, int]:
+def _inspect_image(path: Path, *, fd: int | None = None) -> tuple[str, int]:
     """Inspect image dimensions, format, color mode, EXIF metadata, and run OCR text extraction."""
-    stat = path.stat()
-    file_size = stat.st_size
+    if fd is None:
+        return _with_pinned_file(path, _inspect_image)
+
+    read_path = _file_input(path, fd)
+    file_size = os.fstat(fd).st_size if fd is not None else path.stat().st_size
     name = path.name
     ext = path.suffix.lower()
 
@@ -473,7 +682,7 @@ def _inspect_image(path: Path) -> tuple[str, int]:
     try:
         from PIL import ExifTags
         from PIL import Image as PILImage
-        with PILImage.open(path) as img:
+        with PILImage.open(read_path) as img:
             dims = f"{img.width}x{img.height}"
             img_type = img.format or img_type
             color_mode = f"mode: {img.mode}"
@@ -507,7 +716,7 @@ def _inspect_image(path: Path) -> tuple[str, int]:
         identify_bin = shutil.which('identify')
         if identify_bin:
             try:
-                res = subprocess.run([identify_bin, '-format', '%m %wx%h', str(path)],
+                res = _run_file_inspector([identify_bin, '-format', '%m %wx%h', read_path],
                                      capture_output=True, text=True, timeout=5, check=False)
                 if res.returncode == 0 and res.stdout.strip():
                     parts = res.stdout.strip().split()
@@ -523,7 +732,7 @@ def _inspect_image(path: Path) -> tuple[str, int]:
     tesseract_bin = shutil.which('tesseract')
     if tesseract_bin and file_size < 30 * 1024 * 1024:
         try:
-            res = subprocess.run([tesseract_bin, str(path), 'stdout', '--oem', '1'],
+            res = _run_file_inspector([tesseract_bin, read_path, 'stdout', '--oem', '1'],
                                  capture_output=True, text=True, timeout=10, check=False)
             if res.returncode == 0:
                 ocr_text = res.stdout.strip()
@@ -542,10 +751,13 @@ def _inspect_image(path: Path) -> tuple[str, int]:
     return '\n'.join(lines), file_size
 
 
-def _inspect_video(path: Path) -> tuple[str, int]:
+def _inspect_video(path: Path, *, fd: int | None = None) -> tuple[str, int]:
     """Inspect video file metadata, stream properties, subtitles, and key visual scenes."""
-    stat = path.stat()
-    file_size = stat.st_size
+    if fd is None:
+        return _with_pinned_file(path, _inspect_video)
+
+    read_path = _file_input(path, fd)
+    file_size = os.fstat(fd).st_size if fd is not None else path.stat().st_size
     name = path.name
 
     duration_str = "unknown"
@@ -566,9 +778,9 @@ def _inspect_video(path: Path) -> tuple[str, int]:
         try:
             cmd = [
                 ffprobe, '-v', 'quiet', '-print_format', 'json',
-                '-show_format', '-show_streams', str(path)
+                '-show_format', '-show_streams', read_path
             ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=10, check=False)
+            proc = _run_file_inspector(cmd, capture_output=True, text=True, timeout=10, check=False)
             if proc.returncode == 0 and proc.stdout:
                 data = json.loads(proc.stdout)
                 fmt = data.get('format', {})
@@ -615,8 +827,8 @@ def _inspect_video(path: Path) -> tuple[str, int]:
     # Extract embedded subtitles/dialogue transcript if available
     if ffmpeg:
         try:
-            sub_proc = subprocess.run(
-                [ffmpeg, '-y', '-i', str(path), '-map', '0:s:0', '-f', 'webvtt', 'pipe:1'],
+            sub_proc = _run_file_inspector(
+                [ffmpeg, '-y', '-i', read_path, '-map', '0:s:0', '-f', 'webvtt', 'pipe:1'],
                 capture_output=True, text=True, timeout=8, check=False
             )
             if sub_proc.returncode == 0 and sub_proc.stdout.strip():
@@ -647,9 +859,9 @@ def _inspect_video(path: Path) -> tuple[str, int]:
             for idx, ts in enumerate(timestamps, start=1):
                 ts_m, ts_s = divmod(int(ts), 60)
                 ts_label = f"{ts_m:02d}:{ts_s:02d}"
-                kf_cmd = [ffmpeg, '-ss', str(ts), '-i', str(path), '-vframes', '1',
+                kf_cmd = [ffmpeg, '-ss', str(ts), '-i', read_path, '-vframes', '1',
                           '-f', 'image2', '-c:v', 'mjpeg', 'pipe:1']
-                kf_proc = subprocess.run(kf_cmd, capture_output=True, timeout=5, check=False)
+                kf_proc = _run_file_inspector(kf_cmd, capture_output=True, timeout=5, check=False)
                 if kf_proc.returncode == 0 and kf_proc.stdout:
                     kf_bytes = kf_proc.stdout
                     scene_ocr = ""
@@ -684,10 +896,13 @@ def _inspect_video(path: Path) -> tuple[str, int]:
     return '\n'.join(lines), file_size
 
 
-def _inspect_audio(path: Path) -> tuple[str, int]:
+def _inspect_audio(path: Path, *, fd: int | None = None) -> tuple[str, int]:
     """Inspect audio file duration, sample rate, channels, codec, and tag metadata."""
-    stat = path.stat()
-    file_size = stat.st_size
+    if fd is None:
+        return _with_pinned_file(path, _inspect_audio)
+
+    read_path = _file_input(path, fd)
+    file_size = os.fstat(fd).st_size if fd is not None else path.stat().st_size
     name = path.name
     ext = path.suffix.lower()
 
@@ -703,9 +918,9 @@ def _inspect_audio(path: Path) -> tuple[str, int]:
         try:
             cmd = [
                 ffprobe, '-v', 'quiet', '-print_format', 'json',
-                '-show_format', '-show_streams', str(path)
+                '-show_format', '-show_streams', read_path
             ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=8, check=False)
+            proc = _run_file_inspector(cmd, capture_output=True, text=True, timeout=8, check=False)
             if proc.returncode == 0 and proc.stdout:
                 data = json.loads(proc.stdout)
                 fmt = data.get('format', {})
@@ -749,15 +964,19 @@ def _inspect_audio(path: Path) -> tuple[str, int]:
     return '\n'.join(lines), file_size
 
 
-def _inspect_binary_or_archive(path: Path) -> tuple[str, int]:
+def _inspect_binary_or_archive(path: Path, *, fd: int | None = None) -> tuple[str, int]:
     """Inspect archive contents or binary file metadata."""
-    file_size = path.stat().st_size
+    if fd is None:
+        return _with_pinned_file(path, _inspect_binary_or_archive)
+
+    read_path = _file_input(path, fd)
+    file_size = os.fstat(fd).st_size if fd is not None else path.stat().st_size
     name = path.name
     ext = path.suffix.lower()
 
     if ext == '.zip':
         try:
-            with zipfile.ZipFile(path, 'r') as zf:
+            with zipfile.ZipFile(read_path, 'r') as zf:
                 infolist = zf.infolist()
                 total_uncompressed = sum(i.file_size for i in infolist)
                 lines = [f"[ZIP Archive: {name} ({len(infolist)} files, uncompressed: {total_uncompressed:,} bytes)]", "Files:"]
@@ -772,7 +991,7 @@ def _inspect_binary_or_archive(path: Path) -> tuple[str, int]:
     if ext in ('.tar', '.tgz', '.tar.gz', '.tar.bz2'):
         try:
             import tarfile
-            with tarfile.open(path, 'r:*') as tf:
+            with tarfile.open(read_path, 'r:*') as tf:
                 members = tf.getmembers()
                 lines = [f"[TAR Archive: {name} ({len(members)} entries)]", "Files:"]
                 for m in members[:100]:
@@ -787,7 +1006,7 @@ def _inspect_binary_or_archive(path: Path) -> tuple[str, int]:
     detected_type = "binary data"
     if file_bin:
         try:
-            res = subprocess.run([file_bin, '-b', str(path)], capture_output=True, text=True, timeout=5, check=False)
+            res = _run_file_inspector([file_bin, '-b', read_path], capture_output=True, text=True, timeout=5, check=False)
             if res.returncode == 0 and res.stdout.strip():
                 detected_type = res.stdout.strip()
         except (OSError, subprocess.SubprocessError):
@@ -865,6 +1084,8 @@ python_extract_pdf_stream_text = _python_extract_pdf_stream_text
 
 def read_text(value: str, offset: int = 0, max_chars: int = 20000) -> dict:
     path = path_for(value)
+    if _is_protected_read(path):
+        raise FileOperationError('cannot read a protected path')
     if offset < 0:
         raise FileOperationError('offset must be nonnegative')
     if not 1 <= max_chars <= 100000:
@@ -907,7 +1128,7 @@ def read_text(value: str, offset: int = 0, max_chars: int = 20000) -> dict:
 
     if ext == '.pdf':
         kind = 'pdf'
-        full_content, file_size = _extract_pdf_text(path)
+        full_content, file_size = _with_pinned_file(path, _extract_pdf_text)
         content_slice = full_content[offset:offset + max_chars]
         has_more = len(full_content) > offset + max_chars
         return {
@@ -923,7 +1144,7 @@ def read_text(value: str, offset: int = 0, max_chars: int = 20000) -> dict:
 
     if ext in ('.docx', '.pptx', '.xlsx', '.odt', '.ods', '.odp'):
         kind = 'document'
-        full_content, file_size = _extract_office_document(path)
+        full_content, file_size = _with_pinned_file(path, _extract_office_document)
         content_slice = full_content[offset:offset + max_chars]
         has_more = len(full_content) > offset + max_chars
         return {
@@ -939,7 +1160,7 @@ def read_text(value: str, offset: int = 0, max_chars: int = 20000) -> dict:
 
     if ext in ('.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.tiff', '.tif', '.svg', '.ico', '.avif', '.heic'):
         kind = 'image'
-        full_content, file_size = _inspect_image(path)
+        full_content, file_size = _with_pinned_file(path, _inspect_image)
         content_slice = full_content[offset:offset + max_chars]
         has_more = len(full_content) > offset + max_chars
         return {
@@ -955,7 +1176,7 @@ def read_text(value: str, offset: int = 0, max_chars: int = 20000) -> dict:
 
     if ext in ('.mp4', '.mkv', '.webm', '.avi', '.mov', '.flv', '.m4v', '.wmv', '.3gp', '.ts', '.mpeg', '.mpg'):
         kind = 'video'
-        full_content, file_size = _inspect_video(path)
+        full_content, file_size = _with_pinned_file(path, _inspect_video)
         content_slice = full_content[offset:offset + max_chars]
         has_more = len(full_content) > offset + max_chars
         return {
@@ -971,7 +1192,7 @@ def read_text(value: str, offset: int = 0, max_chars: int = 20000) -> dict:
 
     if ext in ('.mp3', '.wav', '.ogg', '.flac', '.m4a', '.aac', '.opus', '.wma'):
         kind = 'audio'
-        full_content, file_size = _inspect_audio(path)
+        full_content, file_size = _with_pinned_file(path, _inspect_audio)
         content_slice = full_content[offset:offset + max_chars]
         has_more = len(full_content) > offset + max_chars
         return {
@@ -987,7 +1208,7 @@ def read_text(value: str, offset: int = 0, max_chars: int = 20000) -> dict:
 
     if ext in ('.zip', '.tar', '.gz', '.tgz', '.bz2', '.xz', '.7z'):
         kind = 'archive'
-        full_content, file_size = _inspect_binary_or_archive(path)
+        full_content, file_size = _with_pinned_file(path, _inspect_binary_or_archive)
         content_slice = full_content[offset:offset + max_chars]
         has_more = len(full_content) > offset + max_chars
         return {
@@ -1002,7 +1223,7 @@ def read_text(value: str, offset: int = 0, max_chars: int = 20000) -> dict:
         }
 
     try:
-        fd = _open_regular_nonblocking(path, follow_symlinks=True)
+        fd = _open_regular_noncritical(path)
         with os.fdopen(fd, 'r', encoding='utf-8') as stream:
             remaining = offset
             while remaining > 0:
@@ -1024,28 +1245,29 @@ def read_text(value: str, offset: int = 0, max_chars: int = 20000) -> dict:
         }
     except UnicodeDecodeError:
         try:
-            fd_sample = _open_regular_nonblocking(path, follow_symlinks=True)
+            fd_sample = _open_regular_noncritical(path)
             with os.fdopen(fd_sample, 'rb') as stream:
                 raw_sample = stream.read(4096)
             if b'\x00' in raw_sample:
                 kind = 'binary'
-                full_content, file_size = _inspect_binary_or_archive(path)
+                full_content, file_size = _with_pinned_file(path, _inspect_binary_or_archive)
             else:
                 kind = 'text'
-                fd_latin = _open_regular_nonblocking(path, follow_symlinks=True)
+                fd_latin = _open_regular_noncritical(path)
                 with os.fdopen(fd_latin, 'r', encoding='latin-1', errors='replace') as stream:
-                    full_content = stream.read()
-            content_slice = full_content[offset:offset + max_chars]
-            has_more = len(full_content) > offset + max_chars
+                    remaining = offset
+                    while remaining > 0:
+                        skipped = stream.read(min(remaining, 8192))
+                        if not skipped:
+                            break
+                        remaining -= len(skipped)
+                    full_content = stream.read(max_chars + 1)
+            content_slice = full_content[:max_chars] if kind == 'text' else full_content[offset:offset + max_chars]
+            has_more = len(full_content) > (max_chars if kind == 'text' else offset + max_chars)
             return {
-                'path': str(path),
-                'content': content_slice,
-                'offset': offset,
-                'chars_read': len(content_slice),
-                'total_bytes': file_size,
-                'truncated': has_more,
-                'has_more': has_more,
-                'type': kind,
+                'path': str(path), 'content': content_slice, 'offset': offset,
+                'chars_read': len(content_slice), 'total_bytes': file_size,
+                'truncated': has_more, 'has_more': has_more, 'type': kind,
             }
         except OSError as error:
             raise FileOperationError(f'cannot read file: {error}') from None
@@ -1055,6 +1277,8 @@ def read_text(value: str, offset: int = 0, max_chars: int = 20000) -> dict:
 
 def search_files(value: str, query: str, limit: int = 50, include_hidden: bool = False) -> dict:
     path = path_for(value)
+    if _is_protected_read(path):
+        raise FileOperationError('cannot search a protected path')
     if not path.is_dir() or not isinstance(query, str) or not query.strip() or len(query) > 200:
         raise FileOperationError('invalid directory or search query')
     if not 1 <= limit <= 100:
@@ -1121,6 +1345,8 @@ def recent_files(
 ) -> dict:
     """Return recently modified regular files sorted newest-first."""
     base = _resolve_recent_directory(value)
+    if _is_protected_read(base):
+        raise FileOperationError('cannot search a protected path')
     if not base.is_dir():
         raise FileOperationError(f'directory does not exist: {base}')
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
@@ -1172,7 +1398,7 @@ def recent_files(
                 continue
             candidate = cur_path / name
             try:
-                info = candidate.stat()
+                info = candidate.lstat()
             except OSError:
                 continue
             if not stat.S_ISREG(info.st_mode):
@@ -1208,6 +1434,8 @@ def recent_files(
 
 def search_file_content(value: str, query: str, limit: int = 30, max_file_size: int = 1024 * 1024) -> dict:
     path = path_for(value)
+    if _is_protected_read(path):
+        raise FileOperationError('cannot search a protected path')
     if not isinstance(query, str) or not query.strip() or len(query) > 500:
         raise FileOperationError('invalid search query')
     if not 1 <= limit <= 100:
@@ -1242,7 +1470,7 @@ def search_file_content(value: str, query: str, limit: int = 30, max_file_size: 
             info = file_path.stat() if follow_links else file_path.lstat()
             if not stat.S_ISREG(info.st_mode) or info.st_size > max_file_size:
                 continue
-            fd = _open_regular_nonblocking(file_path, follow_symlinks=follow_links)
+            fd = _open_regular_noncritical(file_path, follow_symlinks=follow_links)
             with os.fdopen(fd, 'r', encoding='utf-8', errors='ignore') as stream:
                 for line_idx, line in enumerate(stream, start=1):
                     if query_cf in line.casefold():
@@ -1266,54 +1494,84 @@ def write_text(value: str, content: str, overwrite: bool = False) -> dict:
 def _write_text(path: Path, content: str, overwrite: bool, *, expected: bytes | None = None) -> dict:
     if not isinstance(content, str) or len(content.encode('utf-8')) > 5 * 1024 * 1024:
         raise FileOperationError('content must be text of at most 5 MiB')
+    if _is_critical(path):
+        raise FileOperationError('cannot modify a protected path')
+    encoded = content.encode('utf-8')
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        directory, name = _open_parent(path)
         try:
-            fcntl.flock(directory, fcntl.LOCK_EX)
-            if path.exists() and not path.is_file():
-                raise FileOperationError('path is not a regular file')
-            temporary = path.with_name('.' + path.name + '.' + uuid.uuid4().hex + '.tmp')
-            stream = temporary.open('x', encoding='utf-8')
             try:
-                with stream:
-                    stream.write(content)
-                if overwrite:
-                    if path.exists():
-                        temporary.chmod(path.stat().st_mode & 0o777)
-                    # shortcut: the directory lock only covers cooperating writers, use an OS-level conditional replace if available.
-                    if expected is not None and _content_snapshot(path) != expected:
+                existing = os.stat(name, dir_fd=directory, follow_symlinks=False)
+            except FileNotFoundError:
+                existing = None
+            if existing and not stat.S_ISREG(existing.st_mode):
+                raise FileOperationError('path is not a regular file')
+            if existing and not overwrite:
+                raise FileOperationError('file exists; set overwrite to true to replace it')
+            if expected is not None:
+                fd = os.open(name, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0), dir_fd=directory)
+                with os.fdopen(fd, 'rb') as stream:
+                    if stream.read(len(expected) + 1) != expected:
                         raise FileOperationError('file changed since it was read')
-                    temporary.replace(path)
+            temporary = '.' + name + '.' + uuid.uuid4().hex + '.tmp'
+            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+                         getattr(os, 'O_NOFOLLOW', 0), 0o600, dir_fd=directory)
+            try:
+                with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+                    stream.write(content)
+                if existing:
+                    os.chmod(temporary, existing.st_mode & 0o777, dir_fd=directory, follow_symlinks=False)
+                if expected is not None:
+                    _replace_path(path.parent / temporary, path, expected=expected)
+                elif overwrite:
+                    os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
                 else:
                     try:
-                        os.link(temporary, path)
+                        os.link(temporary, name, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
                     except FileExistsError:
                         raise FileOperationError('file exists; set overwrite to true to replace it') from None
             finally:
-                temporary.unlink(missing_ok=True)
+                try:
+                    os.unlink(temporary, dir_fd=directory)
+                except FileNotFoundError:
+                    pass
         finally:
             os.close(directory)
+    except FileOperationError:
+        raise
     except OSError as error:
         raise FileOperationError(f'cannot write file: {error.strerror}') from None
-    return _content_result({'status': 'written', 'path': str(path), 'bytes': len(content.encode('utf-8'))},
-                           path, content.encode('utf-8'))
+    return _content_result({'status': 'written', 'path': str(path), 'bytes': len(encoded)}, path, encoded)
 
 
 def append_text(value: str, content: str) -> dict:
-    path = path_for(value)
+    path = _target_path(path_for(value))
+    if _is_critical(path):
+        raise FileOperationError('cannot modify a protected path')
     if not isinstance(content, str):
         raise FileOperationError('content must be text')
     encoded = content.encode('utf-8')
     if len(encoded) > 5 * 1024 * 1024:
         raise FileOperationError('content must be at most 5 MiB')
-    if path.exists() and not path.is_file():
-        raise FileOperationError('path is not a regular file')
-    offset = path.stat().st_size if path.exists() else 0
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open('a', encoding='utf-8') as stream:
-            stream.write(content)
+        directory, name = _open_parent(path)
+        try:
+            fd = os.open(name, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NONBLOCK |
+                         getattr(os, 'O_NOFOLLOW', 0), 0o666, dir_fd=directory)
+            with os.fdopen(fd, 'ab') as stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode):
+                    raise FileOperationError('path is not a regular file')
+                offset = info.st_size
+                stream.write(encoded)
+                stream.flush()
+                os.fsync(stream.fileno())
+        finally:
+            os.close(directory)
+    except FileOperationError:
+        raise
     except OSError as error:
         raise FileOperationError(f'cannot append to file: {error.strerror}') from None
     return _content_result({'status': 'appended', 'path': str(path), 'bytes_appended': len(encoded)},
@@ -1321,7 +1579,9 @@ def append_text(value: str, content: str) -> dict:
 
 
 def make_directory(value: str) -> dict:
-    path = path_for(value)
+    path = _target_path(path_for(value))
+    if _is_critical(path):
+        raise FileOperationError('cannot create a protected path')
     try:
         path.mkdir(parents=True, exist_ok=True)
     except OSError as error:
@@ -1336,29 +1596,59 @@ def move_path(source: str, destination: str, overwrite: bool = False) -> dict:
     src, dst = _target_path(path_for(source)), _target_path(path_for(destination))
     if _is_critical(src):
         raise FileOperationError('cannot move system root or home directory')
-    if not src.exists() and not src.is_symlink():
-        raise FileOperationError('source does not exist')
     if _is_critical(dst):
         raise FileOperationError('cannot overwrite system root or home directory')
     if src == dst or src in dst.parents or dst in src.parents:
         raise FileOperationError('cannot move a directory inside itself')
     expected = _content_snapshot(src)
     replacement_backup = None
-    if (dst.exists() or dst.is_symlink()) and not overwrite:
-        raise FileOperationError('destination already exists; set overwrite to true to replace it')
+    copied_source = False
+    stage = dst.with_name('.' + dst.name + '.' + uuid.uuid4().hex + '.stage')
     try:
         dst.parent.mkdir(parents=True, exist_ok=True)
-        if dst.exists() or dst.is_symlink():
-            stage = dst.with_name('.' + dst.name + '.' + uuid.uuid4().hex + '.stage')
-            shutil.move(str(src), str(stage))
+        source_fd, source_name = _open_parent(src)
+        try:
+            if not _entry_exists(source_fd, source_name):
+                raise FileOperationError('source does not exist')
+        finally:
+            os.close(source_fd)
+        dst_fd, dst_name = _open_parent(dst)
+        try:
+            exists = _entry_exists(dst_fd, dst_name)
+        finally:
+            os.close(dst_fd)
+        if exists and not overwrite:
+            raise FileOperationError('destination already exists; set overwrite to true to replace it')
+        if not exists:
+            try:
+                _rename_noreplace(src, dst)
+            except OSError as error:
+                if error.errno != errno.EXDEV:
+                    raise
+                _copy_entry(src, stage)
+                _rename_noreplace(stage, dst)
+                _remove_path(src)
+        else:
+            try:
+                _rename_noreplace(src, stage)
+            except OSError as error:
+                if error.errno != errno.EXDEV:
+                    raise
+                _copy_entry(src, stage)
+                copied_source = True
             try:
                 replacement_backup = _replace_path(stage, dst)
             except OSError:
-                if stage.exists() or stage.is_symlink():
-                    shutil.move(str(stage), str(src))
+                if not copied_source and (stage.exists() or stage.is_symlink()):
+                    try:
+                        _rename_noreplace(stage, src)
+                    except OSError:
+                        raise OSError(f'move failed; source remains recoverable at {stage}')
                 raise
-        else:
-            shutil.move(str(src), str(dst))
+            if copied_source:
+                _remove_path(src)
+    except FileOperationError:
+        raise
     except OSError as error:
         raise FileOperationError(f'cannot move path: {error}') from None
     return _content_result({'status': 'moved', 'source': str(src), 'destination': str(dst),
@@ -1368,31 +1658,41 @@ def move_path(source: str, destination: str, overwrite: bool = False) -> dict:
 
 def copy_path(source: str, destination: str, overwrite: bool = False) -> dict:
     src, dst = _target_path(path_for(source)), _target_path(path_for(destination))
-    if not src.exists() and not src.is_symlink():
-        raise FileOperationError('source does not exist')
+    if _is_critical(src):
+        raise FileOperationError('cannot copy a protected path')
     if _is_critical(dst):
         raise FileOperationError('cannot overwrite system root or home directory')
     if src == dst or src in dst.parents or dst in src.parents:
         raise FileOperationError('cannot copy a directory inside itself')
     expected = _content_snapshot(src)
     replacement_backup = None
-    if (dst.exists() or dst.is_symlink()) and not overwrite:
-        raise FileOperationError('destination already exists; set overwrite to true to replace it')
-    target = dst
+    target = dst.with_name('.' + dst.name + '.' + uuid.uuid4().hex + '.stage')
     try:
         dst.parent.mkdir(parents=True, exist_ok=True)
-        if dst.exists() or dst.is_symlink():
-            target = dst.with_name('.' + dst.name + '.' + uuid.uuid4().hex + '.stage')
-        if src.is_dir() and not src.is_symlink():
-            shutil.copytree(src, target, symlinks=True)
-        elif src.is_symlink():
-            target.symlink_to(os.readlink(src))
-        else:
-            shutil.copy2(src, target)
-        if target != dst:
+        source_fd, source_name = _open_parent(src)
+        try:
+            if not _entry_exists(source_fd, source_name):
+                raise FileOperationError('source does not exist')
+        finally:
+            os.close(source_fd)
+        _copy_entry(src, target)
+        dst_fd, dst_name = _open_parent(dst)
+        try:
+            exists = _entry_exists(dst_fd, dst_name)
+        finally:
+            os.close(dst_fd)
+        if exists:
+            if not overwrite:
+                raise FileOperationError('destination already exists; set overwrite to true to replace it')
             replacement_backup = _replace_path(target, dst)
+        else:
+            _rename_noreplace(target, dst)
+    except FileOperationError:
+        if target.exists() or target.is_symlink():
+            _remove_path(target)
+        raise
     except OSError as error:
-        if target != dst:
+        if target.exists() or target.is_symlink():
             try:
                 _remove_path(target)
             except OSError:
@@ -1403,16 +1703,30 @@ def copy_path(source: str, destination: str, overwrite: bool = False) -> dict:
 
 
 def replace_text(value: str, old: str, new: str) -> dict:
-    path = path_for(value)
-    if not path.is_file() or not old or not isinstance(old, str) or not isinstance(new, str):
+    path = _target_path(path_for(value))
+    if _is_critical(path):
+        raise FileOperationError('cannot replace text at a protected path')
+    if not old or not isinstance(old, str) or not isinstance(new, str):
         raise FileOperationError('invalid text replacement')
     try:
-        source = path.read_bytes()
+        directory, name = _open_parent(path)
+        try:
+            fd = os.open(name, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0), dir_fd=directory)
+        finally:
+            os.close(directory)
+        with os.fdopen(fd, 'rb') as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise FileOperationError('invalid text replacement')
+            if os.fstat(stream.fileno()).st_size > 5 * 1024 * 1024:
+                raise FileOperationError('file is too large for text replacement')
+            source = stream.read(5 * 1024 * 1024 + 1)
+        if len(source) > 5 * 1024 * 1024:
+            raise FileOperationError('file is too large for text replacement')
         content = source.decode('utf-8').replace('\r\n', '\n').replace('\r', '\n')
+    except FileOperationError:
+        raise
     except (OSError, UnicodeError) as error:
         raise FileOperationError(f'cannot read text file: {error}') from None
-    if len(content.encode('utf-8')) > 5 * 1024 * 1024:
-        raise FileOperationError('file is too large for text replacement')
     count = content.count(old)
     if count != 1:
         raise FileOperationError(f'expected exactly one matching passage; found {count}')
@@ -1422,7 +1736,7 @@ def replace_text(value: str, old: str, new: str) -> dict:
 
 def trash_path(value: str) -> dict:
     path = _target_path(path_for(value))
-    if _is_critical(path) or not (path.exists() or path.is_symlink()):
+    if _is_critical(path):
         raise FileOperationError('cannot trash this path')
     data_home = Path(os.getenv('XDG_DATA_HOME') or Path.home() / '.local/share')
     trash = data_home / 'Trash'
@@ -1433,17 +1747,33 @@ def trash_path(value: str) -> dict:
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         info.parent.mkdir(parents=True, exist_ok=True)
-        with info.open('x', encoding='utf-8') as stream:
+        info_fd, info_name = _open_parent(info)
+        try:
+            fd = os.open(info_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+                         getattr(os, 'O_NOFOLLOW', 0), 0o600, dir_fd=info_fd)
             created_info = True
-            stream.write('[Trash Info]\nPath=' + quote(str(path), safe='/') +
-                         '\nDeletionDate=' + datetime.now().strftime('%Y-%m-%dT%H:%M:%S') + '\n')
-        shutil.move(str(path), str(target))
+            with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+                stream.write('[Trash Info]\nPath=' + quote(str(path), safe='/') +
+                             '\nDeletionDate=' + datetime.now().strftime('%Y-%m-%dT%H:%M:%S') + '\n')
+        finally:
+            os.close(info_fd)
+        try:
+            _rename_noreplace(path, target)
+        except OSError as error:
+            if error.errno != errno.EXDEV:
+                raise
+            stage = target.with_name('.' + target.name + '.' + uuid.uuid4().hex + '.stage')
+            _copy_entry(path, stage)
+            _rename_noreplace(stage, target)
+            _remove_path(path)
     except OSError as error:
-        if target.exists() or target.is_symlink():
-            raise FileOperationError(f'Trash operation failed; inspect the copy at {target}: {error}') from None
         if created_info:
             try:
-                info.unlink(missing_ok=True)
+                info_fd, info_name = _open_parent(info)
+                try:
+                    os.unlink(info_name, dir_fd=info_fd)
+                finally:
+                    os.close(info_fd)
             except OSError:
                 raise FileOperationError(f'Trash operation failed; leftover metadata at {info}: {error}') from None
         raise FileOperationError(f'cannot move path to Trash: {error.strerror}') from None
@@ -1454,17 +1784,28 @@ def delete_path(value: str, recursive: bool = False) -> dict:
     path = _target_path(path_for(value))
     if _is_critical(path):
         raise FileOperationError('cannot delete system root or home directory')
-    if not path.exists() and not path.is_symlink():
-        raise FileOperationError('path does not exist')
     try:
-        if path.is_symlink() or path.is_file():
-            path.unlink()
-        elif path.is_dir():
-            if not recursive and any(path.iterdir()):
-                raise FileOperationError('directory is not empty; set recursive to true to delete it')
-            shutil.rmtree(path)
-        else:
-            path.unlink()
+        directory, name = _open_parent(path)
+        try:
+            try:
+                info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+            except FileNotFoundError:
+                raise FileOperationError('path does not exist') from None
+            if stat.S_ISDIR(info.st_mode) and not recursive:
+                fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | getattr(os, 'O_NOFOLLOW', 0),
+                             dir_fd=directory)
+                try:
+                    if os.listdir(fd):
+                        raise FileOperationError('directory is not empty; set recursive to true to delete it')
+                finally:
+                    os.close(fd)
+                os.rmdir(name, dir_fd=directory)
+            else:
+                _remove_at(directory, name)
+        finally:
+            os.close(directory)
+    except FileOperationError:
+        raise
     except OSError as error:
         raise FileOperationError(f'cannot delete path: {error.strerror}') from None
     return {'status': 'deleted', 'path': str(path)}

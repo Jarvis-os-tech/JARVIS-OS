@@ -16,9 +16,17 @@ if [[ -f "${SCRIPT_DIR}/bin/_env.sh" ]]; then
         jarvis_load_env "${XDG_CONFIG_HOME:-$HOME/.config}/jarvis-voice/.env"
     fi
 fi
+if declare -F jarvis_select_runtime >/dev/null 2>&1; then
+    jarvis_select_runtime jarvis
+fi
 
-# Consolidated Python interpreter selection using XDG_DATA_HOME and JARVIS_LIVE
-PYTHON="${XDG_DATA_HOME:-${JARVIS_LIVE:-$HOME/.local/share}}/jarvis-runtime/venv/bin/python"
+# Prefer the managed interpreter, independent of the voice enablement flag.
+if [[ -n "${JARVIS_INSTALL_HOME:-}" ]]; then
+    PYTHON="${JARVIS_INSTALL_HOME%/}/.local/share/jarvis-runtime/venv/bin/python"
+else
+    PYTHON="${XDG_DATA_HOME:-$HOME/.local/share}/jarvis-runtime/venv/bin/python"
+fi
+
 if [[ ! -x "$PYTHON" ]]; then
     PYTHON="${SCRIPT_DIR}/.venv/bin/python"
 fi
@@ -39,6 +47,7 @@ Usage:
   jarvis status        Show service status and live voice metrics
   jarvis start         Start the JARVIS services
   jarvis stop          Stop the JARVIS services
+  jarvis emergency-stop [reason]  Cancel active actions and invalidate approvals locally
   jarvis logs [-f]     View JARVIS systemd logs
   jarvis session [cmd] Check or recover session workers (status|check|start|stop|recover)
   jarvis monitor [cmd] System vitals & alerts (check|test-voice|test-audio|status|logs)
@@ -49,6 +58,7 @@ Usage:
   jarvis mission       Show current priorities and local status
   jarvis ambient       Dismiss the briefing and target indicator
   jarvis point X Y [circle|arrow|underline|spotlight]  Indicate a logical desktop point
+  jarvis computer observe | ui ADDR | shortcuts [--apply]  Native Hyprland/AT-SPI control
   jarvis control [cmd] Desktop controlling & information retrieval (list|map|call)
   jarvis task [cmd]    Submit, inspect, read, cancel or resume durable work
   jarvis vision [cmd]  Camera start, inspect, status or stop
@@ -96,7 +106,7 @@ case "$cmd" in
             echo "Usage: jarvis point X Y [circle|arrow|underline|spotlight]" >&2
             exit 2
         fi
-        omarchy-shell jarvis-canvas point "$2" "$3" "${4:-circle}" | jq -e '.ok == true'
+        omarchy-shell jarvis-canvas point "$2" "$3" "${4:-circle}" | "$PYTHON" -c 'import json, sys; d = json.load(sys.stdin); sys.exit(0 if isinstance(d, dict) and d.get("ok") is True else 1)'
         ;;
     widgets)
         shift || true
@@ -104,8 +114,12 @@ case "$cmd" in
         ;;
     restart)
         echo "Restarting JARVIS..."
-        systemctl --user restart "$SERVICE" 2>/dev/null || true
-        systemctl --user restart "$MONITOR_SERVICE" 2>/dev/null || true
+        if ! systemctl --user restart "$SERVICE"; then
+            echo "Failed to restart $SERVICE; inspect the user journal." >&2
+        fi
+        if ! systemctl --user restart "$MONITOR_SERVICE"; then
+            echo "Failed to restart $MONITOR_SERVICE; inspect the user journal." >&2
+        fi
         sleep 0.5
         active=$(systemctl --user is-active "$SERVICE" 2>/dev/null || true)
         m_active=$(systemctl --user is-active "$MONITOR_SERVICE" 2>/dev/null || true)
@@ -118,15 +132,19 @@ case "$cmd" in
             echo "JARVIS Monitor is active and running."
         fi
         ;;
-    disable|disanble)
+    disable)
         echo "Disabling JARVIS services..."
         systemctl --user disable --now "$SERVICE" "$MONITOR_SERVICE"
         echo "JARVIS services disabled and stopped."
         ;;
     enable)
         echo "Enabling JARVIS services..."
-        systemctl --user enable --now "$SERVICE" 2>/dev/null || true
-        systemctl --user enable --now "$MONITOR_SERVICE" 2>/dev/null || true
+        if ! systemctl --user enable --now "$SERVICE"; then
+            echo "Failed to enable $SERVICE; inspect the user journal." >&2
+        fi
+        if ! systemctl --user enable --now "$MONITOR_SERVICE"; then
+            echo "Failed to enable $MONITOR_SERVICE; inspect the user journal." >&2
+        fi
         sleep 0.5
         active=$(systemctl --user is-active "$SERVICE" 2>/dev/null || true)
         m_active=$(systemctl --user is-active "$MONITOR_SERVICE" 2>/dev/null || true)
@@ -149,12 +167,31 @@ case "$cmd" in
         ;;
     start)
         echo "Starting JARVIS..."
-        systemctl --user start "$SERVICE" 2>/dev/null || true
-        systemctl --user start "$MONITOR_SERVICE" 2>/dev/null || true
+        if ! systemctl --user start "$SERVICE"; then
+            echo "Failed to start $SERVICE; inspect the user journal." >&2
+        fi
+        if ! systemctl --user start "$MONITOR_SERVICE"; then
+            echo "Failed to start $MONITOR_SERVICE; inspect the user journal." >&2
+        fi
         sleep 0.5
         active=$(systemctl --user is-active "$SERVICE" 2>/dev/null || true)
         m_active=$(systemctl --user is-active "$MONITOR_SERVICE" 2>/dev/null || true)
         echo "Voice status: ${active:-inactive}, Monitor status: ${m_active:-inactive}"
+        ;;
+    emergency-stop)
+        shift || true
+        exec "$PYTHON" -c '
+import json, sys
+from kernel.ipc import user_socket
+from voice.config import SOCKET_PATH
+reason = " ".join(sys.argv[1:]).strip() or "cli_stop"
+if not SOCKET_PATH.exists():
+    print("jarvis-voice is not running", file=sys.stderr)
+    raise SystemExit(1)
+with user_socket(SOCKET_PATH, timeout=3.0) as sock:
+    sock.sendall((json.dumps({"command": "emergency_stop", "reason": reason}) + "\n").encode("utf-8"))
+    print(sock.recv(4096).decode("utf-8", errors="replace").strip())
+' "$@"
         ;;
     stop)
         echo "Stopping JARVIS..."
@@ -244,12 +281,12 @@ case "$cmd" in
     history)
         shift || true
         export PYTHONPATH="${SCRIPT_DIR}:${PYTHONPATH:-}"
-        exec "$PYTHON" -m memory history "$@"
+        exec "$PYTHON" -P -m memory history "$@"
         ;;
     memory)
         shift || true
         export PYTHONPATH="${SCRIPT_DIR}:${PYTHONPATH:-}"
-        exec "$PYTHON" -m memory "$@"
+        exec "$PYTHON" -P -m memory "$@"
         ;;
     update)
         shift || true
@@ -296,6 +333,10 @@ case "$cmd" in
         shift || true
         export PYTHONPATH="${SCRIPT_DIR}:${PYTHONPATH:-}"
         exec "$PYTHON" "${SCRIPT_DIR}/scripts/jarvisctl.py" "$@"
+        ;;
+    computer)
+        shift || true
+        PYTHONPATH="$SCRIPT_DIR" exec "$PYTHON" -P -s -m control.hypr_shortcuts "$@"
         ;;
     control|task|vision|say|doctor|browser)
         control_cmd="$cmd"

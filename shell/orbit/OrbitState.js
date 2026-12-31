@@ -15,7 +15,7 @@ function update(previous, payload, now) {
     var state = payload.standby ? "standby" : payload.muted ? "disabled"
         : alert || raw === "error" || raw === "alert" ? "alert"
         : raw === "offline" ? "offline"
-        : tools > 0 || raw === "thinking" || raw === "processing" ? "thinking"
+        : tools > 0 || raw === "thinking" || raw === "processing" || raw === "working" ? "thinking"
         : raw === "ducked" || raw === "barged_in" ? "listening" : raw;
     var until = previous.completeUntil || 0;
     if (previous.tools > 0 && tools === 0 && state !== "alert" && state !== "offline") until = now + 900;

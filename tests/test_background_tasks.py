@@ -79,6 +79,30 @@ async def test_cancel_task(manager):
     events = manager.events()
     assert len(events) == 1
     assert "cancelled" in events[0]["text"]
+    assert manager.acknowledge_event(events[0]['id'])
+    await asyncio.gather(task._asyncio_task, return_exceptions=True)
+    assert not manager.events()
+
+
+@pytest.mark.asyncio
+async def test_notices_survive_pruning_restart_and_backpressure(tmp_path, monkeypatch):
+    monkeypatch.setattr('kernel.background_tasks.MAX_PENDING_NOTICES', 2)
+    path = tmp_path / 'notices.sqlite3'
+    manager = BackgroundTaskManager(max_retained=1, notice_path=path)
+    first = manager.submit('one', 'private name', asyncio.sleep, 0, result='private result')
+    second = manager.submit('two', 'another', asyncio.sleep, 0)
+    with pytest.raises(RuntimeError, match='full'):
+        manager.submit('three', 'not started', asyncio.sleep, 0)
+    await asyncio.gather(first._asyncio_task, second._asyncio_task)
+    assert manager.status(first.id) is None
+    assert b'private' not in path.read_bytes()
+    reopened = BackgroundTaskManager(notice_path=path)
+    one, two = reopened.events()
+    assert one['task_id'] == first.id and 'completed' in one['text']
+    assert not reopened.can_detach()
+    assert reopened.acknowledge_event(one['id']) and reopened.can_detach()
+    assert not reopened.acknowledge_event(one['id'])
+    assert BackgroundTaskManager(notice_path=path).events() == [two]
 
 
 @pytest.mark.asyncio

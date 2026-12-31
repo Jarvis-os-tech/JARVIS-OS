@@ -77,7 +77,7 @@ def prepare(destination):
     destination.mkdir(parents=True, exist_ok=True)
     target = Path(tempfile.mkdtemp(prefix='jarvis-persona-release-', dir=destination))
     shutil.copytree(parent, target, symlinks=True, dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns('__pycache__', '.pytest_cache'))
+                    ignore=shutil.ignore_patterns('__pycache__', '.pytest_cache', '.secrets', '.env', '.env.*'))
     changed = []
 
     def write(relative, body):

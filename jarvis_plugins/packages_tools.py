@@ -9,7 +9,7 @@ from jarvis_framework.base import tool
 @tool(
     name="packages.installed",
     description="List all installed packages",
-    capabilities=frozenset({"packages"}),
+    capabilities=frozenset({"packages.read"}),
 )
 async def list_installed(explicit: bool = False) -> list[dict]:
     pkgs = await packages.package_manager.list_installed(explicit)
@@ -26,7 +26,7 @@ async def list_installed(explicit: bool = False) -> list[dict]:
 @tool(
     name="packages.explicit",
     description="List explicitly installed packages",
-    capabilities=frozenset({"packages"}),
+    capabilities=frozenset({"packages.read"}),
 )
 async def list_explicit() -> list[dict]:
     pkgs = await packages.package_manager.list_explicit()
@@ -43,7 +43,7 @@ async def list_explicit() -> list[dict]:
 @tool(
     name="packages.search",
     description="Search official repositories",
-    capabilities=frozenset({"packages"}),
+    capabilities=frozenset({"packages.read"}),
 )
 async def search(query: str) -> list[dict]:
     pkgs = await packages.package_manager.search(query, aur=False)
@@ -61,7 +61,7 @@ async def search(query: str) -> list[dict]:
 @tool(
     name="packages.search_aur",
     description="Search AUR",
-    capabilities=frozenset({"packages"}),
+    capabilities=frozenset({"packages.read", "packages.aur"}),
 )
 async def search_aur(query: str) -> list[dict]:
     pkgs = await packages.package_manager.search(query, aur=True)
@@ -79,7 +79,7 @@ async def search_aur(query: str) -> list[dict]:
 @tool(
     name="packages.info",
     description="Get package details",
-    capabilities=frozenset({"packages"}),
+    capabilities=frozenset({"packages.read"}),
 )
 async def info(name: str, aur: bool = False) -> dict | None:
     pkg = await packages.package_manager.info(name, aur)
@@ -101,7 +101,7 @@ async def info(name: str, aur: bool = False) -> dict | None:
 @tool(
     name="packages.files",
     description="List files owned by package",
-    capabilities=frozenset({"packages"}),
+    capabilities=frozenset({"packages.read"}),
 )
 async def list_files(name: str) -> list[str]:
     return await packages.package_manager.files(name)
@@ -110,43 +110,43 @@ async def list_files(name: str) -> list[str]:
 @tool(
     name="packages.install",
     description="Install packages from official repos",
-    capabilities=frozenset({"packages"}),
+    capabilities=frozenset({"packages.install"}),
 )
-async def install(*names: str, no_confirm: bool = True) -> str:
-    return await packages.package_manager.install(*names, aur=False, no_confirm=no_confirm)
+async def install(*names: str) -> str:
+    return await packages.package_manager.install(*names, aur=False)
 
 
 @tool(
     name="packages.install_aur",
     description="Install packages from AUR",
-    capabilities=frozenset({"packages"}),
+    capabilities=frozenset({"packages.install", "packages.aur"}),
 )
-async def install_aur(*names: str, no_confirm: bool = True) -> str:
-    return await packages.package_manager.install(*names, aur=True, no_confirm=no_confirm)
+async def install_aur(*names: str) -> str:
+    return await packages.package_manager.install(*names, aur=True)
 
 
 @tool(
     name="packages.remove",
     description="Remove packages",
-    capabilities=frozenset({"packages"}),
+    capabilities=frozenset({"packages.remove"}),
 )
-async def remove(*names: str, recursive: bool = True, no_confirm: bool = True) -> str:
-    return await packages.package_manager.remove(*names, recursive=recursive, no_confirm=no_confirm)
+async def remove(*names: str, recursive: bool = False) -> str:
+    return await packages.package_manager.remove(*names, recursive=recursive)
 
 
 @tool(
     name="packages.orphans",
     description="Remove orphaned packages",
-    capabilities=frozenset({"packages"}),
+    capabilities=frozenset({"packages.remove"}),
 )
-async def remove_orphans(no_confirm: bool = True) -> str:
-    return await packages.package_manager.remove_orphans(no_confirm)
+async def remove_orphans() -> str:
+    return await packages.package_manager.remove_orphans()
 
 
 @tool(
     name="packages.updates",
     description="Check for updates in official repos",
-    capabilities=frozenset({"packages"}),
+    capabilities=frozenset({"packages.read"}),
 )
 async def check_updates() -> list[dict]:
     updates = await packages.package_manager.check_updates(aur=False)
@@ -163,7 +163,7 @@ async def check_updates() -> list[dict]:
 @tool(
     name="packages.updates_aur",
     description="Check for AUR updates",
-    capabilities=frozenset({"packages"}),
+    capabilities=frozenset({"packages.read", "packages.aur"}),
 )
 async def check_updates_aur() -> list[dict]:
     updates = await packages.package_manager.check_updates(aur=True)
@@ -180,25 +180,25 @@ async def check_updates_aur() -> list[dict]:
 @tool(
     name="packages.upgrade",
     description="Full system upgrade (official repos)",
-    capabilities=frozenset({"packages"}),
+    capabilities=frozenset({"packages.upgrade"}),
 )
-async def upgrade(no_confirm: bool = True) -> str:
-    return await packages.package_manager.upgrade(aur=False, no_confirm=no_confirm)
+async def upgrade() -> str:
+    return await packages.package_manager.upgrade(aur=False)
 
 
 @tool(
     name="packages.upgrade_aur",
     description="Full system upgrade (including AUR)",
-    capabilities=frozenset({"packages"}),
+    capabilities=frozenset({"packages.upgrade", "packages.aur"}),
 )
-async def upgrade_aur(no_confirm: bool = True) -> str:
-    return await packages.package_manager.upgrade(aur=True, no_confirm=no_confirm)
+async def upgrade_aur() -> str:
+    return await packages.package_manager.upgrade(aur=True)
 
 
 @tool(
     name="packages.clean_cache",
     description="Clean pacman cache (keep N versions)",
-    capabilities=frozenset({"packages"}),
+    capabilities=frozenset({"packages.maintenance"}),
 )
 async def clean_cache(keep: int = 3) -> str:
     return await packages.package_manager.clean_cache(keep)
@@ -207,7 +207,7 @@ async def clean_cache(keep: int = 3) -> str:
 @tool(
     name="packages.kernels",
     description="List installed kernels",
-    capabilities=frozenset({"packages"}),
+    capabilities=frozenset({"packages.read"}),
 )
 async def list_kernels() -> list[str]:
     return await packages.package_manager.list_kernels()

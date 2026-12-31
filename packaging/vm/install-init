@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# The installed Omarchy entry point is /usr/lib/jarvis-de/shell.qml.
+exec "$SCRIPT_DIR/../historical/vm/install-init" "$@"

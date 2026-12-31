@@ -81,7 +81,8 @@ Honor quiet hours, privacy settings, and foreground workloads. Do not treat old 
 
 Inspect the current repo, processes, docs, dependencies, assets, permissions, and tests before designing replacements. Active reference repos (after excluding `AGPL-3.0`/Windows-only refs per `D-05`):
 
-- `https://github.com/saadkamal/opensky` (`MIT`, Linux/Wayland pattern reference)
+- `https://github.com/AliSharjeell/BUADive.git` (`MIT`, lightweight native Linux/Wayland/Hyprland computer-use companion; uses `hyprctl`, `grim`, AT-SPI, and Wayland virtual input; supersedes NOCA and OpenSky)
+- `https://github.com/techgptoffical/ITACHI.git` (`MIT`, pattern-only reference — Windows-only runtime excluded; borrow correction lineage from `Memory.cs` and visual-widget patterns from `Explain.cs` / `Panel.cs` into Quickshell/QML per [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md); exclude name & eye design per `NOTICE.md`)
 - `https://github.com/Jarvis-os-tech/JARVIS-OS.git` (`MIT`, this repository)
 
 Record URLs, revisions, inspected modules, OS assumptions, build results, and license files. Verify provider model IDs, quotas, subscriptions, and capabilities when needed and record date and source. (See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for the verified license audit.)

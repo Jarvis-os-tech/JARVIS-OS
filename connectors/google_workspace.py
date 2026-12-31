@@ -36,8 +36,12 @@ DOCS_BASE = "https://docs.googleapis.com/v1"
 SHEETS_BASE = "https://sheets.googleapis.com/v4"
 DRIVE_READ_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
 SCOPES = (
-    "https://mail.google.com/",
-    "https://www.googleapis.com/auth/calendar",
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/gmail.compose",
+    "https://www.googleapis.com/auth/gmail.send",
+    "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+    "https://www.googleapis.com/auth/calendar.calendars",
     "https://www.googleapis.com/auth/tasks",
     DRIVE_READ_SCOPE,
 )

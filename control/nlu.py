@@ -17,16 +17,8 @@ log = logging.getLogger(__name__)
 
 
 def _domain_call(arguments: dict) -> tuple[str, dict] | None:
-    nested = arguments.get('tool_name')
-    payload = arguments.get('arguments_json', '{}')
-    if (not isinstance(nested, str) or nested == 'execute_domain_tool'
-            or not isinstance(payload, str) or len(payload) > 65536):
-        return None
-    try:
-        parsed = json.loads(payload)
-    except (ValueError, RecursionError):
-        return None
-    return (nested, parsed) if isinstance(parsed, dict) else None
+    from .security import domain_call
+    return domain_call(arguments)
 
 
 _SCREEN_TOOLS = ('read_screen', 'inspect_screen', 'gui_observe_desktop')
@@ -35,12 +27,14 @@ _SCREEN_TOOLS = ('read_screen', 'inspect_screen', 'gui_observe_desktop')
 def workspace_action(name: str, arguments: dict) -> str | None:
     """Identify private observation tools, including domain-wrapped calls."""
     if name == 'execute_domain_tool':
-        if arguments.get('tool_name') not in ('workspace_awareness', 'read_terminal', *_SCREEN_TOOLS):
+        if arguments.get('tool_name') not in ('capability_run', 'workspace_awareness', 'read_terminal', *_SCREEN_TOOLS):
             return None
         nested = _domain_call(arguments)
         if not nested:
             return None
         name, arguments = nested
+    if name == 'capability_run' and arguments.get('capability') in ('window.vision', 'window.ui', 'window.controls'):
+        return 'read_active_window'
     if name in _SCREEN_TOOLS:
         if ((name == 'inspect_screen' and arguments.get('region') == 'active')
                 or (name == 'read_screen' and arguments.get('target') in ('activewindow', 'active', 'focused'))):
@@ -275,7 +269,7 @@ class NLUEngine:
         return bool(re.match(
             r'^(open|launch|close|focus|switch|move|resize|maximize|minimize|set|increase|'
             r'decrease|reduce|raise|lower|turn|mute|unmute|play|pause|resume|stop|start|'
-            r'click|tap|scroll|type|press|copy|paste|send|call|dial|pair|connect|disconnect)\b',
+            r'click|tap|scroll|type|write|enter|input|insert|fill|put|likho|likh|press|copy|paste|send|call|dial|pair|connect|disconnect)\b',
             text, flags=re.IGNORECASE))
 
     @classmethod
@@ -311,13 +305,16 @@ class NLUEngine:
     def _classify(cls, text: str) -> NLUResult:
         """Classify user utterance into semantic intent category with entity extraction."""
         normalized = cls.normalize_text(text)
-        from .command_values import mask_protected, standby_request
+        from .command_values import mask_protected, standby_request, wake_request
         lower = mask_protected(normalized).casefold()
 
-        # 1. Check Standby Intent
+        # 1. Check Standby / Wake Intent
         if standby_request(text):
             return NLUResult(raw_text=text, normalized_text=normalized, category=IntentCategory.STANDBY,
                              confidence=0.95, suggested_action='enter_standby')
+        if wake_request(text):
+            return NLUResult(raw_text=text, normalized_text=normalized, category=IntentCategory.STANDBY,
+                             confidence=0.95, suggested_action='wake')
 
         # 2. Check Hinglish Control Commands
         for pattern, action in cls.HINGLISH_CONTROL_PATTERNS:
@@ -516,6 +513,20 @@ class NLUEngine:
             if nested is None:
                 return False, 'Invalid domain tool request.'
             return cls.validate_tool_intent(*nested, user_text)
+        if tool_name == 'capability_run':
+            from .capability_registry import checked_request, map_to_executor_call
+            try:
+                spec = checked_request(**arguments)
+            except (TypeError, ValueError) as error:
+                return False, str(error)
+            if cls.device_targets(user_text) == {'phone'}:
+                return False, 'The desktop catalog cannot act on a phone.'
+            if workspace_action(tool_name, arguments) and not _workspace_requested('read_active_window', user_text):
+                return False, 'Only inspect a window on an explicit matching request.'
+            mapped = map_to_executor_call(spec.name, arguments.get('target','local'), arguments.get('params'))
+            if mapped and mapped[0] != tool_name:
+                return cls.validate_tool_intent(*mapped, user_text)
+            return bool(mapped), '' if mapped else 'No matching capability.'
         if tool_name in _SCREEN_TOOLS:
             action = workspace_action(tool_name, arguments)
             if not action or not _workspace_requested(action, user_text):
@@ -549,25 +560,37 @@ class NLUEngine:
                     'shutdown_system', 'restart_system', 'confirm_last', 'cancel_last',
                     'confirm_system_action', 'cancel_system_action', 'hypr_dispatch', 'hypr_query',
                     'list_applications', 'list_windows', 'list_workspaces', 'read_screen',
-                    'type_text', 'press_key', 'send_shortcut', 'set_volume', 'set_brightness',
+                    'type_text', 'input.type', 'press_key', 'send_shortcut', 'set_volume', 'set_brightness',
                     'switch_workspace', 'manage_window', 'focus_window', 'omarchy_cli', 'omarchy_help'}
         if targets == {'phone'} and tool_name in pc_tools:
             return False, 'The user explicitly targeted the phone; do not act on the PC.'
-        if tool_name == 'type_text':
+        if tool_name in {'type_text', 'input.type'}:
+            from .command_values import mask_protected
             raw_text = (arguments.get('text') if isinstance(arguments, dict) else '')
-            lower_user = (user_text or '').casefold()
-            # Require the requested literal, even when it is longer than a short utterance.
-            if not (isinstance(raw_text, str) and raw_text and re.search(r'\btype\b', lower_user)
-                    and raw_text.casefold() in lower_user):
-                return False, ('Literal typing requires an explicit "type" request in the current turn; '
+            utterance = user_text or ''
+            command_text = mask_protected(utterance).casefold()
+            explicit_entry = re.search(
+                r'\b(?:type|write|enter|input|insert|fill(?:\s+in)?|put|likho|likh(?:\s+do)?)\b',
+                command_text,
+            )
+            if not (isinstance(raw_text, str) and raw_text and explicit_entry
+                    and raw_text.casefold() in utterance.casefold()):
+                return False, ('Literal typing requires an explicit text-entry request in the current turn; '
                                'model may not substitute or translate the spoken text.')
-            if not user_text and tool_name != 'phone_pair':
-                return True, ""
-
+            if isinstance(arguments, dict) and arguments.get('press_enter'):
+                if not re.search(
+                        r'\b(?:press|hit|tap)\s+(?:the\s+)?(?:enter|return)\b|\b(?:submit|send|search)\b',
+                        command_text):
+                    return False, 'Pressing Enter requires an explicit submit, search, or Enter/Return request.'
         if tool_name == 'enter_standby':
             from .command_values import standby_request
             return ((True, '') if standby_request(user_text)
                     else (False, 'User did not command to enter standby mode.'))
+
+        if tool_name == 'wake':
+            from .command_values import wake_request
+            return ((True, '') if wake_request(user_text)
+                    else (False, 'User did not command to wake JARVIS.'))
 
         if not user_text and tool_name != 'phone_pair':
             return True, ""
@@ -848,6 +871,23 @@ class NLUEngine:
                 token for token in clean_held.split()
                 if token not in cls.CONFIRM_COLLOQUIAL_FILLERS and token not in ignored
             ]
+            # A spoken assent can repeat the held operation ("proceed with
+            # reboot"). Only strip a recognized affirmative prefix, then match
+            # the remaining operation to the exact held action.
+            for conf in sorted(confirm_set, key=len, reverse=True):
+                conf_tokens = conf.split()
+                if phrase_tokens[:len(conf_tokens)] == conf_tokens:
+                    phrase_tokens = phrase_tokens[len(conf_tokens):]
+                    break
+            aliases = {
+                "restart": "restart", "reboot": "restart",
+                "shutdown": "shutdown", "poweroff": "shutdown", "power_off": "shutdown",
+            }
+            phrase_action = [aliases.get(token, token) for token in phrase_tokens]
+            held_action_tokens = [aliases.get(token, token) for token in action_tokens]
+            if phrase_action and phrase_action == held_action_tokens:
+                log.info("Confirmation decision AFFIRMED (affirmation + held action '%s'): '%s'", held_action, heard_phrase)
+                return ConfirmationDecision.AFFIRMED
             remaining = iter(action_tokens)
             if (any(kw in phrase_tokens for kw in held_keywords)
                     and all(any(token == candidate for candidate in remaining) for token in phrase_tokens)):
@@ -871,6 +911,35 @@ class NLUEngine:
         clean = " ".join(cls.normalize_text(text).casefold().strip().rstrip(".!?").split())
         clean = re.sub(r"^(?:(?:hey|ok|okay)\s+)?jarvis[,\s]+", "", clean)
         clean = re.sub(r"^(?:please\s+)", "", clean)
+        clean = re.sub(r'^(?:(?:can|could|would|will) you )?(?:please )?', '', clean)
+        if clean in ('dns', 'dns server', 'dns servers', 'network dns', 'network dns servers'):
+            return 'capability_run', {'capability': 'network.dns'}
+        if not text.strip().endswith('?'):
+            if re.fullmatch(r'(?:restart|reboot)\s+(?:(?:my|the)\s+)?(?:pc|computer|system|laptop)(?:\s+now)?', clean):
+                return 'restart_system', {}
+            if re.fullmatch(r'(?:shut down|shutdown|power off|turn off)\s+(?:(?:my|the)\s+)?(?:pc|computer|system|laptop)', clean):
+                return 'shutdown_system', {}
+            if re.fullmatch(r'lock(?:\s+(?:(?:my|the)\s+)?(?:screen|pc|computer|laptop|session))', clean):
+                return 'lock_screen', {}
+        if match := re.fullmatch(r'(?:check|show|inspect|get)(?: the)?(?: installed)? package(?: status| version| details)? (?:for )?([a-z0-9][a-z0-9+_.-]*)', clean):
+            return 'capability_run', {'capability': 'package.state', 'target': match[1]}
+        if match := re.fullmatch(r'(?:inspect|check|diagnose)(?: the)? (system |user )?(service|timer) ([a-zA-Z0-9_@.-]+)', clean):
+            scope, kind, unit = match.groups()
+            domain = ('system_' if scope == 'system ' else '') + kind
+            action = 'diagnose' if clean.startswith('diagnose') and kind == 'service' else 'inspect'
+            return 'capability_run', {'capability': f'{domain}.{action}', 'target': unit.removesuffix('.'+kind)+'.'+kind}
+        if match := re.fullmatch(r'(?:what are|what is|show|list|check|get|tell me)(?: me)?(?: the| my)?(?: current| active)? (.+)', clean):
+            capability = {
+                'dns': 'network.dns', 'dns servers': 'network.dns', 'network diagnostics': 'network.diagnose',
+                'network interfaces': 'network.interfaces', 'network routes': 'network.routes',
+                'network usage': 'network.usage', 'wifi signal': 'network.signal', 'system health': 'system.health',
+                'failed services': 'system.failed', 'usb devices': 'usb.list', 'storage devices': 'storage.list',
+                'power profiles': 'power.profiles', 'audio devices': 'audio.devices', 'running applications': 'app.running',
+                'bluetooth devices': 'bluetooth.list', 'running processes': 'process.list',
+                'media players': 'media.list', 'cameras': 'camera.list', 'kernel modules': 'kernel.modules',
+            }.get(match[1])
+            if capability:
+                return 'capability_run', {'capability': capability}
 
         # Volume & mute
         if m := re.fullmatch(r"(?:turn\s+(?:the\s+)?)?volume\s+(up|down)(?:\s+(?:by\s+)?(\d{1,2})\s*%?)?", clean):
@@ -901,17 +970,18 @@ class NLUEngine:
             return "system_control", {"action": "brightness_get"}
 
         # Workspaces & windows
-        if clean in ("active workspace", "current workspace", "workspace status", "what workspace am i on"):
+        if clean in ("active workspace", "current workspace", "workspace status", "what workspace am i on",
+                     "what is the active workspace number", "what is my current workspace"):
             return "system_control", {"action": "workspace_get"}
         if clean in ("previous workspace", "back workspace", "workspace back"):
             return "system_control", {"action": "workspace_back"}
-        if clean in ("list windows", "open windows", "show windows"):
+        if re.fullmatch(r'(?:list|show)(?: me)?(?: my| the)?(?: open)? windows|open windows', clean):
             return "hypr_query", {"kind": "clients"}
         if clean in ("list monitors", "list displays", "show displays", "show monitors"):
             return "hypr_query", {"kind": "monitors"}
-        if clean in ("list workspaces", "show workspaces"):
+        if re.fullmatch(r'(?:list|show)(?: me)?(?: my| the)?(?: active| open)? workspaces', clean):
             return "hypr_query", {"kind": "workspaces"}
-        if clean in ("active window", "current window"):
+        if clean in ("active window", "current window", "what window is focused", "which window is focused"):
             return "hypr_query", {"kind": "activewindow"}
         if m := re.fullmatch(r"focus\s+([a-z0-9._ -]{1,64})", clean):
             return "system_control", {"action": "window_focus", "target": m[1].strip()}

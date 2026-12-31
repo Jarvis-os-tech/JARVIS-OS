@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import errno
 import fcntl
 import hashlib
 import json
 import os
 import sqlite3
+import stat
 import subprocess
 import sys
 import threading
@@ -35,6 +37,17 @@ from kernel.proactive.verification import (
 from kernel.secret_env import sanitized_subprocess_env
 from learning.bundles import private_directory
 from learning.evidence import sanitize
+
+_PERSISTENCE_ERRNOS = frozenset({
+    errno.ENOSPC,
+    errno.EACCES,
+    errno.EPERM,
+    errno.EROFS,
+    getattr(errno, 'EDQUOT', errno.ENOSPC),
+    errno.EISDIR,
+    errno.ENOTDIR,
+})
+_UNAVAILABLE_CHILD_PREFIX = 'delegations-unavailable:'
 
 
 def _child_event(child):
@@ -116,19 +129,31 @@ class DurableHermes(TaskAgents):
 
     def _load_receipts(self):
         loaded = {}
+        warnings = []
+        warning_msg = 'An invalid goal receipt needs inspection.'
         for path in self.root.glob('task-*.json'):
             try:
-                if path.is_symlink() or not JOB_ID.fullmatch(path.stem) or path.stat().st_size > 256000:
+                if not JOB_ID.fullmatch(path.stem):
                     raise ValueError('Invalid goal receipt')
-                job = json.loads(path.read_text())
-                if job.get('id') != path.stem or job.get('kind') != 'task_agent':
+                descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, 'O_NONBLOCK', 0))
+                with os.fdopen(descriptor, 'rb') as stream:
+                    info = os.fstat(stream.fileno())
+                    if not stat.S_ISREG(info.st_mode) or info.st_size > 256000:
+                        raise ValueError('Invalid goal receipt')
+                    raw = stream.read(256001)
+                if len(raw) > 256000:
+                    raise ValueError('Invalid goal receipt')
+                job = json.loads(raw)
+                if not isinstance(job, dict) or job.get('id') != path.stem or job.get('kind') != 'task_agent':
                     raise ValueError('Invalid goal receipt')
                 # Legacy interrupted clients are never treated as native receipts.
                 if not job.get('native_authority') and job['state'] not in TERMINAL:
                     job.update(state='interrupted', execution='unknown')
                 loaded[job['id']] = job
             except (OSError, ValueError, KeyError, TypeError):
-                self.warnings.append('An invalid goal receipt needs inspection.')
+                if warning_msg not in warnings:
+                    warnings.append(warning_msg)
+        self.warnings = warnings
         self.jobs = dict(sorted(loaded.items(), key=lambda row: row[1].get('created_at', 0)))
 
     def start(self, task, role='assistant', context='', timeout_seconds=600, *, request_key=None,
@@ -199,15 +224,28 @@ class DurableHermes(TaskAgents):
                     job.update(_legacy_storage_root=previous['_legacy_storage_root'],
                                _legacy_receipt_id=previous.get('_legacy_receipt_id', previous['id']))
             self._save(job)
+            initial_session_id = job.get('session_id')
         try:
             self.supervisor.start(self.root, job)
         except Exception as error:  # noqa: BLE001 - launch may have succeeded before the supervisor errored.
             # systemd may have accepted before its response was lost. Never relaunch.
             with self.transaction():
                 job = self._get(identity)
-                job.update(summary='Watcher launch needs reconciliation; do not resubmit.',
-                           launch_error=type(error).__name__)
-                self._save(job)
+                watcher_claimed = (
+                    job.get('state') in TERMINAL
+                    or bool(job.get('admission_id'))
+                    or bool(job.get('submission_inflight'))
+                    or (bool(job.get('session_id')) and job.get('session_id') != initial_session_id)
+                )
+                if not watcher_claimed:
+                    job.update(state='interrupted', execution='unknown', reconciliation_required=True,
+                               updated_at=time.time(), event_sequence=job.get('event_sequence', 0) + 1,
+                               summary='Watcher launch needs reconciliation; do not resubmit.',
+                               launch_error=type(error).__name__)
+                    self._save(job)
+                elif 'launch_error' not in job:
+                    job.update(launch_error=type(error).__name__)
+                    self._save(job)
         self._recover()
         return self.status(identity)
 
@@ -326,6 +364,20 @@ class DurableHermes(TaskAgents):
         original = json.loads(receipt.read_text())
         return original.get('workspace') == str(workspace) and original.get('session_id') == job.get('session_id')
 
+    def _clear_handoff_pending_if_safe(self, job_id, expected_generation):
+        with self.transaction():
+            job = self._get(job_id)
+            if job.get('owner_generation') != expected_generation or not job.get('handoff_pending'):
+                return
+            if job.get('submission_inflight'):
+                return
+            safe = (job.get('state') in TERMINAL or bool(job.get('admission_id'))
+                    or (not job.get('session_id') and job.get('execution') != 'creating_session'))
+            if safe:
+                job.update(handoff_pending=False, updated_at=time.time(),
+                           summary='Handoff aborted safely before ownership transfer.')
+                self._save(job)
+
     async def handoff(self, job_id, owner, expected_generation):
         if owner not in {'hermes', 'jarvis'}:
             raise ValueError('Owner must be Hermes or Jarvis')
@@ -341,32 +393,43 @@ class DurableHermes(TaskAgents):
                 raise ValueError('Stale ownership generation')
             job.update(handoff_pending=True, summary='Handoff is stopping the previous owner and saving its assignments.')
             self._save(job)
-        for _ in range(90):
-            self._recover()
-            old = self._get(job_id)
-            if not old.get('submission_inflight'):
-                break
-            await asyncio.sleep(.5)
-        else:
-            raise ValueError('Native admission is still being reconciled; ownership was not transferred')
-        if (old['state'] not in TERMINAL and old.get('session_id')
-                and not await GoalWorker(self.root, job_id, bridge=self.bridge).cancel_native(old)):
-            raise ValueError('Native turn stop is unconfirmed; ownership was not transferred')
-        worker = GoalWorker(self.root, job_id, bridge=self.bridge)
-        assignments = worker.children(old)
-        if not await worker.cancel_children(old):
-            raise ValueError('Owned worker stop is unconfirmed; ownership was not transferred')
-        with self.transaction():
-            job = self._get(job_id)
-            if job.get('owner_generation') != expected_generation:
-                raise ValueError('Stale ownership generation')
-            job.update(coordinator_owner=owner, owner_generation=expected_generation + 1,
-                       state='interrupted', execution='handoff',
-                       event_sequence=job.get('event_sequence', 0) + 1, notice_acknowledged=False,
-                       handoff_pending=False,
-                       outstanding_assignments=[{k:c.get(k) for k in ('id','name','state','workspace','native_task_id','owner_generation','exit_code')} for c in assignments],
-                       summary='Ownership transferred with saved output and assignments; inspect before continuing.')
-            self._save(job)
+        transferred = False
+        try:
+            wait_deadline = time.monotonic() + 45.0
+            while True:
+                self._recover()
+                old = self._get(job_id)
+                if not old.get('submission_inflight'):
+                    break
+                remaining = wait_deadline - time.monotonic()
+                if remaining <= 0:
+                    raise ValueError('Native admission is still being reconciled; ownership was not transferred')
+                await asyncio.sleep(min(.5, remaining))
+            if (old['state'] not in TERMINAL and old.get('session_id')
+                    and not await GoalWorker(self.root, job_id, bridge=self.bridge).cancel_native(old)):
+                raise ValueError('Native turn stop is unconfirmed; ownership was not transferred')
+            worker = GoalWorker(self.root, job_id, bridge=self.bridge)
+            assignments = worker.children(old)
+            if not await worker.cancel_children(old):
+                raise ValueError('Owned worker stop is unconfirmed; ownership was not transferred')
+            with self.transaction():
+                job = self._get(job_id)
+                if job.get('owner_generation') != expected_generation:
+                    raise ValueError('Stale ownership generation')
+                job.update(coordinator_owner=owner, owner_generation=expected_generation + 1,
+                           state='interrupted', execution='handoff',
+                           event_sequence=job.get('event_sequence', 0) + 1, notice_acknowledged=False,
+                           handoff_pending=False, updated_at=time.time(),
+                           outstanding_assignments=[{k:c.get(k) for k in ('id','name','state','workspace','native_task_id','owner_generation','exit_code')} for c in assignments],
+                           summary='Ownership transferred with saved output and assignments; inspect before continuing.')
+                self._save(job)
+                transferred = True
+        finally:
+            if not transferred:
+                try:
+                    self._clear_handoff_pending_if_safe(job_id, expected_generation)
+                except (OSError, ValueError):
+                    pass
         return self.status(job_id)
 
     async def close(self):
@@ -380,12 +443,42 @@ class OwnershipChanged(ValueError):
 
 
 class GoalWorker:
+    MAX_TRANSIENT_RETRIES = 5
+    INITIAL_RETRY_BACKOFF_SECONDS = 2.0
+    MAX_RETRY_BACKOFF_SECONDS = 30.0
+
     def __init__(self, root, job_id, *, bridge=None):
         self.client = DurableHermes(root, bridge=bridge)
         self.root, self.job_id = self.client.root, job_id
         self.bridge = self.client.bridge
         self._last_approval_probe = 0
-        self.expected_generation = self.client._get(job_id).get('owner_generation')
+        self._mono_start = time.monotonic()
+        self._deadline_anchors = {}
+        initial = self.client._get(job_id)
+        self.expected_generation = initial.get('owner_generation')
+        self._remaining_deadline(initial)
+
+    def _remaining_deadline(self, job):
+        deadline = job.get('deadline')
+        if not isinstance(deadline, (int, float)) or isinstance(deadline, bool):
+            return float('inf')
+        key = job.get('id', self.job_id)
+        now_mono = time.monotonic()
+        anchor = self._deadline_anchors.get(key)
+        if anchor is None or anchor[0] != deadline:
+            remaining = deadline - time.time()
+            timeout = job.get('timeout_seconds')
+            if anchor is None and isinstance(timeout, (int, float)) and not isinstance(timeout, bool) and remaining > timeout:
+                remaining = float(timeout)
+            anchor = (deadline, now_mono + remaining)
+            self._deadline_anchors[key] = anchor
+        return anchor[1] - now_mono
+
+    def _deadline_expired(self, job):
+        return self._remaining_deadline(job) <= 0
+
+    def elapsed_seconds(self):
+        return max(0.0, time.monotonic() - self._mono_start)
 
     def load(self):
         self.client._recover()
@@ -415,26 +508,34 @@ class GoalWorker:
         path = locations()['workers_root'] / 'delegations.sqlite3'
         if not path.exists():
             return []
-        with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
-            rows = child_jobs(db, job['id'], job['owner_generation'])
+        try:
+            with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=5)) as db:
+                rows = child_jobs(db, job['id'], job['owner_generation'])
+        except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+            return [{'id': _UNAVAILABLE_CHILD_PREFIX + job['id'],
+                     'name': 'Worker registry unavailable',
+                     'state': 'interrupted', 'execution': 'unknown',
+                     'native_attempt': 1, 'registry_unavailable': True}]
         # Native units may resume through the CLI after their MCP watcher exits.
         for child in rows:
             if not child.get('native_task_id') or not child.get('native_root'):
                 continue
             database = Path(child['native_root']) / 'tasks.sqlite3'
             try:
-                with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as db:
+                with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=5)) as db:
                     row = db.execute('SELECT data FROM tasks WHERE id=? AND request_key=?',
                                      (child['native_task_id'], child['native_request_key'])).fetchone()
                 if not row:
                     raise ValueError('Missing native task receipt')
                 project_native(child, json.loads(row[0]))
-            except (OSError, ValueError, KeyError, sqlite3.Error):
+            except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
                 child.update(state='interrupted', execution='unknown')
         return rows
 
     async def cancel_children(self, job):
         children = self.children(job)
+        if any(child.get('registry_unavailable') for child in children):
+            return False
         identities = {child['id'] for child in children}
         if any(key.split(':')[0] not in identities for key in job.get('consumed_children', [])):
             return False
@@ -502,7 +603,7 @@ class GoalWorker:
         job = self.load()
         if job.get('coordinator_owner') != 'hermes':
             return True
-        if job.get('cancel_requested') or (job['state'] not in TERMINAL and time.time() >= job['deadline']):
+        if job.get('cancel_requested') or (job['state'] not in TERMINAL and self._deadline_expired(job)):
             if not job.get('cancel_requested'):
                 job = self.update(cancel_requested=True)
             stopped = await self.cancel_native(job)
@@ -535,12 +636,16 @@ class GoalWorker:
                 waiting = [row for row in self.client.jobs.values() if row['state'] not in TERMINAL
                            and not row.get('slot_reserved') and not row.get('session_id')
                            and not row.get('cancel_requested') and row.get('coordinator_owner') == 'hermes'
-                           and time.time() < row['deadline']]
+                           and not self._deadline_expired(row)]
                 waiting.sort(key=lambda row: (row['created_at'], row['id']))
                 if len(active) >= 2 or (waiting and waiting[0]['id'] != self.job_id):
                     return False
                 job.update(slot_reserved=True, summary='Hermes execution slot reserved.')
                 self.client._save(job)
+        if not job.get('session_id') and job.get('execution') == 'creating_session':
+            self.update(state='interrupted', execution='unknown', reconciliation_required=True,
+                        summary='Session creation was uncertain; no automatic replay.')
+            return True
         if not job.get('workspace'):
             self.update(execution='preparing')
             try:
@@ -562,7 +667,8 @@ class GoalWorker:
             job = self.update(baseline=baseline)
         if not job.get('session_id'):
             if job.get('execution') == 'creating_session':
-                self.update(state='interrupted', execution='unknown', summary='Session creation was uncertain; no automatic replay.')
+                self.update(state='interrupted', execution='unknown', reconciliation_required=True,
+                            summary='Session creation was uncertain; no automatic replay.')
                 return True
             self.update(execution='creating_session')
             session = await self.bridge.create_session(workspace=job['workspace'], title=job['name'])
@@ -598,6 +704,10 @@ class GoalWorker:
         result = receipt.get('result') or {}
         output = sanitize(result.get('final_response') or '')['data']
         children = self.children(job)
+        if any(child.get('registry_unavailable') for child in children):
+            self.update(state='interrupted', execution='unknown', reconciliation_required=True,
+                        summary='Worker delegation registry could not be read; inspect before retrying.')
+            return True
         if receipt.get('outcome') != 'completed' or result.get('failed') or result.get('interrupted'):
             uncertain = any(child['state'] not in TERMINAL or child.get('execution') == 'unknown' for child in children)
             self.update(state='failed', execution='unknown' if uncertain else 'response_received',
@@ -630,17 +740,56 @@ class GoalWorker:
                            native_outcome=receipt.get('outcome'), usage=receipt.get('usage', {})) is not None
 
     async def run(self):
-        fd = os.open(self.root / (self.job_id + '.worker.lock'), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        lock_path = self.root / (self.job_id + '.worker.lock')
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        except OSError:
+            await self.bridge.close()
+            return
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return
+            consecutive_errors = 0
             while True:
                 try:
                     if await self.step():
                         return
+                    consecutive_errors = 0
                 except OwnershipChanged:
                     return
                 except Exception as error:  # noqa: BLE001 - reconcile arbitrary gateway failures without replay.
-                    self.update(last_error=type(error).__name__, summary='Native connection needs reconciliation; the goal was not replayed.')
+                    consecutive_errors += 1
+                    persistence_error = isinstance(error, OSError) and error.errno in _PERSISTENCE_ERRNOS
+                    exhausted = persistence_error or consecutive_errors >= self.MAX_TRANSIENT_RETRIES
+                    changes = {
+                        'last_error': type(error).__name__,
+                        'retry_count': consecutive_errors,
+                        'summary': ('Worker stopped after bounded reconciliation retries; inspect before retrying.'
+                                    if exhausted else
+                                    'Native connection needs reconciliation; the goal was not replayed.'),
+                    }
+                    if exhausted:
+                        changes.update(state='interrupted', execution='unknown', reconciliation_required=True)
+                    try:
+                        self.update(**changes)
+                    except OwnershipChanged:
+                        return
+                    except Exception:  # noqa: BLE001 - never crash unhandled on ENOSPC/EACCES during error persistence.
+                        return
+                    if exhausted:
+                        return
+                    backoff = min(self.INITIAL_RETRY_BACKOFF_SECONDS * (2 ** (consecutive_errors - 1)),
+                                  self.MAX_RETRY_BACKOFF_SECONDS)
+                    try:
+                        remaining = self._remaining_deadline(self.client._get(self.job_id))
+                        if remaining < backoff:
+                            backoff = max(0.0, remaining)
+                    except Exception:  # noqa: BLE001 - keep bounded backoff if local read fails.
+                        pass
+                    await asyncio.sleep(backoff)
+                    continue
                 await asyncio.sleep(2)
         finally:
             os.close(fd)

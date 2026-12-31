@@ -145,9 +145,12 @@ class FrameworkBridge:
         # Import here to avoid circular deps
         from jarvis_framework.dispatcher import create_dispatcher
         
-        # High-level capabilities that the dispatcher uses for gating
-        high_level_capabilities = {"audio", "bluetooth", "files", "network", "packages", "power", "hyprland"}
-        
+        # Grant read, install, remove, and upgrade rights separately.
+        high_level_capabilities = {
+            "audio", "bluetooth", "files", "network", "power", "hyprland",
+            "packages.read", "packages.install", "packages.aur", "packages.remove",
+            "packages.upgrade", "packages.maintenance",
+        }
         self._dispatcher = await create_dispatcher(
             plugin_dirs=self.plugin_dirs,
             allowed_capabilities=high_level_capabilities

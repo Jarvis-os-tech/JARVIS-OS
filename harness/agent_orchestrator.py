@@ -470,6 +470,7 @@ class AgentOrchestrator:
                 logging.getLogger(__name__).debug("Checkpoint read failed: %s", error)
 
         attempted_agents: set[str] = set()
+        deadline = time.monotonic() + timeout_seconds
 
         async def save_checkpoint(state: str, output: str | None = None, result: dict | None = None):
             """Persist task checkpoint to disk."""
@@ -504,6 +505,11 @@ class AgentOrchestrator:
                         job['state'] = 'cancelled'
                         await save_checkpoint('cancelled')
                         return
+                    if time.monotonic() >= deadline:
+                        job['state'] = 'timed_out'
+                        await save_checkpoint('timed_out')
+                        break
+
                     # Build specialist execution command
                     # Determine model based on specialist capability preference
                     specialist_reg = self._specialist_registry.get_specialist(SpecialistRole(role))
@@ -530,13 +536,15 @@ class AgentOrchestrator:
                     job['state'] = 'running'
                     self._persist_job_update(job_id)
                     await save_checkpoint('running')
-                    readers = [asyncio.create_task(self._read(job, stream))
+                    attempt_output = {'text': ''}
+                    readers = [asyncio.create_task(self._read(job, stream, attempt_output))
                                for stream in (process.stdout, process.stderr)]
                     try:
                         from control.guardian import interruptible
                         async with interruptible(job['guardian_epoch']):
-                            await asyncio.wait_for(process.wait(), timeout_seconds)
-                        await asyncio.wait_for(asyncio.gather(*readers), 3)
+                            await asyncio.wait_for(process.wait(), max(0, deadline - time.monotonic()))
+                        await asyncio.wait_for(
+                            asyncio.gather(*readers), min(3, max(0, deadline - time.monotonic())))
                         if job['cancel_requested']:
                             job['state'] = 'cancelled'
                             await save_checkpoint('cancelled')
@@ -560,7 +568,7 @@ class AgentOrchestrator:
                                 job['auto_healed'] = True
                             break
                         else:
-                            reason = detect_failover_reason(job['output'], process.returncode)
+                            reason = detect_failover_reason(attempt_output['text'], process.returncode)
                             if reason and job.get('auto_failover', True) and not job['cancel_requested']:
                                 fallback = self.select_fallback_agent(
                                     current_agent,
@@ -705,12 +713,18 @@ class AgentOrchestrator:
         job['output'] = combined[-64000:]
         job['updated_at'] = now()
 
-    async def _read(self, job, stream):
+    async def _read(self, job, stream, attempt_output=None):
         import codecs
         decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
         while chunk := await stream.read(4096):
-            self._append(job, decoder.decode(chunk))
-        self._append(job, decoder.decode(b'', final=True))
+            text = decoder.decode(chunk)
+            self._append(job, text)
+            if attempt_output is not None:
+                attempt_output['text'] = (attempt_output['text'] + text)[-64000:]
+        text = decoder.decode(b'', final=True)
+        self._append(job, text)
+        if attempt_output is not None:
+            attempt_output['text'] = (attempt_output['text'] + text)[-64000:]
 
     async def _spawn_worker(self, job, command):
         from control.guardian import check_action
@@ -814,7 +828,8 @@ class AgentOrchestrator:
                         break
                     job['state'] = 'running'
                     self._persist_job_update(job_id)
-                    readers = [asyncio.create_task(self._read(job, stream))
+                    attempt_output = {'text': ''}
+                    readers = [asyncio.create_task(self._read(job, stream, attempt_output))
                                for stream in (process.stdout, process.stderr)]
                     try:
                         from control.guardian import interruptible
@@ -831,7 +846,7 @@ class AgentOrchestrator:
                                 job['auto_healed'] = True
                             break
                         else:
-                            reason = detect_failover_reason(job['output'], process.returncode)
+                            reason = detect_failover_reason(attempt_output['text'], process.returncode)
                             if reason and job.get('auto_failover', True) and not job['cancel_requested']:
                                 fallback = self.select_fallback_agent(
                                     current_agent,

@@ -1,8 +1,8 @@
 import json
-import os
 import subprocess
 import sys
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -252,3 +252,94 @@ def test_denied_import_and_invalid_evidence_do_not_mutate_state(production, monk
     with pytest.raises(PermissionError, match="Observer"):
         d.plan(episode, "2026-05-12")
     assert d.report() == before
+
+
+def test_sponsor_sensitive_text_is_rejected_without_state_change(production):
+    episode = production.create_brief("Camera")["episode_id"]
+    before = production.report()
+    with pytest.raises(ValueError, match="sensitive"):
+        production.import_sponsor(
+            episode, "Lab", "mail", "Deliverable: My medical diagnosis is asthma",
+            owner_authorized=True,
+        )
+    assert production.report() == before
+
+
+def test_sponsor_timestamp_uses_owner_timezone(production, monkeypatch):
+    monkeypatch.setenv("OWNER_TIMEZONE", "America/New_York")
+    episode = production.create_brief("Camera")["episode_id"]
+    item, = production.import_sponsor(
+        episode, "Lab", "mail", "Deliverable: demo clip", owner_authorized=True,
+    )["suggestions"]
+    imported_at = datetime.fromisoformat(item["imported_at"])
+    assert imported_at.utcoffset() == datetime.now(ZoneInfo("America/New_York")).utcoffset()
+
+
+def test_report_and_pending_reviews_skip_bad_files_and_migrate_legacy_stage(production):
+    d = production
+    ep = d.create_brief("Legacy episode")["episode_id"]
+    _draft(d, ep)
+    ep_path = d.episodes_dir / f"{ep}.json"
+    legacy = json.loads(ep_path.read_text())
+    legacy.pop("stage")
+    ep_path.write_text(json.dumps(legacy))
+    (d.episodes_dir / "episode_backup.json").write_text("{}")
+    (d.episodes_dir / "episode_20260511_deadbeef.json").write_text(
+        json.dumps({"episode_id": "episode_20260511_deadbeef"})
+    )
+
+    assert d.pending_reviews()["episodes"][0]["stage"] == "idea"
+    report = d.report()
+    assert [row["episode_id"] for row in report["episodes"]] == [ep]
+    assert report["episodes"][0]["stage"] == "idea"
+
+
+def test_missing_episode_mutation_leaves_no_lock_and_payment_strips_reference(production):
+    d = production
+    missing = "episode_20260101_00000000"
+    with pytest.raises(YouTubeProductionError, match="Episode not found"):
+        d.plan(missing, "2026-06-01")
+    assert not (d.episodes_dir / f"{missing}.lock").exists()
+
+    ep = d.create_brief("Payment whitespace")["episode_id"]
+    item = d.commit_delivery(ep, sponsor="Lab", description="Logo", due="2026-06-01")
+    d.invoice(ep, item["id"], "INV-9", "2026-06-01")
+    paid = d.confirm_payment(ep, " INV-9 ", "2026-05-11", "Receipt 9")
+    assert paid["payment"]["evidence"] == "Receipt 9"
+
+
+def test_sponsorship_parsing_preserves_titles_and_deduplicates_whitespace(production):
+    d = production
+    ep = d.create_brief("Parsing")["episode_id"]
+    excerpt = (
+        "Deliverable: Due diligence report | Due: 2026-06-01\n"
+        "Deliverable: Step by step demo | Due: 2026-06-02\n"
+        "Deliverable: Send confirmed script\nBy: 2026-06-03\n"
+    )
+    first = d.import_sponsor(ep, "Acme", "mail-1", excerpt, owner_authorized=True)["suggestions"]
+    assert [(i["description"], i["due"], i["source_status"]) for i in first] == [
+        ("Due diligence report", "2026-06-01", "unknown"),
+        ("Step by step demo", "2026-06-02", "unknown"),
+        ("Send confirmed script", "2026-06-03", "unknown"),
+    ]
+    again = d.import_sponsor(ep, "Acme", "mail-1", f"\n{excerpt}\n", owner_authorized=True)
+    assert again["duplicates"] == 3 and not again["suggestions"]
+
+
+def test_effort_overrun_reported_without_target_date(production):
+    d = production
+    ep = d.create_brief("Overrun")["episode_id"]
+    ep_path = d.episodes_dir / f"{ep}.json"
+    data = json.loads(ep_path.read_text())
+    data["estimated_minutes"] = 10
+    data["actual_minutes"] = 50
+    ep_path.write_text(json.dumps(data))
+    codes = {r["code"] for r in d.report()["recommendations"] if r["episode_id"] == ep}
+    assert "effort_overrun" in codes
+
+
+def test_episodes_dir_mode_is_0700(tmp_path):
+    fresh = tmp_path / "fresh_state"
+    dept = YouTubeProductionDepartment(fresh)
+    assert (dept.episodes_dir.stat().st_mode & 0o777) == 0o700
+

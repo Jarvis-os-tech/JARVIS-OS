@@ -77,7 +77,9 @@ def _local_action(text: str):
     launch = re.fullmatch(r'(?i:(?:please )?(?:open|launch) (?:a |the )?(terminal|editor|browser|file manager))[.!]?', request)
     if launch:
         app = launch[1].lower()
-        return 'omarchy_cli', {'command': 'launch ' + ('nautilus' if app == 'file manager' else app)}
+        if app == 'file manager':
+            return 'launch_app', {'app': 'file manager'}
+        return 'omarchy_cli', {'command': 'launch ' + app}
     # The colon is an explicit boundary. Never reinterpret general prose as shell input.
     terminal = re.fullmatch(
         r'(?i:(?:please )?run (?:in (?:the )?terminal|(?:this |the )?terminal command):)[ \t]*(.+)',
@@ -91,9 +93,13 @@ def _local_action(text: str):
     literal = re.fullmatch(r'''(?i:(?:please )?type )(["'])(.+)\1''', request)
     if literal and literal[1] not in literal[2] and literal[2].isprintable():
         return 'type_text', {'text': literal[2]}
-    command = parse_control_command(request)
-    if command and command[0] == 'system_control':
-        return command
+    from .nlu import NLUEngine
+    power = NLUEngine.resolve_local_command(request)
+    if power and power[0] in {'shutdown_system', 'restart_system', 'lock_screen'}:
+        return power
+    parsed = parse_control_command(request)
+    if parsed is not None:
+        return parsed
     # Direct imperative PC controls (never intercept open questions like "What is the volume?")
     if not request.endswith('?') and not re.match(r'(?i)^(?:what|why|how|when|where|who|explain)\b', request):
         if re.fullmatch(r'(?i)(?:please\s+)?(?:(?:turn\s+(?:the\s+)?)?(?:volume|brightness)\s+(?:up|down)(?:\s+(?:by\s+)?\d{1,2}\s*%?)?|(?:increase|raise|decrease|lower|reduce)\s+(?:the\s+)?(?:volume|brightness)(?:\s+by\s+\d{1,2}\s*%?)?|(?:un)?mute\s+(?:the\s+)?(?:audio|sound|volume|speaker|output)|(?:center|float|fullscreen)\s+(?:the\s+)?(?:active\s+)?window|list\s+(?:windows|monitors|displays|workspaces|audio\s+(?:sinks|sources|devices)|processes)|(?:search|find)\s+(?:for\s+)?package\s+[a-z0-9@._+-]{1,64}|(?:read|ocr)\s+(?:the\s+)?screen|(?:battery|bluetooth|bt|wifi|network|memory|disk|uptime|os|temperature|audio|media|night\s*light|dnd)\s+status)[.!]?', request):

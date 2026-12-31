@@ -13,7 +13,8 @@ Environment=PYTHONPATH=%h/.local/share/jarvis-runtime/current
 Environment=XDG_RUNTIME_DIR=%t
 Restart=always
 RestartSec=2
-KillMode=mixed
+RestartPreventExitStatus=78 75
+KillMode=control-group
 TimeoutStopSec=10
 SendSIGKILL=yes
 UMask=0077
@@ -23,4 +24,4 @@ StandardError=journal
 
 [Install]
 Alias=jarvis-voice.service
-WantedBy=default.target graphical-session.target
+WantedBy=graphical-session.target

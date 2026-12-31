@@ -8,6 +8,18 @@ jarvis_load_env() {
     if [[ ! -f "$env_file" || ! -r "$env_file" ]]; then
         return 0
     fi
+    local file_uid file_mode
+    if [[ -L "$env_file" ]]; then
+        printf 'Ignoring symlinked JARVIS environment file: %s\n' "$env_file" >&2
+        return 0
+    fi
+    file_uid="$(stat -c '%u' -- "$env_file" 2>/dev/null)" || return 0
+    file_mode="$(stat -c '%a' -- "$env_file" 2>/dev/null)" || return 0
+    if [[ "$file_uid" != "$EUID" || ! "$file_mode" =~ ^[0-7]{3,4}$ \
+            || "${file_mode: -2:1}" != 0 || "${file_mode: -1}" != 0 ]]; then
+        printf 'Ignoring non-private JARVIS environment file: %s\n' "$env_file" >&2
+        return 0
+    fi
 
     local line key val first last
     while IFS= read -r line || [[ -n "$line" ]]; do
@@ -45,4 +57,31 @@ jarvis_load_env() {
         export "$key=$val"
     done < "$env_file"
     return 0
+}
+
+jarvis_select_runtime() {
+    local launcher="${1:-}" invocation="${BASH_SOURCE[1]:-}" runtime_root current resolved
+    if [[ -n "${JARVIS_INSTALL_HOME:-}" ]]; then
+        runtime_root="${JARVIS_INSTALL_HOME%/}/.local/share/jarvis-runtime"
+    elif [[ "$invocation" != "$HOME/.local/bin/"* ]]; then
+        [[ "$invocation" != */* ]] || return 0
+        invocation="$(command -v -- "$invocation" 2>/dev/null || true)"
+        [[ "$invocation" == "$HOME/.local/bin/"* ]] || return 0
+        runtime_root="${XDG_DATA_HOME:-$HOME/.local/share}/jarvis-runtime"
+    else
+        runtime_root="${XDG_DATA_HOME:-$HOME/.local/share}/jarvis-runtime"
+    fi
+    current="$runtime_root/current"
+    [[ -d "$runtime_root" && ! -L "$runtime_root" && -O "$runtime_root" && -L "$current" ]] || return 0
+    resolved="$(readlink -f -- "$current")" || return 0
+    case "$resolved" in
+        "$runtime_root"/releases/*) ;;
+        *) return 0 ;;
+    esac
+    [[ -d "$resolved" && ! -L "$resolved" && -O "$resolved" ]] || return 0
+    local release_mode
+    release_mode="$(stat -c '%a' -- "$resolved" 2>/dev/null)" || return 0
+    [[ "$release_mode" =~ ^[0-7]{3,4}$ && "${release_mode: -2:1}" != [2367] \
+        && "${release_mode: -1}" != [2367] ]] || return 0
+    SCRIPT_DIR="$resolved"
 }

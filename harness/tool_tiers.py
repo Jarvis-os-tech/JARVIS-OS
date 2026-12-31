@@ -56,7 +56,7 @@ CANONICAL_VOICE_TOOLS = frozenset({
     'yt_brain_search', 'yt_brain_get', 'yt_brain_topics', 'yt_brain_status',
 })
 DOMAINS = ('core', 'desktop', 'filesystem', 'memory', 'workspace', 'github',
-           'gui', 'cli_anything', 'api_anything', 'integrations', 'orchestration', 'learning', 'phone', 'vision', 'composio', 'linkedin', 'agent_reach', 'yt_brain', 'youtube_production', 'sculta')
+           'gui', 'cli_anything', 'api_anything', 'integrations', 'orchestration', 'learning', 'phone', 'vision', 'composio', 'linkedin', 'agent_reach', 'yt_brain', 'youtube_production', 'sculta', 'skills')
 
 _ORCHESTRATION = frozenset({
     'get_hermes_events',
@@ -72,6 +72,7 @@ _ORCHESTRATION = frozenset({
     'request_capability', 'development_status', 'list_development_jobs',
     'cancel_development', 'start_model_processing', 'model_processing_status',
     'proactive_task', 'proactive_status', 'jarvis_follow_up',
+    'task_submit', 'task_list', 'task_read', 'task_cancel', 'task_resume',
 })
 _FILESYSTEM = frozenset({'write_file', 'append_file', 'edit_file', 'make_directory',
     'move_path', 'copy_path', 'trash_path', 'delete_path', 'inspect_file', 'search_file_content'})
@@ -88,7 +89,7 @@ def domain_for_tool(name):
                            ('linkedin_', 'linkedin'), ('youtube_production_', 'youtube_production'),
                            ('reach_', 'agent_reach'), ('agent_reach_', 'agent_reach'),
                            ('yt_brain_', 'yt_brain'), ('yt_', 'yt_brain'),
-                           ('sculta_', 'sculta')):
+                           ('sculta_', 'sculta'), ('skill_', 'skills')):
         if name.startswith(prefix):
             return domain
     if name in _ORCHESTRATION:
@@ -123,10 +124,11 @@ def intent_domains(command):
         'phone': r'\b(phone|call|contact|dtmf|hang up)\b',
         'vision': r'\b(camera|vision|video|webcam)\b',
         'sculta': r'\b(sculta|3d model|three.d model|mesh|cad part)\b',
-        'agent_reach': r'\b(agent.reach|reach|bilibili|xiaohongshu|xhs|reddit|v2ex|xueqiu|transcript|subtitles)\b',
+        'agent_reach': r'\b(agent.reach|reach|bilibili|xiaohongshu|xhs|reddit|v2ex|xuexue|transcript|subtitles)\b',
         'yt_brain': r'\b(yt|youtube|yt.brain|youtube.brain|video notes|video brain)\b',
         'filesystem': r'\b(file|directory|folder|path|copy|append|trash)\b',
         'memory': r'\b(memory|remember|recall|forget|obsidian)\b',
+        'skills': r'\b(skills?|capabilities?|teach|create (?:a )?skill|learn how)\b',
         'desktop': r'\b(volume|brightness|wifi|bluetooth|remind|reminder|todo|theme|desktop|notification|shutdown|shut down|restart|reboot|power|lock screen|screen lock)\b',
     }
     return {domain for domain, pattern in hints.items() if re.search(pattern, text)}

@@ -106,11 +106,22 @@ class SessionStore:
             CREATE INDEX IF NOT EXISTS idx_sessions_user
                 ON sessions(user_id);
             CREATE TABLE IF NOT EXISTS companion_message_ids (
-                external_id TEXT PRIMARY KEY
+                external_id TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (external_id, role)
             );
         """)
         with self._conn:
             self._conn.execute("BEGIN IMMEDIATE")
+            columns = {row[1] for row in self._conn.execute("PRAGMA table_info(companion_message_ids)")}
+            if columns == {"external_id"}:
+                self._conn.execute("ALTER TABLE companion_message_ids RENAME TO companion_message_ids_legacy")
+                self._conn.execute(
+                    "CREATE TABLE companion_message_ids (external_id TEXT NOT NULL, role TEXT NOT NULL DEFAULT '', "
+                    "PRIMARY KEY (external_id, role))")
+                self._conn.execute("INSERT INTO companion_message_ids (external_id) "
+                                   "SELECT external_id FROM companion_message_ids_legacy")
+                self._conn.execute("DROP TABLE companion_message_ids_legacy")
             schema = self._conn.execute(
                 "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'session_messages'"
             ).fetchone()
@@ -141,8 +152,7 @@ class SessionStore:
                 "WHERE s.user_id = ?",
                 (user_id,),
             ).fetchone()
-            if row and row[0] > 0:
-                return row[0]
+            return row[0] if row else 0
         row = self._conn.execute("SELECT COUNT(*) FROM session_messages").fetchone()
         return row[0] if row else 0
 
@@ -247,40 +257,48 @@ class SessionStore:
         external_id: str = "",
         timestamp: float | None = None,
     ) -> bool:
-        """Persist a message to a session."""
-        with self._conn:
-            if external_id:
-                inserted = self._conn.execute(
-                    "INSERT OR IGNORE INTO companion_message_ids VALUES (?)", (external_id,))
-                if not inserted.rowcount:
-                    return False
-            self._conn.execute(
-                "INSERT INTO session_messages"
-                " (session_id, role, content,"
-                " channel, timestamp, metadata) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (
-                    session_id,
-                    role,
-                    content,
-                    channel,
-                    timestamp if timestamp is not None else time.time(),
-                    json.dumps(metadata or {}),
-                ),
-            )
-            self._conn.execute(
-                "UPDATE sessions SET last_activity = ? WHERE session_id = ?",
-                (time.time(), session_id),
-            )
+        """Persist one message, deduplicated by external ID and role."""
+        return bool(self.save_messages(
+            session_id, [(role, content)], channel=channel, metadata=metadata,
+            external_id=external_id, timestamp=timestamp))
 
-        # Check if consolidation is needed
-        count = self._conn.execute(
-            "SELECT COUNT(*) FROM session_messages WHERE session_id = ?",
-            (session_id,),
-        ).fetchone()[0]
-        if self._consolidation_threshold > 0 and count > self._consolidation_threshold:
-            self.consolidate(session_id)
-        return True
+    def save_messages(
+        self,
+        session_id: str,
+        messages: list[tuple[str, str]],
+        *,
+        channel: str = "",
+        metadata: dict[str, Any] | None = None,
+        external_id: str = "",
+        timestamp: float | None = None,
+    ) -> list[str]:
+        """Atomically persist the not-yet-seen roles for one external exchange."""
+        saved = []
+        with self._conn:
+            for role, content in messages:
+                if external_id:
+                    inserted = self._conn.execute(
+                        "INSERT INTO companion_message_ids (external_id, role) SELECT ?, ? "
+                        "WHERE NOT EXISTS (SELECT 1 FROM companion_message_ids WHERE external_id=? AND role='') "
+                        "ON CONFLICT(external_id, role) DO NOTHING",
+                        (external_id, role, external_id))
+                    if not inserted.rowcount:
+                        continue
+                self._conn.execute(
+                    "INSERT INTO session_messages (session_id, role, content, channel, timestamp, metadata) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (session_id, role, content, channel,
+                     timestamp if timestamp is not None else time.time(), json.dumps(metadata or {})))
+                saved.append(role)
+            if saved:
+                self._conn.execute(
+                    "UPDATE sessions SET last_activity=? WHERE session_id=?", (time.time(), session_id))
+        if saved and self._consolidation_threshold > 0:
+            count = self._conn.execute(
+                "SELECT COUNT(*) FROM session_messages WHERE session_id=?", (session_id,)).fetchone()[0]
+            if count > self._consolidation_threshold:
+                self.consolidate(session_id)
+        return saved
 
     @staticmethod
     def _is_protected_message(role: str, metadata: dict[str, Any]) -> bool:

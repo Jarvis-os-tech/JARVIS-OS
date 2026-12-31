@@ -223,6 +223,29 @@ async def test_orchestrator_chained_failovers_exhaustion(tmp_path):
 
     await orch.close()
 
+@pytest.mark.asyncio
+async def test_failover_reason_uses_only_current_attempt_output(tmp_path):
+    attempts = []
+
+    def mock_builder(agent, executable, prompt, model=None):
+        attempts.append(agent)
+        output = "usage limit" if agent == "claude" else "unrelated failure"
+        return ["python3", "-c", f"import sys; sys.stderr.write({output!r}); sys.exit(1)"]
+
+    orch = AgentOrchestrator(
+        executables={"claude": "/bin/claude", "opencode": "/bin/opencode", "gemini": "/bin/gemini"},
+        command_builder=mock_builder,
+    )
+    job_id = orch.delegate(
+        "claude", "Test isolated failover output", str(tmp_path),
+        timeout_seconds=30, fallback_agents=["opencode", "gemini"],
+    )["job"]["id"]
+    await orch.workers[job_id]
+
+    assert attempts == ["claude", "opencode"]
+    assert orch.jobs[job_id]["state"] == "failed"
+    await orch.close()
+
 
 # ==============================================================================
 # 4. DELEGATION SELF-HEALING & WATCHDOG TESTS

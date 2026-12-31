@@ -256,7 +256,8 @@ def create_file_snapshot(path: str | Path) -> dict[str, Any]:
     target = _resolve_regular_target(path)
     if target.is_dir():
         raise SafeTrashError("snapshots only support regular files")
-    raw = target.read_bytes()
+    with target.open('rb') as stream:
+        raw = stream.read(1024 * 1024 + 1)
     if len(raw) > 1024 * 1024:
         raise SafeTrashError("snapshot limit exceeded (max 1 MiB)")
     digest = hashlib.sha256(raw).hexdigest()
@@ -283,7 +284,8 @@ def create_file_snapshot(path: str | Path) -> dict[str, Any]:
     return {"ok": True, "path": str(target), "sha256": digest, "size_bytes": len(raw)}
 
 
-def undo_file_snapshot(path: str | Path, expected_current_sha256: str | None = None) -> dict[str, Any]:
+def undo_file_snapshot(path: str | Path, expected_current_sha256: str | None = None,
+                       *, expected_previous_sha256: str | None = None) -> dict[str, Any]:
     """Restore the most recent SHA-256 verified snapshot for `path`."""
     target = Path(path).expanduser().resolve()
     key = hashlib.sha256(str(target).encode("utf-8")).hexdigest()[:24]
@@ -295,6 +297,8 @@ def undo_file_snapshot(path: str | Path, expected_current_sha256: str | None = N
     meta = json.loads(meta_file.read_text(encoding="utf-8"))
     if meta.get("path") != str(target):
         raise SafeTrashError("snapshot path mismatch")
+    if expected_previous_sha256 is not None and meta.get('sha256') != expected_previous_sha256:
+        raise SafeTrashError('stale_revision: previous snapshot does not match expected SHA-256')
     if expected_current_sha256 is not None:
         if not target.is_file() or _sha256_file(target) != expected_current_sha256.lower():
             raise SafeTrashError("stale_revision: current file does not match expected SHA-256")

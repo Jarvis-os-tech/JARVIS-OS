@@ -1,0 +1,24 @@
+FAIL seeded skill-prefix bypass is caught by the expected regression assertion.
+Hand-seeded runtime mutation, 2026-12-29.
+Mutation: In an isolated pytest process, patched DesktopSkills._adapter_create_skill to rewrite the test input name `not_a_skill` as `skill_not_a_skill`, bypassing the prefix refusal. Repository source was not changed.
+Command: `.venv/bin/python` with the above in-memory patch, then `pytest.main(['-q', 'tests/test_skills/test_skills.py::DynamicManifestTests::test_skill_creation_rejects_unapproved_adapter_and_reports_missing_setup'])`.
+Result: the test failed at the expected assertion because SkillError was not raised.
+
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_ DynamicManifestTests.test_skill_creation_rejects_unapproved_adapter_and_reports_missing_setup _
+
+self = <test_skills.test_skills.DynamicManifestTests testMethod=test_skill_creation_rejects_unapproved_adapter_and_reports_missing_setup>
+
+    async def test_skill_creation_rejects_unapproved_adapter_and_reports_missing_setup(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'XDG_CONFIG_HOME': directory}):
+            skills = DesktopSkills(exclude_unavailable=True)
+            self.assertTrue(DesktopSkills.DYNAMIC_SKILL_ADAPTERS <= DesktopSkills.ADAPTERS.keys())
+>           with self.assertRaisesRegex(SkillError, 'must start with skill_'):
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           AssertionError: SkillError not raised
+
+tests/test_skills/test_skills.py:270: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_skills/test_skills.py::DynamicManifestTests::test_skill_creation_rejects_unapproved_adapter_and_reports_missing_setup - AssertionError: SkillError not raised
+1 failed in 0.09s

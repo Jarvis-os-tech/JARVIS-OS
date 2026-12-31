@@ -117,15 +117,22 @@ def _cstr(buf: ctypes.Array[ctypes.c_ubyte]) -> str:
 def _fill_bytes(buf: ctypes.Array[ctypes.c_ubyte], text: str) -> None:
     """Zero-clear and fill a ctypes ubyte array with NUL-terminated UTF-8 text."""
     size = ctypes.sizeof(buf)
-    if size == 0:
-        return
-    ctypes.memset(buf, 0, size)
-    max_bytes = size - 1
     encoded = text.encode("utf-8")
-    if len(encoded) > max_bytes:
-        encoded = encoded[:max_bytes].decode("utf-8", errors="ignore").encode("utf-8")
+    if len(encoded) >= size:
+        raise ValueError(f"UTF-8 value exceeds {size - 1} bytes")
+    ctypes.memset(buf, 0, size)
     for i, b in enumerate(encoded):
         buf[i] = b
+
+
+def _parse_signed_int(value: str) -> int | None:
+    digits = value[1:] if value.startswith("-") else value
+    if not digits.isdigit():
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        return None
 
 
 def sysfs_snapshot(sysfs_root: Path = SYSFS_PATH) -> dict[str, Any] | None:
@@ -134,17 +141,18 @@ def sysfs_snapshot(sysfs_root: Path = SYSFS_PATH) -> dict[str, Any] | None:
         return None
     sysmon = sysfs_root / "sysmon"
     thermals_raw = _read_text(sysmon / "thermal") or ""
-    thermals = [int(x) for x in thermals_raw.split() if x.lstrip("-").isdigit()]
+    thermals = [value for x in thermals_raw.split() if (value := _parse_signed_int(x)) is not None]
 
     def _int(name: str) -> int | None:
         val = _read_text(sysmon / name)
-        return int(val) if val is not None and val.lstrip("-").isdigit() else None
+        return _parse_signed_int(val) if val is not None else None
 
     pending = _read_text(sysfs_root / "pending")
+    pending_value = _parse_signed_int(pending) if pending is not None else None
     snapshot = {
         "state": _read_text(sysfs_root / "state"),
         "model": _read_text(sysfs_root / "model"),
-        "pending": int(pending) if pending and pending.isdigit() else None,
+        "pending": pending_value if pending_value is not None and 0 <= pending_value <= 0xFFFFFFFF else None,
         "cpu_count": _int("cpu_count"),
         "cpu_load_1min": _int("cpu_load"),
         "mem_avail_mb": _int("mem_avail"),
@@ -161,7 +169,7 @@ def device_access_status(dev_path: Path = DEV_PATH, sysfs_root: Path = SYSFS_PAT
     if not dev_path.exists():
         return {"loaded": loaded, "device_exists": False, "accessible": False, "error": "missing"}
     try:
-        fd = os.open(str(dev_path), os.O_RDWR)
+        fd = os.open(str(dev_path), os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
         os.close(fd)
         return {"loaded": True, "device_exists": True, "accessible": True, "error": None}
     except PermissionError:
@@ -172,13 +180,20 @@ def device_access_status(dev_path: Path = DEV_PATH, sysfs_root: Path = SYSFS_PAT
 
 def _open_rw(dev_path: Path) -> int | None:
     try:
-        return os.open(str(dev_path), os.O_RDWR)
+        return os.open(str(dev_path), os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        return None
+
+
+def _open_ro(dev_path: Path) -> int | None:
+    try:
+        return os.open(str(dev_path), os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError:
         return None
 
 
 def ioctl_status(dev_path: Path = DEV_PATH) -> dict[str, Any] | None:
-    fd = _open_rw(dev_path)
+    fd = _open_ro(dev_path)
     if fd is None:
         return None
     try:
@@ -199,7 +214,7 @@ def ioctl_status(dev_path: Path = DEV_PATH) -> dict[str, Any] | None:
 
 
 def ioctl_sysmon(dev_path: Path = DEV_PATH) -> dict[str, Any] | None:
-    fd = _open_rw(dev_path)
+    fd = _open_ro(dev_path)
     if fd is None:
         return None
     try:
@@ -233,6 +248,10 @@ def set_daemon_state(
     dev_path: Path = DEV_PATH,
 ) -> bool:
     """Publish daemon state/provider/model to /dev/jarvis when accessible."""
+    model_buf = None
+    if model is not None:
+        model_buf = (ctypes.c_ubyte * 64)()
+        _fill_bytes(model_buf, model)
     fd = _open_rw(dev_path)
     if fd is None:
         return False
@@ -240,10 +259,8 @@ def set_daemon_state(
         fcntl.ioctl(fd, IOC_SET_STATE, struct.pack("I", state))
         if provider is not None:
             fcntl.ioctl(fd, IOC_SET_PROVIDER, struct.pack("I", provider))
-        if model is not None:
-            buf = (ctypes.c_ubyte * 64)()
-            _fill_bytes(buf, model)
-            fcntl.ioctl(fd, IOC_SET_MODEL, buf)
+        if model_buf is not None:
+            fcntl.ioctl(fd, IOC_SET_MODEL, model_buf)
         return True
     except OSError:
         return False
@@ -268,6 +285,8 @@ def policy_check(server: str, tool: str, path: str = "", dev_path: Path = DEV_PA
         return None
     finally:
         os.close(fd)
+
+
 def policy_add(
     pattern: str,
     tier: int,
@@ -276,18 +295,20 @@ def policy_add(
     dev_path: Path = DEV_PATH,
 ) -> bool:
     """Add a policy rule to the kernel jarvis_policy engine via JARVIS_IOC_POLICY_ADD."""
+    if type(tier) is not int or not JARVIS_POLICY_SAFE <= tier <= JARVIS_POLICY_FORBIDDEN:
+        raise ValueError("tier must be a valid JARVIS policy tier")
+    if type(ratelimit_per_min) is not int or not 0 <= ratelimit_per_min <= 0xFFFFFFFF:
+        raise ValueError("rate limit must fit an unsigned 32-bit integer")
+    entry = JarvisPolicyEntry()
+    _fill_bytes(entry.pattern, pattern)
+    entry.tier = tier
+    entry.ratelimit_per_min = ratelimit_per_min
+    if path_prefix:
+        _fill_bytes(entry.path_prefix, path_prefix)
     fd = _open_rw(dev_path)
     if fd is None:
         return False
     try:
-        clamped_tier = max(JARVIS_POLICY_SAFE, min(int(tier), JARVIS_POLICY_FORBIDDEN))
-        clamped_rate = max(0, min(int(ratelimit_per_min), 0xFFFFFFFF))
-        entry = JarvisPolicyEntry()
-        _fill_bytes(entry.pattern, pattern)
-        entry.tier = clamped_tier
-        entry.ratelimit_per_min = clamped_rate
-        if path_prefix:
-            _fill_bytes(entry.path_prefix, path_prefix)
         fcntl.ioctl(fd, IOC_POLICY_ADD, entry, True)
         return True
     except OSError:
@@ -355,6 +376,8 @@ def policy_list(sysfs_root: Path = SYSFS_PATH) -> list[dict[str, Any]] | None:
             }
         )
     return rules
+
+
 
 
 if __name__ == "__main__":

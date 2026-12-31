@@ -44,8 +44,8 @@ class FakeExecutor:
                 self.visible.add(str((c.get("workspace") or {}).get("name") or ""))
         return Result(True, f"revealed {target}")
 
-    def _tool_open_page(self, url, app=False):
-        self.opened.append((url, app))
+    def _tool_open_page(self, url, read=True, research=False):
+        self.opened.append((url, read, research))
         return Result(True, f"opened {url}")
 
     def _tool_read_page_text(self, target):
@@ -147,7 +147,7 @@ def test_open_reuses_matching_window_or_opens_new_url(tmp_path, monkeypatch):
 
     opened = web_chat.execute_web_chat(ex, action="open", platform="perplexity")
     assert opened["ok"] is True
-    assert ex.opened == [("https://www.perplexity.ai", False)]
+    assert ex.opened == [("https://www.perplexity.ai", False, False)]
 
 
 def test_ask_diffs_new_reply_waits_until_stable_and_tracks_turns(tmp_path, monkeypatch):

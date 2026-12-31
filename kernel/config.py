@@ -156,6 +156,7 @@ class VADConfig:
     end_sensitivity: str = 'END_SENSITIVITY_LOW'
     prefix_padding_ms: int = 300
     silence_duration_ms: int = 800
+    vad_silence_duration_ms: int = 1200
     activity_handling: str = 'START_OF_ACTIVITY_INTERRUPTS'
 
     def validate(self):
@@ -173,6 +174,8 @@ class VADConfig:
             raise ValueError('vad.prefix_padding_ms must be a nonnegative integer')
         if type(self.silence_duration_ms) is not int or self.silence_duration_ms <= 0:
             raise ValueError('vad.silence_duration_ms must be a positive integer')
+        if type(self.vad_silence_duration_ms) is not int or self.vad_silence_duration_ms < 0:
+            raise ValueError('vad.vad_silence_duration_ms must be a nonnegative integer')
 
 
 @dataclass
@@ -189,6 +192,7 @@ class StandbyConfig:
     enabled: bool = True
     threshold: float = 0.05
     vad_threshold: float = 0.0
+    arming_delay: float = 0.1
 
     def validate(self):
         if type(self.enabled) is not bool:
@@ -197,6 +201,9 @@ class StandbyConfig:
             value = getattr(self, name)
             if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 1:
                 raise ValueError(f'standby.{name} must be between 0 and 1')
+        if (type(self.arming_delay) not in (int, float) or
+                not math.isfinite(self.arming_delay) or self.arming_delay < 0):
+            raise ValueError('standby.arming_delay must be a nonnegative number')
 
 
 @dataclass
@@ -223,6 +230,7 @@ class MemoryConfig:
     obsidian_vault: str = ''
     obsidian_auto_sync: bool = True
     obsidian_timezone: str = 'Asia/Kolkata'
+    obsidian_layout: str = 'legacy'
     structured_capture: bool = True  # Local evidence-grounded extraction; no model required
     semantic_retrieval: bool = False  # Requires an explicitly configured embedding model
     semantic_provider: str = 'gemini'
@@ -241,11 +249,13 @@ class MemoryConfig:
             if type(value) is not int or value < 1:
                 raise ValueError(f'memory.{name} must be a positive integer')
         for name in ('path', 'extraction_model', 'extraction_url', 'obsidian_vault', 'obsidian_timezone',
-                     'semantic_provider', 'semantic_model', 'semantic_url'):
+                     'obsidian_layout', 'semantic_provider', 'semantic_model', 'semantic_url'):
             if not isinstance(getattr(self, name), str):
                 raise TypeError(f'memory.{name} must be a string')
         if self.semantic_provider not in ('gemini', 'ollama'):
             raise ValueError('memory.semantic_provider must be gemini or ollama')
+        if self.obsidian_layout not in ('legacy', 'organized', 'sovereign'):
+            raise ValueError('memory.obsidian_layout must be legacy, organized, or sovereign')
         if (isinstance(self.semantic_min_score, bool) or
                 not isinstance(self.semantic_min_score, (int, float)) or
                 not 0 <= self.semantic_min_score <= 1):

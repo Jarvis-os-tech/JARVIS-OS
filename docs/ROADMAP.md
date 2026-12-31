@@ -1,6 +1,6 @@
 # JARVIS-OS Reconciled Roadmap
 
-- **Snapshot:** 2026-12-27, HEAD `7ba9deee`
+- **Snapshot:** 2026-12-29, HEAD `8c60547d` (branch `starting-phase`, branched from `JARVIS-OS`)
 - **Basis:** Merges `MASTER_PROMPT_Professional.md` Phases 0–9 with the `omp` Final Master Build Plan (JSONL `L79–L80`, 14 phases labeled `0–13`). Keeps safety/permissions ahead of voice tool calls and preserves all Section 24–27 requirements.
 - **Existing reference:** [OMARCHY_TO_JARVIS_ISO_ROADMAP.md](OMARCHY_TO_JARVIS_ISO_ROADMAP.md) remains untouched as a separate Omarchy-boundary guide (it contains stale links).
 
@@ -30,8 +30,8 @@ flowchart LR
 
 | Phase | Merges (Spec / `omp`) | Deliverables & Gate | Starting Status |
 |---|---|---|---|
-| **P0: Audit, Spec v1.1 Errata, and Baseline** | Spec P0 / `omp` P0 | Live host/repo/audio audit, `opensky` + `JARVIS-OS` license checks (3 non-MIT/Windows refs excluded per `D-05`), `INR 0` API check, 12 Sec 25 records drafted in `docs/` (untracked), `AT-01`–`AT-19` map, sync `AGENTS.md` with `CLAUDE.md`, decouple runtime symlink onto release snapshot, rollback baseline. **Gate:** owner signs off on the 6 decisions in [DECISIONS.md](DECISIONS.md). | In Development |
-| **P1: Core Spine (`CORTEX` + `GUARDIAN`)** | Spec P1 / `omp` P2 + Priority #5 | Fix P0 security defects (`gmail_send_draft` + `calendar_delete_*` gates, fail-closed `get_admin_tier()`, remove DAG self-signing, sanitize `privileged.py` env + drop root `chmod 644` + add `"mask"` snapshot + preserve mic mute, expand redaction, `chmod 600` `pairing_credentials.json`). Add unified task envelope + 9 states, `AUTONOMY_MODE`, approval binding/TTL, `INR 0` budget/quota gate, Unix-socket `SO_PEERCRED` + `NoNewPrivileges=true`, global cloud-independent `emergency_stop`, and 1 deterministic launchable E2E path. | Blocked |
+| **P0: Audit, Spec v1.1 Errata, and Baseline** | Spec P0 / `omp` P0 | Live host/repo/audio audit, `BUADive` + `JARVIS-OS` license checks (3 references excluded and NOCA/OpenSky superseded per `D-05`), `INR 0` API check, 20 files indexed in `docs/` (`README.md`), `AT-01`–`AT-19` map, `AGENTS.md` synced with `CLAUDE.md` (done), runtime release snapshot deployed (`20261229T215751Z-pillar5-multitask`). **Gate:** owner signs off on the 6 decisions in [DECISIONS.md](DECISIONS.md). | In Development |
+| **P1: Core Spine (`CORTEX` + `GUARDIAN`)** | Spec P1 / `omp` P2 + Priority #5 | Fix P0 security defects (`gmail_send_draft` + `calendar_delete_*` gates, fail-closed `get_admin_tier()`, remove DAG self-signing, sanitize `privileged.py` env + drop root `chmod 644` + add `"mask"` snapshot + preserve mic mute, expand redaction, `chmod 600` `pairing_credentials.json`). Add unified task envelope + 9 states, `AUTONOMY_MODE`, approval binding/TTL, `INR 0` budget/quota gate, Unix-socket `SO_PEERCRED` + `NoNewPrivileges=true`, global cloud-independent `emergency_stop` (core `StopController` / `evaluate_control_mode` / `ObservationState` added in `control/execution_policy.py` and `shell/ExecutionAirlock.qml`), and 1 deterministic launchable E2E path. | Blocked |
 | **P2: Voice Core** | Spec P3 / `omp` P1 | Re-run the 4 conflicting `.100x/` voice tests in temp env. Diagnose turns 6 and 12 stalls (`8.5 s`/`7.8 s`), resolve `GOOGLE_API_KEY` vs `GEMINI_API_KEY` precedence and empty `NVIDIA_NIM_API_KEY_2..5`, and unmute speaker for testing. Add missing `wake-model` or update standby path, fix `config.toml.example`, and decide offline TTS. Add Telugu ASR, pronunciation dict, and 6 modes (`Quiet`, `DND`, `Recording`, `Meeting`, `Gaming`, `Privacy`). Capture English, Telugu, and Telglish clips for owner audition. **Gate:** `AT-02`, `AT-05`. | Blocked |
 | **P3: Persistent Memory** | Spec P1 / `omp` P3 | Add `memory export`, contradiction explanation, creator entity links (sponsor → collab → video → asset → approval → invoice → payment), remove Windows `msvcrt` helper, verify restart persistence and deletion, and add honest manual assistant import/export. **Gate:** `AT-08`. | Implemented |
 
@@ -56,7 +56,7 @@ flowchart LR
 | Phase | Merges (Spec / `omp`) | Deliverables & Gate | Starting Status |
 |---|---|---|---|
 | **P10: Cloud Node and Mobile PWA** | Spec P7 / `omp` P12 | Gated on owner cloud-DB decision and verified `INR 0` host (OCI Always Free / CF Workers / GH Actions tradeoffs). Add heartbeats, encrypted transport, offline queue, conflict handling, idempotency, sleep/resume, local-only continuity, and scoped mobile PWA (no unrestricted public desktop endpoints). Stays honestly `Blocked` otherwise. **Gate:** `AT-13`. | Not Started |
-| **P11: Hardening, Soak, and Packaging** | Spec P9 / `omp` P13 | Prompt-injection test suite, log redaction verification, OS keyring migration, and 6 resource profiles. Real hardware perf report (shell vs model RAM, sample sizes, versions), accessibility audit, and duration-disclosed soak test. Fix `PKGBUILD` (`pkgrel`, real checksums), `requirements.txt`, and Tier-4 validators (`docs/ISSUE_INVENTORY.md` or validator update). Add clean uninstall/migration/rollback and Linux-safe Sec 26–27 overnight handover plus `shutdown -h +1`. **Gate:** `AT-15`–`AT-19`. | In Development |
+| **P11: Hardening, Soak, and Packaging** | Spec P9 / `omp` P13 | Prompt-injection test suite, log redaction verification, OS keyring migration, and 6 resource profiles. Real hardware perf report (shell vs model RAM, sample sizes, versions), accessibility audit, and duration-disclosed soak test. Fix `PKGBUILD` (`pkgrel`, real checksums), `requirements.txt`, and Tier-4 validators (`docs/ISSUE_INVENTORY.md` exists; reconcile with `docs/KNOWN_ISSUES.md`). Add clean uninstall/migration/rollback and Linux-safe Sec 26–27 overnight handover plus `shutdown -h +1`. **Gate:** `AT-15`–`AT-19`. | In Development |
 
 ### Review Gates (Interactive vs Overnight)
 
@@ -65,8 +65,8 @@ Per Spec Sec 23 (`L550`): **Interactive** sessions require owner review of the r
 ### Immediate Phase 0 / V1 Sequence
 
 1. Owner sign-off on the 6 open decisions ([DECISIONS.md](DECISIONS.md)) and Spec v1.1 errata ([PROJECT_SPEC.md](PROJECT_SPEC.md#spec-errata-pending-owner-sign-off)).
-2. P0 security fixes in repo, tested (destructive Google gates, fail-open tier, DAG self-signing, `privileged.py` leaks/chmod/mask/mic-mute, redaction, `chmod 600` `pairing_credentials.json`, sync `AGENTS.md`).
-3. Runtime stabilization (owner-approved): stop duplicate `omarchy-healer`, decouple runtime symlink to release snapshot, unmute speaker for tests, fix `GOOGLE_API_KEY` vs `GEMINI_API_KEY` and empty `NVIDIA_NIM_API_KEY_2..5`, remove QML polling storms.
+2. P0 security fixes in repo, tested (destructive Google gates, fail-open tier, DAG self-signing, `privileged.py` leaks/chmod/mask/mic-mute, redaction, `chmod 600` `pairing_credentials.json`). *(Syncing `AGENTS.md` with `CLAUDE.md` is done.)*
+3. Runtime stabilization (owner-approved): stop duplicate `omarchy-healer`, unmute speaker for tests, fix `GOOGLE_API_KEY` vs `GEMINI_API_KEY` and empty `NVIDIA_NIM_API_KEY_2..5`, remove QML polling storms. *(Release snapshot `20261229T215751Z-pillar5-multitask` is deployed; re-verify live.)*
 4. Voice truth pass: re-run the 4 conflicting `.100x/` tests in temp env, inspect turns 6/12 stalls, fix 3 OpenUI bugs, wire global `emergency_stop`.
 5. Memory + 1 E2E path: add `memory export`, contradiction explanation, 1 launchable E2E workflow, populate `verify/ledger.tsv` and finish Sec 25 records.
 

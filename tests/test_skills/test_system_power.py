@@ -1,4 +1,5 @@
 import time
+import subprocess
 from unittest.mock import MagicMock
 
 import pytest
@@ -48,6 +49,29 @@ def test_power_manager_restart_sequence():
     mock_run.assert_called_once()
     args, _ = mock_run.call_args
     assert "reboot" in args[0]
+
+def test_power_manager_accepts_explicit_reboot_confirmation_with_original_receipt():
+    mock_run = MagicMock()
+    mgr = SystemPowerManager(run_cmd=mock_run)
+    held = mgr.request_action("restart", confirm=False)
+
+    result = mgr.confirm_action("Proceed with reboot.", delay=0, approval_id=held["approval_id"])
+
+    assert result["status"] == "executing"
+    time.sleep(0.05)
+    args, _ = mock_run.call_args
+    assert "reboot" in args[0] and "poweroff" not in args[0]
+
+
+def test_power_manager_reports_power_command_failure():
+    run = MagicMock(return_value=subprocess.CompletedProcess(["systemctl", "reboot"], 1, "", "denied"))
+    mgr = SystemPowerManager(run_cmd=run)
+    held = mgr.request_action("restart")
+    result = mgr.confirm_action("yes", delay=0, approval_id=held["approval_id"])
+    assert result["status"] == "error"
+    assert "denied" in result["message"]
+    run.assert_called_once()
+
 
 
 def test_power_manager_lock_screen_sequence():

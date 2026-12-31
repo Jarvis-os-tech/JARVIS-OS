@@ -1,6 +1,6 @@
 import unittest
 
-from memory.retrieval import rank_candidates
+from memory.retrieval import build_context_package, estimate_tokens, rank_candidates, recall_with_evidence
 
 
 class RetrievalTests(unittest.TestCase):
@@ -52,6 +52,30 @@ class RetrievalTests(unittest.TestCase):
         self.assertEqual([c["id"] for c in rank_candidates("agent", [
             {"text": "agent", "id": 1}, {"text": "agent", "id": 2},
         ])], [1, 2])
+
+
+    def test_recall_guards_untrusted_items_and_semantic_scores(self):
+        self.assertEqual(recall_with_evidence(None, [{"text": "note"}, None]), [{"text": "note"}])
+        self.assertEqual(recall_with_evidence("favorite", [{"text": 42}], allow_semantic=True), [])
+        self.assertEqual(recall_with_evidence(
+            "what is my favorite language",
+            [{"text": "unrelated", "provenance": {"channels": ["semantic"]},
+              "semantic_score": "0.99"}],
+            allow_semantic=True,
+        ), [])
+
+    def test_context_sort_and_token_estimate_handle_bad_scores_and_scripts(self):
+        package = build_context_package(
+            "query", token_budget=100,
+            retrieved=[
+                {"id": "nan", "text": "first", "score": float("nan")},
+                {"id": "bad", "text": "second", "score": "bad"},
+                {"id": "good", "text": "third", "score": 0.8},
+            ],
+        )
+        self.assertEqual(package["retrieved"][0]["id"], "good")
+        self.assertGreaterEqual(estimate_tokens("我喜欢Jarvis"), 5)
+        self.assertGreater(estimate_tokens("x + y"), estimate_tokens("xy"))
 
     def test_build_context_package_respects_priority_and_budget(self):
         from memory.retrieval import build_context_package

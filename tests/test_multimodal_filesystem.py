@@ -105,6 +105,32 @@ def test_read_text_docx(tmp_path: Path):
     assert "Revenue grew by 24%" in res["content"]
 
 
+def test_office_read_uses_open_file_when_path_is_replaced(tmp_path: Path, monkeypatch):
+    from filesystem import filesystem as fs_impl
+    source = tmp_path / 'source.docx'
+    replacement = tmp_path / 'replacement.docx'
+    moved = tmp_path / 'moved.docx'
+    for path, text in ((source, 'original marker'), (replacement, 'replacement marker')):
+        with zipfile.ZipFile(path, 'w') as archive:
+            archive.writestr(
+                'word/document.xml',
+                f'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                f'<w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>',
+            )
+
+    original_reader = fs_impl._extract_office_document
+
+    def replace_path_then_read(path, *, fd):
+        path.rename(moved)
+        path.symlink_to(replacement)
+        return original_reader(path, fd=fd)
+
+    monkeypatch.setattr(fs_impl, '_extract_office_document', replace_path_then_read)
+    result = fs.read_text(str(source))
+    assert 'original marker' in result['content']
+    assert 'replacement marker' not in result['content']
+
+
 def test_read_text_pptx(tmp_path: Path):
     pptx_file = tmp_path / "slides.pptx"
     with zipfile.ZipFile(pptx_file, "w") as zf:

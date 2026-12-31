@@ -51,8 +51,16 @@ class ReflectionAgent(BaseMemoryAgent):
 
         rules_created = []
         rules_file = self.cfg.state_dir / "procedural_rules.json"
-        existing_rules = json.loads(rules_file.read_text(encoding="utf-8")) if rules_file.exists() else []
-        known = {(item["tool"], item["rule"]) for item in existing_rules}
+        if rules_file.exists():
+            try:
+                loaded = json.loads(rules_file.read_text(encoding="utf-8"))
+                existing_rules = loaded if isinstance(loaded, list) else []
+            except (OSError, json.JSONDecodeError):
+                self.logger.warning("Could not parse existing procedural_rules.json; resetting list")
+                existing_rules = []
+        else:
+            existing_rules = []
+        known = {(item["tool"], item["rule"]) for item in existing_rules if isinstance(item, dict) and "tool" in item and "rule" in item}
         for tool_name, tool_traces in by_tool.items():
             latest = self.redact_diagnostics(tool_traces[0])
             message = latest.get("error_message") or latest.get("stderr") or "non-zero exit"

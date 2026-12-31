@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -88,9 +87,10 @@ class APIAnythingAdapter:
         
         # Start the service
         try:
-            env = os.environ.copy()
+            from connectors.api_anything import _child_env
+            env = _child_env()
             env["API_ANYTHING_DIR"] = str(self.config.daemon_dir.parent)
-            
+
             # Run: bun daemon.ts serve
             self._service_process = await asyncio.create_subprocess_exec(
                 self.config.bun_executable,

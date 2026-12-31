@@ -1,5 +1,184 @@
 """Use the same deadline for direct, voice and domain-routed tool calls."""
+from dataclasses import dataclass
 import re
+import secrets
+import threading
+import time
+from typing import Callable
+
+CONTROL_MODE_GUIDE = 'guide'
+CONTROL_MODE_DRY_RUN = 'dry_run'
+CONTROL_MODE_BACKGROUND = 'background'
+CONTROL_MODE_DRIVE = 'drive'
+CONTROL_MODES = frozenset({
+    CONTROL_MODE_GUIDE,
+    CONTROL_MODE_DRY_RUN,
+    CONTROL_MODE_BACKGROUND,
+    CONTROL_MODE_DRIVE,
+})
+DEFAULT_CONTROL_MODE = CONTROL_MODE_BACKGROUND
+POINTER_ACTIONS = frozenset({
+    'window.click', 'window.click_text', 'window.drag', 'window.scroll', 'window.pointer',
+})
+DOUBLE_TAP_ESC_WINDOW_S = 0.45
+
+
+@dataclass(frozen=True)
+class ControlDecision:
+    allowed: bool
+    mode: str
+    effect: str
+    reason: str
+
+
+def normalize_control_mode(mode: str | None) -> str | None:
+    if mode is None:
+        return DEFAULT_CONTROL_MODE
+    if not isinstance(mode, str):
+        return None
+    normalized = mode.strip().lower().replace('-', '_').replace(' ', '_')
+    return normalized if normalized in CONTROL_MODES else None
+
+
+def evaluate_control_mode(
+    mode: str | None,
+    capability: str,
+    *,
+    pointer_moved: bool = False,
+) -> ControlDecision:
+    """Apply Phase 1 control-mode safety rules (Guide / Dry run / Background / Drive)."""
+    resolved = normalize_control_mode(mode)
+    if resolved is None:
+        return ControlDecision(False, str(mode), 'invalid_mode', 'Unknown control mode; action blocked')
+    cap = capability.strip() if isinstance(capability, str) else ''
+    if resolved == CONTROL_MODE_GUIDE:
+        return ControlDecision(False, resolved, 'point_only', 'Guide mode only points and draws; it never clicks or mutates')
+    if resolved == CONTROL_MODE_DRY_RUN:
+        return ControlDecision(False, resolved, 'preview_only', 'Dry run mode previews targets without dispatching input')
+    if resolved == CONTROL_MODE_BACKGROUND:
+        if cap in POINTER_ACTIONS:
+            return ControlDecision(False, resolved, 'pointer_blocked', 'Background mode leaves the user pointer untouched')
+        return ControlDecision(True, resolved, 'execute', 'Allowed in background mode')
+    if pointer_moved:
+        return ControlDecision(False, resolved, 'paused_user_moved_pointer', 'Drive mode paused because the user moved the pointer')
+    return ControlDecision(True, resolved, 'execute', 'Allowed in drive mode')
+
+
+class StopController:
+    """Local-only Stop gate that cancels active actions and invalidates pending approvals."""
+
+    def __init__(self, double_tap_window_s: float = DOUBLE_TAP_ESC_WINDOW_S):
+        self._lock = threading.Lock()
+        self._epoch = 0
+        self._stopped = False
+        self._reason = ''
+        self._last_esc_ts: float | None = None
+        self._double_tap_window_s = double_tap_window_s
+        self._callbacks: list[Callable[[str], object]] = []
+
+    @property
+    def epoch(self) -> int:
+        with self._lock:
+            return self._epoch
+
+    @property
+    def stopped(self) -> bool:
+        with self._lock:
+            return self._stopped
+
+    @property
+    def reason(self) -> str:
+        with self._lock:
+            return self._reason
+
+    def issue_approval_token(self) -> int:
+        with self._lock:
+            return self._epoch
+
+    def is_approval_valid(self, token: int) -> bool:
+        with self._lock:
+            return not self._stopped and type(token) is int and token == self._epoch
+
+    def register_cancel_callback(self, callback: Callable[[str], object]) -> None:
+        with self._lock:
+            if callback not in self._callbacks:
+                self._callbacks.append(callback)
+
+    def unregister_cancel_callback(self, callback: Callable[[str], object]) -> None:
+        with self._lock:
+            if callback in self._callbacks:
+                self._callbacks.remove(callback)
+
+    def trigger_stop(self, reason: str = 'user_stop') -> int:
+        with self._lock:
+            self._epoch += 1
+            self._stopped = True
+            self._reason = str(reason or 'user_stop')
+            self._last_esc_ts = None
+            epoch = self._epoch
+            callbacks = tuple(self._callbacks)
+        for callback in callbacks:
+            try:
+                callback(self._reason)
+            except Exception:
+                continue
+        return epoch
+
+    def clear_stop(self) -> int:
+        with self._lock:
+            self._stopped = False
+            self._reason = ''
+            self._last_esc_ts = None
+            return self._epoch
+
+    def record_escape_tap(self, timestamp: float | None = None) -> bool:
+        now = time.monotonic() if timestamp is None else float(timestamp)
+        trigger = False
+        with self._lock:
+            if self._last_esc_ts is not None and 0.0 <= (now - self._last_esc_ts) <= self._double_tap_window_s:
+                trigger = True
+                self._last_esc_ts = None
+            else:
+                self._last_esc_ts = now
+        if trigger:
+            self.trigger_stop('double_tap_escape')
+        return trigger
+
+
+class ObservationState:
+    """Single-use observation state IDs so stale actions cannot replay."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._active_id: str | None = None
+
+    @property
+    def active_id(self) -> str | None:
+        with self._lock:
+            return self._active_id
+
+    def next_state_id(self) -> str:
+        state_id = secrets.token_urlsafe(12)
+        with self._lock:
+            self._active_id = state_id
+        return state_id
+
+    def consume_state_id(self, state_id: str | None) -> bool:
+        if not isinstance(state_id, str) or not state_id:
+            return False
+        with self._lock:
+            if self._active_id is None or not secrets.compare_digest(self._active_id, state_id):
+                return False
+            self._active_id = None
+            return True
+
+    def invalidate(self) -> None:
+        with self._lock:
+            self._active_id = None
+
+
+STOP_CONTROLLER = StopController()
+OBSERVATION_STATE = ObservationState()
 
 SLOW_TOOLS = frozenset({
     'web_search', 'internet_search', 'open_page', 'read_page_text', 'read_screen',
@@ -45,6 +224,9 @@ def requires_confirmation(action_or_command: str, arguments: dict | None = None)
         from .security import domain_call
         call = domain_call(args)
         return requires_confirmation(*call) if call else True
+    if normalized == 'capability_run':
+        from .capability_registry import needs_review
+        return needs_review(args.get('capability'))
     if normalized in DESTRUCTIVE_TOOL_NAMES:
         return True
     action = str(args.get('action', ''))

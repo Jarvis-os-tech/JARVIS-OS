@@ -223,6 +223,19 @@ async def test_enabled_startup_installs_pinned_bundle_without_real_devices(tmp_p
     bundle = registry.register(seed_bundle())
     registry.activate(bundle.digest)
     config = Config()
+    config_home = tmp_path / 'config'
+    budget_dir = config_home / 'jarvis'
+    budget_dir.mkdir(parents=True)
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(config_home))
+    monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'state'))
+    (budget_dir / 'budget.json').write_text(json.dumps({'routes': [{
+        'provider': 'gemini-live',
+        'model': config.agent.model,
+        'verified_free': True,
+        'paid_overage': False,
+        'daily_calls': 10,
+    }]}))
+    (budget_dir / 'budget.json').chmod(0o600)
     config.skills.enabled = False
     config.agent.greet_on_activation = False
     config.audio.backend = 'legacy'

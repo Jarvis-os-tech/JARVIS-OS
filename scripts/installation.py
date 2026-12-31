@@ -36,7 +36,9 @@ def install(root, binaries, units, release, fresh, new_venv):
             continue
         target.symlink_to(source)
         owned['bin/' + source.name] = fingerprint(target)
-    for source in (release / 'systemd').glob('jarvis-*.service'):
+    for source in (root / 'current/systemd').glob('jarvis-*'):
+        if source.suffix not in ('.service', '.timer'):
+            continue
         target = units / source.name
         if target.exists() or target.is_symlink():
             continue
@@ -44,7 +46,20 @@ def install(root, binaries, units, release, fresh, new_venv):
         if root != binaries.parent / 'share/jarvis-runtime':
             location = str(root).replace('%', '%%').replace('\\', '\\\\').replace(' ', r'\x20')
             content = content.replace('%h/.local/share/jarvis-runtime', location)
+        # Drop redundant self-referencing Alias= entries created when resolving unit symlinks.
+        lines = []
+        for line in content.splitlines(keepends=True):
+            stripped = line.strip()
+            if stripped.startswith('Alias='):
+                aliases = [alias for alias in stripped[len('Alias='):].split() if alias != source.name]
+                if not aliases:
+                    continue
+                newline = '\n' if line.endswith('\n') else ''
+                line = f"Alias={' '.join(aliases)}{newline}"
+            lines.append(line)
+        content = ''.join(lines)
         with target.open('x') as stream:
+            os.fchmod(stream.fileno(), 0o644)
             stream.write(content)
         owned['unit/' + source.name] = fingerprint(target)
     temporary = manifest.with_suffix('.new')

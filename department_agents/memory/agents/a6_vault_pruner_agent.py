@@ -129,7 +129,7 @@ class VaultPrunerAgent(BaseMemoryAgent):
                 lines = []
                 for line in text.splitlines():
                     # Only remove a standalone link entry, preserving surrounding prose.
-                    entry = re.fullmatch(r"\s*(?:[-*+]\s+)?\[\[(?:Conversations/)?([^|\]]+)(?:\|[^\]]+)?\]\]\s*", line)
+                    entry = re.fullmatch(r"\s*(?:[-*+]\s+)?\[\[(?:(?:Memory Department/)?Conversations/)?([^|\]]+)(?:\|[^\]]+)?\]\]\s*", line)
                     if entry and entry[1] in removed_stems:
                         changed = True
                         continue

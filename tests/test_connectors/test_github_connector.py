@@ -211,8 +211,8 @@ class GithubConnectorTests(unittest.IsolatedAsyncioTestCase):
     async def test_github_authorize_opens_browser_with_state_and_pkce(self):
         fake_server = MagicMock()
         fake_server.server_address = ('127.0.0.1', 43123)
+        fake_server.server_port = 43123
         with patch.object(github, '_client_credentials', return_value=('client-id', 'client-secret')), \
-                patch.object(github, '_find_free_oauth_port', return_value=43123), \
                 patch.object(github, 'HTTPServer', return_value=fake_server), \
                 patch.object(github, '_auth_server', None), \
                 patch.object(github.threading, 'Thread') as thread, \
@@ -220,6 +220,9 @@ class GithubConnectorTests(unittest.IsolatedAsyncioTestCase):
             result = github.github_authorize()
         self.assertTrue(result['success'])
         self.assertIn('client-id', result['auth_url'])
+        from urllib.parse import parse_qs, urlsplit
+        redirect_uri = parse_qs(urlsplit(result['auth_url']).query)['redirect_uri'][0]
+        self.assertEqual(redirect_uri, f'http://localhost:43123{github._CALLBACK_PATH}')
         self.assertIn('code_challenge', result['auth_url'])
         self.assertIn('state=', result['auth_url'])
         opened.assert_called_once_with(result['auth_url'])
@@ -272,44 +275,62 @@ class GithubConnectorTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('setup_required', result['error'])
 
     async def test_gh_timeout_terminates_and_reaps_child(self):
-        class FakeProcess:
-            returncode = None
-            def __init__(self):
-                self.terminated = False
-                self.killed = False
-                self.calls = 0
-            def communicate(self):
-                self.calls += 1
-                if self.calls == 1:
-                    import time
-                    time.sleep(0.1)
-                return b'', b''
-            def terminate(self): self.terminated = True
-            def kill(self): self.killed = True
+        class Reader:
+            def read(self, _size):
+                import time
+                time.sleep(0.1)
+                return b''
+            def close(self): pass
 
-        process = FakeProcess()
-        with patch.object(github.subprocess, 'Popen', return_value=process), patch.object(github, 'TIMEOUT', 0.01), self.assertRaisesRegex(RuntimeError, 'timed out'):
+        class Process:
+            def __init__(self):
+                self.returncode = None
+                self.stdout = Reader()
+                self.terminated = False
+            def poll(self): return self.returncode
+            def terminate(self):
+                self.terminated = True
+                self.returncode = -15
+            def kill(self): self.returncode = -9
+            def wait(self): return self.returncode
+
+        process = Process()
+        with patch.object(github.subprocess, 'Popen', return_value=process), \
+                patch.object(github, 'TIMEOUT', 0.01), self.assertRaisesRegex(RuntimeError, 'timed out'):
             await github._gh_request('/user')
         self.assertTrue(process.terminated)
-        self.assertEqual(process.calls, 1)
+        self.assertIsNotNone(process.returncode)
 
     async def test_gh_cancellation_terminates_and_reaps_child(self):
         entered = asyncio.Event()
-        class FakeProcess:
-            returncode = None
-            terminated = False
-            def communicate(self):
-                entered_loop = entered
-                # Popen's worker thread signals the event through the loop-safe callback below.
-                loop.call_soon_threadsafe(entered_loop.set)
-                import time
-                time.sleep(0.15)
-                return b'{}', b''
-            def terminate(self): self.terminated = True
-            def kill(self): pass
-
         loop = asyncio.get_running_loop()
-        process = FakeProcess()
+
+        class Reader:
+            def __init__(self):
+                self.calls = 0
+            def read(self, _size):
+                self.calls += 1
+                if self.calls > 1:
+                    return b''
+                loop.call_soon_threadsafe(entered.set)
+                import time
+                time.sleep(0.1)
+                return b'{}'
+            def close(self): pass
+
+        class Process:
+            def __init__(self):
+                self.returncode = None
+                self.stdout = Reader()
+                self.terminated = False
+            def poll(self): return self.returncode
+            def terminate(self):
+                self.terminated = True
+                self.returncode = -15
+            def kill(self): self.returncode = -9
+            def wait(self): return self.returncode
+
+        process = Process()
         with patch.object(github.subprocess, 'Popen', return_value=process):
             task = asyncio.create_task(github._gh_request('/user'))
             await entered.wait()
@@ -317,6 +338,41 @@ class GithubConnectorTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await task
         self.assertTrue(process.terminated)
+
+    async def test_gh_large_response_is_bounded_and_reaps_child(self):
+        class Reader:
+            def read(self, size): return b'x' * size
+            def close(self): pass
+
+        class Process:
+            def __init__(self):
+                self.returncode = None
+                self.stdout = Reader()
+                self.terminated = False
+            def poll(self): return self.returncode
+            def terminate(self):
+                self.terminated = True
+                self.returncode = -15
+            def kill(self): self.returncode = -9
+            def wait(self): return self.returncode
+
+        process = Process()
+        with patch.object(github.subprocess, 'Popen', return_value=process), \
+                self.assertRaisesRegex(RuntimeError, 'too large'):
+            await github._gh_request('/user', max_bytes=10)
+        self.assertTrue(process.terminated)
+        self.assertIsNotNone(process.returncode)
+
+    async def test_gh_request_failure_is_not_reported_as_missing_auth(self):
+        class Process:
+            returncode = 1
+            stdout = type('Reader', (), {'read': lambda self, _size: b'', 'close': lambda self: None})()
+            def poll(self): return self.returncode
+            def wait(self): return self.returncode
+
+        with patch.object(github.subprocess, 'Popen', return_value=Process()), \
+                self.assertRaisesRegex(RuntimeError, 'request failed'):
+            await github._gh_request('/user')
 
 
 if __name__ == '__main__':

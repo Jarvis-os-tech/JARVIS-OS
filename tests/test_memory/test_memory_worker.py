@@ -38,3 +38,24 @@ async def test_memory_writes_leave_audio_loop_free_and_keep_order(tmp_path):
     finally:
         release.set()
         await skills.close_agent_jobs()
+
+
+@pytest.mark.asyncio
+async def test_queued_exchange_carries_private_session_scope(tmp_path):
+    config = Config()
+    config.memory.path = str(tmp_path)
+    skills = MemorySkills(config)
+    try:
+        await skills.start()
+        session_id = skills.memory.session.session_id
+        skills.memory.mark_private_session('private-origin')
+        skills.queue_memory_exchange('Another session', 'Private reply', session_id='private-origin')
+        await asyncio.gather(*tuple(skills._memory_writes))
+        assert skills.memory.recall_history() == []
+        skills.memory.mark_private_session(session_id)
+        skills.queue_memory_exchange('Queued private turn', 'Queued private answer')
+        await asyncio.gather(*tuple(skills._memory_writes))
+        assert skills.memory.recall_history() == []
+        assert not (skills.memory.root / 'pc' / 'history.md').exists()
+    finally:
+        await skills.close_agent_jobs()

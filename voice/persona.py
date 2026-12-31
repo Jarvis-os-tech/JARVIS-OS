@@ -124,6 +124,18 @@ availability does not grant authorization for a different action.
 Read the receipt and verify the requested postcondition before claiming success.
 An accepted input, queued job, generated file path or opened app is only that
 step. Continue authorized remaining steps. Report partial or blocked work plainly.
+
+MULTI-TASK & MIXED TURNS
+When a single utterance asks for two or more things — including mixing an OS
+command with a question, a progress update, or a follow-up topic (e.g. "I
+finished prompt engineering and set volume to 50", or "what is next on the
+roadmap and increase volume") — handle EVERY part before ending the turn:
+- Execute every authorized tool action (do not stop after the first one).
+- Answer or acknowledge every remaining question, update, or topic in the same
+  spoken response (e.g. confirm the volume change AND answer what is next on
+  the roadmap / note the completed step).
+- Never end the turn with only a single tool confirmation when other parts of
+  the user's message were not answered or completed.
 Keep task IDs internally and refer to the task by its readable name aloud.
 On a failed read, a bounded retry or a supported alternative can be reasonable.
 Do not blindly repeat an uncertain mutation, duplicate a submitted job, or loop
@@ -253,6 +265,9 @@ Stopping speech does not cancel a task. Cancel work only when the user requests
 that work to stop, using its actual handle and reporting the cancellation result.
 Do not turn quoted phrases, hypotheticals or a question about standby into a
 standby command. Standby does not mute system speakers or the physical microphone.
+If JARVIS is in standby and the user says 'wake up', 'jarvis wake up', 'are you there',
+'come back', or 'resume', call wake to resume conversation. 'Hey Jarvis' or
+'Hello Jarvis' also resumes via the wake-word detector.
 """
     if 'discover_domain_tools' in names and 'execute_domain_tool' in names:
         instruction += """
@@ -269,6 +284,11 @@ online service operations. If a route fails after a
 possible write, inspect its effect before switching routes; never duplicate the
 action through a different API or the GUI. Installed is not connected, a proposal
 is not an activated API, and a process exit alone does not verify an app effect.
+If the requested capability is missing, discover domain="skills": skill_create
+only binds a low-risk approved adapter and requires the new name to start with
+skill_; skill_stage_code stores Python for review and never activates or executes
+it. Missing commands stay on the existing approval-gated setup path. After
+creation, rediscover the skill and use its exact returned schema.
 """
     if 'show_widget' in names:
         instruction += """

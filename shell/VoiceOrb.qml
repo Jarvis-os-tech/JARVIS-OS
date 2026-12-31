@@ -5,6 +5,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import "Assistant.js" as Assistant
+import "StateColors.js" as StateColors
 
 PanelWindow {
   id: orb
@@ -23,6 +24,7 @@ PanelWindow {
   readonly property var monitor: Hyprland.monitors.values.find(m => m.name === screen?.name)
   property var placement: ({corner: "", x: 0, y: 0, size: 0})
   readonly property bool compact: placement.corner !== ""
+  property bool reducedMotion: false
   onWidthChanged: updatePlacement()
   onHeightChanged: updatePlacement()
   onOccupiedChanged: updatePlacement()
@@ -43,7 +45,18 @@ PanelWindow {
   required property var widgetRects
   property var status: ({})
   readonly property string voice: status.voice || "unavailable"
-  readonly property color accent: stateColor(voice)
+  readonly property string activeState: {
+    if (!voiceAwake)
+      return voice === "local wake" ? "standby"
+        : ["live", "connecting"].includes(voice) ? voice : "offline"
+    const raw = String(voiceActivity.state || "").toLowerCase().trim()
+    if (["listening", "speaking", "thinking", "processing", "complete", "standby",
+      "muted", "connecting", "error", "offline", "microphone_muted",
+      "microphone_silent", "ducked", "barged_in"].includes(raw))
+      return raw
+    return voiceActivity.tools > 0 ? "thinking" : "idle"
+  }
+  readonly property color accent: stateColor(orb.activeState)
   readonly property var occupied: {
     void windowTick
     const areas = []
@@ -94,14 +107,7 @@ PanelWindow {
   }
 
   function stateColor(state) {
-    switch (state) {
-      case "live": case "ready": return "#59ede3"
-      case "local wake": case "standby": return "#80caff"
-      case "muted": case "mic muted": return "#d1baff"
-      case "connecting": return "#ffd58a"
-      case "mic error": case "error": case "offline": return "#ff808a"
-      default: return "#9bafb9"
-    }
+    return StateColors.color(state)
   }
 
   FileView {
@@ -131,6 +137,34 @@ PanelWindow {
       }
     }
   }
+  FileView {
+    id: voiceActivity
+    path: Quickshell.env("XDG_RUNTIME_DIR") + "/jarvis/state.json"
+    watchChanges: true
+    printErrors: false
+    property string state: "idle"
+    property int tools: 0
+    property real rms: 0
+    onFileChanged: this.reload()
+    onLoaded: {
+      try {
+        const next = JSON.parse(text())
+        state = String(next.state || "")
+        tools = Number(next.tools_in_flight) || 0
+        rms = Math.max(0, Math.min(1, (Number(next.microphone_rms) || 0) * 25))
+      } catch (e) {
+        state = "idle"
+        tools = 0
+        rms = 0
+      }
+    }
+    onLoadFailed: { state = "idle"; tools = 0; rms = 0 }
+  }
+  readonly property bool voiceAwake: ["live", "local wake"].includes(orb.voice)
+  readonly property bool voiceListening: voiceAwake && voiceActivity.state === "listening"
+  readonly property bool voiceWorking: voiceAwake
+    && (voiceActivity.state === "thinking" || voiceActivity.tools > 0)
+
   Process {
     id: voiceToggle
     command: [Quickshell.env("HOME") + "/.local/bin/jarvis-voice-toggle"]
@@ -267,6 +301,10 @@ PanelWindow {
     active: orb.visible && (!orb.compact || toggle.containsMouse || orb.voice === "live" || orb.voice === "connecting")
     muted: !["live", "local wake", "connecting"].includes(orb.voice)
     highlighted: toggle.containsMouse
+    listening: orb.voiceListening
+    working: orb.voiceWorking
+    level: voiceActivity.rms
+    reducedMotion: orb.reducedMotion
     Behavior on x { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
     Behavior on y { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
     Behavior on width { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }

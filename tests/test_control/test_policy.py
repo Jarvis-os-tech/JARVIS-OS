@@ -256,19 +256,37 @@ def test_approval_is_consumed_before_dispatch_and_cannot_replay(approval_executo
 
 
 def test_unknown_and_replaced_approval_ids_do_not_execute(approval_executor):
+    from control.lifecycle import State
+
     executor, calls = approval_executor
     executor.hold_for_confirmation("test_request", {"value": "original"})
     old = executor.pending_approval()
+    old_task = executor._pending_task
     assert not executor.resolve_approval("unknown-request", True).ok
     assert executor.pending_approval() == old
     executor.pending = ("test_request", {"value": "replacement"})
     current = executor.pending_approval()
 
+    assert old_task.state is State.CANCELLED
     assert not executor.resolve_approval(old["id"], True).ok
     assert calls == []
     assert executor.pending_approval() == current
     assert executor.resolve_approval(current["id"], True).ok
     assert calls == [{"value": "replacement"}]
+
+
+def test_second_confirmation_request_does_not_replace_pending_approval(approval_executor):
+    executor, calls = approval_executor
+    executor.hold_for_confirmation("test_request", {"value": "original"})
+    original = executor.pending_approval()
+    task = executor._pending_task
+
+    second = executor.hold_for_confirmation("test_request", {"value": "second"})
+
+    assert not second.ok
+    assert executor.pending_approval() == original
+    assert executor._pending_task is task
+    assert calls == []
 
 
 def test_expired_approval_does_not_execute(approval_executor, monkeypatch):

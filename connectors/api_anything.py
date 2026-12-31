@@ -14,10 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from connectors import credentials
-from kernel.secret_env import sanitized_subprocess_env
 
 # Path to the api-anything project & daemon
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DAEMON_PROJECT_DIR = Path(os.environ.get("API_ANYTHING_DIR", Path.home() / "Projects/api-anything"))
 DAEMON_DIR = DAEMON_PROJECT_DIR / "daemon"
 DAEMON_SCRIPT = DAEMON_DIR / "daemon.ts"
@@ -38,14 +36,21 @@ def _resolve_bun() -> str:
 
 
 def _child_env() -> dict[str, str]:
-    """Prepare environment for child processes with required keys from the repository .env."""
-    env = sanitized_subprocess_env()
+    """Only pass runtime settings and the provider credentials API Anything uses."""
+    runtime = (
+        "PATH", "HOME", "USER", "LANG", "LC_ALL", "TZ", "TMPDIR", "BUN_INSTALL",
+        "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
+        "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS",
+        "SSL_CERT_FILE", "SSL_CERT_DIR", "API_ANYTHING_DIR",
+    )
+    env = {key: os.environ[key] for key in runtime if key in os.environ}
 
     # Explicitly supply all Gemini keys loaded from the repository .env
     for k in (
         "GEMINI_API_KEY",
         "GEMINI_API_KEY_4",
         "GEMINI_API_KEY_1",
+        "GEMINI_API_KEY_2",
         "GEMINI_API_KEY_3",
         "GEMINI_API_KEY_5",
     ):
@@ -69,7 +74,6 @@ def _child_env() -> dict[str, str]:
     if nvidia_url:
         env["NVIDIA_BASE_URL"] = nvidia_url
 
-    env["JARVIS_ENV_PATH"] = str(PROJECT_ROOT / ".env")
     env["NO_COLOR"] = "1"
     return env
 

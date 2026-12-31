@@ -1,5 +1,6 @@
 import asyncio
 import os
+import subprocess
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -8,14 +9,12 @@ from connectors import composio
 
 class ComposioConnectorTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self._api_key = os.environ.get('COMPOSIO_API_KEY')
-        os.environ['COMPOSIO_API_KEY'] = 'test-key'
+        self._api_key = composio._api_key
+        composio._api_key = 'test-key'
 
     def tearDown(self):
-        if self._api_key is None:
-            os.environ.pop('COMPOSIO_API_KEY', None)
-        else:
-            os.environ['COMPOSIO_API_KEY'] = self._api_key
+        composio._api_key = self._api_key
+
     def test_unsupported_tool(self):
         async def run():
             return await composio.dispatch('unknown_tool', {})
@@ -81,6 +80,45 @@ class ComposioConnectorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res['status'], 'CONNECTING')
         self.assertIn('in progress', res['message'])
 
+    def test_client_uses_explicit_key_without_exporting_it(self):
+        composio._client = None
+        try:
+            client = composio.get_client()
+            self.assertEqual(client._client.sdk_auth.credential, 'test-key')
+            self.assertNotIn('COMPOSIO_API_KEY', os.environ)
+            self.assertNotIn('COMPOSIO_MCP_KEY', os.environ)
+            child_env = subprocess.run(
+                [os.sys.executable, '-c', 'import os; print(os.environ.get("COMPOSIO_API_KEY", "") + os.environ.get("COMPOSIO_MCP_KEY", ""))'],
+                capture_output=True, text=True, check=True,
+            ).stdout.strip()
+            self.assertEqual(child_env, '')
+        finally:
+            composio._client = None
+
+    def test_import_removes_environment_credentials(self):
+        env = os.environ.copy()
+        env.update(COMPOSIO_API_KEY='synthetic-api-key', COMPOSIO_MCP_KEY='synthetic-mcp-key')
+        result = subprocess.run(
+            [
+                os.sys.executable, '-c',
+                'import os; import connectors.composio; '
+                'print(os.environ.get("COMPOSIO_API_KEY", "") + os.environ.get("COMPOSIO_MCP_KEY", ""))',
+            ],
+            env=env, capture_output=True, text=True, check=True,
+        )
+        self.assertEqual(result.stdout.strip(), '')
+
+    def test_late_environment_key_is_consumed_on_lookup(self):
+        previous = composio._api_key
+        try:
+            composio._api_key = ''
+            with patch.dict(os.environ, {'COMPOSIO_API_KEY': 'late-synthetic-key'}):
+                self.assertTrue(composio.sdk_key_configured())
+                self.assertNotIn('COMPOSIO_API_KEY', os.environ)
+                self.assertEqual(composio._api_key, 'late-synthetic-key')
+        finally:
+            composio._api_key = previous
+
     @patch.object(composio, 'get_session')
     async def test_authorize_toolkit(self, mock_get_session):
         mock_session = MagicMock()
@@ -95,6 +133,17 @@ class ComposioConnectorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res['redirect_url'], 'https://connect.composio.dev/link/lk_test')
         self.assertEqual(res['connection_id'], 'conn_test_id')
 
+
+    @patch.object(composio, 'get_session')
+    @patch.object(composio, 'open_url')
+    def test_authorize_rejects_non_https_redirect(self, mock_open, mock_get_session):
+        mock_request = MagicMock(redirect_url='javascript:alert(1)')
+        mock_get_session.return_value.authorize.return_value = mock_request
+
+        result = composio.authorize('slack', open_in_browser=True)
+
+        self.assertFalse(result['success'])
+        mock_open.assert_not_called()
     @patch.object(composio, 'get_connection_status')
     async def test_connect_platform_already_connected(self, mock_status):
         mock_status.return_value = {'success': True, 'connected': True, 'status': 'ACTIVE', 'toolkit': 'slack'}
@@ -276,3 +325,4 @@ class ComposioConnectorTests(unittest.IsolatedAsyncioTestCase):
         res_action = await composio.dispatch('execute_platform_action', {'platform': 'google', 'action': 'search drive'})
         self.assertFalse(res_action['success'])
         self.assertIn('native', res_action['message'])
+

@@ -395,9 +395,14 @@ class ExecutionOutcome(_Contract):
     execution_state: ExecutionState
     verification_evidence: list[dict[str, Any]]
     unresolved_uncertainties: list[str]
+    reconciliation_required: bool | None = None
+    retry_count: int | None = None
+    recorded_at: float | None = None
+    reason: str | None = None
+    correlation_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "intent_id": self.intent_id,
             "approval_ref": self.approval_ref,
             "receipt": self.receipt,
@@ -405,6 +410,11 @@ class ExecutionOutcome(_Contract):
             "verification_evidence": self.verification_evidence,
             "unresolved_uncertainties": self.unresolved_uncertainties,
         }
+        for key in ("reconciliation_required", "retry_count", "recorded_at", "reason", "correlation_id"):
+            value = getattr(self, key)
+            if value is not None:
+                payload[key] = value
+        return payload
 
 
 def validate_epistemic_status(value: str) -> bool:

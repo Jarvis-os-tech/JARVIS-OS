@@ -14,15 +14,19 @@ Safety invariants:
 """
 from __future__ import annotations
 
+import fcntl
+import http.client
 import json
 import os
 import re
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+
+from connectors.credentials import secure_write
 
 from . import security
 
@@ -90,19 +94,20 @@ def _load_sessions() -> dict[str, Any]:
     return {"schema_version": 1, "sessions": {}}
 
 
+@contextmanager
+def _session_lock(path: Path):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(path.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def _save_sessions(data: dict[str, Any]) -> None:
     path = _state_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, indent=2, ensure_ascii=False)
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+    secure_write(path, json.dumps(data, indent=2, ensure_ascii=False))
 
 
 def _normalize_platform(platform: str, url: str = "") -> tuple[str, str]:
@@ -118,7 +123,7 @@ def _normalize_platform(platform: str, url: str = "") -> tuple[str, str]:
             raise ValueError("url must be a valid http(s) URL")
         host = (parsed.hostname or "").lower()
         for name, spec in PLATFORMS.items():
-            if host in spec["hosts"] or host.endswith("." + spec["hosts"][0]):
+            if host in spec["hosts"]:
                 return name, url
         return host or "custom", url
     return key or "active", ""
@@ -189,11 +194,19 @@ def _cdp_find_tab(platform: str, url: str = "") -> dict[str, Any] | None:
     base = _cdp_base_url()
     if not base:
         return None
+    parsed = urllib.parse.urlparse(base)
+    conn_cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
+    conn = conn_cls(parsed.hostname, parsed.port, timeout=1.0)
     try:
-        with urllib.request.urlopen(f"{base}/json/list", timeout=1.0) as resp:
-            tabs = json.loads(resp.read().decode("utf-8", errors="replace"))
-    except (OSError, urllib.error.URLError, json.JSONDecodeError, ValueError):
+        conn.request("GET", "/json/list")
+        resp = conn.getresponse()
+        if resp.status != 200:
+            return None
+        tabs = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except (OSError, http.client.HTTPException, json.JSONDecodeError, ValueError):
         return None
+    finally:
+        conn.close()
     if not isinstance(tabs, list):
         return None
     hosts = PLATFORMS.get(platform, {}).get("hosts", ())
@@ -205,7 +218,7 @@ def _cdp_find_tab(platform: str, url: str = "") -> dict[str, Any] | None:
             continue
         tab_url = str(tab.get("url") or "").lower()
         tab_host = (urllib.parse.urlparse(tab_url).hostname or "").lower()
-        if hosts and any(tab_host == h or tab_host.endswith("." + h) for h in hosts):
+        if hosts and any(tab_host == h for h in hosts):
             return tab
     return None
 
@@ -217,6 +230,7 @@ def _cdp_eval(ws_url: str, expression: str, timeout: float = 5.0) -> str:
         raise ValueError("Refusing non-localhost CDP WebSocket")
     import asyncio
     import websockets
+    from websockets.exceptions import WebSocketException
 
     async def _run() -> str:
         async with websockets.connect(ws_url, open_timeout=timeout, close_timeout=1.0, max_size=4_000_000) as ws:
@@ -228,7 +242,10 @@ def _cdp_eval(ws_url: str, expression: str, timeout: float = 5.0) -> str:
             val = ((data.get("result") or {}).get("result") or {}).get("value")
             return "" if val is None else str(val)
 
-    return asyncio.run(_run())
+    try:
+        return asyncio.run(_run())
+    except WebSocketException as exc:
+        raise RuntimeError(f"CDP WebSocket error: {exc}") from exc
 
 
 def _find_browser_window(executor: Any, platform: str, target: str = "") -> dict[str, Any] | None:
@@ -292,26 +309,28 @@ def _focus_composer(executor: Any, platform: str) -> bool:
 
 
 def _record_turn(platform: str, target: str, role: str, text: str, method: str) -> int:
-    store = _load_sessions()
-    sessions = store["sessions"]
-    sess = sessions.setdefault(platform, {"window": target, "turns": [], "last_snapshot": ""})
-    sess["window"] = target or sess.get("window", "")
-    sess["method"] = method
-    sess["updated_at"] = time.time()
-    sess["turns"].append({"role": role, "text": text[:_MAX_REPLY_CHARS], "ts": sess["updated_at"]})
-    sess["turns"] = sess["turns"][-24:]
-    _save_sessions(store)
-    return len(sess["turns"])
+    with _session_lock(_state_path()):
+        store = _load_sessions()
+        sessions = store["sessions"]
+        sess = sessions.setdefault(platform, {"window": target, "turns": [], "last_snapshot": ""})
+        sess["window"] = target or sess.get("window", "")
+        sess["method"] = method
+        sess["updated_at"] = time.time()
+        sess["turns"].append({"role": role, "text": text[:_MAX_REPLY_CHARS], "ts": sess["updated_at"]})
+        sess["turns"] = sess["turns"][-24:]
+        _save_sessions(store)
+        return len(sess["turns"])
 
 
 def _save_snapshot(platform: str, target: str, text: str, method: str) -> None:
-    store = _load_sessions()
-    sess = store["sessions"].setdefault(platform, {"window": target, "turns": [], "last_snapshot": ""})
-    sess["window"] = target or sess.get("window", "")
-    sess["method"] = method
-    sess["last_snapshot"] = text[:_MAX_SNAPSHOT_CHARS]
-    sess["updated_at"] = time.time()
-    _save_sessions(store)
+    with _session_lock(_state_path()):
+        store = _load_sessions()
+        sess = store["sessions"].setdefault(platform, {"window": target, "turns": [], "last_snapshot": ""})
+        sess["window"] = target or sess.get("window", "")
+        sess["method"] = method
+        sess["last_snapshot"] = text[:_MAX_SNAPSHOT_CHARS]
+        sess["updated_at"] = time.time()
+        _save_sessions(store)
 
 
 def _read_window_text(executor: Any, platform: str, target: str = "", url: str = "") -> dict[str, Any]:
@@ -409,7 +428,7 @@ def execute_web_chat(
         if not resolved_url:
             return {"ok": False, "status": "failed",
                     "error": "Provide a known platform (chatgpt, claude, gemini, perplexity) or an https URL."}
-        opened = executor._tool_open_page(resolved_url, app=False)
+        opened = executor._tool_open_page(resolved_url, read=False)
         return {"ok": opened.ok, "status": "completed" if opened.ok else "failed",
                 "platform": plat, "url": resolved_url, "message": opened.output}
 

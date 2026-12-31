@@ -53,9 +53,11 @@ def token(path: Path, *, create=False) -> str:
 
 def origin(value: str) -> str:
     parsed = urlsplit(value)
+    labels = parsed.hostname.split('.') if parsed.hostname else []
     if (not parsed.hostname or parsed.username is not None or not value.isascii()
             or value != f'{parsed.scheme}://{parsed.netloc}' or parsed.port == 0
             or not re.fullmatch(r'[A-Za-z0-9.-]+(:[0-9]+)?', parsed.netloc)
+            or not all(re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?', label) for label in labels)
             or not (parsed.scheme == 'https' or (parsed.scheme == 'http' and parsed.hostname == '127.0.0.1'))):
         raise ValueError('Use a private HTTPS origin or http://127.0.0.1:PORT for local testing')
     return value
@@ -120,10 +122,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Server(ThreadingHTTPServer):
-    def __init__(self, root: Path, port=0, *, runtime=None, proxy=None):
+    def __init__(self, root: Path, port=0, *, runtime=None, proxy=None, clock=time.time):
         if proxy and (not origin(proxy).startswith('https://') or runtime is not None):
             raise ValueError('Only an independent node accepts an HTTPS proxy')
-        self.mailbox = Mailbox(root)
+        self.mailbox = Mailbox(root, clock=clock)
         self.owner = token(root / 'owner.token', create=True)
         self.desktop = token(root / 'desktop.token', create=True) if runtime is None else None
         if self.owner == self.desktop:

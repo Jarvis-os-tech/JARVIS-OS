@@ -20,8 +20,8 @@ def mode_paths(tmp_path, monkeypatch):
         monkeypatch.setattr(jm, name, path)
     for root in (jm.TEST_ROOT, jm.PRODUCTION_ROOT):
         (root / 'bin').mkdir(parents=True)
-        (root / 'bin/jarvis-voice').touch()
-        (root / 'bin/jarvis').touch()
+        for command in ('jarvis-voice', 'jarvis', 'jarvis-memory'):
+            (root / 'bin' / command).touch()
         (root / 'voice_layer').mkdir()
     for python in (jm.TEST_ROOT / '.venv/bin/python', jm.PRODUCTION_ROOT.parent / 'venv/bin/python'):
         python.parent.mkdir(parents=True)
@@ -81,7 +81,7 @@ def test_failed_switch_restores_files_and_links(mode_paths):
     with patch.object(jm, 'restart_services'), patch.object(jm, 'verify_mode', return_value=False), pytest.raises(RuntimeError, match='original configuration restored'):
         jm.switch_mode('test')
     assert jm.DROPIN.read_text() == 'old voice'
-    assert jm.SHARE_VOICE.resolve() == jm.PRODUCTION_ROOT
+    assert (jm.BIN_DIR / 'jarvis-memory').resolve() == jm.PRODUCTION_ROOT / 'bin/jarvis-memory'
 
 
 def test_restart_timeout_is_not_success(mode_paths):

@@ -22,9 +22,12 @@ from control.privileged import (
 )
 from control.security import (
     CORE_PROTECTED_PACKAGES,
+    TIER_DANGEROUS,
     ProtectedPackageError,
     check_package_removal,
+    get_admin_tier,
     is_protected_package,
+    redact_text,
     validate_package_removal,
 )
 from control.skills import ControlSkills, UnifiedSkills
@@ -33,12 +36,30 @@ from control.skills import ControlSkills, UnifiedSkills
 
 def test_core_protected_packages_contains_required_components():
     required = {
-        'base', 'linux', 'linux-cachyos', 'linux-omarchy', 'systemd',
-        'hyprland', 'pipewire', 'wireplumber', 'btrfs-progs', 'cryptsetup', 'sudo'
+        'base', 'bash', 'btrfs-progs', 'coreutils', 'cryptsetup', 'filesystem',
+        'glibc', 'hyprland', 'linux', 'linux-cachyos', 'linux-omarchy',
+        'openssl', 'pacman', 'pam', 'pipewire', 'shadow', 'sudo', 'systemd',
+        'wireplumber',
     }
     for pkg in required:
         assert pkg in CORE_PROTECTED_PACKAGES
         assert is_protected_package(pkg) is True
+
+def test_system_update_is_confirmation_tier():
+    assert get_admin_tier('manage_packages', {'action': 'update_system'}) == TIER_DANGEROUS
+
+
+def test_redact_text_includes_private_connector_credentials(tmp_path, monkeypatch):
+    from connectors import credentials
+
+    secret_dir = tmp_path / 'secrets'
+    secret_dir.mkdir(mode=0o700)
+    credential_file = secret_dir / 'credentials.env'
+    credential_file.write_text('SYNTHETIC_API_KEY=synthetic-secret-value\n')
+    credential_file.chmod(0o600)
+    monkeypatch.setattr(credentials, 'PROJECT_ROOT', tmp_path)
+    monkeypatch.setattr(credentials, 'SECRET_DIR', secret_dir)
+    assert redact_text('provider echoed synthetic-secret-value') == 'provider echoed [redacted]'
 
 
 def test_denylist_blocks_critical_packages():
@@ -95,11 +116,23 @@ def test_run_privileged_action_normal(mock_speak, mock_pause, _status, mock_run)
     mock_speak.assert_called_once_with("Restarting bluetooth service")
     assert mock_pause.call_args_list == [call(True), call(False)]
 
+def test_run_privileged_action_redacts_command_metadata_and_output(monkeypatch):
+    secret = 'synthetic-command-secret-9381'
+    with patch.dict(os.environ, {'SYNTHETIC_API_KEY': secret}), \
+            patch('control.privileged.subprocess.run',
+                  return_value=subprocess.CompletedProcess([], 0, secret, '')), \
+            patch('control.privileged.get_voice_listening_muted', return_value=True), \
+            patch('control.privileged.speak_explanation'):
+        result = run_privileged_action(['printf', secret], reason='')
+    assert result['output'] == '[redacted]'
+    assert result['command'] == 'printf [redacted]'
+
 
 @pytest.mark.parametrize("status,ack,restore", [
     ({"status": "ok", "muted": False, "desktop_context": "x" * 5000}, {"status": "ok", "muted": True}, True),
     ({"status": "error", "muted": False}, {"status": "ok", "muted": True}, False),
     ({"status": "ok", "muted": 0}, {"status": "ok", "muted": True}, False),
+    ({"status": "ok", "muted": True}, {"status": "ok", "muted": True}, False),
     ({"status": "ok", "muted": False}, {"status": "ok", "muted": False}, False),
     ({"status": "ok", "muted": False}, {"error": "mute not available"}, False),
 ])
@@ -113,9 +146,11 @@ def test_askpass_only_restores_a_confirmed_voice_transition(status, ack, restore
         sock.makefile.side_effect = [io.BytesIO((json.dumps(reply) + "\n").encode()) for reply in replies]
         run_privileged_action(["true"], reason="")
         requests = [json.loads(c.args[0]) for c in sock.sendall.call_args_list]
-        expected = [{"command": "status"}, {"command": "set_mute", "muted": True}]
-        if restore:
-            expected.append({"command": "set_mute", "muted": False})
+        expected = [{"command": "status"}]
+        if status.get("status") == "ok" and status.get("muted") is False:
+            expected.append({"command": "set_mute", "muted": True})
+            if restore:
+                expected.append({"command": "set_mute", "muted": False})
         assert requests == expected
 
 
@@ -468,7 +503,7 @@ def test_execute_manage_packages_install_flag_filtering_and_yay_fallback():
         res = execute_manage_packages("install", ["custom-aur-pkg"])
         assert res["ok"] is True
         assert "Installed from AUR" in res["output"]
-        pause.assert_called_once_with(True)
+        pause.assert_not_called()
 
         # Confirm yay was called unprivileged directly without sudo
         yay_cmd = mock_yay.call_args[0][0]
@@ -494,12 +529,12 @@ def _update_config(target, *, system, append=False, before_batch=None):
         return result
 
 
-def test_new_system_config_uses_default_mode_without_backup(tmp_path):
+def test_new_system_config_uses_private_mode_without_backup(tmp_path):
     target = tmp_path / "config"
     result = _update_config(target, system=True)
     assert result["ok"], result
     assert target.read_text() == "new\n"
-    assert target.stat().st_mode & 0o777 == 0o644
+    assert target.stat().st_mode & 0o777 == 0o600
     assert list(tmp_path.iterdir()) == [target]
 
 
@@ -788,6 +823,17 @@ def test_security_redaction_and_destructive_google_gates():
             patch("control.privileged.set_voice_listening_paused") as pause:
         run_privileged_action(["systemctl", "restart", "bluetooth"])
         pause.assert_called_once_with(True)
+
+
+def test_get_admin_tier_fails_closed_for_unknown_and_legacy_subactions():
+    from control import security
+
+    assert security.get_admin_tier("completely_unknown_tool") == security.TIER_FORBIDDEN
+    assert security.get_admin_tier("system_control_extension", {"category": "media", "action": "bogus"}) == security.TIER_FORBIDDEN
+    assert security.get_admin_tier("system_control_extension", {"category": "user_service", "action": "enable"}) == security.TIER_FORBIDDEN
+    assert security.get_admin_tier("system_control_extension", {"category": "audio_output", "action": "delete"}) == security.TIER_FORBIDDEN
+    assert security.get_admin_tier("system_control_extension", {"category": "audio_output", "action": "list"}) == security.TIER_SAFE
+    assert security.get_admin_tier("system_control_extension", {"category": "media", "action": "status"}) == security.TIER_SAFE
 
 
 @pytest.mark.parametrize("code", [1, 126])

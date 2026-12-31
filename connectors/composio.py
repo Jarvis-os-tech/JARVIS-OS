@@ -16,31 +16,62 @@ from typing import Any
 
 import httpx
 
+from urllib.parse import urlsplit
+
 from connectors import credentials
+from kernel.env import is_placeholder
+
 
 open_url = webbrowser.open
 
 log = logging.getLogger(__name__)
 
 
-# Ensure COMPOSIO_API_KEY is available in the environment for the Composio SDK
-# MCP key for MCP endpoint authentication
-_mcp_key = credentials.get('COMPOSIO_MCP_KEY')
-if _mcp_key and not os.environ.get('COMPOSIO_MCP_KEY'):
-    os.environ['COMPOSIO_MCP_KEY'] = _mcp_key
-
 MCP_ENDPOINT = "https://connect.composio.dev/mcp"
 
-_api_key = credentials.get('COMPOSIO_API_KEY')
-if _api_key and not os.environ.get('COMPOSIO_API_KEY'):
-    os.environ['COMPOSIO_API_KEY'] = _api_key
 
+def _take_key(name: str, cached: str = '') -> str:
+    env_key = os.environ.pop(name, None)
+    for key in (env_key, credentials.get(name), cached):
+        if isinstance(key, str) and key.strip() and not is_placeholder(key):
+            return key.strip()
+    return ''
+
+
+def _sdk_key() -> str:
+    global _api_key
+    _api_key = _take_key('COMPOSIO_API_KEY', _api_key)
+    return _api_key
+
+
+def _mcp_credential() -> str:
+    global _mcp_key, _mcp_session_id
+    updated = _take_key('COMPOSIO_MCP_KEY', _mcp_key)
+    if updated != _mcp_key:
+        _mcp_session_id = None
+    _mcp_key = updated
+    return _mcp_key
+
+
+_mcp_key = _take_key('COMPOSIO_MCP_KEY')
+_api_key = _take_key('COMPOSIO_API_KEY')
 _client = None
+_client_key: str | None = None
 _sessions: dict[str, Any] = {}
 _mcp_session_id: str | None = None
 
 DEFAULT_USER_ID = 'local-user'
 log = logging.getLogger(__name__)
+
+def _valid_authorization_url(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        parsed = urlsplit(value)
+        return parsed.scheme == 'https' and bool(parsed.hostname) and parsed.username is None and parsed.password is None
+    except ValueError:
+        return False
+
 
 
 def is_native_platform(platform: str) -> str | None:
@@ -226,16 +257,26 @@ TOOLS = {
 
 
 def get_client():
-    """Lazily instantiate the Composio client."""
-    global _client
-    if _client is None:
-        key = os.environ.get('COMPOSIO_API_KEY') or credentials.get('COMPOSIO_API_KEY')
-        if not key:
-            raise ValueError('COMPOSIO_API_KEY is missing from environment and credentials storage.')
-        os.environ['COMPOSIO_API_KEY'] = key
+    """Lazily instantiate the Composio client with the current private key."""
+    global _client, _client_key
+    key = _sdk_key()
+    if not key:
+        raise ValueError('COMPOSIO_API_KEY is missing from environment and credentials storage.')
+    if _client is None or key != _client_key:
         from composio import Composio
-        _client = Composio()
+        _client = Composio(api_key=key)
+        _client_key = key
+        _sessions.clear()
     return _client
+
+
+def sdk_key_configured() -> bool:
+    return bool(_sdk_key())
+
+
+def mcp_key_configured() -> bool:
+    return bool(_mcp_credential())
+
 
 
 def get_session(user_id: str = DEFAULT_USER_ID):
@@ -285,7 +326,7 @@ def get_connection_status(toolkit: str, user_id: str = DEFAULT_USER_ID) -> dict[
         return _check_native_google_status()
 
     # Try SDK client first (requires production API key)
-    sdk_key = os.environ.get('COMPOSIO_API_KEY') or credentials.get('COMPOSIO_API_KEY')
+    sdk_key = _sdk_key()
     if sdk_key:
         client = get_client()
         slug = resolve_platform(toolkit, user_id=user_id)
@@ -340,7 +381,7 @@ def get_connection_status(toolkit: str, user_id: str = DEFAULT_USER_ID) -> dict[
             log.debug("Composio status lookup failed: %s", type(exc).__name__)
 
     # Try MCP if SDK not available or failed
-    mcp_key = os.environ.get('COMPOSIO_MCP_KEY') or credentials.get('COMPOSIO_MCP_KEY')
+    mcp_key = _mcp_credential()
     if mcp_key:
         return asyncio.run(_mcp_check_connection_status(toolkit, user_id))
 
@@ -452,7 +493,7 @@ def authorize(toolkit: str, user_id: str = DEFAULT_USER_ID, open_in_browser: boo
         }
 
     # Try SDK first (requires production API key)
-    sdk_key = os.environ.get('COMPOSIO_API_KEY') or credentials.get('COMPOSIO_API_KEY')
+    sdk_key = _sdk_key()
     if sdk_key:
         try:
             session = get_session(user_id=user_id)
@@ -466,13 +507,13 @@ def authorize(toolkit: str, user_id: str = DEFAULT_USER_ID, open_in_browser: boo
                 results = res_data.get('results', {}).get(slug, {})
                 redirect_url = results.get('redirect_url')
 
-            opened = False
-            if redirect_url and open_in_browser:
-                opened = open_url(redirect_url)
-
             if not redirect_url:
                 return {'success': False, 'toolkit': slug,
                         'error': 'The provider returned no authorization link; connection was not established.'}
+            if not _valid_authorization_url(redirect_url):
+                return {'success': False, 'toolkit': slug,
+                        'error': 'The provider returned an invalid authorization link; connection was not established.'}
+            opened = open_url(redirect_url) if open_in_browser else False
 
             return {
                 'success': True,
@@ -489,7 +530,7 @@ def authorize(toolkit: str, user_id: str = DEFAULT_USER_ID, open_in_browser: boo
             log.debug("Composio authorization failed: %s", type(exc).__name__)
 
     # Try MCP authorization if SDK not available or failed
-    mcp_key = os.environ.get('COMPOSIO_MCP_KEY') or credentials.get('COMPOSIO_MCP_KEY')
+    mcp_key = _mcp_credential()
     if mcp_key:
         return asyncio.run(_mcp_authorize(toolkit, user_id, open_in_browser))
 
@@ -533,16 +574,10 @@ async def _mcp_authorize(toolkit: str, user_id: str = DEFAULT_USER_ID, open_in_b
     toolkit_result = results.get(toolkit, {})
     redirect_url = toolkit_result.get('redirect_url')
     
-    if not redirect_url:
-        return {
-            'success': False,
-            'toolkit': toolkit,
-            'error': 'Could not get authorization URL from MCP',
-        }
-    
-    opened = False
-    if redirect_url and open_in_browser:
-        opened = open_url(redirect_url)
+    if not _valid_authorization_url(redirect_url):
+        return {'success': False, 'toolkit': toolkit,
+                'error': 'The provider returned an invalid authorization link; connection was not established.'}
+    opened = open_url(redirect_url) if open_in_browser else False
     
     return {
         'success': True,
@@ -691,6 +726,7 @@ def list_connected_platforms(user_id: str = DEFAULT_USER_ID) -> dict[str, Any]:
     except (httpx.HTTPError, OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError):
         log.debug("Native Google status lookup failed")
 
+    composio_error = None
     try:
         client = get_client()
         response = client.connected_accounts.list(user_ids=[user_id])
@@ -699,21 +735,33 @@ def list_connected_platforms(user_id: str = DEFAULT_USER_ID) -> dict[str, Any]:
                 slug = getattr(getattr(item, 'toolkit', None), 'slug', '')
                 if slug and slug.lower() not in ('github', 'google'):
                     active.append(slug.lower())
-    except (httpx.HTTPError, OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError) as exc:
+    except (httpx.HTTPError, OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError):
+        composio_error = 'Composio service request failed.'
         if not active:
             return {
                 'success': False,
-                'error': str(exc),
+                'error': composio_error,
                 'platforms': [],
                 'count': 0,
+                'secret_dir_exists': credentials.SECRET_DIR.is_dir(),
+                'composio_mcp_configured': bool(
+                    _mcp_credential()
+                ),
             }
     unique_platforms = sorted(set(active))
-    return {
+    result = {
         'success': True,
         'platforms': unique_platforms,
         'count': len(unique_platforms),
         'message': f"Connected platforms ({len(unique_platforms)}): {', '.join(unique_platforms) if unique_platforms else 'None'}",
     }
+    if composio_error:
+        result['composio_sdk_error'] = composio_error
+        result['composio_mcp_configured'] = bool(
+            _mcp_credential()
+        )
+        result['secret_dir_exists'] = credentials.SECRET_DIR.is_dir()
+    return result
 
 
 def disconnect_platform(platform: str, user_id: str = DEFAULT_USER_ID) -> dict[str, Any]:
@@ -793,7 +841,7 @@ def execute_platform_action(platform: str, action: str, arguments: dict[str, Any
         }
 
     # Try SDK first (requires production API key)
-    sdk_key = os.environ.get('COMPOSIO_API_KEY') or credentials.get('COMPOSIO_API_KEY')
+    sdk_key = _sdk_key()
     if sdk_key:
         try:
             session = get_session(user_id=user_id)
@@ -836,7 +884,7 @@ def execute_platform_action(platform: str, action: str, arguments: dict[str, Any
             log.debug("Composio action failed: %s", type(exc).__name__)
 
     # Try MCP if SDK not available or failed
-    mcp_key = os.environ.get('COMPOSIO_MCP_KEY') or credentials.get('COMPOSIO_MCP_KEY')
+    mcp_key = _mcp_credential()
     if mcp_key:
         return execute_platform_action_mcp(platform, action, arguments, user_id)
 
@@ -920,7 +968,7 @@ async def dispatch(tool: str, arguments: dict) -> dict[str, Any]:
 async def _mcp_initialize():
     """Initialize MCP session."""
     global _mcp_session_id
-    key = os.environ.get('COMPOSIO_MCP_KEY') or credentials.get('COMPOSIO_MCP_KEY')
+    key = _mcp_credential()
     if not key:
         return {'success': False, 'error': 'COMPOSIO_MCP_KEY not configured'}
     
@@ -951,7 +999,7 @@ async def _mcp_initialize():
 
 async def _mcp_call_tool(tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     """Call an MCP tool."""
-    key = os.environ.get('COMPOSIO_MCP_KEY') or credentials.get('COMPOSIO_MCP_KEY')
+    key = _mcp_credential()
     if not key:
         return {'success': False, 'error': 'COMPOSIO_MCP_KEY not configured'}
     
@@ -976,7 +1024,7 @@ async def _mcp_call_tool(tool_name: str, arguments: dict[str, Any]) -> dict[str,
     async with httpx.AsyncClient(timeout=60.0) as client:
         response = await client.post(MCP_ENDPOINT, headers=headers, json=payload)
         if response.status_code != 200:
-            return {'success': False, 'error': f'MCP call failed: {response.status_code} - {response.text[:200]}'}
+            return {'success': False, 'error': f'MCP call failed: HTTP {response.status_code}'}
         
         # Parse SSE response
         content = response.text
@@ -987,7 +1035,7 @@ async def _mcp_call_tool(tool_name: str, arguments: dict[str, Any]) -> dict[str,
                     if 'result' in data:
                         return {'success': True, 'data': data['result']}
                     elif 'error' in data:
-                        return {'success': False, 'error': data['error'].get('message', 'MCP error')}
+                        return {'success': False, 'error': 'Composio MCP tool execution failed.'}
                 except json.JSONDecodeError:
                     continue
         return {'success': False, 'error': 'No valid MCP response'}

@@ -123,7 +123,7 @@ class FactExtractor:
             try:
                 parsed = json.loads(match.group(0))
                 if isinstance(parsed, list):
-                    return [str(x) for x in parsed]
+                    return [x for x in parsed if isinstance(x, str)]
             except (json.JSONDecodeError, ValueError):
                 pass
 

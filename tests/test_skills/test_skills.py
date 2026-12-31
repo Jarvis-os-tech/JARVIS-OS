@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 from connectors import internet_search as web_search
 from skills import DesktopSkills, SkillError, system_control
 from tests.budget_fixtures import budget_scope
+from harness.tool_tiers import domain_for_tool, intent_domains
 
 
 def manifest(skills):
@@ -230,6 +231,76 @@ class DynamicManifestTests(unittest.IsolatedAsyncioTestCase):
             result = await skills.execute('make_it_brighter', {'direction': 'raise', 'amount': 7})
             self.assertEqual(result['amount'], 7)
             mock_set.assert_awaited_once_with(percent=None, direction='raise', amount=7)
+
+    async def test_skill_authoring_persists_and_stages_inert_code(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'XDG_CONFIG_HOME': directory}):
+            skills = DesktopSkills()
+            created = await skills.execute('skill_create', {'spec_json': json.dumps(spec('skill_custom_apps'))})
+            self.assertTrue(created['active'])
+            self.assertIn('skill_custom_apps', {item['name'] for item in skills.declarations})
+            self.assertEqual(skills.resolve_domain_call('skills', 'skill_custom_apps', '{}'), ('skill_custom_apps', {}))
+            skill_file = Path(directory) / 'jarvis-voice/skills/skill_custom_apps.json'
+            self.assertEqual(os.stat(skill_file).st_mode & 0o777, 0o600)
+            self.assertEqual(os.stat(skill_file.parent).st_mode & 0o777, 0o700)
+            self.assertIn('skill_custom_apps', {item['name'] for item in DesktopSkills().declarations})
+
+            with self.assertRaisesRegex(SkillError, 'already exists'):
+                await skills.execute('skill_create', {'spec_json': json.dumps(spec('skill_custom_apps'))})
+
+            source = 'raise RuntimeError("must remain inert")\n'
+            staged = await skills.execute('skill_stage_code', {'name': 'custom_code', 'source': source})
+            self.assertFalse(staged['activated'])
+            self.assertEqual(Path(staged['path']).read_text(encoding='utf-8'), source)
+            self.assertEqual(os.stat(staged['path']).st_mode & 0o777, 0o600)
+            self.assertNotIn('custom_code', {item['name'] for item in DesktopSkills().declarations})
+            with self.assertRaisesRegex(SkillError, 'not valid Python'):
+                await skills.execute('skill_stage_code', {'name': 'bad_code', 'source': 'def broken(:\n'})
+            self.assertFalse((Path(directory) / 'jarvis-voice/skills/staged/bad_code.py').exists())
+
+            discovered = await skills.execute('discover_domain_tools', {'domain': 'skills'})
+            self.assertEqual({item['name'] for item in discovered['tools']},
+                             {'skill_create', 'skill_stage_code', 'skill_custom_apps'})
+            self.assertEqual(domain_for_tool('skill_custom_apps'), 'skills')
+            self.assertIn('skills', intent_domains('create a skill for this task'))
+
+    async def test_skill_creation_rejects_unapproved_adapter_and_reports_missing_setup(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'XDG_CONFIG_HOME': directory}):
+            skills = DesktopSkills(exclude_unavailable=True)
+            self.assertTrue(DesktopSkills.DYNAMIC_SKILL_ADAPTERS <= DesktopSkills.ADAPTERS.keys())
+            with self.assertRaisesRegex(SkillError, 'must start with skill_'):
+                await skills.execute('skill_create', {'spec_json': json.dumps(spec('not_a_skill'))})
+            self.assertFalse((Path(directory) / 'jarvis-voice/skills/not_a_skill.json').exists())
+            with self.assertRaisesRegex(SkillError, 'unapproved adapter'):
+                await skills.execute('skill_create', {'spec_json': json.dumps(spec('skill_unsafe', 'shell.command'))})
+            self.assertFalse((Path(directory) / 'jarvis-voice/skills/skill_unsafe.json').exists())
+
+            with self.assertRaisesRegex(SkillError, 'only supports low-risk'):
+                await skills.execute('skill_create', {'spec_json': json.dumps(spec('skill_unsafe_restart', 'system.restart'))})
+            self.assertFalse((Path(directory) / 'jarvis-voice/skills/skill_unsafe_restart.json').exists())
+            with self.assertRaisesRegex(SkillError, 'only supports low-risk'):
+                await skills.execute('skill_create', {'spec_json': json.dumps(spec('skill_memory_profile', 'memory.profile'))})
+            self.assertFalse((Path(directory) / 'jarvis-voice/skills/skill_memory_profile.json').exists())
+
+            with patch.object(skills, '_resolve_command', return_value=None):
+                result = await skills.execute('skill_create', {
+                    'spec_json': json.dumps(spec('skill_needs_app', 'applications.open'))})
+            self.assertEqual(result['missing_commands'], ['gtk-launch'])
+            self.assertFalse(result['active'])
+            self.assertTrue((Path(directory) / 'jarvis-voice/skills/skill_needs_app.json').is_file())
+
+    async def test_user_skill_loader_rejects_symlinked_config_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / 'config'
+            target = root / 'outside' / 'jarvis-voice'
+            (target / 'skills').mkdir(parents=True)
+            (target / 'skills' / 'untrusted.json').write_text(
+                json.dumps(manifest([spec('skill_symlinked')])), encoding='utf-8')
+            config.mkdir()
+            (config / 'jarvis-voice').symlink_to(target)
+            with patch.dict(os.environ, {'XDG_CONFIG_HOME': str(config)}):
+                with self.assertRaisesRegex(SkillError, 'cannot be a symlink'):
+                    DesktopSkills()
 
     async def test_native_todo_lifecycle_and_duplicate_title(self):
         skills = self.make_desktop_skills()

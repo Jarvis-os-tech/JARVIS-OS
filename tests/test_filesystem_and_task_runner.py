@@ -128,10 +128,9 @@ def test_create_text_loses_race_without_overwriting_the_winner(tmp_path, monkeyp
     target = tmp_path / 'document'
     link = os.link
 
-    def concurrent_create(source, destination):
+    def concurrent_create(source, destination, *args, **kwargs):
         target.write_text('other writer', encoding='utf-8')
-        return link(source, destination)
-
+        return link(source, destination, *args, **kwargs)
     monkeypatch.setattr(os, 'link', concurrent_create)
     with pytest.raises(FileOperationError, match='file exists'):
         write_text(str(target), 'requested text')
@@ -142,14 +141,16 @@ def test_create_text_loses_race_without_overwriting_the_winner(tmp_path, monkeyp
 def test_replace_text_rejects_a_changed_original(tmp_path, monkeypatch):
     target = tmp_path / 'document'
     target.write_text('original', encoding='utf-8')
-    original_open = Path.open
+    original_rename = os.rename
 
-    def concurrent_edit(path, mode='r', *args, **kwargs):
-        if mode == 'x':
-            target.write_text('edited elsewhere', encoding='utf-8')
-        return original_open(path, mode, *args, **kwargs)
+    def concurrent_edit(source, destination, *args, **kwargs):
+        original_rename(source, destination, *args, **kwargs)
+        if source == target.name and str(destination).endswith('.bak'):
+            fd = os.open(destination, os.O_WRONLY | os.O_TRUNC, dir_fd=kwargs['dst_dir_fd'])
+            with os.fdopen(fd, 'w') as stream:
+                stream.write('edited elsewhere')
 
-    monkeypatch.setattr(Path, 'open', concurrent_edit)
+    monkeypatch.setattr(os, 'rename', concurrent_edit)
     with pytest.raises(FileOperationError, match='changed since it was read'):
         replace_text(str(target), 'original', 'replacement')
     assert target.read_text() == 'edited elsewhere'
@@ -260,14 +261,14 @@ def test_trash_metadata_failure_leaves_original_in_place(tmp_path, monkeypatch):
     target = tmp_path / 'document'
     target.write_text('keep this', encoding='utf-8')
     monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path / 'data'))
-    original_open = Path.open
+    original_open = os.open
 
     def reject_trash_metadata(path, *args, **kwargs):
-        if path.suffix == '.trashinfo':
+        if str(path).endswith('.trashinfo'):
             raise PermissionError(13, 'fixture blocked')
         return original_open(path, *args, **kwargs)
 
-    monkeypatch.setattr(Path, 'open', reject_trash_metadata)
+    monkeypatch.setattr(os, 'open', reject_trash_metadata)
     with pytest.raises(FileOperationError, match='cannot move path to Trash'):
         trash_path(str(target))
     assert target.read_text() == 'keep this'
@@ -363,10 +364,77 @@ async def test_task_runner_plan_validation():
     strict_runner = TaskRunner(execute=lambda t, a: None, validate=lambda t, a: False)
     with pytest.raises(TaskPlanError, match="unavailable tool or invalid arguments"):
         strict_runner.start("test", json.dumps([{"tool": "write_file", "args": {"path": "a"}}]))
+    for tool, args in (
+        ('write_file', {'path': ''}),
+        ('copy_path', {'source': 'a', 'destination': '  '}),
+    ):
+        with pytest.raises(TaskPlanError, match="unavailable tool or invalid arguments"):
+            runner.start("test", json.dumps([{"tool": tool, "args": args}]))
 
     await runner.close()
     await unavailable_runner.close()
     await strict_runner.close()
+
+@pytest.mark.asyncio
+async def test_task_runner_copies_args_before_scheduling():
+    received = []
+
+    async def execute(tool, args):
+        received.append(args)
+        return {'status': 'success'}
+
+    runner = TaskRunner(execute, lambda tool, args: True)
+    args = {'nested': {'value': 'original'}}
+    info = runner.start('copy arguments', json.dumps([{'tool': 'memory_status', 'args': args}]))
+    worker = runner._workers[info['id']]
+    args['nested']['value'] = 'changed'
+    await worker
+    assert received[0]['nested']['value'] == 'original'
+    assert 'result' not in runner.status(info['id'])['steps'][0]
+    await runner.close()
+
+@pytest.mark.asyncio
+async def test_task_runner_rechecks_policy_before_execution():
+    validations = 0
+    executions = []
+
+    def validate(tool, args):
+        nonlocal validations
+        validations += 1
+        return validations == 1
+
+    async def execute(tool, args):
+        executions.append(tool)
+        return {'status': 'success'}
+
+    runner = TaskRunner(execute, validate)
+    info = runner.start('policy changed', json.dumps([{'tool': 'memory_status', 'args': {}}]))
+    await runner._workers[info['id']]
+    assert runner.status(info['id'])['status'] == 'failed'
+    assert executions == []
+    await runner.close()
+
+@pytest.mark.asyncio
+async def test_task_runner_verifies_mutation_before_honoring_cancel(tmp_path):
+    started = asyncio.Event()
+    finish = asyncio.Event()
+
+    async def execute(tool, args):
+        started.set()
+        await finish.wait()
+        return {'status': 'success'}
+
+    runner = TaskRunner(execute, lambda tool, args: True)
+    info = runner.start('verify before cancel', json.dumps([{
+        'tool': 'write_file', 'args': {'path': str(tmp_path / 'missing.txt'), 'content': 'x'}
+    }]))
+    worker = runner._workers[info['id']]
+    await started.wait()
+    runner.cancel(info['id'])
+    finish.set()
+    await worker
+    assert runner.status(info['id'])['status'] == 'failed'
+    await runner.close()
 
 
 @pytest.fixture

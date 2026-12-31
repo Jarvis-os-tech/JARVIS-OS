@@ -1,6 +1,9 @@
 [Unit]
 Description=Jarvis proactive follow-ups
 After=graphical-session.target
+PartOf=graphical-session.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -10,8 +13,11 @@ Environment=PYTHONPATH=%h/.local/share/jarvis-runtime/current
 Environment=XDG_RUNTIME_DIR=%t
 Restart=on-failure
 RestartSec=5
+KillMode=mixed
+TimeoutStopSec=10
+SendSIGKILL=yes
 UMask=0077
 NoNewPrivileges=yes
 
 [Install]
-WantedBy=default.target
+WantedBy=graphical-session.target

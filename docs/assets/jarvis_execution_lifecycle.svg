@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 610" width="1120" height="610" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#94a3b8"/>
+    </marker>
+    <marker id="arrG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+    </marker>
+    <marker id="arrA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+    </marker>
+    <marker id="arrR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#f87171"/>
+    </marker>
+  </defs>
+
+  <rect width="1120" height="610" rx="16" fill="url(#bg)"/>
+  <text x="40" y="40" fill="#f8fafc" font-size="21" font-weight="700">Figure 2 — End-to-End Execution Lifecycle</text>
+  <text x="40" y="61" fill="#94a3b8" font-size="12.5">Every request flows from natural intent through risk classification, deterministic execution, state verification, and durable logging</text>
+
+  <!-- Row 1: Steps 1 to 4 (Understand & Plan) -->
+  <rect x="30" y="84" width="1060" height="128" rx="12" fill="#1e293b" stroke="#334155" stroke-width="1.2"/>
+  <text x="48" y="106" fill="#38bdf8" font-size="11" font-weight="700" letter-spacing="1.2">PHASE A · CAPTURE, CONTEXT &amp; PLANNING</text>
+
+  <g filter="url(#sh)">
+    <!-- Step 1 -->
+    <rect x="52" y="120" width="225" height="72" rx="10" fill="#0f172a" stroke="#38bdf8" stroke-width="1.6"/>
+    <circle cx="72" cy="140" r="11" fill="#38bdf8"/>
+    <text x="72" y="144" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="800">1</text>
+    <text x="91" y="144" fill="#f8fafc" font-size="13" font-weight="700">Capture Intent</text>
+    <text x="68" y="166" fill="#94a3b8" font-size="11">🎙️ Voice, keyboard, or Orbit UI</text>
+    <text x="68" y="181" fill="#64748b" font-size="10">Normalize language &amp; session ID</text>
+
+    <!-- Step 2 -->
+    <rect x="313" y="120" width="225" height="72" rx="10" fill="#0f172a" stroke="#60a5fa" stroke-width="1.6"/>
+    <circle cx="333" cy="140" r="11" fill="#60a5fa"/>
+    <text x="333" y="144" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="800">2</text>
+    <text x="352" y="144" fill="#f8fafc" font-size="13" font-weight="700">Retrieve Context</text>
+    <text x="329" y="166" fill="#94a3b8" font-size="11">💾 Memory + 👁️ OS Awareness</text>
+    <text x="329" y="181" fill="#64748b" font-size="10">Scoped facts, project &amp; device state</text>
+
+    <!-- Step 3 -->
+    <rect x="574" y="120" width="225" height="72" rx="10" fill="#0f172a" stroke="#818cf8" stroke-width="1.6"/>
+    <circle cx="594" cy="140" r="11" fill="#818cf8"/>
+    <text x="594" y="144" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="800">3</text>
+    <text x="613" y="144" fill="#f8fafc" font-size="13" font-weight="700">Plan &amp; Resolve Tools</text>
+    <text x="590" y="166" fill="#94a3b8" font-size="11">🧠 Prime Intelligence Orchestrator</text>
+    <text x="590" y="181" fill="#64748b" font-size="10">Match registered typed capabilities</text>
+
+    <!-- Step 4 -->
+    <rect x="835" y="120" width="232" height="72" rx="10" fill="#0f172a" stroke="#f59e0b" stroke-width="1.6"/>
+    <circle cx="855" cy="140" r="11" fill="#f59e0b"/>
+    <text x="855" y="144" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="800">4</text>
+    <text x="874" y="144" fill="#f8fafc" font-size="13" font-weight="700">Classify Risk Tier</text>
+    <text x="851" y="166" fill="#fcd34d" font-size="11">⚖️ Policy &amp; Capability Router</text>
+    <text x="851" y="181" fill="#94a3b8" font-size="10">Context-aware permission check</text>
+  </g>
+
+  <line x1="277" y1="156" x2="311" y2="156" stroke="#94a3b8" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="538" y1="156" x2="572" y2="156" stroke="#94a3b8" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="799" y1="156" x2="833" y2="156" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrA)"/>
+
+  <!-- Row 2: 3-Way Authorization Branch -->
+  <rect x="30" y="230" width="1060" height="148" rx="12" fill="#1e293b" stroke="#334155" stroke-width="1.2"/>
+  <text x="48" y="252" fill="#fbbf24" font-size="11" font-weight="700" letter-spacing="1.2">PHASE B · AUTHORIZATION GATE (THREE-LEVEL SAFETY MODEL)</text>
+
+  <g filter="url(#sh)">
+    <!-- Low Risk -->
+    <rect x="52" y="274" width="318" height="86" rx="10" fill="#064e3b" fill-opacity="0.45" stroke="#10b981" stroke-width="1.6"/>
+    <text x="72" y="298" fill="#34d399" font-size="13" font-weight="700">✅ Low Risk — Auto Execute</text>
+    <text x="72" y="319" fill="#d1fae5" font-size="11">Within already granted capability</text>
+    <text x="72" y="338" fill="#6ee7b7" font-size="10.5">e.g. read battery, set ordinary volume</text>
+
+    <!-- Moderate Risk -->
+    <rect x="401" y="274" width="318" height="86" rx="10" fill="#451a03" fill-opacity="0.65" stroke="#f59e0b" stroke-width="1.6"/>
+    <text x="421" y="298" fill="#fbbf24" font-size="13" font-weight="700">⚠️ Moderate Risk — Approval</text>
+    <text x="421" y="319" fill="#fef3c7" font-size="11">User confirms exact scoped operation</text>
+    <text x="421" y="338" fill="#fcd34d" font-size="10.5">e.g. send message, share file, install pkg</text>
+
+    <!-- High Risk -->
+    <rect x="750" y="274" width="318" height="86" rx="10" fill="#450a0a" fill-opacity="0.65" stroke="#ef4444" stroke-width="1.6"/>
+    <text x="770" y="298" fill="#f87171" font-size="13" font-weight="700">🚫 High / Prohibited — Blocked</text>
+    <text x="770" y="319" fill="#fee2e2" font-size="11">Autonomous execution stopped immediately</text>
+    <text x="770" y="338" fill="#fca5a5" font-size="10.5">e.g. destructive disk ops, disable security</text>
+  </g>
+
+  <!-- Routing arrows from Step 4 to 3 branches -->
+  <path d="M 951 192 L 951 220 L 211 220 L 211 272" fill="none" stroke="#34d399" stroke-width="2" marker-end="url(#arrG)"/>
+  <path d="M 951 220 L 560 220 L 560 272" fill="none" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrA)"/>
+  <path d="M 951 220 L 909 220 L 909 272" fill="none" stroke="#f87171" stroke-width="2" marker-end="url(#arrR)"/>
+
+  <!-- Row 3: Steps 5 to 8 (Execute, Verify, Record, Respond) -->
+  <rect x="30" y="398" width="1060" height="150" rx="12" fill="#1e293b" stroke="#334155" stroke-width="1.2"/>
+  <text x="48" y="420" fill="#34d399" font-size="11" font-weight="700" letter-spacing="1.2">PHASE C · DETERMINISTIC EXECUTION, VERIFICATION &amp; RESPONSE</text>
+
+  <g filter="url(#sh)">
+    <!-- Step 5 -->
+    <rect x="52" y="438" width="225" height="88" rx="10" fill="#0f172a" stroke="#10b981" stroke-width="1.6"/>
+    <circle cx="72" cy="458" r="11" fill="#10b981"/>
+    <text x="72" y="462" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="800">5</text>
+    <text x="91" y="462" fill="#f8fafc" font-size="13" font-weight="700">Execute Operation</text>
+    <text x="68" y="484" fill="#94a3b8" font-size="11">Native OS · CLI · API · Visual</text>
+    <text x="68" y="502" fill="#6ee7b7" font-size="10">Idempotency key + worker lease</text>
+    <text x="68" y="516" fill="#64748b" font-size="9.5">Bounded timeout &amp; retry budget</text>
+
+    <!-- Step 6 -->
+    <rect x="313" y="438" width="225" height="88" rx="10" fill="#0f172a" stroke="#34d399" stroke-width="1.6"/>
+    <circle cx="333" cy="458" r="11" fill="#34d399"/>
+    <text x="333" y="462" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="800">6</text>
+    <text x="352" y="462" fill="#f8fafc" font-size="13" font-weight="700">Verify Actual State</text>
+    <text x="329" y="484" fill="#94a3b8" font-size="11">Read back real OS / API state</text>
+    <text x="329" y="502" fill="#6ee7b7" font-size="10">Exit code + postcondition check</text>
+    <text x="329" y="516" fill="#64748b" font-size="9.5">Never fabricate success</text>
+
+    <!-- Step 7 -->
+    <rect x="574" y="438" width="225" height="88" rx="10" fill="#0f172a" stroke="#60a5fa" stroke-width="1.6"/>
+    <circle cx="594" cy="458" r="11" fill="#60a5fa"/>
+    <text x="594" y="462" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="800">7</text>
+    <text x="613" y="462" fill="#f8fafc" font-size="13" font-weight="700">Record in Ledger</text>
+    <text x="590" y="484" fill="#94a3b8" font-size="11">Durable task &amp; audit ledger</text>
+    <text x="590" y="502" fill="#93c5fd" font-size="10">Intent, status, artifacts &amp; trace</text>
+    <text x="590" y="516" fill="#64748b" font-size="9.5">Explicit failure reason if failed</text>
+
+    <!-- Step 8 -->
+    <rect x="835" y="438" width="232" height="88" rx="10" fill="#0f172a" stroke="#38bdf8" stroke-width="1.6"/>
+    <circle cx="855" cy="458" r="11" fill="#38bdf8"/>
+    <text x="855" y="462" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="800">8</text>
+    <text x="874" y="462" fill="#f8fafc" font-size="13" font-weight="700">Respond to User</text>
+    <text x="851" y="484" fill="#94a3b8" font-size="11">🎙️ Voice summary + 🖥️ Orbit UI</text>
+    <text x="851" y="502" fill="#7dd3fc" font-size="10">Confirmed outcome &amp; next step</text>
+    <text x="851" y="516" fill="#64748b" font-size="9.5">Updates memory when relevant</text>
+  </g>
+
+  <!-- Arrows from Low & Moderate branches down to Execute -->
+  <path d="M 211 360 L 211 384 L 164 384 L 164 436" fill="none" stroke="#34d399" stroke-width="2" marker-end="url(#arrG)"/>
+  <path d="M 560 360 L 560 384 L 164 384" fill="none" stroke="#fbbf24" stroke-width="2"/>
+  <text x="360" y="380" text-anchor="middle" fill="#fcd34d" font-size="10" font-weight="600">Only approved operations proceed →</text>
+
+  <!-- Blocked branch arrow directly to Record in Ledger (audit trail) -->
+  <path d="M 909 360 L 909 384 L 686 384 L 686 436" fill="none" stroke="#f87171" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrR)"/>
+  <text x="815" y="380" text-anchor="middle" fill="#fca5a5" font-size="10" font-weight="600">Log blocked reason (no execution)</text>
+
+  <!-- Row 3 horizontal flow -->
+  <line x1="277" y1="482" x2="311" y2="482" stroke="#34d399" stroke-width="2" marker-end="url(#arrG)"/>
+  <line x1="538" y1="482" x2="572" y2="482" stroke="#34d399" stroke-width="2" marker-end="url(#arrG)"/>
+  <line x1="799" y1="482" x2="833" y2="482" stroke="#94a3b8" stroke-width="2" marker-end="url(#arr)"/>
+
+  <!-- Footer -->
+  <rect x="30" y="562" width="1060" height="32" rx="8" fill="#0f172a" stroke="#334155" stroke-width="1"/>
+  <text x="560" y="582" text-anchor="middle" fill="#94a3b8" font-size="11.5">🔑 Key Invariant: <tspan fill="#e2e8f0" font-weight="600">Failed or blocked steps produce an explicit recorded status</tspan> — never an invented success claim. Barge-in cancels speech &amp; requests safe task stop.</text>
+</svg>

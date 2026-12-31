@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "OrbitState.js" as OrbitState
+import "../StateColors.js" as StateColors
 
 Item {
     id: root
@@ -14,6 +15,7 @@ Item {
     property real cpuPercent: 0.0
     property real ramPercent: 0.0
     property real ramUsed: 0.0
+    property bool reducedMotion: false
 
     property var reaction: OrbitState.initial()
     readonly property string displayState: reaction.state
@@ -213,6 +215,7 @@ Item {
                         height: 78
                         orbitState: root.displayState
                         level: root.micLevel
+                        reducedMotion: root.reducedMotion
                         scale: hover.hovered ? 1.08 : 1
                         Behavior on scale { NumberAnimation { duration: 160 } }
                         Connections {
@@ -297,12 +300,7 @@ Item {
                         width: 5
                         height: 5
                         radius: 2.5
-                        color: root.muted ? "#ff3b5c"
-                             : root.displayState === "standby" ? "#64748b"
-                             : root.displayState === "speaking" ? "#ffb86b"
-                             : root.displayState === "thinking" ? "#a855f7"
-                             : root.displayState === "listening" ? "#00e5ff"
-                             : "#00f0a8"
+                        color: StateColors.color(root.muted ? "muted" : root.displayState)
                     }
 
                     Text {

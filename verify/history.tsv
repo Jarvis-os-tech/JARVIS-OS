@@ -4,3 +4,7 @@ ts	id	event	commit	hash	note	result
 2026-12-27T12:14:04Z	barge-in-default	run	ea9974f8	dc2149aa1a65a70e	exit 0, 0.6 s	holds
 2026-12-27T12:21:44Z	barge-in-default	amend	ea9974f8	dc2149aa1a65a70e	was {"property":"Config.barge_in defaults to true for full-duplex sessions, and an explicit false override remains false.","covers":"voice/config.py","command":".venv/bin/python -m pytest -q tests/test_config.py::test_default_config tests/test_config.py::test_load_from_toml","level":"sampled"} evidence: The isolated config tests run with system Python, so the mutation copy does not need the ignored project venv.	unchecked
 2026-12-27T12:21:44Z	barge-in-default	run	ea9974f8	dc2149aa1a65a70e	exit 0, 0.7 s	holds
+2026-12-29T16:24:37Z	skill-authoring-safety	add	8c60547d	e66d9ff2d0c5de84	The skill creator persists only skill_-prefixed aliases for its low-risk adapter allowlist, keeps staged Python inert, and rejects symlinked private user-skill directories.	unchecked
+2026-12-29T16:24:37Z	skill-authoring-safety	run	8c60547d	e66d9ff2d0c5de84	exit 0, 0.9 s	holds
+2026-12-29T16:25:58Z	skill-authoring-safety	run	8c60547d	e66d9ff2d0c5de84	exit 0, 1.4 s	holds
+2026-12-29T16:29:25Z	skill-authoring-safety	sync	8c60547d	e66d9ff2d0c5de84	Reviewed allowlist and skill_ routing, active private XDG loader, and inert staged code; focused property tests passed after the final edits.	holds

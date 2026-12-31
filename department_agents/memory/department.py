@@ -197,7 +197,8 @@ class MemoryDepartment:
                 had_cursor = bool(last_id)
                 cutoff_file = self.cfg.state_dir / f"session-start-{source}.txt"
                 if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'session_message_migration'").fetchone():
-                    legacy_max = conn.execute("SELECT last_legacy_id FROM session_message_migration").fetchone()[0]
+                    migration_row = conn.execute("SELECT last_legacy_id FROM session_message_migration").fetchone()
+                    legacy_max = migration_row[0] if migration_row else 0
                     source = sha256(f"{source}:monotonic".encode()).hexdigest()[:20]
                     # A deleted legacy tail may leave a cursor beyond the migration high-water mark.
                     last_id = cursors.get(source, min(last_id, legacy_max))

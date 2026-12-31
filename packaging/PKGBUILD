@@ -1,7 +1,7 @@
 # Maintainer: g0pi <jarvis-os@archlinux.local>
 pkgname=jarvis-desktop-environment
 pkgver=1.0.0
-pkgrel=13
+pkgrel=15
 pkgdesc="JARVIS panel for an existing Omarchy session"
 arch=('x86_64')
 license=('MIT' 'Apache-2.0' 'CC-BY-4.0')
@@ -9,7 +9,7 @@ depends=('omarchy' 'hyprland' 'hyprlock' 'quickshell' 'python' 'pipewire' 'pipew
          'brightnessctl' 'networkmanager' 'xdg-terminal-exec' 'foot'
          'xdg-desktop-portal-hyprland' 'xorg-xwayland' 'polkit' 'socat')
 source=('jarvis-de-session.tar.gz' 'jarvis-de')
-sha256sums=('SKIP' 'SKIP')
+sha256sums=('06f36f992f266ea0b8e90d5476f6aee63aaceebd5bb7fa70cc396d35bdcb2106' '06c199c9d1e19b17fda1a2aa5cbe6b0a0855495f4763ae6d58d5ced989adce27')
 
 package() {
     install -Dm755 "$srcdir/jarvis-de" "$pkgdir/usr/bin/jarvis-de"

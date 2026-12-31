@@ -11,6 +11,17 @@
         "required": [],
         "additionalProperties": false
       }
+    },
+    {
+      "name": "wake",
+      "description": "Wake JARVIS from private standby so conversation resumes. Use when the user says wake up, jarvis wake up, are you there, come back, resume, or hello jarvis while JARVIS is in standby. 'Hey Jarvis' or 'Hello Jarvis' also resumes via the wake-word detector.",
+      "adapter": "standby.wake",
+      "parameters_json_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
     }
   ]
 }

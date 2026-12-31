@@ -28,6 +28,10 @@ def check_action(name, args, *, epoch=None):
     if mode() == 'observer':
         from .system_control import ACTIONS
         action = args.get('action')
+        if name == 'capability_run':
+            from .capability_registry import needs_review
+            if not needs_review(args.get('capability')):
+                return generation
         if not (name in _READS or
                 name == 'system_control' and action in ACTIONS and (action.endswith('_get') or action == 'media_status') or
                 name == 'workflow_dag' and action in ('list', 'history', 'status', 'plan', 'review')):

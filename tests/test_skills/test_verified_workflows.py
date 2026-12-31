@@ -250,7 +250,8 @@ async def test_application_identity_uses_desktop_startup_class(tmp_path, monkeyp
 def test_noop_filesystem_command_cannot_prove_success(tmp_path, monkeypatch, operation):
     source, destination = tmp_path / 'original', tmp_path / 'destination'
     source.write_text('expected')
-    monkeypatch.setattr(files.shutil, 'copy2' if operation == 'copy' else 'move', lambda *_args: None)
+    monkeypatch.setattr(files, '_copy_entry', lambda *_args: None)
+    monkeypatch.setattr(files, '_rename_noreplace', lambda *_args: None)
     result = (files.copy_path if operation == 'copy' else files.move_path)(str(source), str(destination))
     assert result['status'] == 'unverified' and not result['verified']
 

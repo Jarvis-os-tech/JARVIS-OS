@@ -476,102 +476,82 @@ class AutoHealer:
 
     @classmethod
     def heal_memory_staleness(
-        cls,
-        fact_store: Any | None = None,
-        now: float | None = None,
+        cls, fact_store: Any | None = None, now: float | None = None
     ) -> list[HealResult]:
-        """Scan long-term memory facts for temporal staleness and auto-heal them."""
+        """Close stale facts and queue ambiguous contradictions for review."""
         try:
-            from memory.store import LocalFactStore  # noqa: I001  # Preserve the optional store-first import boundary.
             from memory.staleness_detector import (
-                scan_memory_staleness,
-                add_pending_clarification,
                 ClarificationRequest,
+                add_pending_clarification,
+                scan_memory_staleness,
             )
+            from memory.store import LocalFactStore
         except ImportError as exc:
-            log.warning("AutoHealer: jarvis_memory not available for staleness scan: %s", exc)
+            log.warning("AutoHealer: Memory staleness scan unavailable: %s", exc)
             return []
 
         if fact_store is None:
             try:
                 fact_store = LocalFactStore()
-            except (OSError, ValueError, TypeError) as exc:
-                log.warning("AutoHealer: Failed to initialize LocalFactStore: %s", exc)
+            except (OSError, ValueError) as exc:
+                log.warning("AutoHealer: Fact store unavailable: %s", exc)
                 return []
 
-        issues = scan_memory_staleness(fact_store, now=now)
-        repairs: list[HealResult] = []
-
-        for issue in issues:
+        repairs = []
+        for issue in scan_memory_staleness(fact_store, now=now):
             if not issue.safe_to_auto_heal:
-                # Ambiguous contradiction -> Escalate to human gate
                 clarification = ClarificationRequest(
-                    id=f"clarify-{int(time.time()*1000)}",
+                    id=f"clarify-{time.time_ns()}",
                     created_at=time.time(),
                     detector=issue.detector,
                     entity_key=issue.entity_key,
-                    fact_indexes=[issue.fact_index] + ([issue.colliding_with_index] if issue.colliding_with_index is not None else []),
-                    fact_texts=[issue.fact_text] + ([issue.colliding_text] if issue.colliding_text else []),
+                    fact_indexes=[issue.fact_index] + (
+                        [issue.colliding_with_index] if issue.colliding_with_index is not None else []
+                    ),
+                    fact_texts=[issue.fact_text] + (
+                        [issue.colliding_text] if issue.colliding_text else []
+                    ),
                     prompt=issue.clarification_prompt or f"Please clarify fact: {issue.fact_text}",
                 )
                 add_pending_clarification(clarification)
-                repairs.append(
-                    HealResult(
-                        success=True,
-                        subsystem="memory_cognition",
-                        issue=f"Contradiction in memory ({issue.entity_key or 'unkeyed'})",
-                        action_taken="Escalated to pending clarification queue for user guidance",
-                        details=issue.clarification_prompt,
-                    )
-                )
+                repairs.append(HealResult(
+                    True, "memory_cognition",
+                    f"Contradiction in memory ({issue.entity_key or 'unkeyed'})",
+                    "Escalated to pending clarification queue for user guidance",
+                    issue.clarification_prompt,
+                ))
                 continue
 
-            # Safe auto-healing
+            changed = False
             if issue.suggested_action == "close":
-                fact_store.close_fact(
+                changed = fact_store.close_fact(
                     issue.fact_index,
-                    reason=f"{issue.detector}_expired" if issue.detector == "ttl" else f"{issue.detector}_invalidated",
-                    valid_to=issue.expiry_time or (now or time.time()),
+                    reason=f"{issue.detector}_expired" if issue.detector == "ttl"
+                    else f"{issue.detector}_invalidated",
+                    valid_to=issue.expiry_time if issue.expiry_time is not None
+                    else now if now is not None else time.time(),
                 )
-                repairs.append(
-                    HealResult(
-                        success=True,
-                        subsystem="memory_cognition",
-                        issue=f"Stale Memory Fact: {issue.fact_text[:40]}...",
-                        action_taken=f"Closed fact via {issue.detector} detector (Reason: {issue.reason})",
-                        details=issue.reason,
-                    )
-                )
+                action = f"Closed fact via {issue.detector} detector"
             elif issue.suggested_action == "supersede" and issue.colliding_text:
-                fact_store.close_fact(
-                    issue.fact_index,
-                    reason="superseded",
+                changed = fact_store.close_fact(
+                    issue.fact_index, reason="superseded",
                     superseded_by=issue.colliding_text,
-                    valid_to=now or time.time(),
+                    valid_to=now if now is not None else time.time(),
                 )
-                repairs.append(
-                    HealResult(
-                        success=True,
-                        subsystem="memory_cognition",
-                        issue=f"Superseded Memory Fact: {issue.fact_text[:40]}...",
-                        action_taken=f"Marked fact superseded by '{issue.colliding_text[:30]}...'",
-                        details=issue.reason,
-                    )
-                )
+                action = f"Marked fact superseded by '{issue.colliding_text[:30]}...'"
             elif issue.suggested_action == "decay" and issue.new_confidence is not None:
-                fact_store.update_confidence(issue.fact_index, issue.new_confidence)
-                repairs.append(
-                    HealResult(
-                        success=True,
-                        subsystem="memory_cognition",
-                        issue=f"Degraded Fact Confidence: {issue.fact_text[:40]}...",
-                        action_taken=f"Decayed confidence to {issue.new_confidence:.2f}",
-                        details=issue.reason,
-                    )
-                )
-
+                changed = fact_store.update_confidence(issue.fact_index, issue.new_confidence)
+                action = f"Decayed confidence to {issue.new_confidence:.2f}"
+            else:
+                continue
+            if changed:
+                repairs.append(HealResult(
+                    True, "memory_cognition",
+                    f"Stale memory fact: {issue.fact_text[:40]}...",
+                    f"{action} (Reason: {issue.reason})",
+                    issue.reason,
+                ))
         return repairs
-
     # -------------------------------------------------------------------------
     # 6. Delegation & Agent Orchestration Self-Healing
     # -------------------------------------------------------------------------
@@ -830,8 +810,8 @@ class AutoHealer:
         elif t in ("disk_exhaustion", "disk_full"):
             return cls.heal_disk()
         elif t in ("memory_staleness", "cognitive_drift", "fact_contradiction"):
-            res = cls.heal_memory_staleness()
-            return res[0] if res else None
+            results = cls.heal_memory_staleness()
+            return results[0] if results else None
         elif t in ("network_down",):
             # Attempt to restart user networking bridge if local
             return cls.heal_stale_sockets()[0] if cls.heal_stale_sockets() else None
@@ -889,13 +869,12 @@ class AutoHealer:
                 repairs.append(cpu_res)
         except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as exc:
             log.warning("AutoHealer: Runaway process heal notice: %s", exc)
-
-        # 6. Scan and auto-heal cognitive memory staleness
+        # 6. Scan and auto-heal stale cognitive memories.
         try:
-            mem_repairs = cls.heal_memory_staleness()
-            repairs.extend(mem_repairs)
-        except (OSError, ValueError, TypeError, RuntimeError) as exc:
-            log.warning("AutoHealer: Memory staleness scan failed: %s", exc)
+            repairs.extend(cls.heal_memory_staleness())
+        except (OSError, TypeError, ValueError, RuntimeError) as exc:
+            log.warning("AutoHealer: Memory staleness scan notice: %s", exc)
+
 
         # 7. Scan and auto-heal delegation failures and watchdog test jobs
         try:

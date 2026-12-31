@@ -9,11 +9,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
+import os
+import sqlite3
 import time
 import uuid
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from control.outcomes import PENDING, classify_result
@@ -21,7 +25,26 @@ from control.outcomes import PENDING, classify_result
 log = logging.getLogger("jarvis.background_tasks")
 
 MAX_RETAINED_TASKS = 64
+MAX_PENDING_NOTICES = 128
+MAX_ACTIVE_TASKS = 16
 MAX_OUTPUT_BUFFER = 16000
+MAX_PROGRESS_LENGTH = 500
+
+
+def _validate_timeout(timeout: float | None, *, allow_none: bool = True) -> float | None:
+    if timeout is None:
+        if allow_none:
+            return None
+        raise ValueError("timeout must be a non-negative finite number")
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+        raise ValueError("timeout must be a non-negative finite number")
+    try:
+        value = float(timeout)
+    except OverflowError as error:
+        raise ValueError("timeout must be a non-negative finite number") from error
+    if not math.isfinite(value) or value < 0:
+        raise ValueError("timeout must be a non-negative finite number")
+    return value
 
 
 @dataclass
@@ -43,9 +66,14 @@ class BackgroundTask:
     detached: bool = False
     notified: bool = False
     _asyncio_task: asyncio.Task | None = field(default=None, repr=False)
+    _started_mono: float | None = field(default=None, repr=False)
+    _completed_mono: float | None = field(default=None, repr=False)
 
     @property
     def elapsed_seconds(self) -> float:
+        if self._started_mono is not None:
+            end = self._completed_mono if self._completed_mono is not None else time.monotonic()
+            return max(0.0, end - self._started_mono)
         if self.started_at is None:
             return 0.0
         end = self.completed_at if self.completed_at is not None else time.time()
@@ -100,12 +128,117 @@ class BackgroundTask:
 class BackgroundTaskManager:
     """Manages independent background tasks running concurrently with LiveVoice."""
 
-    def __init__(self, max_retained: int = MAX_RETAINED_TASKS):
+    def __init__(
+        self,
+        max_retained: int = MAX_RETAINED_TASKS,
+        *,
+        max_active: int | None = None,
+        notice_path: Path | None = None,
+    ):
+        if max_active is not None and (isinstance(max_active, bool) or not isinstance(max_active, int) or max_active < 1):
+            raise ValueError('max_active must be a positive integer')
         self._tasks: dict[str, BackgroundTask] = {}
-        self._events: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=128)
-        self._pending_notices: dict[str, dict[str, Any]] = {}
+        self._closed = False
+        self._shutting_down = False
+        if notice_path is not None:
+            notice_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            info = notice_path.parent.lstat()
+            if (notice_path.parent.is_symlink() or info.st_uid != os.getuid()
+                    or info.st_mode & 0o077 or notice_path.is_symlink()):
+                raise PermissionError('Background notices require a private, user-owned directory')
+            fd = os.open(notice_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            os.close(fd)
+        self._notices = sqlite3.connect(notice_path or ':memory:', timeout=2.0, isolation_level=None)
+        if notice_path is not None:
+            notice_path.chmod(0o600)
+            self._notices.execute('PRAGMA journal_mode=WAL')
+        self._notices.execute('CREATE TABLE IF NOT EXISTS notices (task_id TEXT PRIMARY KEY, status TEXT, created REAL)')
+        self._notices.execute('CREATE TABLE IF NOT EXISTS receipts (receipt_id TEXT PRIMARY KEY, task_id TEXT, created REAL)')
         self._max_retained = max_retained
-        self._lock = asyncio.Lock()
+        self._max_active = max_active
+
+    def claim_receipt(self, receipt_id: str, task_id: str = '') -> bool:
+        """Atomically claim a single-use task/input receipt; returns False on replay."""
+        if not isinstance(receipt_id, str) or not receipt_id.strip():
+            return False
+        cur = self._notices.execute(
+            'INSERT OR IGNORE INTO receipts (receipt_id, task_id, created) VALUES (?, ?, ?)',
+            (receipt_id.strip(), str(task_id), time.time()),
+        )
+        return cur.rowcount == 1
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._shutting_down = True
+        self._notices.close()
+
+    async def shutdown(self, timeout: float = 5.0) -> list[str]:
+        """Cancel active tasks, await them within a monotonic deadline, then close notices.
+
+        Returns task IDs that did not finish before the deadline.
+        """
+        timeout = _validate_timeout(timeout, allow_none=False)
+        self._shutting_down = True
+        deadline = time.monotonic() + timeout
+        pending_map = {
+            t._asyncio_task: t.id
+            for t in tuple(self._tasks.values())
+            if t._asyncio_task is not None and not t._asyncio_task.done()
+        }
+        pending = set(pending_map)
+        for async_task in pending:
+            async_task.cancel()
+        try:
+            while pending:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                done, pending = await asyncio.wait(pending, timeout=remaining)
+                for fut in done:
+                    if not fut.cancelled():
+                        fut.exception()
+            if pending_map or any(t.completed_at is None for t in self._tasks.values()):
+                # Let already-completed adopted-task done_callbacks run before closing _notices.
+                await asyncio.sleep(0)
+            if pending:
+                log.warning(
+                    "BackgroundTaskManager shutdown timed out with %d task(s) still pending",
+                    len(pending),
+                )
+            return [pending_map[fut] for fut in pending]
+        finally:
+            self.close()
+
+    def _active_count(self) -> int:
+        return sum(t.completed_at is None for t in self._tasks.values())
+
+    def _effective_max_active(self) -> int:
+        return MAX_ACTIVE_TASKS if self._max_active is None else self._max_active
+
+    def _check_admission(self) -> None:
+        if self._closed or self._shutting_down:
+            raise RuntimeError('Background task manager is closed')
+        active = self._active_count()
+        max_active = self._effective_max_active()
+        if active >= max_active:
+            raise RuntimeError(
+                f'Background active task limit ({max_active}) reached; wait for running tasks to finish'
+            )
+        pending, = self._notices.execute('SELECT count(*) FROM notices').fetchone()
+        if pending + active >= MAX_PENDING_NOTICES:
+            raise RuntimeError('Background notices are full; review pending results before starting more work')
+
+    def can_detach(self) -> bool:
+        if self._closed or self._shutting_down:
+            return False
+        # Reserve space for every running task before starting more work.
+        active = self._active_count()
+        if active >= self._effective_max_active():
+            return False
+        pending, = self._notices.execute('SELECT count(*) FROM notices').fetchone()
+        return pending + active < MAX_PENDING_NOTICES
 
     def submit(
         self,
@@ -116,12 +249,15 @@ class BackgroundTaskManager:
         tool: str = "",
         arguments: dict[str, Any] | None = None,
         detached: bool = False,
+        timeout: float | None = None,
         **kwargs: Any,
     ) -> BackgroundTask:
         """Submit a coroutine target to execute concurrently in the background."""
+        timeout = _validate_timeout(timeout, allow_none=True)
         from control.guardian import check_action
         generation = check_action(tool or 'background_task', arguments or {})
-        task_id = f"task-{uuid.uuid4().hex[:8]}"
+        self._check_admission()
+        task_id = f"task-{uuid.uuid4().hex}"
         task = BackgroundTask(
             id=task_id,
             name=name or tool or "background_task",
@@ -133,7 +269,7 @@ class BackgroundTaskManager:
         self._tasks[task_id] = task
 
         async_task = asyncio.create_task(
-            self._run_task(task, target, generation, *args, **kwargs),
+            self._run_task(task, target, generation, timeout, *args, **kwargs),
             name=f"jarvis-bg-{task_id}",
         )
         task._asyncio_task = async_task
@@ -149,6 +285,7 @@ class BackgroundTaskManager:
         execute_fn: Callable[[str, dict[str, Any] | None], Coroutine[Any, Any, Any]],
         description: str | None = None,
         detached: bool = False,
+        timeout: float | None = None,
     ) -> BackgroundTask:
         """Submit an arbitrary tool execution to run in the background."""
         desc = description or self._format_tool_description(name, arguments)
@@ -161,6 +298,7 @@ class BackgroundTaskManager:
             tool=name,
             arguments=arguments or {},
             detached=detached,
+            timeout=timeout,
         )
 
     def register_in_flight(
@@ -171,7 +309,8 @@ class BackgroundTaskManager:
         description: str | None = None,
     ) -> BackgroundTask:
         """Adopt an already-running asyncio.Task and detach it to the background."""
-        task_id = f"task-{uuid.uuid4().hex[:8]}"
+        self._check_admission()
+        task_id = f"task-{uuid.uuid4().hex}"
         desc = description or self._format_tool_description(name, arguments)
         task = BackgroundTask(
             id=task_id,
@@ -181,6 +320,7 @@ class BackgroundTaskManager:
             arguments=arguments or {},
             status="running",
             started_at=time.time(),
+            _started_mono=time.monotonic(),
             detached=True,
             _asyncio_task=running_task,
         )
@@ -196,7 +336,10 @@ class BackgroundTaskManager:
         return task
 
     def _handle_adopted_completion(self, task: BackgroundTask, fut: asyncio.Future) -> None:
-        task.completed_at = time.time()
+        if task.completed_at is None:
+            task.completed_at = time.time()
+        if task._completed_mono is None:
+            task._completed_mono = time.monotonic()
         if fut.cancelled():
             task.status = "cancelled"
             log.info("Detached background task %s was cancelled", task.id)
@@ -227,11 +370,13 @@ class BackgroundTaskManager:
         task: BackgroundTask,
         target: Callable[..., Coroutine[Any, Any, Any]],
         generation: int,
+        timeout: float | None,
         *args: Any,
         **kwargs: Any,
     ) -> None:
         task.status = "running"
         task.started_at = time.time()
+        task._started_mono = time.monotonic()
         try:
             from control.guardian import check_action, interruptible
             from control.lifecycle import State, TaskEnvelope
@@ -243,32 +388,49 @@ class BackgroundTaskManager:
                 action.record(State.RUNNING)
                 async with interruptible(generation):
                     if "name_arg" in kwargs and "arguments_arg" in kwargs:
-                        result = await target(kwargs.pop("name_arg"), kwargs.pop("arguments_arg"), *args, **kwargs)
+                        name_arg = kwargs.pop("name_arg")
+                        arguments_arg = kwargs.pop("arguments_arg")
+                        coro = target(name_arg, arguments_arg, *args, **kwargs)
                     else:
-                        result = await target(*args, **kwargs)
+                        coro = target(*args, **kwargs)
+                    if timeout is not None:
+                        async with asyncio.timeout(timeout):
+                            result = await coro
+                    else:
+                        result = await coro
                 action.finish(result)
             self._record_result(task, result)
         except asyncio.CancelledError:
             task.status = "cancelled"
             log.info("Background task %s (%s) was cancelled", task.id, task.name)
             raise
+        except TimeoutError as exc:
+            task.status = "failed"
+            task.error = str(exc) or f"Timed out after {timeout}s"
+            log.warning("Background task %s (%s) timed out after %.2fs", task.id, task.name, task.elapsed_seconds)
         except Exception as exc:  # noqa: BLE001  # Arbitrary task callbacks must not stop the worker; record the failure.
             task.status = "failed"
             task.error = str(exc)
             log.warning("Background task %s (%s) failed after %.2fs: %s", task.id, task.name, task.elapsed_seconds, exc)
         finally:
-            task.completed_at = time.time()
+            if task.completed_at is None:
+                task.completed_at = time.time()
+            if task._completed_mono is None:
+                task._completed_mono = time.monotonic()
             self._enqueue_notification(task)
 
     def _enqueue_notification(self, task: BackgroundTask) -> None:
-        notice_id = f"bg-task:{task.id}"
-        notice_text = f'Background task "{task.description}" {task.status}. {task.summary()}'
-        self._pending_notices[notice_id] = {
-            "id": notice_id,
-            "task_id": task.id,
-            "text": notice_text,
-            "timestamp": time.time(),
-        }
+        if task.notified or self._closed:
+            return
+        try:
+            # Never persist tool arguments, descriptions or results. A restart
+            # can announce the outcome without replaying private conversation.
+            self._notices.execute('INSERT OR IGNORE INTO notices VALUES (?, ?, ?)',
+                                  (task.id, task.status, task.completed_at))
+        except sqlite3.ProgrammingError:
+            log.debug("Skipped notice for %s: notice store already closed", task.id)
+            return
+        self._prune_old_tasks()
 
     def _format_tool_description(self, name: str, args: dict[str, Any] | None) -> str:
         args = args or {}
@@ -300,7 +462,7 @@ class BackgroundTaskManager:
         if not task or task.status not in ("queued", "running"):
             return False
         if progress:
-            task.progress = progress
+            task.progress = str(progress)[:MAX_PROGRESS_LENGTH]
         if percent is not None:
             task.progress_percent = max(0.0, min(100.0, float(percent)))
         if output_chunk:
@@ -315,7 +477,10 @@ class BackgroundTaskManager:
         task.status = "cancelled"
         if task._asyncio_task and not task._asyncio_task.done():
             task._asyncio_task.cancel()
-        task.completed_at = time.time()
+        if task.completed_at is None:
+            task.completed_at = time.time()
+        if task._completed_mono is None:
+            task._completed_mono = time.monotonic()
         self._enqueue_notification(task)
         log.info("Cancelled background task %s", task_id)
         return True
@@ -349,19 +514,24 @@ class BackgroundTaskManager:
 
     def events(self) -> list[dict[str, Any]]:
         """Return pending unacknowledged completion events for spoken delivery."""
-        notices = list(self._pending_notices.values())
-        # Sort oldest first for natural delivery order
-        notices.sort(key=lambda n: n.get("timestamp", 0))
-        return notices[:10]
+        notices = []
+        for task_id, status, timestamp in self._notices.execute(
+                'SELECT task_id, status, created FROM notices ORDER BY rowid LIMIT 10'):
+            task = self._tasks.get(task_id)
+            text = (f'Background task "{task.description}" {status}. {task.summary()}' if task
+                    else f'Background task {task_id} reported status: {status}.')
+            notices.append({'id': f'bg-task:{task_id}', 'task_id': task_id, 'text': text, 'timestamp': timestamp})
+        return notices
 
     def acknowledge_event(self, notice_id: str) -> bool:
-        if notice_id in self._pending_notices:
-            notice = self._pending_notices.pop(notice_id)
-            task_id = notice.get("task_id")
-            if task_id and task_id in self._tasks:
-                self._tasks[task_id].notified = True
-            return True
-        return False
+        if not notice_id.startswith('bg-task:'):
+            return False
+        task_id = notice_id.removeprefix('bg-task:')
+        if not self._notices.execute('DELETE FROM notices WHERE task_id=?', (task_id,)).rowcount:
+            return False
+        if task_id in self._tasks:
+            self._tasks[task_id].notified = True
+        return True
 
     def _prune_old_tasks(self) -> None:
         finished = [t for t in self._tasks.values() if t.completed_at is not None]
@@ -378,7 +548,8 @@ _GLOBAL_MANAGER: BackgroundTaskManager | None = None
 def get_background_task_manager() -> BackgroundTaskManager:
     global _GLOBAL_MANAGER
     if _GLOBAL_MANAGER is None:
-        _GLOBAL_MANAGER = BackgroundTaskManager()
+        state = Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state')
+        _GLOBAL_MANAGER = BackgroundTaskManager(notice_path=state / 'jarvis/background/notices.sqlite3')
     return _GLOBAL_MANAGER
 
 

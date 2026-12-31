@@ -333,7 +333,8 @@ def generate_daily_highlights(
     ).hexdigest()
 
     existing = bridge.lifecycle.get_highlights(target_day)
-    if existing and existing.get("source_digest") == source_digest and existing.get("highlights"):
+    if (existing and existing.get("source_digest") == source_digest and existing.get("highlights")
+            and not (use_nim and existing.get("model") == "local-extractive")):
         return {"status": "cached", **existing}
 
     tokens = None

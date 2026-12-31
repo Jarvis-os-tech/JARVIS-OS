@@ -67,7 +67,7 @@ Current posture: **not safe for autonomous external or privileged actions** unti
 - Free-tier training: Gemini's free tier allows Google to use inputs and outputs to improve models. Do not send private Gmail bodies or screen audio on free tier unless the owner accepts that policy.
 - Multi-key rotation: Rotating across multiple free-tier keys risks provider ToS suspension.
 - No continuous screen uploads: Keep screen capture explicit and on-demand (matches Spec Section 20) rather than streaming desktop frames continuously.
-- Copyleft isolation: Non-MIT/Windows external references were excluded by the owner (`D-05`); retain `MIT`-only `saadkamal/opensky` pattern review. See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+- Computer use (`D-05`): target the lightweight native Wayland/Hyprland approach from BUADive (`hyprctl`, `grim`, AT-SPI, and Wayland virtual input protocols) rather than running an X11 NOCA controller or OpenSky. Run as the regular desktop user on the same D-Bus session (never `sudo`), bind a global Stop shortcut before running tasks, and do not grant elevated access to `/dev/uinput`. See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 ## 8. Recovery and rollback procedures
 

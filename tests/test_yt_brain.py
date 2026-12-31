@@ -1,10 +1,10 @@
 import json
+import socket
 import sqlite3
 import sys
 import types
 
 import pytest
-
 from control.config import Config
 from control.skills import ControlSkills, UnifiedSkills
 from skills.skills import DesktopSkills
@@ -79,6 +79,28 @@ async def test_direct_search_bounds_results_and_accepts_uri_special_chars(yt_cli
 
 
 @pytest.mark.asyncio
+async def test_like_fallback_escapes_wildcards(yt_client):
+    with sqlite3.connect(yt_client.kb_path) as conn:
+        conn.execute("DROP TABLE notes_fts")
+        conn.execute(
+            "INSERT INTO notes VALUES (?, ?, ?, ?, ?, ?)",
+            ("Literal % marker", "https://example.invalid/percent", "2026-11-17",
+             "", "literal-percent", "percent"),
+        )
+    result = yt_client._direct_search("%")
+    assert result["ok"] is True
+    assert [item["title"] for item in result["results"]] == ["Literal % marker"]
+
+
+def test_get_rejects_note_paths_outside_brain_root(yt_client, tmp_path):
+    outside = tmp_path.parent.parent / f"{tmp_path.name}-outside.md"
+    outside.write_text("private", encoding="utf-8")
+    with sqlite3.connect(yt_client.kb_path) as conn:
+        conn.execute("UPDATE notes SET path = ?", (str(outside),))
+    assert yt_client._direct_get(video_id="fixture-id") == {"ok": False, "error": "Note file not found"}
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("topic", ["yt-brain.search", "yt-brain.get", "yt-brain.topics"])
 async def test_bus_errors_are_not_reported_as_success(topic, tmp_path):
     class FailingBusClient(YtBrainClient):
@@ -124,9 +146,8 @@ def test_get_reports_missing_note_file(yt_client):
         conn.execute("UPDATE notes SET path = ?", (str(yt_client.kb_path.parent / "missing.md"),))
     assert yt_client._direct_get(video_id="fixture-id") == {"ok": False, "error": "Note file not found"}
 
-
 @pytest.mark.asyncio
-async def test_parallel_bus_requests_register_distinct_client_ids(monkeypatch, yt_client):
+async def test_parallel_bus_requests_register_distinct_client_ids(monkeypatch, yt_client, tmp_path):
     import asyncio
     from unittest.mock import AsyncMock, MagicMock
 
@@ -134,7 +155,14 @@ async def test_parallel_bus_requests_register_distinct_client_ids(monkeypatch, y
     bus.return_value.__aenter__.return_value.request = AsyncMock(
         return_value=types.SimpleNamespace(type="reply", payload={"status": "online"}))
     monkeypatch.setitem(sys.modules, "core_engine", types.SimpleNamespace(AgentBusClient=bus))
-    yt_client.socket_path.touch()
+    root = tmp_path / "yt-root"
+    (root / "core_engine").mkdir(parents=True)
+    monkeypatch.setattr("youtube_brain.client.YT_BRAIN_ROOT", root)
+    socket_path = tmp_path / "agent_bus.sock"
+    listener = socket.socket(socket.AF_UNIX)
+    listener.bind(str(socket_path))
+    listener.close()
+    yt_client.socket_path = socket_path
     first, second = await asyncio.gather(yt_client.status(), yt_client.status())
     assert all(result["ok"] and result["worker_reachable"] for result in (first, second))
     assert len({call.kwargs["agent_id"] for call in bus.call_args_list}) == 2
@@ -156,11 +184,23 @@ async def test_bus_connection_setup_is_bounded(monkeypatch, tmp_path):
     core_engine = types.ModuleType("core_engine")
     core_engine.AgentBusClient = StalledBusClient
     monkeypatch.setitem(sys.modules, "core_engine", core_engine)
+    root = tmp_path / "yt-root"
+    (root / "core_engine").mkdir(parents=True)
+    monkeypatch.setattr("youtube_brain.client.YT_BRAIN_ROOT", root)
     socket_path = tmp_path / "agent_bus.sock"
-    socket_path.touch()
+    listener = socket.socket(socket.AF_UNIX)
+    listener.bind(str(socket_path))
+    listener.close()
     client = YtBrainClient(socket_path=socket_path, kb_path=tmp_path / "unused.sqlite")
     assert await client._bus_request("yt-brain.status", {}, timeout=0.01) is None
 
+
+@pytest.mark.asyncio
+async def test_regular_file_is_not_treated_as_bus_socket(tmp_path):
+    path = tmp_path / "not-a-socket"
+    path.touch()
+    client = YtBrainClient(socket_path=path, kb_path=tmp_path / "unused.sqlite")
+    assert await client._bus_request("yt-brain.status", {}) is None
 
 @pytest.mark.asyncio
 async def test_search_caps_limit_before_bus_request(monkeypatch, yt_client):

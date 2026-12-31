@@ -2,11 +2,16 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
+import select
+import signal
 import sqlite3
+import stat
 import sys
+import threading
 import time
 from pathlib import Path
 from zoneinfo import ZoneInfoNotFoundError
@@ -40,25 +45,111 @@ def _publishes(args) -> bool:
     return False
 
 
+def _acquire_instance_lock(lock_dir: Path, lock_name: str = "proactive-followups.lock") -> int | None:
+    if not lock_dir.is_absolute():
+        raise ValueError("runtime path must be absolute")
+    lock_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    dir_info = lock_dir.lstat()
+    if not stat.S_ISDIR(dir_info.st_mode) or dir_info.st_uid != os.getuid() or dir_info.st_mode & 0o077:
+        raise PermissionError(f"unsafe runtime directory: {lock_dir}")
+    lock_path = lock_dir / lock_name
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise PermissionError(f"unsafe lock file: {lock_path}")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fd
+    except BlockingIOError:
+        os.close(fd)
+        return None
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def _serve(runtime: ProactiveRuntime, args) -> int:
     quiet = _quiet(args)
     interval = args.interval
-    while True:
-        runtime.sync_legacy_followups()
-        for source in runtime.source_list():
-            if source["enabled"]:
+    lock_dir = getattr(runtime, "runtime_dir", None)
+    if lock_dir is None:
+        base = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+        lock_dir = base / "jarvis"
+    lock_fd = _acquire_instance_lock(Path(lock_dir))
+    if lock_fd is None:
+        print("jarvis proactive: already running", file=sys.stderr, flush=True)
+        return 0
+    stopping = False
+    stop_r: int | None = None
+    stop_w: int | None = None
+    previous_handlers: dict[int, object] = {}
+
+    def _request_stop(_signum, _frame) -> None:
+        nonlocal stopping
+        stopping = True
+        if stop_w is not None:
+            try:
+                os.write(stop_w, b"\x01")
+            except OSError:
+                pass
+
+    is_main = threading.current_thread() is threading.main_thread()
+    try:
+        stop_r, stop_w = os.pipe()
+        os.set_blocking(stop_r, False)
+        os.set_blocking(stop_w, False)
+        if is_main:
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                previous_handlers[sig] = signal.getsignal(sig)
+                signal.signal(sig, _request_stop)
+        while not stopping:
+            runtime.sync_legacy_followups()
+            if stopping:
+                break
+            for source in runtime.source_list():
+                if stopping:
+                    break
+                if source["enabled"]:
+                    try:
+                        runtime.source_ingest(source["source_id"])
+                    except (SourceRevoked, ValueError, OSError, sqlite3.Error):
+                        continue
+            if stopping:
+                break
+            try:
+                ids = runtime.tick(quiet=quiet, desktop_notify=args.desktop_notify)
+            except (OSError, sqlite3.Error) as error:
+                print(f"jarvis proactive: {error}", file=sys.stderr, flush=True)
+                ids = []
+            if ids:
+                _print(ids)
+            if stopping:
+                break
+            ready, _, _ = select.select([stop_r], [], [], interval)
+            if ready:
                 try:
-                    runtime.source_ingest(source["source_id"])
-                except (SourceRevoked, ValueError, OSError, sqlite3.Error):
-                    continue
+                    os.read(stop_r, 1024)
+                except OSError:
+                    pass
+                break
+        return 0
+    finally:
+        for sig, handler in previous_handlers.items():
+            signal.signal(sig, handler)
+        for fd in (stop_r, stop_w):
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
         try:
-            ids = runtime.tick(quiet=quiet, desktop_notify=args.desktop_notify)
-        except (OSError, sqlite3.Error) as error:
-            print(f"jarvis proactive: {error}", file=sys.stderr, flush=True)
-            ids = []
-        if ids:
-            _print(ids)
-        time.sleep(interval)
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        try:
+            os.close(lock_fd)
+        except OSError:
+            pass
 
 
 def main(argv=None) -> int:

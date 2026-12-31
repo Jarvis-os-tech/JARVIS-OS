@@ -58,7 +58,7 @@ def _publish(memory, vault_path):
     manifest_path = root / '.jarvis-sync.json'
     if manifest_path.is_symlink():
         raise ValueError('sync manifest cannot be a symlink')
-    previous = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
+    previous = json.loads(manifest_path.read_text(encoding='utf-8')) if manifest_path.exists() else {}
     if not isinstance(previous, dict) or not all(isinstance(k, str) and isinstance(v, str)
                                                 for k, v in previous.items()):
         raise ValueError('invalid Obsidian sync manifest')
@@ -300,6 +300,8 @@ def _publish(memory, vault_path):
         try:
             with os.fdopen(fd, 'w', encoding='utf-8') as stream:
                 stream.write(content)
+                stream.flush()
+                os.fsync(stream.fileno())
             os.replace(temp, path)
         finally:
             Path(temp).unlink(missing_ok=True)

@@ -407,74 +407,107 @@ async def type_text(text: str, target_window: str | None = None, press_enter: bo
         except OSError:
             return False
 
+    async def dispatch_direct_text() -> bool:
+        """Type text directly via Wayland virtual keyboard, falling back to ydotool (uinput)."""
+        is_xwayland = bool(target.get("xwayland"))
+        ydotool = shutil.which("ydotool")
+        if is_xwayland and ydotool:
+            if await dispatch(ydotool, "type", "--key-delay", "2", "--", text):
+                return True
+        if await dispatch(sys.executable, keyboard, "--text", input_bytes=payload):
+            return True
+        if not is_xwayland and ydotool:
+            if await dispatch(ydotool, "type", "--key-delay", "2", "--", text):
+                return True
+        return False
+
     if use_paste:
+        is_direct_ascii = all(char.isascii() and char.isprintable() for char in text)
         wl_copy, wl_paste = shutil.which("wl-copy"), shutil.which("wl-paste")
         if not wl_copy or not wl_paste:
-            return {"status": "error", "message": "clipboard tools are required for literal text"}
-        paste_started = False
-        try:
-            rc, formats, error = await _subprocess_exec_bytes(wl_paste, "--list-types", timeout=2.0)
-            if rc != 0 and b"Nothing is copied" not in error:
-                return {"status": "error", "message": "could not inspect clipboard formats"}
-            if rc != 0:
-                formats = b""
-            plain = {b"text/plain", b"text/plain;charset=utf-8", b"UTF8_STRING", b"TEXT", b"STRING"}
-            if any(kind not in plain for kind in formats.splitlines()):
-                return {"status": "error", "message": "clipboard contains rich or binary data; refusing to replace it"}
-            previous = None
-            if formats:
-                rc, previous, _ = await _subprocess_exec_bytes(
-                    wl_paste, "--no-newline", "--type", "text/plain", timeout=2.0)
-                if rc != 0 or len(previous) > 1_000_000:
-                    return {"status": "error", "message": "could not preserve clipboard"}
-            async def paste() -> dict[str, Any] | None:
-                nonlocal paste_started
-                if not await dispatch(wl_copy, "--", input_bytes=payload):
-                    return {"status": "error", "verified": False, "dispatched": False,
-                            "message": "clipboard copy failed; no paste or Return key was sent"}
-                rc, current, _ = await _subprocess_exec_bytes(
-                    wl_paste, "--no-newline", "--type", "text/plain", timeout=2.0)
-                if rc != 0 or current != payload:
-                    return {"status": "error", "verified": False, "dispatched": False,
-                            "message": "clipboard verification failed; no paste or Return key was sent"}
-                focused, reason = await check_focus()
-                if not focused:
-                    return {"status": "blocked", "verified": False, "dispatched": False, "message": reason}
-                paste_started = True
-                if not await dispatch(sys.executable, keyboard, "CTRL SHIFT" if is_terminal else "CTRL", "v"):
-                    return {"status": "error", "verified": False, "partial": True,
-                            "message": "paste delivery failed or was interrupted; inspect the application before retrying"}
-                await asyncio.sleep(0.15)
-                return None
-
-            restore_failed = False
+            if not is_direct_ascii:
+                return {"status": "error", "message": "clipboard tools are required for literal text"}
+            fallback_to_direct = True
+        else:
+            fallback_to_direct = False
+        if not fallback_to_direct:
+            paste_started = False
             try:
-                result = await paste()
-            finally:
-                rc, current, _ = await _subprocess_exec_bytes(
-                    wl_paste, "--no-newline", "--type", "text/plain", timeout=2.0)
+                rc, formats, error = await _subprocess_exec_bytes(wl_paste, "--list-types", timeout=2.0)
+                if rc != 0 and b"Nothing is copied" not in error:
+                    return {"status": "error", "message": "could not inspect clipboard formats"}
                 if rc != 0:
-                    restore_failed = True
-                elif current == payload:
-                    if previous is None:
-                        restore_failed = not await dispatch(wl_copy, "--clear")
+                    formats = b""
+                plain = {b"text/plain", b"text/plain;charset=utf-8", b"UTF8_STRING", b"TEXT", b"STRING"}
+                if any(kind not in plain for kind in formats.splitlines()):
+                    # Preserve rich/binary clipboard data by typing printable ASCII directly instead of failing.
+                    if is_direct_ascii:
+                        fallback_to_direct = True
                     else:
-                        restore_failed = not await dispatch(wl_copy, "--", input_bytes=previous)
-            if restore_failed:
+                        return {"status": "error", "message": "clipboard contains rich or binary data; refusing to replace it"}
+                else:
+                    previous = None
+                    if formats:
+                        rc, previous, _ = await _subprocess_exec_bytes(
+                            wl_paste, "--no-newline", "--type", "text/plain", timeout=2.0)
+                        if rc != 0 or len(previous) > 1_000_000:
+                            return {"status": "error", "message": "could not preserve clipboard"}
+                    async def paste() -> dict[str, Any] | None:
+                        nonlocal paste_started
+                        if not await dispatch(wl_copy, "--", input_bytes=payload):
+                            return {"status": "error", "verified": False, "dispatched": False,
+                                    "message": "clipboard copy failed; no paste or Return key was sent"}
+                        rc, current, _ = await _subprocess_exec_bytes(
+                            wl_paste, "--no-newline", "--type", "text/plain", timeout=2.0)
+                        if rc != 0 or current != payload:
+                            return {"status": "error", "verified": False, "dispatched": False,
+                                    "message": "clipboard verification failed; no paste or Return key was sent"}
+                        focused, reason = await check_focus()
+                        if not focused:
+                            return {"status": "blocked", "verified": False, "dispatched": False, "message": reason}
+                        paste_started = True
+                        if not await dispatch(sys.executable, keyboard, "CTRL SHIFT" if is_terminal else "CTRL", "v"):
+                            return {"status": "error", "verified": False, "partial": True,
+                                    "message": "paste delivery failed or was interrupted; inspect the application before retrying"}
+                        await asyncio.sleep(0.15)
+                        return None
+
+                    restore_failed = False
+                    try:
+                        result = await paste()
+                    finally:
+                        rc, current, _ = await _subprocess_exec_bytes(
+                            wl_paste, "--no-newline", "--type", "text/plain", timeout=2.0)
+                        if rc != 0:
+                            restore_failed = True
+                        elif current == payload:
+                            if previous is None:
+                                restore_failed = not await dispatch(wl_copy, "--clear")
+                            else:
+                                restore_failed = not await dispatch(wl_copy, "--", input_bytes=previous)
+                    if restore_failed:
+                        return {"status": "error", "verified": False, "dispatched": paste_started,
+                                "partial": paste_started,
+                                "message": "Clipboard restoration failed; the typed text may remain on the clipboard. Inspect the application before retrying."}
+                    if result is not None:
+                        return result
+            except OSError:
                 return {"status": "error", "verified": False, "dispatched": paste_started,
                         "partial": paste_started,
-                        "message": "Clipboard restoration failed; the typed text may remain on the clipboard. Inspect the application before retrying."}
-            if result is not None:
-                return result
-        except OSError:
-            return {"status": "error", "verified": False, "dispatched": paste_started,
-                    "partial": paste_started,
-                    "message": "Clipboard operation failed; clipboard contents may have changed. Inspect the application before retrying."}
+                        "message": "Clipboard operation failed; clipboard contents may have changed. Inspect the application before retrying."}
+        if fallback_to_direct:
+            focused, reason = await check_focus()
+            if not focused:
+                return {"status": "blocked", "verified": False, "dispatched": False, "message": reason}
+            method = "typed"
+            if not await dispatch_direct_text():
+                return {"status": "error", "verified": False, "partial": True,
+                        "message": "text delivery failed or was interrupted; inspect the application before retrying"}
     else:
         focused, reason = await check_focus()
         if not focused:
             return {"status": "blocked", "verified": False, "dispatched": False, "message": reason}
-        if not await dispatch(sys.executable, keyboard, "--text", input_bytes=payload):
+        if not await dispatch_direct_text():
             return {"status": "error", "verified": False, "partial": True,
                     "message": "text delivery failed or was interrupted; inspect the application before retrying"}
 

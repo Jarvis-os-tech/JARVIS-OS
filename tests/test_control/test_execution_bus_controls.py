@@ -155,10 +155,15 @@ def test_control_system_control_directional_window_actions():
             c["workspace"] = {"id": -99, "name": "special:scratchpad"}
         elif 'monitor = "DP-1"' in lua:
             c["monitor"] = 1
-        elif "window.move" in lua or "window.swap" in lua:
+        elif "window.move" in lua:
             c["at"] = [960, 0]
+        elif "window.swap" in lua:
+            c["at"] = [0, 0]
+        elif "togglesplit" in lua:
+            c["size"] = [1600, 450]
         elif "window.resize" in lua:
             c["size"] = [860, 900]
+        state["active"] = c.copy()
         return Result(True, "ok")
 
     executor._tool_hypr_query.side_effect = query

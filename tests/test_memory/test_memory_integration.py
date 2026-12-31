@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 from memory.bridge import MemoryBridge
 from memory.config import Config
@@ -110,6 +110,34 @@ class MemoryIntegrationTests(unittest.IsolatedAsyncioTestCase):
                         break
                     await asyncio.sleep(.01)
                 self.assertEqual(skills.memory.recall()['facts'][0]['text'], 'Prefers English')
+            finally:
+                service.stop()
+
+
+    async def test_sensitive_exchange_never_reaches_extractor(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _, skills = self.make_skills(directory)
+            extractor = Mock()
+            service = MemoryService(skills.memory.store, extractor, scanner=skills.memory.scanner)
+            service._process(('My diagnosis is diabetes', ''))
+            service._process(('What do you know?', 'Your medical history'))
+            extractor.extract.assert_not_called()
+
+    async def test_background_service_quarantines_sensitive_extraction(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _config, skills = self.make_skills(directory)
+            engine = SimpleNamespace(generate=lambda *args, **kwargs: {
+                'content': '["I have diabetes", "I prefer concise answers"]'})
+            service = MemoryService(skills.memory.store, FactExtractor(engine, 'stub'), scanner=skills.memory.scanner)
+            service.start()
+            try:
+                self.assertTrue(service.submit('I prefer concise answers'))
+                for _ in range(100):
+                    if skills.memory.store.count() >= 2:
+                        break
+                    await asyncio.sleep(.01)
+                self.assertEqual([row['text'] for row in skills.memory.recall()['facts']],
+                                 ['I prefer concise answers'])
             finally:
                 service.stop()
 

@@ -1,4 +1,5 @@
 """Tests for bounded GUI observations and pointer actions."""
+import os
 import time
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -8,6 +9,15 @@ from skills.skills import DesktopSkills
 
 
 class GuiControlTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        env_patch = patch.dict(os.environ, {}, clear=False)
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
+        os.environ.pop('HYPRLAND_INSTANCE_SIGNATURE', None)
+        canvas_patch = patch('widgets.backend._canvas', return_value={'ok': True})
+        canvas_patch.start()
+        self.addCleanup(canvas_patch.stop)
+
     async def test_missing_driver_is_reported_as_gui_control_error(self):
         control = GuiControl('/definitely/missing/cua-driver')
         with self.assertRaisesRegex(GuiControlError, 'No such file'):

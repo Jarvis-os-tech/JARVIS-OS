@@ -103,7 +103,9 @@ def set_voice_listening_paused(paused: bool) -> bool:
 def _pause_for_askpass() -> bool:
     """Only a confirmed transition from unmuted gives us permission to resume."""
     was_muted = get_voice_listening_muted()
-    return set_voice_listening_paused(True) is True and was_muted is False
+    if was_muted is not False:
+        return False
+    return set_voice_listening_paused(True) is True
 
 
 def build_btrfs_snapshot_command(target_cmd: list[str]) -> list[str]:
@@ -152,7 +154,7 @@ def run_privileged_action(
         if ASKPASS_BIN.exists():
             env["SUDO_ASKPASS"] = str(ASKPASS_BIN)
         env["JARVIS_SUDO_REASON"] = reason
-        env["JARVIS_SUDO_CMD"] = cmd_str
+        env["JARVIS_SUDO_CMD"] = redact_text(cmd_str)
 
         full_argv = ["sudo", "-A", *final_cmd]
 
@@ -166,10 +168,10 @@ def run_privileged_action(
         )
 
         ok = (proc.returncode == 0)
-        output = (proc.stdout + ("\n" + proc.stderr if proc.stderr else "")).strip()
+        output = redact_text((proc.stdout + ("\n" + proc.stderr if proc.stderr else "")).strip())
 
         if ok:
-            log.info("Privileged action succeeded: %s", cmd_str)
+            log.info("Privileged action succeeded: %s", redact_text(cmd_str))
         else:
             log.warning("Privileged action failed (code %d): %s", proc.returncode, redact_text(output))
             if proc.returncode == 1 and not output:
@@ -179,16 +181,16 @@ def run_privileged_action(
             "ok": ok,
             "output": output,
             "code": proc.returncode,
-            "command": cmd_str,
+            "command": redact_text(cmd_str),
             "destructive": destructive
         }
 
     except subprocess.TimeoutExpired:
-        log.warning("Privileged action timed out after %ds: %s", timeout, cmd_str)
+        log.warning("Privileged action timed out after %ds: %s", timeout, redact_text(cmd_str))
         return {"ok": False, "output": f"Command timed out after {timeout} seconds", "code": 124}
     except (OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError) as exc:
         log.error("Privileged execution error: %s", redact_text(str(exc)))
-        return {"ok": False, "output": str(exc), "code": 1}
+        return {"ok": False, "output": redact_text(str(exc)), "code": 1}
     finally:
         # Step B resume: Restore prior mute state after dialog dismisses
         if resume_listening:
@@ -324,13 +326,13 @@ def execute_manage_packages(
             if ASKPASS_BIN.exists():
                 env_yay["SUDO_ASKPASS"] = str(ASKPASS_BIN)
             env_yay["JARVIS_SUDO_REASON"] = spk_reason
-            env_yay["JARVIS_SUDO_CMD"] = " ".join(cmd_yay)
+            env_yay["JARVIS_SUDO_CMD"] = redact_text(" ".join(cmd_yay))
             resume_listening = _pause_for_askpass()
             try:
                 proc_yay = subprocess.run(cmd_yay, env=env_yay, capture_output=True, text=True, timeout=300, check=False)
                 return {
                     "ok": proc_yay.returncode == 0,
-                    "output": (proc_yay.stdout + "\n" + proc_yay.stderr).strip(),
+                    "output": redact_text((proc_yay.stdout + "\n" + proc_yay.stderr).strip()),
                     "code": proc_yay.returncode
                 }
             except (OSError, subprocess.SubprocessError) as yay_err:
@@ -353,6 +355,12 @@ def execute_manage_packages(
         return {"ok": proc.returncode == 0, "output": proc.stdout[:4000].strip(), "code": proc.returncode}
 
     elif action in ("list_installed", "query"):
+        if pkg_list:
+            if not all(re.fullmatch(r'[a-z0-9][a-z0-9+_.-]{0,127}', pkg) for pkg in pkg_list):
+                return {'ok': False, 'output': 'Invalid package name', 'code': 1}
+            proc = subprocess.run(['pacman', '-Qi', '--', *pkg_list], capture_output=True, text=True,
+                                  timeout=30, check=False)
+            return {'ok': proc.returncode == 0, 'output': (proc.stdout + proc.stderr).strip(), 'code': proc.returncode}
         proc = subprocess.run(["pacman", "-Qe"], capture_output=True, text=True, timeout=30, check=False)
         return {"ok": proc.returncode == 0, "output": proc.stdout[:4000].strip(), "code": proc.returncode}
 
@@ -439,8 +447,8 @@ cat >> "$stage/content"
 if test -f "$stage/backup"; then
     cp --attributes-only --preserve=mode,ownership -- "$stage/backup" "$stage/content"
     mv -fT -- "$stage/backup" "$backup"
-elif test "$4" = system; then
-    chmod 644 "$stage/content"
+else
+    chmod 600 "$stage/content"
 fi
 mv -fT -- "$stage/content" "$target"
 '''
@@ -465,7 +473,7 @@ def execute_modify_system_config(
             raise ValueError("Configuration and backup paths must not contain symlinks")
 
         parent = target_path.parent
-        is_system = str(target_path).startswith("/etc") or not os.access(parent, os.W_OK)
+        is_system = target_path == Path('/etc') or Path('/etc') in target_path.parents or not os.access(parent, os.W_OK)
         command = ["bash", "-c", _CONFIG_UPDATE, "jarvis-config", str(parent), target_path.name,
                    "append" if append else "replace", "system" if is_system else "user"]
         if is_system:
@@ -504,6 +512,6 @@ def execute_general_command(
                           env=child_env(), capture_output=True, text=True, timeout=120, check=False)
     return {
         "ok": proc.returncode == 0,
-        "output": (proc.stdout + proc.stderr).strip(),
+        "output": redact_text((proc.stdout + proc.stderr).strip()),
         "code": proc.returncode
     }

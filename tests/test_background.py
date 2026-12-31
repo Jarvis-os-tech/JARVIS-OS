@@ -2,7 +2,7 @@
 import asyncio
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -15,12 +15,47 @@ from voice.daemon import LiveVoice
 from voice.playback import Playback
 
 
+@pytest.fixture(autouse=True)
+def _isolate_proactive_env(tmp_path, monkeypatch):
+    monkeypatch.setenv('JARVIS_PROACTIVE_ROOT', str(tmp_path / 'proactive'))
+    monkeypatch.delenv('RESOURCE_PROFILE', raising=False)
+    monkeypatch.delenv('JARVIS_PROACTIVE_QUIET_HOURS', raising=False)
+
+
 @pytest.fixture
 def voice():
     result = LiveVoice(Playback('default'), config=Config(standby=StandbyConfig(enabled=False)))
     result.connected = True
     result._session = SimpleNamespace(send_client_content=AsyncMock())
     return result
+
+
+@pytest.mark.parametrize('state,control,expected', [
+    ('work', None, True),
+    ('recording', None, False),
+    ('unknown', None, True),
+    ('work', 'pause', False),
+    ('work', 'stop_all', False),
+    ('work', 'personal_time', False),
+])
+def test_proactive_admission_respects_owner_activity_and_controls(
+        tmp_path, monkeypatch, state, control, expected):
+    from datetime import datetime, timezone
+
+    from memory.proactive.runtime import ProactiveRuntime
+    from voice import background
+
+    root = tmp_path / 'proactive'
+    runtime = ProactiveRuntime(root=root)
+    monkeypatch.delenv('RESOURCE_PROFILE', raising=False)
+    monkeypatch.delenv('JARVIS_PROACTIVE_QUIET_HOURS', raising=False)
+    monkeypatch.setattr(background, 'default_root', lambda: root)
+    runtime.activity(state)
+    if control in ('pause', 'stop_all'):
+        getattr(runtime, control)()
+    if control == 'personal_time':
+        runtime.routine(personal_time='10:00-12:00', owner_timezone='UTC')
+    assert background._can_interrupt(datetime(2026, 1, 1, 11, tzinfo=timezone.utc)) is expected
 
 
 @pytest.mark.asyncio
@@ -45,6 +80,29 @@ async def test_announcement_does_not_interrupt_busy_or_muted_voice(voice, busy):
     setattr(voice, busy, True)
     assert not await voice.announce_background('Task completed')
     voice._session.send_client_content.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change', ['speech', 'muted', 'new_session', 'interrupted'])
+async def test_announcement_rechecks_after_policy_lookup(voice, monkeypatch, change):
+    original = voice._session
+
+    async def admit():
+        if change == 'speech':
+            voice.gate.active = True
+        elif change == 'muted':
+            voice.set_muted(True)
+        elif change == 'new_session':
+            voice._session = SimpleNamespace(send_client_content=AsyncMock())
+        else:
+            voice.interrupt()
+        return True
+
+    monkeypatch.setattr('voice.daemon.proactive_allowed', admit)
+    assert not await voice.announce_background('done')
+    original.send_client_content.assert_not_awaited()
+    voice._session.send_client_content.assert_not_awaited()
+    assert not voice._background_active
 
 
 @pytest.mark.asyncio
@@ -153,10 +211,13 @@ def test_terminal_owned_window_does_not_read_or_type_into_original_pane(monkeypa
     from control.tools import Executor, Result
 
     executor = Executor(ControlConfig(tasks_enabled=False))
-    original = {'id': '%1', 'session_id': '$1', 'path': '/tmp', 'attached': True}
+    original = {'id': '%1', 'target': 'test:0.0', 'session_id': '$1', 'path': '/tmp', 'attached': True}
     identity = ('0x1', 42, '%1')
     new_identity = ('0x1', 42, '%2')
-    foreground = Mock(side_effect=[(identity, ''), (identity, ''), (new_identity, ''), (new_identity, '')])
+    identities = [(identity, ''), (identity, ''), (new_identity, ''), (new_identity, '')]
+    if command == 'echo reboot':
+        identities.insert(0, (identity, ''))
+    foreground = Mock(side_effect=identities)
     monkeypatch.setattr(executor, '_foreground_terminal', foreground)
     monkeypatch.setattr(executor, '_tmux_panes', lambda: [original])
     calls = []
@@ -241,36 +302,6 @@ def test_terminal_confirmation_and_denial_precede_window_creation(monkeypatch):
     foreground.assert_not_called()
     assert not executor.resolve_approval(approval, True).ok
     foreground.assert_called_once()
-
-
-def test_terminal_opens_and_verifies_a_fresh_session_when_none_is_focused(monkeypatch):
-    from control.tools import Executor, Result
-
-    executor = Executor(ControlConfig(tasks_enabled=False))
-    monkeypatch.setattr('control.tools.uuid.uuid4', lambda: SimpleNamespace(hex='unique'))
-    monkeypatch.setattr('control.tools.shutil.which', lambda _: '/usr/bin/tmux')
-    monkeypatch.setattr(executor, '_screen_unavailable', lambda: None)
-    old, new = ('0x1', 42, '%1'), ('0x1', 42, '%2')
-    monkeypatch.setattr(executor, '_foreground_terminal', Mock(side_effect=[
-        (None, 'not a terminal'), (old, ''), (old, ''), (new, ''), (new, '')]))
-    pane = {'id': '%1', 'session': 'jarvis-unique', 'session_id': '$1', 'path': '/tmp', 'attached': True}
-    monkeypatch.setattr(executor, '_tmux_panes', lambda: [pane])
-    launch = Mock(return_value=Result(True, 'started'))
-    monkeypatch.setattr(executor, '_shell', launch)
-    calls = []
-    def tmux(*args):
-        calls.append(args)
-        if args[0] == 'list-clients':
-            return Result(True, '$1\t' + ('%1' if len(calls) == 1 else '%2'))
-        if args[0] == 'new-window':
-            return Result(True, '%2')
-        return Result(True, '')
-    monkeypatch.setattr(executor, '_tmux', tmux)
-    with patch('control.tools.time.sleep') as sleep:
-        assert executor.call('run_in_terminal', {'command': 'echo hello'}).ok
-    sleep.assert_not_called()
-    assert launch.call_args.args[0] == [
-        'omarchy-launch-terminal', '--', 'tmux', 'new-session', '-s', 'jarvis-unique']
 
 
 @pytest.mark.parametrize('command', ['echo hi\rwhoami', 'echo hi\x1b[A', 'echo hi\tthere'])

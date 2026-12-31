@@ -36,6 +36,8 @@ def _tokens(text):
 
 def recall_with_evidence(query, ranked, *, allow_semantic=False):
     """Abstain on slot and keyword lookups without enough matching evidence."""
+    query = query[:2048] if isinstance(query, str) else ""
+    ranked = [item for item in ranked if isinstance(item, dict)] if isinstance(ranked, (list, tuple)) else []
     tokens = _tokens(query)
     if not tokens:
         return ranked if not query.strip() else []
@@ -58,7 +60,7 @@ def recall_with_evidence(query, ranked, *, allow_semantic=False):
 
     def coverage(item):
         text = item.get("text") or item.get("content") or ""
-        words = {_CONCEPTS.get(word, word) for word in _tokens(text[:32768])}
+        words = {_CONCEPTS.get(word, word) for word in _tokens(text[:32768])} if isinstance(text, str) else set()
         return required & words
 
     if attribute:
@@ -72,13 +74,12 @@ def recall_with_evidence(query, ranked, *, allow_semantic=False):
         return ranked
     return []
 
-
 def _has_semantic_evidence(item, *, attribute=False):
     provenance = item.get("provenance")
     channels = provenance.get("channels") if isinstance(provenance, dict) else None
     if not (channels and "semantic" in channels):
         return False
-    score = item.get("semantic_score") or 0
+    score = _finite_score(item.get("semantic_score"))
     return score >= 0.72 if attribute else score > 0
 
 
@@ -120,7 +121,7 @@ def rank_candidates(query, candidates, limit=20):
     ranked = []
     for index, candidate in enumerate(candidates):
         if index >= 10000:
-            break
+            break  # shortcut: scans at most 10,000 candidates; prefilter larger stores before ranking.
         if not isinstance(candidate, dict) or not isinstance(candidate.get("text"), str):
             continue
         tokens = _tokens(candidate["text"][:32768])
@@ -151,12 +152,25 @@ def rank_candidates(query, candidates, limit=20):
     return ranked[:limit]
 
 
+def _finite_score(value):
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return 0.0
+    try:
+        score = float(value)
+    except (OverflowError, ValueError):
+        return 0.0
+    return score if math.isfinite(score) else 0.0
+
+
 def estimate_tokens(text):
-    """Conservative token estimate (~4 chars per token, minimum 1 for non-empty text)."""
+    """Estimate token use conservatively for CJK and code as well as prose."""
     content = str(text or "")
     if not content.strip():
         return 0
-    return max(1, (len(content) + 3) // 4)
+    alphanumeric = sum(char.isascii() and char.isalnum() for char in content)
+    non_ascii = sum(not char.isascii() for char in content)
+    punctuation = sum(char.isascii() and not char.isalnum() and not char.isspace() for char in content)
+    return max(1, (alphanumeric + 3) // 4 + non_ascii + punctuation)
 
 
 def _item_text(item):
@@ -206,7 +220,7 @@ def build_context_package(
     packed_entities = pack_section(entities)
     ordered_retrieved = sorted(
         (item for item in (retrieved or ()) if isinstance(item, dict)),
-        key=lambda item: float(item.get("score") or 0.0),
+        key=lambda item: _finite_score(item.get("score")),
         reverse=True,
     )
     packed_retrieved = pack_section(ordered_retrieved)

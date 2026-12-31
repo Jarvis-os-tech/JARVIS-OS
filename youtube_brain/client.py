@@ -9,6 +9,7 @@ import asyncio
 import logging
 import os
 import sqlite3
+import stat
 import sys
 from contextlib import closing
 from pathlib import Path
@@ -26,6 +27,10 @@ MAX_NOTE_CHARS = 50_000
 
 def _connect_readonly(path: Path) -> sqlite3.Connection:
     return sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _bounded_content(content: str) -> str:
@@ -50,11 +55,24 @@ class YtBrainClient:
         self.kb_path = kb_path
 
     async def _bus_request(self, topic: str, payload: dict, timeout: float = 3.0) -> dict | None:
-        """Try querying the agent bus if socket exists."""
-        if not self.socket_path.exists():
-            return None
+        """Try querying the owned local agent-bus socket."""
         try:
-            core_engine_path = str(YT_BRAIN_ROOT / "core_engine")
+            socket_info = self.socket_path.lstat()
+            if not stat.S_ISSOCK(socket_info.st_mode) or socket_info.st_uid != os.getuid():
+                return None
+            root = YT_BRAIN_ROOT.resolve(strict=True)
+            root_info = root.stat()
+            if (not stat.S_ISDIR(root_info.st_mode) or root_info.st_uid != os.getuid()
+                    or root_info.st_mode & 0o022):
+                return None
+            core_engine = (root / "core_engine").resolve(strict=True)
+            if not core_engine.is_relative_to(root):
+                return None
+            core_info = core_engine.stat()
+            if (not stat.S_ISDIR(core_info.st_mode) or core_info.st_uid != os.getuid()
+                    or core_info.st_mode & 0o022):
+                return None
+            core_engine_path = str(core_engine)
             if core_engine_path not in sys.path:
                 sys.path.insert(0, core_engine_path)
             from core_engine import AgentBusClient
@@ -116,11 +134,11 @@ class YtBrainClient:
                         """
                         SELECT title, url, watched, path, video_id, ''
                         FROM notes
-                        WHERE title LIKE ? OR topic LIKE ?
+                        WHERE title LIKE ? ESCAPE '\\' OR topic LIKE ? ESCAPE '\\'
                         ORDER BY watched DESC
                         LIMIT ?
                         """,
-                        (f"%{query}%", f"%{query}%", limit),
+                        (f"%{_escape_like(query)}%", f"%{_escape_like(query)}%", limit),
                     ).fetchall()
 
                 results = [
@@ -183,8 +201,9 @@ class YtBrainClient:
                 "video_id": row[4],
                 "topic": row[5],
             }
-            note_file = Path(row[3])
-            if not note_file.is_file():
+            note_file = Path(row[3]).resolve()
+            root = self.kb_path.parent.parent.resolve()
+            if not note_file.is_relative_to(root) or not note_file.is_file():
                 return {"ok": False, "error": "Note file not found"}
             with note_file.open(encoding="utf-8") as handle:
                 content = _bounded_content(handle.read(MAX_NOTE_CHARS + 1))

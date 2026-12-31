@@ -38,6 +38,7 @@ def store():
 
 
 _current = ContextVar('action', default=None)
+workflow_deadline = ContextVar('workflow_deadline', default=None)  # monotonic, local to a step
 
 
 def current():
@@ -84,7 +85,8 @@ class TaskEnvelope:
         outcome = classify_result(result)
         if outcome.detail.startswith('refused:'):
             self.record(State.BLOCKED)
-        elif outcome.status in ('needs_confirmation', 'waiting_approval', 'waiting_for_approval', 'waiting_confirmation'):
+        elif outcome.status in ('needs_confirmation', 'waiting_approval', 'waiting_for_approval',
+                                'waiting_confirmation', 'confirmation_required'):
             self.record(State.WAITING)
         elif outcome.status in ('cancelled', 'interrupted', 'stopped'):
             self.record(State.CANCELLED)

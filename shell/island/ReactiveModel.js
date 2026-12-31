@@ -33,15 +33,6 @@ function label(value) {
   return labels[value] || "Ready"
 }
 
-function tone(value) {
-  if (value === "muted" || value === "standby" || value === "connecting") return "#f0ba73"
-  if (value === "speaking") return "#78e8ba"
-  if (value === "thinking" || value === "processing") return "#b7a2ff"
-  if (value === "error") return "#fa8e9d"
-  if (value === "offline") return "#8b99ae"
-  return "#73e0ed"
-}
-
 function audioLevel(rms, available, muted) {
   if (!available || muted) return 0
   return Math.min(1, Math.sqrt(Math.max(0, number(rms, 0))) * 4)

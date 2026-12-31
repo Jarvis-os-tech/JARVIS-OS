@@ -80,7 +80,7 @@ def eligible_text(text):
         return False
     text = normalize(text.replace("'", ''))
     if (not text or len(text) > 240 or re.search(
-            r'\b(dont|do not|not|never|avoid|except|unless|if|why|explain|what|how|whether|and|then|or|phone|mobile|android|smartphone)\b',
+            r'\b(dont|wont|shouldnt|cant|couldnt|wouldnt|do not|not|never|avoid|except|unless|if|why|explain|what|how|whether|and|then|or|phone|mobile|android|smartphone)\b',
             text)):
         return False
     text = re.sub(r'^(?:hey )?jarvis ', '', text)
@@ -220,38 +220,62 @@ class NeedleRouter:
         self._lock = asyncio.Lock()
 
     async def start(self, apps):
-        self.apps = dict(apps)
-        if not self.config.needle_enabled:
-            return
-        root = Path(os.environ.get('JARVIS_NEEDLE_HOME', Path.home() / '.local/share/jarvis-runtime/needle'))
-        if not all((root / name).exists() for name in ('python/needle', 'needle3.cact', 'libneedle.so')):
-            self.error = 'Needle runtime is not installed'
-            return
-        env = dict(os.environ, PYTHONPATH=str(root / 'python'), JARVIS_NEEDLE_HOME=str(root),
-                   NEEDLE3_LIB_PATH=str(root / 'libneedle.so'), NEEDLE_TELEMETRY='0', DO_NOT_TRACK='1',
-                   HF_HUB_OFFLINE='1', OMP_NUM_THREADS='2', OPENBLAS_NUM_THREADS='1')
-        try:
-            self.process = await asyncio.create_subprocess_exec(
-                sys.executable, str(Path(__file__).with_name('needle_worker.py')),
-                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL, env=env, limit=1048576)
-            self.process.stdin.write((json.dumps({'tools': schemas(apps)}) + '\n').encode())
-            await self.process.stdin.drain()
-            self.ready = json.loads(await asyncio.wait_for(self.process.stdout.readline(), 15)).get('ready') is True
-            if not self.ready:
-                raise RuntimeError('Needle initialization failed')
-            self.error = ''
-        except asyncio.CancelledError:
-            await self.close()
-            raise
-        except (OSError, TimeoutError, ValueError, TypeError, RuntimeError) as error:
-            await self.close()
-            self.error = type(error).__name__
+        async with self._lock:
+            self.apps = dict(apps)
+            if not self.config.needle_enabled:
+                return
+            root = Path(os.environ.get('JARVIS_NEEDLE_HOME', Path.home() / '.local/share/jarvis-runtime/needle'))
+            if not all((root / name).exists() for name in ('python/needle', 'needle3.cact', 'libneedle.so')):
+                self.error = 'Needle runtime is not installed'
+                return
+            env = {
+                'PATH': os.environ.get('PATH', ''),
+                'HOME': str(Path.home()),
+                'PYTHONPATH': os.pathsep.join(filter(None, (
+                    str(root / 'python'), os.environ.get('PYTHONPATH', '')))),
+                'JARVIS_NEEDLE_HOME': str(root),
+                'NEEDLE3_LIB_PATH': str(root / 'libneedle.so'),
+                'NEEDLE_TELEMETRY': '0',
+                'DO_NOT_TRACK': '1',
+                'HF_HUB_OFFLINE': '1',
+                'OMP_NUM_THREADS': '2',
+                'OPENBLAS_NUM_THREADS': '1',
+            }
+            try:
+                self.process = await asyncio.create_subprocess_exec(
+                    sys.executable, str(Path(__file__).with_name('needle_worker.py')),
+                    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL, env=env, limit=1048576)
+                self.process.stdin.write((json.dumps({'tools': schemas(apps)}) + '\n').encode())
+                await self.process.stdin.drain()
+                self.ready = json.loads(await asyncio.wait_for(self.process.stdout.readline(), 15)).get('ready') is True
+                if not self.ready:
+                    raise RuntimeError('Needle initialization failed')
+                self.error = ''
+            except asyncio.CancelledError:
+                await self._close_locked()
+                raise
+            except (OSError, TimeoutError, ValueError, TypeError, RuntimeError) as error:
+                await self._close_locked()
+                self.error = type(error).__name__
+
+    async def _close_locked(self):
+        self.ready = False
+        process, self.process = self.process, None
+        if process is not None:
+            if process.returncode is None:
+                try:
+                    process.kill()
+                except ProcessLookupError:
+                    pass
+            await process.wait()
 
     async def route(self, text):
-        if not self.ready or not text or not eligible_text(text):
+        if not text or not eligible_text(text):
             return None
         async with self._lock:
+            if not self.ready:
+                return None
             try:
                 async with asyncio.timeout(self.config.needle_timeout):
                     candidates = sorted({identity for alias, identity in self.apps.items()
@@ -262,17 +286,17 @@ class NeedleRouter:
                 self.last_inference_ms = result.get('elapsed_ms')
                 return validate_prediction(result, text, self.apps, self.config.needle_minimum_confidence)
             except asyncio.CancelledError:
-                await self.close()
+                await self._close_locked()
                 raise
             except (OSError, TimeoutError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as error:
-                await self.close()
+                await self._close_locked()
                 self.error = type(error).__name__
                 return None
 
     async def synthesize(self, text):
-        if not self.ready:
-            return None
         async with self._lock:
+            if not self.ready:
+                return None
             try:
                 async with asyncio.timeout(3):
                     self.process.stdin.write((json.dumps({'speak': text}) + '\n').encode())
@@ -281,10 +305,10 @@ class NeedleRouter:
                 pcm = base64.b64decode(result['pcm'], validate=True)
                 return pcm if 0 < len(pcm) <= 48000 * 10 and len(pcm) % 2 == 0 else None
             except asyncio.CancelledError:
-                await self.close()
+                await self._close_locked()
                 raise
             except (OSError, TimeoutError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as error:
-                await self.close()
+                await self._close_locked()
                 self.error = type(error).__name__
                 return None
 
@@ -295,9 +319,5 @@ class NeedleRouter:
                 await self.start(self.apps)
 
     async def close(self):
-        self.ready = False
-        process, self.process = self.process, None
-        if process is not None:
-            if process.returncode is None:
-                process.kill()
-            await process.wait()
+        async with self._lock:
+            await self._close_locked()

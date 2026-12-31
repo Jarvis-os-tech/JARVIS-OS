@@ -31,7 +31,8 @@ def _terms() -> dict[str, str]:
             raise ValueError('dictionary too large')
         terms = json.loads(data.decode('utf-8'))
         if not isinstance(terms, dict) or len(terms) > 256 or any(
-            not isinstance(s, str) or not s.strip() or len(s) > 128 or not s.isprintable()
+            not isinstance(s, str) or not s.strip() or len(s) > 128
+            or any(not c.isprintable() and c not in '\u200c\u200d' for c in s)
             or any(c in s for c in '<>[]') for pair in terms.items() for s in pair
         ):
             raise ValueError('invalid pronunciation')

@@ -13,8 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from harness.agent_orchestrator import AGENTS, AgentOrchestrator
 from harness.evolution import EvolutionError, EvolutionManager
-from kernel.config import load_config
 from kernel.proactive.control import AutonomyControl
+from kernel.config import load_config
 from memory.paths import get_config_dir
 
 

@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -57,14 +58,59 @@ def _valid_value(value: Any, schema: dict[str, Any]) -> bool:
             and schema.get("minimum", value) <= value <= schema.get("maximum", value)
         )
     if kind == "string":
-        if not isinstance(value, str) or "\0" in value:
+        if not isinstance(value, str) or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
             return False
         if "maxLength" in schema and len(value) > int(schema["maxLength"]):
             return False
         if "pattern" in schema and not re.fullmatch(schema["pattern"], value):
             return False
         return not any(0xD800 <= ord(ch) <= 0xDFFF for ch in value)
-    return True
+    return False
+
+
+@cache
+def handlers():
+    from . import (cap_admin, cap_apps, cap_browser, cap_desktop, cap_files,
+                   cap_host, cap_media, cap_network, cap_session, cap_window)
+    routes = {}
+    for module in (cap_admin, cap_apps, cap_browser, cap_desktop, cap_files,
+                   cap_host, cap_media, cap_network, cap_session, cap_window):
+        for name in module.CAPABILITIES:
+            if name in routes or name in HARD_DENY_VOICE:
+                raise ValueError(f'Duplicate or restricted route: {name}')
+            routes[name] = module
+    return routes
+
+
+def checked_request(capability, target='local', params=None):
+    spec = ALL_CAPABILITIES.get(capability) if isinstance(capability, str) else None
+    if spec is None or spec.hard_deny:
+        raise ValueError('Unknown or restricted capability')
+    if error := spec.validate(target, params):
+        raise ValueError(error)
+    if missing := spec.missing_tools():
+        raise ValueError('Missing capability dependencies: ' + ', '.join(missing))
+    return spec
+
+
+def needs_review(capability):
+    if not isinstance(capability, str):
+        return True
+    module = handlers().get(capability)
+    if module is None:
+        return capability not in {'audio.state', 'audio.active', 'battery.state', 'display.brightness_state',
+                                  'desktop.state', 'desktop.displays', 'desktop.workspaces', 'system.uptime'}
+    return (capability not in module.READ_ONLY
+            or capability in {'window.vision', 'window.controls', 'window.ui', 'notification.history',
+                              'system.errors', 'network.firewall', 'account.logins', 'security.login_history'})
+
+
+def _mapping_status(spec, missing):
+    if spec.hard_deny:
+        return "restricted"
+    if missing:
+        return "missing_dependencies"
+    return "executable" if map_to_executor_call(spec.name, "local", dict.fromkeys(spec.params, 0)) else "unmapped"
 
 
 @dataclass(frozen=True)
@@ -79,8 +125,16 @@ class CapabilitySpec:
     routine: bool = False
     hard_deny: bool = False
 
+    @property
+    def dependencies(self):
+        module = handlers().get(self.name)
+        return getattr(module, 'DEPENDENCIES', {}).get(self.name, self.tools)
+
+    def missing_tools(self) -> list[str]:
+        return [tool for tool in self.dependencies if not _tool_executable_exists(tool)]
+
     def available(self) -> bool:
-        return all(_tool_executable_exists(tool) for tool in self.tools)
+        return _mapping_status(self, self.missing_tools()) == "executable"
 
     @property
     def tier(self) -> str:
@@ -105,6 +159,8 @@ class CapabilitySpec:
         return None
 
     def to_dict(self, *, check_availability: bool = True) -> dict[str, Any]:
+        missing = self.missing_tools()
+        status = _mapping_status(self, missing)
         return {
             "id": self.name,
             "domain": self.name.split(".", 1)[0] if "." in self.name else "core",
@@ -113,8 +169,11 @@ class CapabilitySpec:
             "tier": self.tier,
             "routine": self.routine,
             "source": self.source,
-            "tools": list(self.tools),
-            "available": self.available() if check_availability else None,
+            "tools": list(self.dependencies),
+            "requires_confirmation": self.hard_deny or needs_review(self.name),
+            "missing_tools": missing,
+            "status": status,
+            "available": status == "executable" if check_availability else None,
             "target_schema": self.target,
             "parameters": self.params,
         }
@@ -158,19 +217,20 @@ def tier_for(capability: str) -> str:
 
 def summary() -> dict[str, Any]:
     domains: dict[str, int] = {}
-    avail_count = 0
+    statuses = {"restricted": 0, "missing_dependencies": 0, "unmapped": 0, "executable": 0}
     for name, spec in ALL_CAPABILITIES.items():
         dom = name.split(".", 1)[0] if "." in name else "core"
         domains[dom] = domains.get(dom, 0) + 1
-        if spec.available():
-            avail_count += 1
+        statuses[_mapping_status(spec, spec.missing_tools())] += 1
     return {
         "total": len(ALL_CAPABILITIES),
-        "available": avail_count,
+        "available": statuses["executable"],
+        "catalogued": len(ALL_CAPABILITIES),
+        **statuses,
         "tiers": {
             "autonomous": len(AUTONOMOUS_VOICE),
             "reviewed": len(REVIEWED_VOICE),
-            "hard_deny": len(HARD_DENY_VOICE & set(ALL_CAPABILITIES)),
+            "hard_deny": statuses["restricted"],
         },
         "domains": dict(sorted(domains.items())),
     }
@@ -188,13 +248,13 @@ def catalog(
         spec = ALL_CAPABILITIES[name]
         if tier and spec.tier != tier:
             continue
-        if available_only and not spec.available():
-            continue
         if terms:
             corpus = f"{name} {spec.description} {spec.source}".casefold()
             if not all(t in corpus for t in terms):
                 continue
-        rows.append(spec.to_dict(check_availability=True))
+        row = spec.to_dict()
+        if not available_only or row["available"]:
+            rows.append(row)
         if len(rows) >= max(1, min(int(limit), 500)):
             break
     return rows
@@ -207,14 +267,15 @@ def map_to_executor_call(
 ) -> tuple[str, dict[str, Any]] | None:
     """Map a tiered capability ID to a bounded Executor tool + args, or None if unmapped."""
     params = dict(parameters or {})
+    spec = ALL_CAPABILITIES.get(capability)
+    if spec is None or spec.hard_deny:
+        return None
+    if capability in handlers():
+        return "capability_run", {"capability": capability, "target": target, "params": params}
     if capability == "audio.state":
         return "system_control", {"action": "volume_get"}
-    if capability in ("audio.active", "audio.devices"):
+    if capability == "audio.active":
         return "system_query", {"topic": "audio"}
-    if capability == "audio.output":
-        return "framework_execute", {"tool": "audio.sinks", "args": {}}
-    if capability == "audio.input":
-        return "framework_execute", {"tool": "audio.sources", "args": {}}
     if capability == "audio.volume":
         return "system_control", {"action": "volume_set", "value": params["percent"]}
     if capability == "audio.mute":
@@ -244,69 +305,30 @@ def map_to_executor_call(
     if capability == "desktop.workspaces":
         return "hypr_query", {"kind": "workspaces"}
     if capability == "window.focus":
-        return "hypr_dispatch", {"lua": f'hl.dsp.focus({{ window = "address:{target}" }})'}
+        return "system_control", {"action": "window_focus", "target": target}
     if capability == "window.close":
-        return "hypr_dispatch", {"lua": f'hl.dsp.window.close({{ window = "address:{target}" }})'}
+        return "system_control", {"action": "window_close", "target": target}
     if capability == "window.fullscreen":
-        return "system_control", {"action": "window_fullscreen"}
+        state = params.get("state")
+        return "system_control", {"action": "window_fullscreen", "target": target, "enabled": state == "on" if state in ("on", "off") else None}
     if capability == "window.float":
-        return "system_control", {"action": "window_toggle_float"}
+        state = params.get("state")
+        return "system_control", {"action": "window_toggle_float", "target": target, "enabled": state == "on" if state in ("on", "off") else None}
     if capability == "window.center":
-        return "system_control", {"action": "window_center"}
+        return "system_control", {"action": "window_center", "target": target}
     if capability == "window.minimize":
-        return "system_control", {"action": "window_minimize"}
-    if capability == "media.state":
-        return "system_control", {"action": "media_status"}
-    if capability == "media.next":
-        return "system_control", {"action": "media_next"}
-    if capability == "media.previous":
-        return "system_control", {"action": "media_previous"}
-    if capability == "media.set":
-        st = {"Playing": "media_play", "Paused": "media_pause"}.get(params.get("state", ""))
-        if st:
-            return "system_control", {"action": st}
+        return "system_control", {"action": "window_minimize", "target": target}
     if capability == "session.lock":
         return "system_power", {"action": "lock"}
     if capability in ("power.shutdown", "power.poweroff"):
         return "system_power", {"action": "shutdown"}
     if capability == "power.reboot":
         return "system_power", {"action": "restart"}
-    if capability in ("network.state", "network.ip", "network.ssid", "network.diagnose", "network.dns"):
-        return "system_control_extension", {"action": "network_status"}
-    if capability == "network.scan":
-        return "system_control_extension", {"action": "wifi_scan"}
-    if capability == "network.wifi":
-        st = params.get("state", "")
-        if st == "off":
-            return "system_control_extension", {"action": "wifi_disconnect"}
     if capability == "bluetooth.power":
         st = params.get("state", "toggle")
         if st == "toggle":
             return "system_control", {"action": "bluetooth_toggle"}
         return "system_control", {"action": "bluetooth_set", "enabled": st == "on"}
-    if capability in ("bluetooth.connected", "bluetooth.list"):
-        return "system_control_extension", {"action": "bt_status"}
-    if capability == "hardware.state":
-        return "system_query", {"topic": "memory"}
-    if capability == "system.state":
-        return "system_query", {"topic": "os"}
     if capability == "system.uptime":
         return "system_query", {"topic": "uptime"}
-    if capability == "process.list":
-        return "system_control_extension", {"action": "process_list"}
-    if capability == "package.state":
-        return "manage_packages", {"action": "list_installed", "packages": [target]}
-    if capability == "omarchy.dnd":
-        state = params.get("state", "toggle")
-        if state == "toggle":
-            return "system_control", {"action": "dnd_toggle"}
-        return "system_control", {"action": "dnd_set", "enabled": state == "on"}
-    if capability == "omarchy.themes":
-        return "omarchy_cli", {"command": "theme list"}
-    if capability == "omarchy.theme":
-        return "omarchy_cli", {"command": f"theme set {target}"}
-    if capability == "screenshot.capture":
-        return "system_control_extension", {"action": "screenshot_full"}
-    if capability == "file.trash_list":
-        return "file_operation", {"action": "trash_list", "path": "."}
     return None

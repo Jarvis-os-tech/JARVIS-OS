@@ -177,6 +177,9 @@ def test_prepared_install_verifies_copied_hashes_and_keeps_rollback(tmp_path, mo
     old = manager.releases_dir / 'old'; old.mkdir(); (old / 'release.json').write_text('{}')
     manager.current_link.symlink_to(old)
     staged = tmp_path / 'staged'; staged.mkdir()
+    private = staged / 'connectors/.secrets'
+    private.mkdir(parents=True)
+    (private / 'google_tokens.json').write_text('{}')
     (staged / 'release.json').write_text('{}'); (staged / 'code.py').write_text('answer = 42\n')
     restart = Mock(); monkeypatch.setattr(manager, '_restart_services', restart)
     monkeypatch.setattr(manager, 'verify_health', lambda **kwargs: True)
@@ -188,6 +191,8 @@ def test_prepared_install_verifies_copied_hashes_and_keeps_rollback(tmp_path, mo
     digest = hashlib.sha256((staged / 'code.py').read_bytes()).hexdigest()
     target = manager.install_prepared_release(staged, 'good', expected_current=old, expected_hashes={'code.py': digest})
     assert manager.current_link.resolve() == target
+    assert not (target / 'connectors/.secrets').exists()
+    assert (private / 'google_tokens.json').is_file()
     assert manager.previous_link.resolve() == old
     assert not list(manager.root_dir.glob('.prepared-*'))
     restart.assert_called_once()

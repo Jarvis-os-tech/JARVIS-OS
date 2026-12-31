@@ -74,7 +74,7 @@ async def dispatch_local(operation, arguments):
         if not isinstance(args, dict) or type(arguments.get('allow_writes', False)) is not bool:
             return {'ok': False, 'status': 'rejected', 'error': 'Invalid API call parameters'}
         key = arguments.get('request_key')
-        if key is not None and (not isinstance(key, str) or not 1 <= len(key) <= 200):
+        if key is not None and (not isinstance(key, str) or not 1 <= len(key) <= 200 or key.startswith('-')):
             return {'ok': False, 'status': 'rejected', 'error': 'Invalid request key'}
         if arguments.get('allow_writes') and not key:
             return {'ok': False, 'status': 'needs_confirmation', 'completed': False,

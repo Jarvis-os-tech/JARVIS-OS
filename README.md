@@ -61,7 +61,9 @@ jarvis task list                        # Task providers status
 
 Select the JARVIS theme through Omarchy to display the panel. Changing themes does not change microphone consent. The installer uses `config/config.toml.example` for new voice configurations; the root example is for the separate kernel agent. Keep the selected Python environment available after installation. Run `scripts/uninstall.sh` to remove unchanged installer-owned files; settings, user data and modified files stay in place.
 
-The mobile companion, pairing, and mobile update service are not included. Existing device-tagged memory remains available and is not deleted.
+Connector credentials now live in `${XDG_DATA_HOME:-~/.local/share}/jarvis/connectors/` (directory `0700`, files `0600`). Releases exclude `connectors/.secrets/`. Existing files are not moved or deleted. To keep using an existing private store, set `JARVIS_CONNECTOR_SECRET_DIR` to its absolute path in the runtime environment. The installer copies `jarvis-memory-highlights.timer` but does not enable or start it.
+
+`python -m connectors.companion serve` starts a loopback inbox. Run `python -m connectors.companion --help` for private queue setup. Native mobile pairing and an update service are not included. Existing device-tagged memory remains available and is not deleted.
 
 `jarvis mission` opens the local briefing without taking keyboard focus. `jarvis ambient` dismisses it. `jarvis point 480 240 circle` highlights a point in logical desktop coordinates without moving the mouse. Other indicators: `arrow`, `underline`, `spotlight`. A dismissed OpenUI card needs an explicit reopen with a newer revision. Model-provided images must be in JARVIS runtime assets or generated Sculta storage.
 
@@ -71,17 +73,48 @@ The mobile companion, pairing, and mobile update service are not included. Exist
 
 `jarvis memory proactive routine` shows the local timezone, personal time, preparation, work start and focus review. `--discipline-mode contextual` enables suggestions, not application control. Mark a check-in with `add "Goal" --due ISO_DATE_TIME --urgent`. Use `activity research`, `activity recording` or `activity meeting` to protect that activity. A focus review needs fresh explicit `activity off-task --application APP_ID` evidence.
 
-`jarvis say 'Run in terminal: pwd'`, `jarvis say 'Type "Hello"'`, and `jarvis say 'Set volume to 35 percent'` run locally through the normal policy checks. Use the colon only for a literal shell command. Terminal output stays in the terminal; a launch receipt does not confirm success. Other requests use the configured planner.
+`jarvis say 'Run in terminal: pwd'`, `jarvis say 'Type "Hello"'`, and `jarvis say 'Set volume to 35 percent'` run locally through the normal policy checks. Use the colon only for a literal shell command. Terminal commands use the focused terminal; JARVIS does not open another terminal or attach tmux as a fallback. Other requests use the configured planner.
+
+### Computer use with BUADive (lightweight native Hyprland)
+
+Decision `D-05` selects [BUADive](https://github.com/AliSharjeell/BUADive) (`MIT`, native Linux/Wayland/Hyprland) as the lightweight computer-use reference, replacing NVIDIA NOCA and OpenSky. It uses `hyprctl`, `grim`, Wayland virtual pointer/keyboard protocols, and AT-SPI accessibility directly as your desktop user (never with `sudo`).
+
+Prerequisites on Arch/Omarchy:
+
+- Present by default here: `python-gobject`, `python-cairo`, `python-dbus`, `gtk3`, `at-spi2-core`, `libxtst`, `alsa-lib`, `libxkbcommon`, `grim`, `hyprctl`, `cargo`/`rustc`, `luac`, `xprop`.
+- Additional packages if building BUADive locally: `gtk-layer-shell` (Wayland overlay) and `wmctrl` (X11 fallback).
+- Bind a global Stop shortcut on Wayland before running computer-use tasks (`~/.local/bin/buadive control stop`).
+- Optional pointer-independent touch fallback uses `/dev/uinput` (`root:input 0660`) and never requests `sudo`.
+
+*(Note: existing `jarvis computer` CLI bindings currently target the superseded `control/noca*.py` path until migrated to the BUADive-aligned workflow.)*
 
 ### Reviewed workflows
 
 `jarvis-control workflow review NAME` prints a short-lived plan for a registered workflow. Save it privately, inspect its actions, then run `jarvis-control workflow run NAME --plan REVIEW.json --digest DIGEST` with the reviewed digest. Changing or disabling the workflow invalidates the review. The digest identifies the plan; it is not permission to bypass tool confirmations. Voice requests need a separate owner confirmation. Run steps that need individual confirmation separately.
+
+For a registered event trigger, run `jarvis-control workflow watch NAME --plan REVIEW.json --digest DIGEST` instead of `run`. Leave the command running. It waits for one matching event or review expiry, then exits. A new watch needs a fresh review. Use `jarvis-control workflow unschedule NAME` to disable the trigger.
 
 `jarvis-control workflow stop` blocks new actions and invalidates pending approvals across processes sharing the state directory. Background tasks, workers and browser steps check the stop generation. An already dispatched external effect may finish. `jarvis-control workflow resume` allows fresh work only. `AUTONOMY_MODE=Observer` limits tools to permitted reads and cancellation. Balanced (default) and Autonomous both retain tool confirmations and reviewed workflow requirements.
 
 `jarvis-control history [--correlation-id ID]` shows recent action transitions without arguments or outputs. `jarvis-control budget` shows remaining UTC daily quotas. Remote model calls require an owner-only `~/.config/jarvis/budget.json` (mode `0600`). Only list exact models verified to have no paid overage, for example `{"routes":[{"provider":"gemini-live","model":"EXACT_MODEL_ID","verified_free":true,"paid_overage":false,"daily_calls":12}]}`. Each connection attempt counts, including retries across keys. The local limit cannot verify a provider's billing terms.
 
 Gmail draft sends and Calendar deletions require a scoped control confirmation. The standalone desktop connector cannot authorize them. A voice service restart in the same login preserves microphone mute. If the last state was standby, dictation or unreadable, the service starts muted.
+
+## Direct commands in foot
+
+In an interactive Bash terminal, opt in after updating the installed runtime:
+
+```bash
+source "$HOME/.local/share/jarvis-runtime/current/scripts/jarvis-terminal.bash"
+```
+
+From the checkout root, use `source ./scripts/jarvis-terminal.bash` instead. No startup file is changed automatically. Other shells and conflicting signal hooks are refused rather than replaced.
+
+Keep that terminal focused at an idle prompt when requesting a command by voice. JARVIS runs it visibly in a child shell using the current directory, preserves your unfinished input line, and returns the command's bounded output and exit status. `cd`, aliases and variable changes inside the command do not modify your interactive shell. Missing integration, a busy shell or changed focus stops dispatch; there is no automatic tmux fallback. Running the CLI in that same shell makes it busy; use voice or a separate client instead.
+
+Long commands return a `shell:` target for `read_terminal` and `watch_terminal`. Output is private to that command and is shared only while its terminal is focused and unlocked. Background notices report exit status, not output. Existing attached tmux sessions retain isolated-window execution and dispatch-only receipts; a launch receipt is not proof of success.
+
+Speech interruption stops JARVIS's reply, not the terminal command. DNS-server questions use the network capability and speak its returned servers without opening a terminal.
 
 ## Optional workspace awareness
 
@@ -171,6 +204,7 @@ Frozen components (do not modify): `voice/engine.py`, `voice/downstream.py`, `vo
 
 # E2E boundary and self-validation suite
 .venv/bin/python -m pytest tests_e2e/test_tier2_boundaries.py tests_e2e/test_self_validation.py -q
+```
 
 ## Roadmap
 

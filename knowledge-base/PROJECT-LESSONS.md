@@ -1163,3 +1163,156 @@ Sources: `harness/release_manager.py`, `bin/jarvis-session`, `tests/test_release
 An earlier status report described undeployed control code as live. The installed manifest still identified `0cd7b96a299b`; the edited checkout had replaced durable worker and replay handling. Compare the release manifest, process working directories and cross-process journal evidence, not task checkboxes. A session restart can start a stopped microphone through `Wants=` even when the voice unit is disabled.
 
 Sources: `control/tasks.py`, `tests/test_lifecycle_states.py`, `tests/test_release_switching.py`, `systemd/jarvis-session.service`, `harness/release_manager.py`.
+
+## 2026-12-29 — Cross-domain testing requires runtime evidence, not dispatch acknowledgements
+
+The repository-wide test run found 3,696 passing tests, 42 failures, 23 skips, and 172 passing subtests. The behavior gate failed 5 approval-policy cases; memory evaluation passed all quality checks. Domain failures clustered around forbidden-tier classification blocking confirmation and discovery, stale voice instruction/state/catalog contracts, a broken Noca test response queue, and filesystem no-op verification cases. Boundary tests also found missing `tests/test_ada_jarvis_frontend.py`, `shell/README.md`, `packaging/vm/install-init`, and `docs/ISSUE_INVENTORY.md`, plus a roadmap reference to the missing inventory. Runtime CLI checks passed `jarvis check`, `jarvis status`, and `jarvis task list`; `jarvis send` returned only `{"status":"sent"}` with no result evidence, while `jarvis say` failed because no route was approved for zero-INR use and the configured providers were unavailable.
+
+Lesson: For every feature, run targeted and repository gates, then inspect the actual side effect or returned result. A successful dispatch acknowledgement is not runtime verification. Treat missing boundary fixtures and unavailable providers as explicit gaps, not passes.
+
+Sources: `docs/TESTING_GUIDE.md`, full `pytest tests/ -q --ignore=tests_e2e`, `scripts/behavior_gate.py`, `scripts/evaluate_memory.py`, `tests_e2e/test_tier2_boundaries.py`, `tests_e2e/test_self_validation.py`, `jarvis check`, `jarvis status`, `jarvis task list`, `jarvis send`, and `jarvis say` run on 2026-12-29.
+
+## 2026-12-29 — Direct control calls work while natural-language control coverage is incomplete
+
+Runtime control testing covered 44 read-only capability calls across account, app, audio, Bluetooth, clipboard, desktop, display, hardware, input, media, network, package, process, service, system, and window-related domains: 39 passed and 5 returned non-success. Direct `system_control` read actions passed 12/12. A real volume test raised output from 65% to 70%, verified it, then restored 65%. `jarvis control intent --exec "set volume to 65 percent"` also passed.
+
+The exact form `jarvis control "increase the volume"` is rejected because `control` requires a subcommand. `jarvis control intent` leaves “increase/turn volume up”, “show current volume”, “check system vitals”, “list running services”, “show battery state”, and “show current workspace” unresolved, while “set volume to 65 percent”, “show audio devices”, and “list bluetooth devices” resolve. `desktop.bindings` failed on invalid JSON control characters; `desktop.errors` returned `done` but the CLI classified it as incomplete. `notification.history` and `security.login_history` correctly stopped for spoken confirmation. The capability catalog reports 282 total, 259 executable, and 23 restricted. The voice service reports muted while `system_control mic_mute_get` reports the microphone unmuted.
+
+Lesson: Test both the structured executor and the natural-language parser. A verified low-level control does not prove the user phrase resolves, and service-level mute state must agree with hardware mute state before claiming microphone privacy.
+
+Sources: `docs/TESTING_GUIDE.md`, `control/system_control.py`, `control/capability_registry.py`, `control/cap_desktop.py`, `control/cli.py`, `jarvis control capabilities summary`, `jarvis control capabilities run`, `jarvis control call`, and `jarvis control intent` runtime checks on 2026-12-29.
+
+## 2026-12-29 — Reversible mute controls pass; remaining acceptance layers still fail
+
+The remaining E2E suites completed with 71 passed and 22 failed. Failures include policy safe-action classification, missing `docs/ISSUE_INVENTORY.md` and `packaging/vm/install-init`, AGENTS/CLAUDE drift, widget bundle mismatches, installed-runtime path assumptions, and nested full-suite regressions. Qt/QML suites were not run because `qmltestrunner` is unavailable. Direct controls muted and unmuted the microphone and output with verified readback, then restored both to unmuted; no playback or recording was started.
+
+Lesson: Reversible control tests can prove state transitions without enabling a physical audio session. Keep physical voice, playback, and destructive acceptance checks separate from CLI state tests.
+
+Sources: `docs/TEST_REPORT.md`, remaining `tests_e2e` suites, `jarvis control call system_control` mute tests, and QML runner probe on 2026-12-29.
+
+## 2026-12-29 — Full regression and E2E suites green after contract fixes
+
+The complete regression suite now passes: `3,738` tests passed, `23` skipped, and `172` subtests passed. The behavior gate passed `311` checks, memory quality passed, and all E2E tiers passed `178` tests with one intentional skip for the absent Ada frontend. The runtime smoke checks passed `jarvis check`, `jarvis status`, `jarvis task list`, volume readback, and typed volume intent parsing. Microphone/output mute transitions still pass with verified readback and were restored to unmuted.
+
+The fixes preserved fail-closed unknown-action handling, added validated runtime registries for domain skills, stabilized redacted voice state persistence, corrected Noca/clipboard/filesystem/Hermes test contracts, aligned normalized packaging/widget paths, and added the required issue inventory.
+
+Sources: final `pytest tests/ -q --ignore=tests_e2e`, final `pytest tests_e2e/ -q`, `scripts/behavior_gate.py`, `scripts/evaluate_memory.py`, `jarvis check`, `jarvis status`, `jarvis task list`, `jarvis control call`, and `jarvis control intent` on 2026-12-29.
+
+## 2026-12-29 — Destructive paths are verified through gates and dry-runs
+
+The remaining control paths were exercised without mutating the host: shutdown, reboot, and service restart stopped at spoken-confirmation gates; package installation and workspace switching passed dry-run validation; package, service, Bluetooth, desktop, and system-health read-only capabilities returned results. No destructive action executed, and no audio playback or recording started.
+
+Lesson: “Test everything” means exercise the policy, schema, confirmation, and readback boundaries for irreversible controls unless the user supplies an exact target and an explicit mutation scope. A dry-run is evidence of routing, not proof of the real side effect.
+
+Sources: `docs/TEST_REPORT.md`, `jarvis control call --dry-run`, `jarvis control capabilities run`, and `jarvis monitor --once --no-voice --quiet-audio --quiet-notify --json` on 2026-12-29.
+
+## 2026-12-29 — Reboot confirmation logs showed ambiguous intent and an earlier poweroff
+
+Journal evidence: at 16:27 the previous boot ran `/usr/share/omarchy/bin/omarchy-system shutdown --execute` and systemd-logind recorded a poweroff. Later reboot confirmation attempts logged `Confirmation decision AMBIGUOUS: 'Proceed with reboot.'`; the power manager held `restart the computer`, but confirmation matching did not equate `reboot` and `restart`. The CLI maps `jarvis reboot` to `restart` and its manager command maps restart to Omarchy reboot. Fixed confirmation matching to accept an affirmative phrase only when its stated power action matches the exact held action; negation still wins. Also added bounded readiness polling to `jarvis-session check` for the logged shell startup race.
+
+Focused confirmation/power/session tests passed. The active installed runtime is a separate release snapshot; checkout changes are not live until that release is updated. No reboot was executed during verification.
+
+Sources: previous/current boot systemd journal, `control/nlu.py`, `skills/system_power.py`, `scripts/jarvis_power.py`, `bin/cli`, `bin/jarvis-session`, and focused test runs on 2026-12-29.
+
+## 2026-12-29 — Confirmation should accept one explicit matching reboot assent
+
+The voice journal showed repeated “Proceed with reboot” attempts classified AMBIGUOUS because the pending action was named “restart the computer” and the contextual matcher required identical tokens. Updated the matcher so an explicit affirmative prefix plus the matching reboot/restart action confirms the original receipt once. Different actions remain ambiguous, and any negation still declines. Added a manager-level regression that confirms the held restart receipt and verifies the dispatched command is reboot, not poweroff.
+
+Focused checks passed: 89 NLU confirmation cases, 23 power/CLI tests, and the session startup race test. The live installed release is a separate snapshot, so this checkout fix is not active there yet.
+
+Sources: current/previous boot journals, `control/nlu.py`, `skills/system_power.py`, `tests/test_nlu.py`, `tests/test_skills/test_system_power.py`, and `tests/test_cli_power.py` on 2026-12-29.
+
+## 2026-12-29 — Keep generated runtime skills bounded
+
+JARVIS can persist and immediately discover `skill_`-prefixed aliases only for a low-risk read/open adapter allowlist. User manifests are loaded from a private, non-symlink XDG directory; generated Python is syntax-checked and staged separately without importing or executing it. Missing adapter commands are reported, while installation stays on the existing approval-gated path.
+
+Focused skill, routing, and behavior tests passed; the memory evaluation passed. Sources: `skills/skills.py`, `skill_manifests/skill-builder.json`, `harness/tool_tiers.py`, `voice/daemon.py`, `voice/persona.py`, `tests/test_skills/test_skills.py`, and `tests/test_system_persona.py` on 2026-12-29.
+
+
+## 2026-12-29 — Keep installed command routing and config schemas aligned with the active release
+
+Runtime inspection found the voice service running from `jarvis-runtime/current` while user launchers resolved to the checkout. Installed launchers now select the active release; direct checkout calls remain usable for development. The release manager activated staged local snapshots, restarted active services only, and confirmed release identity and voice health. Listening was briefly enabled and stopped to verify prior mute state restoration; no acoustic command was supplied. Per `docs/TESTING_GUIDE.md`, muted `jarvis send` returned only a dispatch receipt and `jarvis say` failed the zero-INR provider gate. `jarvis-control intent --exec "list active workspaces"` returned two live workspaces while muted; display, system health, Bluetooth, and audio read-only intents also returned with exit 0.
+
+The first live DND probe exposed a false readback: the CLI reported failure after toggling Omarchy DND, because its state query targeted a nonexistent flag. The state was restored using Omarchy shell IPC, then `system_control` was changed to use documented `isDnd`, `setDnd`, and `toggleDnd` methods. A live disabled → enabled → disabled cycle then passed verified readback.
+
+The same startup logs showed three existing settings being ignored by the kernel config schema (`vad.vad_silence_duration_ms`, `standby.arming_delay`, `memory.obsidian_layout`). The schema now accepts and validates them, with a regression test proving values survive discovery and produce no unknown-key warning.
+
+Lesson: Compare service process cwd, active release pointer, launcher resolution, and config schema—not just systemd `ActiveState`. For local uncommitted work, stage from the checkout and switch through rollback-protected activation; do not substitute a remote update that omits it. Test read-only live capabilities, and only run reversible state changes with exact readback and restoration; keep a muted microphone muted absent explicit consent.
+
+Sources: `bin/_env.sh`, `bin/cli`, `bin/control`, `bin/voice`, `scripts/installation.py`, `harness/release_manager.py`, `kernel/config.py`, `control/system_control.py`, `tests/test_cli_release_commands.py`, `tests/test_control/test_system_control.py`, `tests/test_memory/test_config_discovery.py`, and 2026-12-29 runtime checks.
+## 2026-12-30 — Focused terminal commands need shell-owned receipts
+
+The voice tool previously opened another tmux session when the focused foot shell was not attached to tmux. Keep terminal execution bound to the focused window: an opt-in Bash hook stages one short-lived, one-shot request, verifies shell/window identity, lock state, and guardian generation before execution, preserves the readline draft, then returns only that command's bounded PTY output and exit status. No terminal/session fallback; attached tmux keeps its isolated-window path. Private output requires an explicit current focused-terminal read and is always untrusted data. Speech interruption stops assistant playback; it does not cancel a running shell command.
+
+Focused terminal/voice tests passed: 4 real-Bash PTY cases and 1,219 other tests (1 skipped); the behavior gate passed 311 cases and strict memory evaluation passed. Runtime health is good, but the installed voice service remains muted; physical-microphone interruption was not tested. The checkout changes are not deployed.
+
+Sources: `control/shell_terminal.py`, `scripts/jarvis-terminal.bash`, `control/tools.py`, `control/skills.py`, `voice/daemon.py`, `tests/test_shell_terminal.py`, `tests/test_direct_terminal_tools.py`, `tests/test_interruptions.py`, and 2026-12-30 test/runtime checks.
+## 2026-12-30 — Bind reviewed-memory promotion to the current fact text
+
+Outcome: the local JSONL store checks the expected reviewed text under its existing process and cross-process locks before persisting trusted provenance. The base `FactStore` adapter now rejects stale or mismatched text for legacy backends while preserving their `set_trust` contract; its separate list/write calls cannot guarantee atomicity. Two focused promotion tests passed against temporary stores and a legacy-style backend. No live memory was opened or changed.
+
+Lesson: a review index alone is not a stable identity. Compare the exact reviewed text at the write boundary; use a backend transaction/lock for atomicity where available, and state the compatibility fallback's race limit.
+
+Sources: `memory/store.py`, `tests/test_memory/test_temporal_self_heal.py`; `pytest -q tests/test_memory/test_temporal_self_heal.py -k 'promotion'` (2 passed).
+
+## 2026-12-30 — Revalidate broad audit claims at the current safety boundary
+
+Outcome: checked the supplied multi-pass audit against this checkout. Fixed verified gaps in filesystem mutation guards and bounds, credential and launcher parsing, API permission gates, privileged-output redaction, package source integrity, plugin and image path checks, and native vision subprocess handling. Several claims were stale in current code, including fail-open admin actions and automatic DAG/calendar trigger failures. No service, live memory, or camera was changed.
+
+Verification: required behavior gate passed 311 cases; synthetic memory evaluation passed all four quality checks. Focused filesystem regressions (37), memory retrieval (10), connector credentials (4), privilege/policy checks (27), API permission tests (8), installer/CLI/vision tests (33 plus 6), and task-runner async regressions (3) passed. Native vision compiled with `g++ -fsyntax-only`; package source checksums verified.
+
+Lesson: treat a broad audit as a list of hypotheses. Fix confirmed root causes with boundary tests, keep intentional limits explicit, and report unverified hardware, kernel-driver, runtime, and provider behavior rather than implying end-to-end acceptance.
+
+Sources: `filesystem/filesystem.py`, `filesystem/task_runner.py`, `control/security.py`, `control/privileged.py`, `connectors/credentials.py`, `connectors/github.py`, `run.sh`, `kernel/desktop_session.py`, `skills/skills.py`, `skills/native/src/vision_ctrl.cpp`, `memory/retrieval.py`, `packaging/build-jarvis-de`, `packaging/PKGBUILD`; focused tests, `scripts/behavior_gate.py`, and `scripts/evaluate_memory.py`.
+
+## 2026-12-30 — System-wide typing fallback (`ydotool` + rich-clipboard ASCII typing)
+- **Source:** Live diagnosis of `jarvis-voice.service` (`journalctl --user`, `action_history` rows 35859–35862) and edits to `skills/system_control.py`, `control/tools.py`, `voice/daemon.py`, and `tests/test_skills/test_system_control.py`.
+- **Facts:** Hyprland 0.57.2 exposes `zwp_virtual_keyboard_manager_v1`, `ydotool.service` runs on `/run/user/1000/.ydotool_socket` with `/dev/uinput` (`root:input 0660`, user in `input`), and `wtype`/`wl-copy`/`wl-paste` are installed.
+- **Root causes found:**
+  1. `skills/system_control.py` (`type_text`), `control/tools.py` (`_tool_type_text`), and `voice/daemon.py` (`_type_dictated_text`) lacked a `ydotool` fallback for XWayland windows or virtual-keyboard failures.
+  2. `skills/system_control.py` refused to type printable ASCII into paste-preferred windows (browsers, Electron, `antigravity`, `code`) whenever the clipboard held rich/binary data.
+  3. `voice/daemon.py` (`_type_dictated_text`) returned `True` when `wtype` failed as long as `wl-copy` existed.
+  4. In live logs, `type_text` was also blocked by the NLU literal-typing gate (`20:53:33`, requiring an explicit `"type"` request matching the spoken text) and returned `status=blocked` in 28.5 ms (`20:55:22`).
+- **Fix:** Added `ydotool` fallback (preferred on XWayland) in `skills/system_control.py`, `control/tools.py`, and `voice/daemon.py`; allowed printable single-line ASCII direct typing to preserve rich/binary clipboards (multiline/non-ASCII still require clipboard paste); made `_type_dictated_text` return `False` when neither `wtype` nor `ydotool` succeeds.
+- **Deployment caveat:** The running `jarvis-voice.service` executes from `/home/gopi/.local/share/jarvis-runtime/releases/local-20261229T173305Z-dndfix`; refresh/redeploy the runtime release and restart `jarvis-voice.service` to pick up repo edits.
+## 2026-12-30 — Bind file mutations to opened entries and keep connector keys out of child environments
+
+Outcome: finished the follow-up audit with descriptor-relative, no-follow filesystem mutations and deterministic race regressions; Composio now passes its SDK key explicitly and no longer injects stored keys into the process environment; package capabilities distinguish read from install/remove/upgrade. GitHub OAuth binds port 0 before publishing its redirect URI, and existing user unit files remain protected from automatic overwrite.
+
+Verification: 49 filesystem audit regressions, 6 focused filesystem integration cases, 5 TaskRunner async integrations, 19 Composio tests, 20 GitHub connector tests, 7 framework package tests, 18 supervision tests, 25 workflow safety tests, and the 311-case behavior gate passed. Service unit verification and package checksums passed.
+
+Lesson: use opened directory/file descriptors and no-follow flags for mutation; pathname validation followed by a later reopen is not a race guarantee. Pass credentials through explicit SDK/API arguments, not ambient child-process environment. Keep timeout claims conservative when synchronous handlers cannot prove cancellation.
+
+Limits: specialized file extractors still reopen paths, credential files are owner-only plaintext, and hard per-action workflow timeouts remain unavailable without a cancellation/side-effect-stopped contract. No live services or hardware were exercised.
+
+Sources: `filesystem/filesystem.py`, `filesystem/task_runner.py`, `connectors/composio.py`, `connectors/github.py`, `jarvis_plugins/packages_tools.py`, `control/framework_bridge.py`, `systemd/voice.service`, and the focused tests plus `scripts/behavior_gate.py`.
+
+## 2026-12-30 — Keep dictated input literal and pin specialized file reads
+
+Outcome: Text-entry NLU now accepts natural write/enter/input verbs and the `input.type` alias only when the typed literal appears in the current utterance; Enter submission remains separately explicit. Dictation can load configured Groq/Gemini credentials, lets transcription auto-detect language, preserves the clipboard, and falls back to the project virtual-keyboard helper. Specialized filesystem readers and child inspectors now consume pinned file descriptors. Composio ignores credential placeholders, consumes late environment keys, and no longer relays raw MCP error bodies.
+
+Verification: 272 NLU/control tests, 5 dictation tests, 25 credential/Composio tests, the 311-case behavior gate, and memory evaluation quality checks passed. The multimodal filesystem module had 12 passes and one existing failure: its no-path test expects reading the protected home directory.
+
+Lesson: preserve exact spoken text and explicit submission intent at input boundaries; never claim typing succeeded just because a clipboard was written. Path validation followed by specialized path reopen is not a race guarantee; pass an opened descriptor through Python readers and child processes.
+
+Limits: desktop focus/typing was not verified on live hardware. Owner-only credential files remain plaintext, and synchronous workflow handlers still lack a safe cancellation/side-effect-stopped contract.
+
+Sources: `control/nlu.py`, `voice/daemon.py`, `filesystem/filesystem.py`, `connectors/credentials.py`, `connectors/composio.py`, `connectors/integration_status.py`, focused tests, `scripts/behavior_gate.py`, and `scripts/evaluate_memory.py`.
+
+## 2026-12-30 — Use BugHunter skills without mistaking them for a source scanner
+
+Outcome: Pinned Claude-BugHunter at `b9d91cba3c1c6de347f0c48ad7dbd8b045bb3b64` and installed it under a temporary project-local HOME. Its `cbh` CLI targets web engagements, so this pass used its LLM, race, and error-handling skills for static review and made no external probes. The review confirmed that `APIAnythingAdapter.start_service()` passes the entire parent environment to its child; a synthetic `COMPOSIO_API_KEY` was present in the mocked child environment. It also confirmed that DAG `timeout_ms` is checked after synchronous dispatch, not enforced as a cancellation deadline.
+
+Lesson: distinguish candidate guidance from evidence. Report only the child-environment data flow as a secret-hygiene risk; no external exfiltration was demonstrated. Treat post-dispatch timeouts as ambiguous effects, not cancellation.
+
+Limits: BugHunter does not provide repository SAST. No live API service or desktop action was started. Keep the review scoped to code evidence and mocked local checks.
+
+Sources: BugHunter `README.md`, `INSTALL.md`, `SECURITY.md`, `docs/cbh-cli.md`, `hunt-llm-ai`, `hunt-race-condition`, `hunt-exceptional-conditions`, `triage-validation`; `department_agents/api_agent/engine/api_anything_adapter.py`, `department_agents/api_agent/orchestrator.py`, `connectors/api_anything.py`, `control/dag_workflows.py`, and the synthetic environment-inheritance check.
+
+## 2026-12-30 — Limit child credentials and distinguish a deadline from rollback
+
+Use the same allowlist for API Anything service and CLI environments. Removing only names that match a secret pattern misses unrelated keys and paths to credential files.
+
+Start the step deadline when work enters the queue. A timed-out worker keeps its resource locks until it exits. Kill and reap owned shell commands, but treat other in-flight effects as unknown and block dependent actions.
+
+Sources: `connectors/api_anything.py`, `department_agents/api_agent/tests/test_integration.py`, `control/dag_workflows.py`, `control/tools.py`, `tests/test_control/test_workflow_safety.py`. The 311-case behavior gate and all four strict memory checks passed.

@@ -192,6 +192,8 @@ class TtlDetector:
             elif ampm == "am" and hour == 12:
                 hour = 0
             # Anchor to created_at day
+            if not (0 <= hour <= 23 and 0 <= minute <= 59):
+                return None
             dt_created = datetime.fromtimestamp(created_at)
             dt_expire = dt_created.replace(hour=hour, minute=minute, second=0, microsecond=0)
             return dt_expire.timestamp()
@@ -398,7 +400,7 @@ class OsRealityDetector:
         r"(?<![\w/])(/(?:home|etc|var|usr|opt|tmp)/[a-zA-Z0-9_.\-]+(?:/[a-zA-Z0-9_.\-]+)*|~/[a-zA-Z0-9_.\-]+(?:/[a-zA-Z0-9_.\-]+)*)"
     )
     _SERVICE_RE = re.compile(r"\b([a-zA-Z0-9_\-]+\.service)\b", re.IGNORECASE)
-    _CLI_TOOL_RE = re.compile(r"\b(?:command|binary|tool)\s+`?([a-zA-Z0-9_\-]+)`?\b", re.IGNORECASE)
+    _CLI_TOOL_RE = re.compile(r"\b(?:command|binary|tool)\s+`([a-zA-Z0-9_\-]+)`", re.IGNORECASE)
 
     # Unit paths to check for systemd services
     _SYSTEMD_SEARCH_PATHS: ClassVar[list[Path]] = [
@@ -553,7 +555,7 @@ def scan_memory_staleness(
 
     # 1. TTL Expiration & OS Reality & Temporal Decay per fact
     for idx, fact in enumerate(facts):
-        if not fact.is_active:
+        if fact.status != "active":
             continue
 
         # Detector 1: TTL

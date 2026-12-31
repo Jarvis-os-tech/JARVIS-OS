@@ -35,4 +35,19 @@ TestCase {
         compare(State.update(State.initial(), {state: "listening", microphone_rms: 2}, 1000).level, 1);
         compare(State.update(State.initial(), {state: "idle", recent_alerts: [{priority: "critical", timestamp: 8}]}, 10000).state, "alert");
     }
+    function test_vibration_while_listening_and_working() {
+        aura.orbitState = "listening";
+        compare(aura.vibrating, true);
+        aura.orbitState = "thinking";
+        compare(aura.vibrating, true);
+        compare(State.update(State.initial(), {state: "working"}, 1000).state, "thinking");
+        aura.orbitState = "speaking";
+        compare(aura.vibrating, false);
+        aura.orbitState = "idle";
+        compare(aura.vibrating, false);
+        aura.orbitState = "listening";
+        aura.reducedMotion = true;
+        compare(aura.vibrating, false);
+        aura.reducedMotion = false;
+    }
 }

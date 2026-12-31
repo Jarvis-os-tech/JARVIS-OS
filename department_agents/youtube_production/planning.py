@@ -53,15 +53,17 @@ def forecast(episodes: list[dict], today: date, cadence: int) -> dict:
                 recommend("draft_approval_required", target, episode["status"],
                           "Stage a draft or review its exact revision before scheduling.")
             estimate, actual = episode.get("estimated_minutes"), episode.get("actual_minutes")
+            insufficient = False
             if estimate and target:
                 # Even 24-hour days cannot fit this much work. No invented working-hour budget.
                 days = (date.fromisoformat(target) - today).days + 1
                 if days > 0 and estimate - (actual or 0) > days * 1440:
+                    insufficient = True
                     recommend("insufficient_time", target, f"{estimate} estimated minutes; {actual} recorded",
                               "Reduce scope or negotiate a later publication date.")
-                elif actual is not None and actual >= estimate and stage not in ("approval", "scheduled"):
-                    recommend("effort_overrun", target, f"{actual}/{estimate} minutes; stage {stage}",
-                              "Re-estimate remaining work and revisit the deadline.")
+            if not insufficient and estimate and actual is not None and actual >= estimate and stage not in ("approval", "scheduled"):
+                recommend("effort_overrun", target, f"{actual}/{estimate} minutes; stage {stage}",
+                          "Re-estimate remaining work and revisit the deadline.")
 
         confirmed = episode["commitments"]
         for item in (*episode["suggestions"].values(), *confirmed.values()):

@@ -12,6 +12,7 @@ from __future__ import annotations
 import builtins
 import errno
 import json
+import math
 import os
 import sys
 import tempfile
@@ -212,13 +213,17 @@ class FactStore(ABC):
         )
 
     def promote_reviewed(self, index: int, expected_text: str) -> bool:
-        """Promote the reviewed fact at *index* when it still matches.
+        """Promote a matching fact; the fallback check is not atomic.
 
-        The default preserves compatibility with third-party implementations;
-        stores with concurrent writers should override this with an atomic
-        identity check.
+        Backends with transactional support should override this method to
+        make the identity check and trust update one operation.
         """
-        del expected_text
+        facts = self.list()
+        if not 0 <= index < len(facts):
+            return False
+        fact = facts[index]
+        if fact.text != expected_text or fact.trusted_for_recall:
+            return False
         return self.set_trust(index, TRUST_TRUSTED)
 
     @abstractmethod
@@ -434,7 +439,7 @@ class LocalFactStore(FactStore):
             self._sync_from_disk_locked()
             lowered = text.lower()
             duplicate = next(
-                (fact for fact in self._facts if fact.text.lower() == lowered),
+                (fact for fact in self._facts if fact.is_active and fact.text.lower() == lowered),
                 None,
             )
             if duplicate is not None:
@@ -545,7 +550,11 @@ class LocalFactStore(FactStore):
             if not (0 <= index < len(self._facts)):
                 return False
             fact = self._facts[index]
-            fact.confidence = max(0.0, min(1.0, float(confidence)))
+            val = float(confidence)
+            if not math.isfinite(val):
+                raise ValueError("confidence must be a finite number")
+            fact.confidence = max(0.0, min(1.0, val))
+            fact.last_verified_at = time.time()
             self._flush()
             return True
 

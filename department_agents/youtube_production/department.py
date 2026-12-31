@@ -33,7 +33,12 @@ def _episode_mutation(method):
         from control.guardian import check_action
 
         check_action(f"youtube_production_{method.__name__}", {"episode_id": episode_id})
-        with self._path(episode_id).with_suffix(".lock").open("a") as lock:
+        path = self._path(episode_id)
+        if not path.is_file():
+            raise YouTubeProductionError("Episode not found")
+        lock_path = path.with_suffix(".lock")
+        fd = os.open(lock_path, os.O_CREAT | os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             return method(self, episode_id, *args, **kwargs)
     return locked
@@ -44,7 +49,7 @@ class YouTubeProductionDepartment:
         state_home = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
         self.state_dir = state_dir or state_home / "jarvis/youtube-production"
         self.episodes_dir = self.state_dir / "episodes"
-        self.episodes_dir.mkdir(parents=True, exist_ok=True)
+        self.episodes_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
 
     def create_brief(self, topic: str, *, format: str = "short",
                      audience: str = "Telugu AI builders", language: str = "te",
@@ -112,9 +117,11 @@ class YouTubeProductionDepartment:
     def pending_reviews(self) -> dict[str, Any]:
         reviews = []
         for path in sorted(self.episodes_dir.glob("episode_*.json")):
+            if not EPISODE_ID.fullmatch(path.stem):
+                continue
             try:
-                episode = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
+                episode = self._read(path.stem)
+            except YouTubeProductionError:
                 continue
             if episode.get("status") in REVIEW_STATES:
                 reviews.append(self._summary(episode))
@@ -155,9 +162,7 @@ class YouTubeProductionDepartment:
 
     @staticmethod
     def _today() -> date:
-        from memory.proactive.routine import DEFAULTS
-
-        return datetime.now(ZoneInfo(os.getenv("OWNER_TIMEZONE", DEFAULTS["owner_timezone"]))).date()
+        return datetime.now(ZoneInfo(os.getenv("OWNER_TIMEZONE", "Asia/Kolkata"))).date()
 
     def _blockers(self, episode: dict) -> list[str]:
         draft, approval = episode["draft"], episode["approval"]
@@ -172,7 +177,12 @@ class YouTubeProductionDepartment:
             raise YouTubeProductionError("Upload cadence must be 1–365 days")
         episodes = []
         for path in sorted(self.episodes_dir.glob("episode_*.json")):
-            episode = self._read(path.stem)
+            if not EPISODE_ID.fullmatch(path.stem):
+                continue
+            try:
+                episode = self._read(path.stem)
+            except YouTubeProductionError:
+                continue
             reasons = self._blockers(episode)
             episodes.append({**self._summary(episode), "topic": episode["brief"]["topic"],
                              "blockers": reasons, "ready_for_publication": not reasons,
@@ -304,6 +314,7 @@ class YouTubeProductionDepartment:
     @_episode_mutation
     def confirm_payment(self, episode_id: str, reference: str, received_on: str, evidence: str) -> dict:
         episode = self._read(episode_id)
+        reference = sponsorship.field(reference)
         invoice = episode["invoices"].get(reference)
         if not invoice or invoice["payment"] or sponsorship.day(received_on) > self._today().isoformat():
             raise YouTubeProductionError("Expected an unpaid invoice and a non-future receipt date")
@@ -353,8 +364,11 @@ class YouTubeProductionDepartment:
             value = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
             raise YouTubeProductionError("Episode state is unreadable") from error
-        if not isinstance(value, dict) or value.get("episode_id") != episode_id:
+        if (not isinstance(value, dict) or value.get("episode_id") != episode_id
+                or not isinstance(value.get("brief"), dict) or "topic" not in value["brief"]):
             raise YouTubeProductionError("Episode state is invalid")
+        value.setdefault("draft", None)
+        value.setdefault("approval", None)
         value.setdefault("stage", "idea")
         value.setdefault("history", [])
         for key in ("suggestions", "commitments", "invoices"):
@@ -389,7 +403,7 @@ class YouTubeProductionDepartment:
 
     @staticmethod
     def _now() -> str:
-        return datetime.now().astimezone().isoformat(timespec="microseconds")
+        return datetime.now(ZoneInfo(os.getenv("OWNER_TIMEZONE", "Asia/Kolkata"))).isoformat(timespec="microseconds")
 
     @staticmethod
     def _summary(episode: dict[str, Any]) -> dict[str, Any]:

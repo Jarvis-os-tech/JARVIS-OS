@@ -40,14 +40,13 @@ SCHEMA = {
     'name': 'system_control',
     'description': (
         'Read or change common system controls in one verified call. Use this '
-        'for output volume, mute, microphone mute, brightness, media playback (play, pause, next, previous, status), '
         'window actions (close, fullscreen, minimize, float, center, pin, focus by name, move_monitor, move_direction, swap, split, resize), night light, '
         'stay-awake (idle inhibitor), do not disturb (DND), bluetooth power, '
         'touchpad, status bar, and numbered workspaces before general Omarchy discovery. '
         'Set volume/brightness with value in percent; adjust with a signed percentage-point value. '
         'Binary states use enabled=true/false (or toggle actions without enabled). '
         'Workspace switch uses workspace="2"; workspace_back returns to the previous '
-        'successfully switched workspace. Window focus uses target="app or window name". '
+        'successfully switched workspace. Window focus uses target="app or window name"; other window actions accept target="0x..." to address a specific client. '
         'Every change reads state before and verifies it afterward.'
     ),
     'input_schema': {
@@ -57,7 +56,7 @@ SCHEMA = {
             'value': {'type': 'number', 'minimum': -100, 'maximum': 100},
             'enabled': {'type': 'boolean'},
             'workspace': {'type': 'string', 'description': 'Positive numbered workspace, for workspace_switch.'},
-            'target': {'type': 'string', 'description': 'Target app/window name, monitor name for window_move_monitor, or notification summary to dismiss.'},
+            'target': {'type': 'string', 'description': 'Target app/window name or exact 0x... address; monitor name for window_move_monitor, or notification summary to dismiss.'},
             'direction': {'type': 'string', 'enum': ['left', 'right', 'up', 'down', 'l', 'r', 'u', 'd'], 'description': 'Direction for window_move_direction, window_swap, window_resize, or window_move_monitor.'},
         },
         'required': ['action'],
@@ -139,7 +138,10 @@ def _idle(executor) -> bool:
 
 
 def _dnd(executor) -> bool:
-    return executor._shell(['omarchy', 'toggle', 'enabled', 'notification-silencing'], timeout=5).ok
+    state = _command(executor, ['omarchy-shell', 'notifications', 'isDnd'])
+    if state not in ('on', 'off'):
+        raise SystemControlError('Could not read Do Not Disturb state')
+    return state == 'on'
 
 
 def _bluetooth(executor) -> bool:
@@ -158,7 +160,10 @@ def _bar(executor) -> bool:
 
 def _mic_muted(executor) -> bool:
     text = _command(executor, ['wpctl', 'get-volume', '@DEFAULT_AUDIO_SOURCE@'])
-    return '[MUTED]' in text.upper()
+    match = re.fullmatch(r'Volume:\s*\d+(?:[.,]\d+)?(\s+\[MUTED\])?', text, re.IGNORECASE)
+    if not match:
+        raise SystemControlError('The audio server returned no readable microphone mute state')
+    return bool(match[1])
 
 
 def _media_metadata(executor) -> str:
@@ -184,9 +189,42 @@ def _active_window(executor) -> dict | None:
         return None
     try:
         data = json.loads(res.output)
-        return data if isinstance(data, dict) and data.get('address') else None
+        return data if isinstance(data, dict) and re.fullmatch(r'0x[0-9a-fA-F]{1,16}', str(data.get('address'))) else None
     except (json.JSONDecodeError, TypeError):
         return None
+
+
+def _dispatch_window(executor, command):
+    result = executor._tool_hypr_dispatch(command)
+    if not result.ok:
+        raise SystemControlError(result.output or 'Window dispatch failed')
+
+
+def _window_snapshot(executor, target: str = '') -> dict | None:
+    if not target:
+        return _active_window(executor)
+    address = target.removeprefix('address:')
+    if not re.fullmatch(r'0x[0-9a-fA-F]{1,16}', address):
+        raise SystemControlError('window target must be an exact 0x... address')
+    res = executor._tool_hypr_query('clients')
+    if not res.ok:
+        raise SystemControlError('Could not query open windows')
+    try:
+        clients = json.loads(res.output)
+    except (json.JSONDecodeError, TypeError) as error:
+        raise SystemControlError('Compositor returned invalid window list') from error
+    if not isinstance(clients, list) or not all(isinstance(c, dict) and c.get('address') for c in clients):
+        raise SystemControlError('Compositor returned invalid window list')
+    return next((client for client in clients if isinstance(client, dict) and str(client.get('address', '')).lower() == address.lower()), None)
+
+
+def _verify_window(executor, address: str) -> dict:
+    window = _window_snapshot(executor, address)
+    if window is None:
+        raise SystemControlError(f'Window {address} disappeared or could not be queried')
+    return window
+
+
 
 
 def _vault_visible(executor) -> bool | None:
@@ -238,6 +276,8 @@ def _arguments(action, value, enabled, workspace, target='', direction=''):
             direction = _window_direction(direction)[1]
         elif value is None:
             raise SystemControlError('direction or value is required for window_resize')
+    elif action in ('window_fullscreen', 'window_toggle_float', 'window_pin') and enabled is not None and type(enabled) is not bool:
+        raise SystemControlError(f'enabled must be true or false for {action}')
     elif action in SET_REQUIRING_ENABLED and type(enabled) is not bool:
         raise SystemControlError(f'enabled must be true or false for {action}')
     elif action == 'workspace_switch':
@@ -383,12 +423,15 @@ def execute(executor, action: str, value=None, enabled=None, workspace: str = ''
                 return Result(True, 'Do Not Disturb (notification silencing) is enabled.' if before else 'Do Not Disturb is disabled.')
             if action == 'dnd_set':
                 if before != enabled:
-                    _command(executor, ['omarchy', 'toggle', 'notification-silencing'])
+                    _command(executor, [
+                        'omarchy-shell', 'notifications', 'setDnd',
+                        'true' if enabled else 'false',
+                    ])
                 after = _dnd(executor)
                 if after != enabled:
                     raise SystemControlError('Do Not Disturb state could not be verified')
                 return Result(True, 'Do Not Disturb enabled (verified).' if after else 'Do Not Disturb disabled (verified).')
-            _command(executor, ['omarchy', 'toggle', 'notification-silencing'])
+            _command(executor, ['omarchy-shell', 'notifications', 'toggleDnd'])
             after = _dnd(executor)
             if after == before:
                 raise SystemControlError('Do Not Disturb toggle could not be verified')
@@ -480,64 +523,69 @@ def execute(executor, action: str, value=None, enabled=None, workspace: str = ''
 
         if action.startswith('window_'):
             if action == 'window_close':
-                before = _active_window(executor)
+                before = _window_snapshot(executor, target)
                 if not before:
-                    return Result(True, 'No active window to close.')
+                    raise SystemControlError('No addressed window to close')
+                addr = before['address']
                 title = before.get('title') or before.get('class') or 'window'
-                executor._tool_hypr_dispatch('hl.dsp.window.close()')
+                _dispatch_window(executor, f'hl.dsp.window.close({{ window = "address:{addr}" }})')
+                if _window_snapshot(executor, addr) is not None:
+                    raise SystemControlError(f'Close of {title} was not verified')
                 return Result(True, f'Closed {title} (verified).')
-            if action == 'window_fullscreen':
-                before = _active_window(executor)
+            if action in ('window_fullscreen', 'window_toggle_float', 'window_pin', 'window_center', 'window_minimize'):
+                before = _window_snapshot(executor, target)
                 if not before:
-                    raise SystemControlError('No active window to fullscreen')
-                executor._tool_hypr_dispatch('hl.dsp.window.fullscreen({ mode = "fullscreen" })')
-                after = _active_window(executor)
-                is_fs = bool(after and after.get('fullscreen', 0) > 0)
-                return Result(True, f'Window fullscreen {"enabled" if is_fs else "exited"} (verified).')
-            if action == 'window_toggle_float':
-                before = _active_window(executor)
-                if not before:
-                    raise SystemControlError('No active window to float')
-                executor._tool_hypr_dispatch('hl.dsp.window.float({ action = "toggle" })')
-                after = _active_window(executor)
-                is_fl = bool(after and after.get('floating'))
-                return Result(True, f'Window set to {"floating" if is_fl else "tiled"} (verified).')
-            if action == 'window_pin':
-                before = _active_window(executor)
-                if not before:
-                    raise SystemControlError('No active window to pin')
-                executor._tool_hypr_dispatch('hl.dsp.window.pin({ action = "toggle" })')
-                after = _active_window(executor)
-                is_pin = bool(after and after.get('pinned'))
-                return Result(True, f'Window {"pinned across workspaces" if is_pin else "unpinned"} (verified).')
-            if action == 'window_center':
-                before = _active_window(executor)
-                if not before:
-                    raise SystemControlError('No active window to center')
-                executor._tool_hypr_dispatch('hl.dsp.window.center()')
-                return Result(True, 'Window centered (verified).')
-            if action == 'window_minimize':
-                before = _active_window(executor)
-                if not before:
-                    raise SystemControlError('No active window to minimize')
-                addr = before.get('address')
+                    raise SystemControlError(f'No addressed window for {action}')
+                addr = before['address']
                 title = before.get('title') or before.get('class') or 'window'
-                executor._tool_hypr_dispatch(
-                    f'hl.dsp.window.move({{ workspace = "special:scratchpad", follow = false, window = "address:{addr}" }})'
-                )
-                clients_res = executor._tool_hypr_query('clients')
-                if clients_res.ok:
-                    try:
-                        clients = json.loads(clients_res.output)
-                        matched = next((c for c in clients if c.get('address') == addr), None)
-                        ws_name = (matched.get('workspace') or {}).get('name') if matched and isinstance(matched.get('workspace'), dict) else ''
-                        if matched and ws_name == 'special:scratchpad':
-                            return Result(True, f'Minimized {title} to scratchpad (verified).')
-                    except (json.JSONDecodeError, TypeError):
-                        pass
-                return Result(True, f'Minimized {title} (dispatched).')
+                if action in ('window_fullscreen', 'window_toggle_float', 'window_pin'):
+                    field, lua_name = {
+                        'window_fullscreen': ('fullscreen', 'fullscreen'),
+                        'window_toggle_float': ('floating', 'float'),
+                        'window_pin': ('pinned', 'pin'),
+                    }[action]
+                    if field not in before:
+                        raise SystemControlError(f'Cannot read window {field} state')
+                    old = bool(before.get(field))
+                    wanted = enabled if enabled is not None else not old
+                    if old != wanted:
+                        mode = 'mode = "fullscreen", ' if action == 'window_fullscreen' else ''
+                        _dispatch_window(executor, f'hl.dsp.window.{lua_name}({{ {mode}action = "toggle", window = "address:{addr}" }})')
+                    after = _verify_window(executor, addr)
+                    actual = bool(after.get(field))
+                    if field not in after or actual != wanted:
+                        raise SystemControlError(f'{action} requested state could not be verified')
+                    label = ('fullscreen' if actual else 'windowed') if field == 'fullscreen' else ('floating' if actual else 'tiled') if field == 'floating' else ('pinned across workspaces' if actual else 'unpinned')
+                    return Result(True, f'Window {label} (verified).')
+                if action == 'window_minimize':
+                    _dispatch_window(executor, f'hl.dsp.window.move({{ workspace = "special:scratchpad", follow = false, window = "address:{addr}" }})')
+                    after = _verify_window(executor, addr)
+                    ws = (after.get('workspace') or {}).get('name') if isinstance(after.get('workspace'), dict) else ''
+                    if ws != 'special:scratchpad':
+                        raise SystemControlError(f'Minimize of {title} was not verified')
+                    return Result(True, f'Minimized {title} to scratchpad (verified).')
+                _dispatch_window(executor, f'hl.dsp.window.center({{ window = "address:{addr}" }})')
+                after = _verify_window(executor, addr)
+                monitors = executor._tool_hypr_query('monitors')
+                if not monitors.ok:
+                    raise SystemControlError('Could not verify centered window monitor')
+                try:
+                    mons = json.loads(monitors.output)
+                    mon = next(m for m in mons if m.get('id') == after.get('monitor'))
+                    at, size = after['at'], after['size']
+                    width, height = mon['width'], mon['height']
+                    if mon.get('transform', 0) % 2:
+                        width, height = height, width
+                    scale = mon.get('scale', 1)
+                    centered = (abs(2 * (at[0] - mon['x']) + size[0] - width / scale) <= 2
+                                and abs(2 * (at[1] - mon['y']) + size[1] - height / scale) <= 2)
+                except (ValueError, TypeError, KeyError, IndexError, StopIteration, ZeroDivisionError):
+                    centered = False
+                if not centered:
+                    raise SystemControlError(f'Center of {title} was not verified')
+                return Result(True, f'Centered {title} (verified).')
             if action == 'window_move_monitor':
-                before = _active_window(executor)
+                before = _window_snapshot(executor, target if re.fullmatch(r'(?:address:)?0x[0-9a-fA-F]{1,16}', target) else '')
                 if not before:
                     raise SystemControlError('No active window to move across monitors')
                 addr = before.get('address')
@@ -582,44 +630,35 @@ def execute(executor, action: str, value=None, enabled=None, workspace: str = ''
                 mon_name = str(chosen.get('name') or '')
                 if not re.fullmatch(r'[A-Za-z0-9._-]+', mon_name):
                     raise SystemControlError('Unsafe monitor identifier')
-                executor._tool_hypr_dispatch(f'hl.dsp.window.move({{ monitor = "{mon_name}", window = "address:{addr}" }})')
-                clients_res = executor._tool_hypr_query('clients')
-                if clients_res.ok:
-                    try:
-                        clients = json.loads(clients_res.output)
-                        matched = next((c for c in clients if c.get('address') == addr), None)
-                        if matched and matched.get('monitor') != chosen.get('id'):
-                            raise SystemControlError(f'Window move to monitor {mon_name} could not be verified')
-                    except (json.JSONDecodeError, TypeError):
-                        pass
-                return Result(True, f'Moved active window to monitor {mon_name} (verified).')
+                _dispatch_window(executor, f'hl.dsp.window.move({{ monitor = "{mon_name}", window = "address:{addr}" }})')
+                after = _verify_window(executor, addr)
+                if after.get('monitor') != chosen.get('id'):
+                    raise SystemControlError(f'Window move to monitor {mon_name} could not be verified')
+                return Result(True, f'Moved window to monitor {mon_name} (verified).')
             if action in ('window_move_direction', 'window_swap'):
-                before = _active_window(executor)
+                before = _window_snapshot(executor, target if direction else '')
                 if not before:
                     raise SystemControlError(f'No active window for {action}')
                 addr = before.get('address')
                 dshort, dlong = _window_direction(direction or target)
                 fn_name = 'move' if action == 'window_move_direction' else 'swap'
-                executor._tool_hypr_dispatch(f'hl.dsp.window.{fn_name}({{ direction = "{dshort}", window = "address:{addr}" }})')
-                clients_res = executor._tool_hypr_query('clients')
-                if clients_res.ok:
-                    try:
-                        clients = json.loads(clients_res.output)
-                        matched = next((c for c in clients if c.get('address') == addr), None)
-                        if matched and (matched.get('at') != before.get('at') or matched.get('monitor') != before.get('monitor')):
-                            verb = 'Moved' if action == 'window_move_direction' else 'Swapped'
-                            return Result(True, f'{verb} window {dlong} (verified).')
-                    except (json.JSONDecodeError, TypeError):
-                        pass
+                _dispatch_window(executor, f'hl.dsp.window.{fn_name}({{ direction = "{dshort}", window = "address:{addr}" }})')
+                after = _verify_window(executor, addr)
+                if any(key in before and key in after and before[key] != after[key] for key in ('at', 'monitor')):
+                    verb = 'Moved' if action == 'window_move_direction' else 'Swapped'
+                    return Result(True, f'{verb} window {dlong} (verified).')
                 raise SystemControlError(f'{action} {dlong} did not change window position')
             if action == 'window_split':
                 before = _active_window(executor)
-                if not before:
-                    raise SystemControlError('No active window to toggle split')
-                executor._tool_hypr_dispatch('hl.dsp.layout("togglesplit")')
-                return Result(True, 'Toggled window split layout (verified).')
+                if not before or not before.get('size') or (target and target.removeprefix('address:').lower() != str(before['address']).lower()):
+                    raise SystemControlError('Split requires the addressed window to be focused and measurable')
+                _dispatch_window(executor, 'hl.dsp.layout("togglesplit")')
+                after = _verify_window(executor, before['address'])
+                if not after.get('size') or after['size'] == before['size']:
+                    raise SystemControlError('Split did not change the window geometry')
+                return Result(True, 'Changed window split geometry (verified).')
             if action == 'window_resize':
-                before = _active_window(executor)
+                before = _window_snapshot(executor, target)
                 if not before:
                     raise SystemControlError('No active window to resize')
                 addr = before.get('address')
@@ -629,18 +668,12 @@ def execute(executor, action: str, value=None, enabled=None, workspace: str = ''
                     dx, dy = {'l': (-amt, 0), 'r': (amt, 0), 'u': (0, -amt), 'd': (0, amt)}[dshort]
                 else:
                     dx, dy = amt, amt
-                executor._tool_hypr_dispatch(
+                _dispatch_window(executor,
                     f'hl.dsp.window.resize({{ x = {dx}, y = {dy}, relative = true, window = "address:{addr}" }})'
                 )
-                clients_res = executor._tool_hypr_query('clients')
-                if clients_res.ok:
-                    try:
-                        clients = json.loads(clients_res.output)
-                        matched = next((c for c in clients if c.get('address') == addr), None)
-                        if matched and matched.get('size') != before.get('size'):
-                            return Result(True, f'Resized active window ({dx:+d}, {dy:+d}) (verified).')
-                    except (json.JSONDecodeError, TypeError):
-                        pass
+                after = _verify_window(executor, addr)
+                if before.get('size') and after.get('size') and after['size'] != before['size']:
+                    return Result(True, f'Resized window ({dx:+d}, {dy:+d}) (verified).')
                 raise SystemControlError('Window resize did not change window size')
             if action == 'window_focus':
                 res = executor._tool_hypr_query('clients')
@@ -650,66 +683,43 @@ def execute(executor, action: str, value=None, enabled=None, workspace: str = ''
                     clients = json.loads(res.output)
                 except (json.JSONDecodeError, TypeError) as err:
                     raise SystemControlError('Compositor returned invalid window list') from err
-                target_clean = target.lower()
-                matched = next((c for c in clients if str(c.get('class', '')).lower() == target_clean), None)
-                if not matched:
-                    matched = next((
-                        c for c in clients
-                        if target_clean in str(c.get('class', '')).lower()
-                        or target_clean in str(c.get('title', '')).lower()
-                        or target_clean in str(c.get('initialClass', '')).lower()
-                    ), None)
+                target_clean = target.lower().removeprefix('address:')
+                if re.fullmatch(r'0x[0-9a-f]{1,16}', target_clean):
+                    matched = next((c for c in clients if str(c.get('address', '')).lower() == target_clean), None)
+                else:
+                    matched = next((c for c in clients if str(c.get('class', '')).lower() == target_clean), None)
+                    if not matched:
+                        matched = next((
+                            c for c in clients
+                            if target_clean in str(c.get('class', '')).lower()
+                            or target_clean in str(c.get('title', '')).lower()
+                            or target_clean in str(c.get('initialClass', '')).lower()
+                        ), None)
                 if not matched:
                     raise SystemControlError(f"No open window matching '{target}' was found")
                 addr = matched.get('address')
                 ws_data = matched.get('workspace')
                 ws = ws_data.get('name', str(ws_data)) if isinstance(ws_data, dict) else str(ws_data or '')
                 app_label = matched.get('class') or matched.get('title') or target
-                executor._tool_hypr_dispatch(f'hl.dsp.focus({{ window = "address:{addr}" }})')
+                if not re.fullmatch(r'0x[0-9a-fA-F]{1,16}', str(addr)):
+                    raise SystemControlError('Invalid compositor window address')
+                _dispatch_window(executor, f'hl.dsp.focus({{ window = "address:{addr}" }})')
+                after = _active_window(executor)
+                if not after or str(after.get('address', '')).lower() != str(addr).lower():
+                    raise SystemControlError(f'Focus of {target} was not verified')
                 return Result(True, f'Focused {app_label} on workspace {ws} (verified).')
             if action == 'window_to_vault':
-                before = _active_window(executor)
+                before = _window_snapshot(executor, target)
                 if not before:
                     raise SystemControlError('No active window to move to vault')
                 addr = str(before.get('address') or '').lower()
                 title = before.get('title') or before.get('class') or 'window'
-                _command(executor, ['hyprctl', 'dispatch', 'movetoworkspace', 'special:vault'])
-                verified = False
-                res = executor._tool_hypr_query('clients')
-                if res and getattr(res, 'ok', False) and isinstance(res.output, str):
-                    try:
-                        clients = json.loads(res.output)
-                    except (json.JSONDecodeError, TypeError):
-                        clients = None
-                    if isinstance(clients, list):
-                        matched = next(
-                            (
-                                c for c in clients
-                                if isinstance(c, dict) and str(c.get('address') or '').lower() == addr
-                            ),
-                            None,
-                        )
-                        if matched is not None:
-                            ws_data = matched.get('workspace')
-                            ws = ws_data.get('name', str(ws_data)) if isinstance(ws_data, dict) else str(ws_data or '')
-                            if ws != 'special:vault':
-                                raise SystemControlError(
-                                    f'Move to vault workspace could not be verified; {title} remains on {ws or "unknown"}'
-                                )
-                            verified = True
-                if not verified:
-                    after = _active_window(executor)
-                    if after and str(after.get('address') or '').lower() == addr:
-                        ws_data = after.get('workspace')
-                        ws = ws_data.get('name', str(ws_data)) if isinstance(ws_data, dict) else str(ws_data or '')
-                        if ws == 'special:vault':
-                            verified = True
-                        elif ws:
-                            raise SystemControlError(
-                                f'Move to vault workspace could not be verified; {title} remains on {ws}'
-                            )
-                suffix = ' (verified)' if verified else ' (unverified)'
-                return Result(True, f'Moved {title} to vault workspace{suffix}.')
+                _command(executor, ['hyprctl', 'dispatch', 'movetoworkspace', f'special:vault,address:{addr}'])
+                after = _verify_window(executor, addr)
+                ws = after.get('workspace')
+                if (ws.get('name') if isinstance(ws, dict) else ws) != 'special:vault':
+                    raise SystemControlError(f'Move to vault workspace could not be verified for {title}')
+                return Result(True, f'Moved {title} to vault workspace (verified).')
 
         if action == 'vault_toggle':
             before = _vault_visible(executor)
@@ -720,7 +730,7 @@ def execute(executor, action: str, value=None, enabled=None, workspace: str = ''
                     raise SystemControlError('Vault workspace toggle could not be verified')
                 state = 'opened' if after else 'closed'
                 return Result(True, f'Vault workspace {state} (verified).')
-            return Result(True, 'Toggled vault workspace (unverified).')
+            return Result(False, 'Could not verify the vault workspace toggle.')
 
         if action == 'notification_dismiss':
             if target:

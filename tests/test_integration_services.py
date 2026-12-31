@@ -14,6 +14,16 @@ from control.outcomes import classify_result
 from harness.tool_tiers import DOMAINS, domain_for_tool, intent_domains
 
 
+
+def test_api_write_request_key_cannot_inject_option(monkeypatch):
+    execute = AsyncMock()
+    monkeypatch.setattr(api, '_exec_bun_cmd', execute)
+    result = asyncio.run(service.dispatch_local('call', {
+        'site': 'example', 'op': 'create', 'args': {}, 'allow_writes': True,
+        'request_key': '--help',
+    }))
+    assert result['status'] == 'rejected'
+    execute.assert_not_awaited()
 @pytest.mark.parametrize('name,domain', [
     ('api_anything_call', 'api_anything'), ('api_anything_propose', 'api_anything'),
     ('cli_hub_launch', 'cli_anything'), ('composio_execute_tool', 'composio'),
@@ -167,3 +177,44 @@ async def test_service_saturation_is_rejected_before_dispatch(monkeypatch, tmp_p
     async with server:
         assert (await service.request('call', {}))['status'] == 'unavailable'
     execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_integration_status_reports_composio_mcp_google_and_github(monkeypatch, tmp_path):
+    from connectors import credentials, google_workspace, integration_status
+    from connectors.agent_reach import AgentReachClient
+
+    secret_dir = tmp_path / 'connectors'
+    secret_dir.mkdir(mode=0o700)
+    monkeypatch.setattr(credentials, 'SECRET_DIR', secret_dir)
+    monkeypatch.delenv('COMPOSIO_API_KEY', raising=False)
+    monkeypatch.delenv('COMPOSIO_MCP_KEY', raising=False)
+    monkeypatch.setattr(service, 'request', AsyncMock(return_value={'ok': True}))
+    monkeypatch.setattr(AgentReachClient, 'is_available', AsyncMock(return_value=False))
+    monkeypatch.setattr(google_workspace, 'google_connection_status', lambda: {'connected': True, 'drive_connected': True})
+    monkeypatch.setattr(
+        credentials,
+        'get',
+        lambda name, default='': {
+            'COMPOSIO_MCP_KEY': 'synthetic-mcp',
+            'GOOGLE_CLIENT_ID': 'synthetic-google-id',
+            'GOOGLE_CLIENT_SECRET': 'synthetic-google-secret',
+            'GITHUB_CLIENT_ID': 'synthetic-gh-id',
+            'GITHUB_CLIENT_SECRET': 'synthetic-gh-secret',
+        }.get(name, default),
+    )
+
+    status = await integration_status.get_status()
+    assert status['ok'] is True
+    assert status['secret_store'] == {
+        'path': str(secret_dir),
+        'exists': True,
+        'override_env': 'JARVIS_CONNECTOR_SECRET_DIR',
+    }
+    assert status['services']['composio']['mcp_configured'] is True
+    assert status['services']['composio']['sdk_configured'] is False
+    assert status['services']['composio']['configured'] is True
+    assert status['services']['google_workspace']['configured'] is True
+    assert status['services']['google_workspace']['token_file_present'] is True
+    assert status['services']['google_workspace']['drive_scope_present'] is True
+    assert status['services']['github']['configured'] is True

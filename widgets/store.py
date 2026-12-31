@@ -23,11 +23,11 @@ from urllib.parse import unquote, urlsplit
 
 try:
     from .native_cards import line_chart, objects, view as native_view
-    from .view_schema import string, validate_view
+    from .view_schema import runtime_image, string, validate_view
     from .workspace import SECTIONS, compile_workspace
 except ImportError:
     from native_cards import line_chart, objects, view as native_view
-    from view_schema import string, validate_view
+    from view_schema import runtime_image, string, validate_view
     from workspace import SECTIONS, compile_workspace
 
 VERSION = 1
@@ -232,6 +232,7 @@ def validate(kind: str, data: dict, *, compiled=False) -> dict:
             path = Path(unquote(urlsplit(source).path))
             if not path.is_absolute() or path.as_uri() != source or path.resolve() != path:
                 raise ValueError("Expected a local image URI")
+            path = runtime_image(str(path))
             info = path.stat()
         else:
             path = Path(string(data.get("path"), 4096)).expanduser().resolve(strict=True)

@@ -22,14 +22,22 @@ extra_workers=(
 )
 
 check() {
-    local worker status=0
-    for worker in "${workers[@]}"; do
-        if ! "${ctl[@]}" is-active --quiet "$worker"; then
-            echo "$worker is not active" >&2
-            status=1
+    local worker attempt
+    local -a missing=()
+    for ((attempt = 0; attempt < 40; attempt++)); do
+        missing=()
+        for worker in "${workers[@]}"; do
+            if ! "${ctl[@]}" is-active --quiet "$worker"; then
+                missing+=("$worker")
+            fi
+        done
+        if ((${#missing[@]} == 0)); then
+            return 0
         fi
+        sleep 0.25
     done
-    return "$status"
+    printf '%s is not active\n' "${missing[@]}" >&2
+    return 1
 }
 
 unit_installed() {

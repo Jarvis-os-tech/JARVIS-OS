@@ -16,10 +16,11 @@ from .agents.verification import VerificationAgent
 from .engine.api_anything_adapter import APIAnythingAdapter, ServiceConfig
 from .memory.shared_memory import MemoryManager, SharedMemory
 from .registry.api_registry import APIRegistry
-from .security.permissions import PermissionManager
+from .security.permissions import Action, PermissionManager, ResourceType
 from .tasks.contracts import (
     DepartmentTask,
     MonitoringEvent,
+    PermissionScope,
     Task,
     TaskResult,
     TaskStatus,
@@ -146,12 +147,12 @@ class APIAnythingOrchestrator:
             dept_task.result = final_result
             dept_task.status = final_result.status
             
-        except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError) as e:
+        except Exception:
             dept_task.status = TaskStatus.FAILED
             dept_task.result = TaskResult(
                 task_id=dept_task.id,
                 status=TaskStatus.FAILED,
-                error=str(e),
+                error="Department task failed",
             )
         
         finally:
@@ -265,6 +266,7 @@ class APIAnythingOrchestrator:
         """Execute subtasks, handling dependencies."""
         results: dict[str, TaskResult] = {}
         completed = set()
+        concurrency = asyncio.Semaphore(4)
         
         # Simple topological execution based on parent_task_id
         pending = {t.id: t for t in subtasks}
@@ -294,20 +296,30 @@ class APIAnythingOrchestrator:
                         error=f"Agent not found: {task.assigned_agent}",
                     )
                 
-                # Inject parent result if needed
+                # Inject parent result without overwriting explicit child inputs.
                 if task.parent_task_id and task.parent_task_id in results:
                     parent_result = results[task.parent_task_id]
                     if parent_result.status != TaskStatus.COMPLETED:
                         return TaskResult(
                             task_id=task.id, status=TaskStatus.FAILED, error="Parent task did not complete",
                         )
-                    if parent_result.data:
-                        # Merge parent data into inputs
-                        task.inputs = {**parent_result.data, **task.inputs}
-                
-                return await agent.execute_task(task)
-            
-            task_results = await asyncio.gather(*[execute_task(t) for t in ready])
+                    parent_data = parent_result.data
+                    if isinstance(parent_data.get("integration"), dict):
+                        parent_data = {
+                            **{key: value for key, value in parent_data.items() if key != "integration"},
+                            **parent_data["integration"],
+                        }
+                    task.inputs = {**parent_data, **task.inputs}
+
+                try:
+                    async with concurrency:
+                        return await asyncio.wait_for(agent.execute_task(task), timeout=30)
+                except TimeoutError:
+                    return TaskResult(task_id=task.id, status=TaskStatus.FAILED, error="Task timed out")
+                except Exception:
+                    return TaskResult(task_id=task.id, status=TaskStatus.FAILED, error="Task execution failed")
+
+            task_results = await asyncio.gather(*(execute_task(t) for t in ready))
             
             for task, result in zip(ready, task_results):
                 results[task.id] = result
@@ -319,13 +331,17 @@ class APIAnythingOrchestrator:
     def _aggregate_results(self, dept_task: DepartmentTask, results: dict[str, TaskResult]) -> TaskResult:
         """Aggregate subtask results into final result."""
         # Find the last execution result
-        execution_results = [r for r in results.values() if r.data.get("result") is not None]
-        
+        failed = any(r.status != TaskStatus.COMPLETED for r in results.values())
+        execution_results = [
+            r for r in results.values()
+            if r.status == TaskStatus.COMPLETED and r.data.get("result") is not None
+        ]
+
         if execution_results:
             last_result = execution_results[-1]
             return TaskResult(
                 task_id=dept_task.id,
-                status=TaskStatus.COMPLETED,
+                status=TaskStatus.FAILED if failed else TaskStatus.COMPLETED,
                 data={
                     "objective": dept_task.objective,
                     "subtask_count": len(results),
@@ -342,9 +358,7 @@ class APIAnythingOrchestrator:
             all_data.update(r.data)
             all_refs.extend(r.source_references)
         
-        overall_status = TaskStatus.COMPLETED
-        if any(r.status == TaskStatus.FAILED for r in results.values()):
-            overall_status = TaskStatus.FAILED
+        overall_status = TaskStatus.FAILED if failed else TaskStatus.COMPLETED
         
         return TaskResult(
             task_id=dept_task.id,
@@ -359,8 +373,45 @@ class APIAnythingOrchestrator:
         )
     
     async def _dispatch_tool(self, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        """Dispatch a tool call to the appropriate handler."""
-        # Map tool names to adapter methods
+        """Dispatch a tool call after checking the direct tool permission."""
+        actions = {
+            "api_anything_search": Action.READ,
+            "api_anything_list_operations": Action.READ,
+            "api_anything_call": Action.EXECUTE,
+            "api_anything_propose": Action.PROPOSE,
+            "api_anything_learn": Action.LEARN,
+        }
+        action = actions.get(tool)
+        if action is not None and not self.permissions.can_access(
+            ResourceType.API_OPERATION, "*", action,
+        )[0]:
+            return {"ok": False, "error": "Permission denied"}
+
+        if tool == "api_anything_call":
+            site, operation = arguments.get("site", ""), arguments.get("op", "")
+            allow_writes = arguments.get("allow_writes", False)
+            scope = arguments.get(
+                "permission_scope",
+                PermissionScope.PUBLIC_WRITE if allow_writes else PermissionScope.PUBLIC_READ,
+            )
+            if isinstance(scope, str):
+                try:
+                    scope = PermissionScope(scope)
+                except ValueError:
+                    return {"ok": False, "error": "Permission denied"}
+            if (type(allow_writes) is not bool
+                    or not isinstance(scope, PermissionScope)
+                    or (allow_writes and scope not in (PermissionScope.PUBLIC_WRITE, PermissionScope.AUTHENTICATED_WRITE))
+                    or not self.permissions.validate_api_operation(
+                        site, operation, arguments.get("args") or {}, scope,
+                    )[0]):
+                return {"ok": False, "error": "Permission denied"}
+            if allow_writes and not self.permissions.can_access(
+                ResourceType.API_OPERATION, f"{site}/{operation}", Action.WRITE,
+                {"permission_scope": scope.value},
+            )[0]:
+                return {"ok": False, "error": "Permission denied"}
+
         tool_map: dict[str, Callable[[], Awaitable[dict[str, Any]]]] = {
             "api_anything_search": lambda: self.adapter.search(arguments.get("query", "")),
             "api_anything_list_operations": lambda: self.adapter.list_operations(arguments.get("site", "")),
@@ -375,26 +426,26 @@ class APIAnythingOrchestrator:
             "api_anything_learn": lambda: self.adapter.learn_and_activate(arguments.get("blueprint", {})),
             "integrations.status": lambda: self.health_check(),
         }
-        
+
         handler = tool_map.get(tool)
         if not handler:
             return {"ok": False, "error": f"Unknown tool: {tool}"}
-        
+
         try:
             return await handler()
-        except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError) as e:
-            return {"ok": False, "error": str(e)}
+        except Exception:
+            return {"ok": False, "error": "Tool execution failed"}
     
     # --- Direct tool access for JARVIS integration ---
     
     async def search(self, query: str) -> dict[str, Any]:
         """Search for API operations."""
-        return await self.adapter.search(query)
-    
+        return await self._dispatch_tool("api_anything_search", {"query": query})
+
     async def list_operations(self, site: str) -> dict[str, Any]:
         """List operations for a site."""
-        return await self.adapter.list_operations(site)
-    
+        return await self._dispatch_tool("api_anything_list_operations", {"site": site})
+
     async def call_operation(
         self,
         site: str,
@@ -404,15 +455,18 @@ class APIAnythingOrchestrator:
         request_key: str | None = None,
     ) -> dict[str, Any]:
         """Execute an API operation."""
-        return await self.adapter.call_operation(site, op, args, allow_writes, request_key)
-    
+        return await self._dispatch_tool("api_anything_call", {
+            "site": site, "op": op, "args": args,
+            "allow_writes": allow_writes, "request_key": request_key,
+        })
+
     async def propose_blueprint(self, problem: str) -> dict[str, Any]:
         """Propose an API blueprint."""
-        return await self.adapter.propose_blueprint(problem)
-    
+        return await self._dispatch_tool("api_anything_propose", {"problem": problem})
+
     async def learn_and_activate(self, blueprint: dict[str, Any]) -> dict[str, Any]:
         """Learn and activate an API operation."""
-        return await self.adapter.learn_and_activate(blueprint)
+        return await self._dispatch_tool("api_anything_learn", {"blueprint": blueprint})
     
     def get_registry_stats(self) -> dict[str, Any]:
         """Get registry statistics."""

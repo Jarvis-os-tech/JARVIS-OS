@@ -557,6 +557,58 @@ class DesktopSkillsSystemControlIntegrationTests(unittest.IsolatedAsyncioTestCas
         self.assertNotIn("control_microphone", skills._skills)
         self.assertNotIn("open_bar_panel", skills._skills)
 
+    async def test_type_text_falls_back_to_ydotool_when_wayland_keyboard_fails(self):
+        target = {"address": "0xabc", "pid": 100, "class": "notes", "xwayland": False}
+        calls = []
+
+        async def fake_exec(*args, input_bytes=None, timeout=10.0):
+            calls.append((args, input_bytes))
+            if any("wayland_keyboard.py" in str(a) for a in args):
+                return 1, b"", b"virtual keyboard unavailable"
+            return 0, b"", b""
+
+        with patch("skills.system_control._query_active_window", new=AsyncMock(return_value=target)), \
+             patch("skills.system_control.shutil.which", side_effect=lambda n: f"/usr/bin/{n}"), \
+             patch("skills.system_control._subprocess_exec_bytes", side_effect=fake_exec):
+            res = await system_control.type_text("hello")
+        self.assertTrue(res["dispatched"])
+        self.assertEqual(res["method"], "typed")
+        self.assertTrue(any(c[0][:3] == ("/usr/bin/ydotool", "type", "--key-delay") for c in calls))
+
+    async def test_type_text_prefers_ydotool_for_xwayland_window(self):
+        target = {"address": "0xdef", "pid": 101, "class": "steam", "xwayland": True}
+        calls = []
+
+        async def fake_exec(*args, input_bytes=None, timeout=10.0):
+            calls.append(args)
+            return 0, b"", b""
+
+        with patch("skills.system_control._query_active_window", new=AsyncMock(return_value=target)), \
+             patch("skills.system_control.shutil.which", side_effect=lambda n: f"/usr/bin/{n}"), \
+             patch("skills.system_control._subprocess_exec_bytes", side_effect=fake_exec):
+            res = await system_control.type_text("hello")
+        self.assertTrue(res["dispatched"])
+        self.assertEqual(calls[0][:5], ("/usr/bin/ydotool", "type", "--key-delay", "2", "--"))
+
+    async def test_type_text_preserves_rich_clipboard_by_typing_ascii_directly(self):
+        target = {"address": "0x111", "pid": 102, "class": "antigravity", "xwayland": False}
+        calls = []
+
+        async def fake_exec(*args, input_bytes=None, timeout=10.0):
+            calls.append(args)
+            if args == ("/usr/bin/wl-paste", "--list-types"):
+                return 0, b"image/png\n", b""
+            return 0, b"", b""
+
+        with patch("skills.system_control._query_active_window", new=AsyncMock(return_value=target)), \
+             patch("skills.system_control.shutil.which", side_effect=lambda n: f"/usr/bin/{n}"), \
+             patch("skills.system_control._subprocess_exec_bytes", side_effect=fake_exec):
+            res = await system_control.type_text("hello world")
+        self.assertTrue(res["dispatched"])
+        self.assertEqual(res["method"], "typed")
+        self.assertFalse(any(c[0] == "/usr/bin/wl-copy" for c in calls))
+        self.assertTrue(any("wayland_keyboard.py" in str(a) for c in calls for a in c))
+
 
 if __name__ == "__main__":
     unittest.main()

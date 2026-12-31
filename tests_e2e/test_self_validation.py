@@ -1271,12 +1271,12 @@ def test_self_positive_roadmap_migrated_verb_and_table_scoping_with_k6_caught(tm
     pos_inline_dag = _clone_repo(pos, tmp_path / "pos_inline_dag")
     inline_rm = (
         base_rm.replace(
-            "- **Dependencies**: None\n- **Verification Criteria**: `.venv/bin/python -m pytest -q` passes.",
-            "**Goal:** establish baseline. **Prerequisite:** none.\n**Done when:** `.venv/bin/python -m pytest -q` passes.",
+            "**Dependencies:** None.\n**Verification Criteria:** Existing host state and rollback path are recorded.",
+            "**Goal:** establish baseline. **Prerequisite:** none.\n**Done when:** Existing host state and rollback path are recorded.",
         )
         .replace(
-            "- **Dependencies**: P0\n- **Verification Criteria**: `makepkg` builds `linux-jarvisos` and `jarvis-os-*`.",
-            "**Goal:** build packages. **Prerequisite:** Phase 0 passed.\n**Done when:** `makepkg` builds `linux-jarvisos` and `jarvis-os-*`.",
+            "**Dependencies:** Phase 0.\n**Verification Criteria:** One JARVIS surface uses the existing Quickshell session.",
+            "**Goal:** build packages. **Prerequisite:** Phase 0 passed.\n**Done when:** One JARVIS surface uses the existing Quickshell session.",
         )
     )
     (pos_inline_dag / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(inline_rm, encoding="utf-8")
@@ -1334,7 +1334,7 @@ def test_self_positive_roadmap_migrated_verb_and_table_scoping_with_k6_caught(tm
     bad_empty_done_mid = _clone_repo(pos_inline_dag, tmp_path / "bad_empty_done_mid")
     (bad_empty_done_mid / "docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md").write_text(
         inline_rm.replace(
-            "**Done when:** `.venv/bin/python -m pytest -q` passes.",
+            "**Done when:** Existing host state and rollback path are recorded.",
             "**Done when:**   \n**Acceptance correction:** Phase 0 remains open.",
         ),
         encoding="utf-8",
@@ -1429,9 +1429,9 @@ def test_self_positive_roadmap_migrated_verb_and_table_scoping_with_k6_caught(tm
 
     # 14d. Bold header without colon and punctuation-only '.' values must be rejected in phase fields
     for tag, old_tok, new_tok in (
-        ("done_bold", "**Done when:** `.venv/bin/python -m pytest -q` passes.", "**Done when:** **Goal**"),
+        ("done_bold", "**Done when:** Existing host state and rollback path are recorded.", "**Done when:** **Goal**"),
         ("prereq_bold", "**Prerequisite:** Phase 0 passed.", "**Prerequisite:** **Goal**"),
-        ("done_dot", "**Done when:** `.venv/bin/python -m pytest -q` passes.", "**Done when:** ."),
+        ("done_dot", "**Done when:** Existing host state and rollback path are recorded.", "**Done when:** ."),
         ("prereq_dot", "**Prerequisite:** Phase 0 passed.", "**Prerequisite:** ."),
     ):
         bad_hdr = _clone_repo(pos_inline_dag, tmp_path / f"bad_phase_val_{tag}")
@@ -1464,9 +1464,9 @@ def test_self_positive_roadmap_migrated_verb_and_table_scoping_with_k6_caught(tm
 
     # 15b. Bold-without-colon + trailing punctuation, comma/semicolon-only values, and duplicate phase IDs
     for tag, old_tok, new_tok in (
-        ("done_when_bold_trailing_dot", "**Done when:** `.venv/bin/python -m pytest -q` passes.", "**Done when:** **Goal**."),
+        ("done_when_bold_trailing_dot", "**Done when:** Existing host state and rollback path are recorded.", "**Done when:** **Goal**."),
         ("prereq_bold_trailing_dot", "**Prerequisite:** Phase 0 passed.", "**Prerequisite:** **Goal**."),
-        ("done_when_comma_only", "**Done when:** `.venv/bin/python -m pytest -q` passes.", "**Done when:** ,"),
+        ("done_when_comma_only", "**Done when:** Existing host state and rollback path are recorded.", "**Done when:** ,"),
         ("prereq_semi_only", "**Prerequisite:** Phase 0 passed.", "**Prerequisite:** ;"),
     ):
         bad_punct = _clone_repo(pos_inline_dag, tmp_path / f"bad_{tag}")

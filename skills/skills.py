@@ -9,6 +9,7 @@ excluded at load time with a warning (graceful degradation).
 """
 from __future__ import annotations
 
+import ast
 import asyncio
 import configparser
 import copy
@@ -20,7 +21,9 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
+import tempfile
 import time
 import uuid
 from dataclasses import asdict
@@ -39,7 +42,7 @@ from kernel.secret_env import sanitized_subprocess_env
 from kernel.workers import BoundedWorker, WorkerBusyError
 from memory.bridge import MemoryBridge
 from memory.config import MemoryConfig
-from memory.paths import get_config_dir
+from memory.proactive.runtime import default_root
 from skills import system_control
 from skills.browser_decision import BrowserDecisionLoop
 from skills.gui_control import GuiControl, GuiControlError
@@ -102,6 +105,16 @@ def _normalized(value: str) -> str:
 
 class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, ComposioDomain, ApiAnythingDomain, WidgetsDomain, ScultaDomain, LinkedInDomain, AgentReachDomain, MemoryDomain, YtBrainDomain, YouTubeProductionDomain):
     """Small, auditable set of controls for an Omarchy/Hyprland desktop."""
+
+    DYNAMIC_SKILL_ADAPTERS: ClassVar[frozenset[str]] = frozenset({
+        'applications.list', 'applications.open', 'web.read_url', 'web.search',
+        'audio.list_devices', 'system.context', 'system.information', 'system.resources',
+        'system.control_status', 'filesystem.list', 'filesystem.read', 'filesystem.search',
+        'filesystem.recent', 'filesystem.info', 'filesystem.grep', 'task.status', 'task.list',
+        'todo.list', 'memory.recall', 'memory.status', 'memory.history',
+        'window.list', 'workspace.list', 'system.keybindings_list', 'cli_hub.list',
+        'cli_hub.search', 'cli_hub.info',
+    })
 
     # ── Adapter → method mapping ──────────────────────────────────────
     ADAPTERS: ClassVar[dict[str, str]] = {
@@ -179,6 +192,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         'task.list': '_adapter_list_tasks',
         'task.cancel': '_adapter_cancel_task',
         'standby.enter': '_adapter_enter_standby',
+        'standby.wake': '_adapter_wake',
         'audio.filler': '_adapter_play_local_filler',
         'memory.remember': '_adapter_remember_memory',
         'memory.recall': '_adapter_recall_memory',
@@ -270,6 +284,8 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         'cli_hub.matrix_list': '_adapter_cli_hub_matrix_list',
         'cli_hub.matrix_preflight': '_adapter_cli_hub_matrix_preflight',
         'cli_hub.matrix_install': '_adapter_cli_hub_matrix_install',
+        'skill.create': '_adapter_create_skill',
+        'skill.stage_code': '_adapter_stage_skill_code',
     }
 
     # ── Adapter → required system commands ────────────────────────────
@@ -427,6 +443,8 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         'cli_hub.matrix_list': ('cli-hub',),
         'cli_hub.matrix_preflight': ('cli-hub',),
         'cli_hub.matrix_install': ('cli-hub',),
+        'skill.create': (),
+        'skill.stage_code': (),
     }
 
     SKILL_ALIASES: ClassVar[dict[str, str]] = {
@@ -474,9 +492,14 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             self._command_timeout = 8
             self._command_overrides = {}
 
+        include_user_skills = manifest_dirs is None or config is not None
         if manifest_dirs is None:
             manifest_dirs = [Path(__file__).resolve().parents[1] / 'skill_manifests']
+        self._user_skill_dir = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config')) / 'jarvis-voice' / 'skills'
         self.manifest_dirs = [Path(directory) for directory in manifest_dirs]
+        if include_user_skills and self._user_skill_dir not in self.manifest_dirs:
+            self.manifest_dirs.append(self._user_skill_dir)
+        self._exclude_unavailable = exclude_unavailable
         self._skills = self._load_manifests()
         self._tiering_enabled = ('list_capabilities' in self._skills or len(self._skills) > len(CORE_TOOLS))
         self._active_domains = set()
@@ -518,6 +541,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         self._screen_stream_task = None
         self._camera_stream_proc = None
         self.on_standby_request = None
+        self.on_wake_request = None
 
         # Discover commands dynamically from active adapters
         self._dependency_excluded = {}
@@ -623,6 +647,112 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
     def active_domains(self):
         return tuple(sorted(self._active_domains))
 
+    def _private_skill_dir(self, create=False):
+        for directory in (self._user_skill_dir.parent, self._user_skill_dir):
+            if directory.is_symlink():
+                raise SkillError('user skill directory cannot be a symlink')
+            if create:
+                directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            elif not directory.exists():
+                return False
+            info = directory.stat(follow_symlinks=False)
+            if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
+                    or stat.S_IMODE(info.st_mode) & 0o077):
+                raise SkillError('user skill directory must be private and owned by JARVIS')
+        return True
+
+    def _write_user_skill_file(self, destination, content):
+        self._private_skill_dir(create=True)
+        if destination.exists() or destination.is_symlink():
+            raise SkillError(f'user skill file already exists: {destination.name}')
+        fd, temporary = tempfile.mkstemp(prefix='.jarvis-skill-', dir=destination.parent)
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+                stream.write(content)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.link(temporary, destination, follow_symlinks=False)
+            directory_fd = os.open(destination.parent, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        finally:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+
+    async def _adapter_create_skill(self, spec_json):
+        if not isinstance(spec_json, str):
+            raise SkillError('skill definition must be a JSON string of at most 32768 bytes')
+        try:
+            if len(spec_json.encode('utf-8')) > 32768:
+                raise SkillError('skill definition must be a JSON string of at most 32768 bytes')
+        except UnicodeEncodeError:
+            raise SkillError('skill definition must be valid UTF-8') from None
+        try:
+            spec = json.loads(spec_json)
+        except (ValueError, RecursionError):
+            raise SkillError('skill definition must be valid JSON') from None
+        self._validate_spec(spec, 'user skill')
+        if spec['adapter'] not in self.DYNAMIC_SKILL_ADAPTERS:
+            raise SkillError('skill authoring only supports low-risk read or open adapters')
+        name = spec['name']
+        if not name.startswith('skill_'):
+            raise SkillError('created skill names must start with skill_')
+        if name in self._skills or name in self._dependency_excluded or name in self._capability_catalog:
+            raise SkillError(f'skill name already exists: {name}')
+        destination = self._user_skill_dir / f'{name}.json'
+
+        try:
+            document = json.dumps({'version': 1, 'skills': [spec]}, ensure_ascii=False, indent=2) + '\n'
+            document.encode('utf-8')
+        except UnicodeEncodeError:
+            raise SkillError('skill definition must contain valid Unicode') from None
+        self._write_user_skill_file(destination, document)
+        required = self.ADAPTER_COMMANDS.get(spec['adapter'], ())
+        self._commands.update({command: self._resolve_command(command) for command in required})
+        missing = [command for command in required if not self._commands.get(command)]
+        self._skills[name] = spec
+        self._capability_catalog[name] = spec
+        if self._exclude_unavailable and missing:
+            self._dependency_excluded[name] = self._skills.pop(name)
+        self._tiering_enabled = True
+        return {'status': 'created', 'skill': name, 'active': name in self._skills,
+                'path': str(destination), 'required_commands': list(required),
+                'missing_commands': missing,
+                'setup': 'Use the existing approval-gated package setup for missing commands.' if missing else 'ready'}
+
+
+    async def _adapter_stage_skill_code(self, name, source):
+        if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,63}', name):
+            raise SkillError('invalid staged skill name')
+        if not isinstance(source, str):
+            raise SkillError('staged skill source must be at most 65536 bytes')
+        try:
+            if len(source.encode('utf-8')) > 65536:
+                raise SkillError('staged skill source must be at most 65536 bytes')
+        except UnicodeEncodeError:
+            raise SkillError('staged skill source must be valid UTF-8') from None
+        try:
+            ast.parse(source, filename=f'{name}.py')
+        except (SyntaxError, ValueError, RecursionError) as error:
+            raise SkillError(f'staged skill source is not valid Python: {error}') from None
+        destination = self._user_skill_dir / 'staged' / f'{name}.py'
+        self._private_skill_dir(create=True)
+        staged_dir = destination.parent
+        if staged_dir.is_symlink():
+            raise SkillError('staged skill directory cannot be a symlink')
+        staged_dir.mkdir(mode=0o700, exist_ok=True)
+        info = staged_dir.stat(follow_symlinks=False)
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
+                or stat.S_IMODE(info.st_mode) & 0o077):
+            raise SkillError('staged skill directory must be private and owned by JARVIS')
+        self._write_user_skill_file(destination, source)
+        return {'status': 'staged_for_review', 'activated': False,
+                'path': str(destination), 'execution': 'not imported or executed'}
+
     async def _adapter_discover_domain_tools(self, domain, query='', limit=20):
         if domain not in DOMAINS or not isinstance(query, str) or len(query) > 4000:
             raise SkillError('invalid capability domain or query')
@@ -644,6 +774,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
                 'tools': [item for _, item in matches[:limit]],
                 'total_matches': len(matches), 'truncated': len(matches) > limit,
                 'execution': 'Use execute_domain_tool with the exact name and JSON arguments; discovery does not execute actions.'}
+
 
     def resolve_domain_call(self, domain, tool_name, arguments_json):
         """Validate a domain request before the shared execution policy sees it."""
@@ -672,6 +803,12 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         return await run_skill_call(self, name, arguments)
 
     def _load_manifests(self):
+        user_skill_dir = getattr(self, '_user_skill_dir', None)
+        if user_skill_dir is not None and user_skill_dir in self.manifest_dirs:
+            if user_skill_dir.is_symlink():
+                raise SkillError('user skill directory cannot be a symlink')
+            if user_skill_dir.exists():
+                self._private_skill_dir()
         files = []
         for directory in self.manifest_dirs:
             if directory.is_dir():
@@ -1047,7 +1184,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             check_action(name, arguments)
         except PermissionError as exc:
             raise SkillError(str(exc)) from exc
-        if get_admin_tier(name, arguments) == TIER_FORBIDDEN:
+        if get_admin_tier(name, arguments, known_actions=self._skills) == TIER_FORBIDDEN:
             raise SkillError('Forbidden administrator action')
 
         from department_agents.cli_agent import CLIAgentDepartment
@@ -1477,9 +1614,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         return self._memory
 
     def _proactive_root(self):
-        memory_root = (Path(self._memory_config.path).expanduser() if self._memory_config.path
-                       else get_config_dir())
-        return memory_root / 'proactive'
+        return default_root(self._memory_config.path)
 
     @property
     def proactive(self):
@@ -1517,10 +1652,12 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
 
 
 
-    def queue_memory_exchange(self, user, assistant, device="pc"):
+    def queue_memory_exchange(self, user, assistant, device="pc", *, session_id=''):
         if not user and not assistant:
             return
-        self.queue_memory_job(self.memory_call('record_exchange', user, assistant, device=device))
+        session = self.memory.session
+        self.queue_memory_job(self.memory_call('record_exchange', user, assistant, device=device,
+                                               session_id=session_id or (session.session_id if session else '')))
 
     def queue_memory_job(self, operation):
         if len(self._memory_writes) >= 16:
@@ -1669,6 +1806,21 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         except RuntimeError as error:
             raise SkillError(str(error)) from None
 
+    async def _adapter_wake(self):
+        if self.on_wake_request is None:
+            raise SkillError('wake mode is unavailable')
+        try:
+            result = self.on_wake_request()
+            if asyncio.iscoroutine(result):
+                result = await result
+            return result or {
+                'status': 'awake',
+                'standby': False,
+                'message': "I'm awake. How can I help?",
+            }
+        except RuntimeError as error:
+            raise SkillError(str(error)) from None
+
     async def _adapter_play_local_filler(self, context_type: str = 'generic_deep_thought'):
         return {
             'ok': True,
@@ -1742,8 +1894,20 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         apps = self._applications()
         exact = [(app_id, label) for app_id, label in apps.items()
                  if requested in {_normalized(label), _normalized(Path(app_id).stem)}]
-        if requested in ('files', 'filemanager') and 'folio.desktop' in apps:
-            exact = [('folio.desktop', apps['folio.desktop'])]
+        if requested in ('files', 'filemanager', 'fileexplorer'):
+            xdg_mime = shutil.which('xdg-mime')
+            if xdg_mime:
+                try:
+                    default_fm = subprocess.check_output(
+                        [xdg_mime, 'query', 'default', 'inode/directory'],
+                        text=True, stderr=subprocess.DEVNULL, timeout=2.0,
+                    ).strip()
+                    if default_fm in apps:
+                        exact = [(default_fm, apps[default_fm])]
+                except (OSError, subprocess.SubprocessError):
+                    pass
+            if not exact and 'folio.desktop' in apps:
+                exact = [('folio.desktop', apps['folio.desktop'])]
         if not exact:
             aliases = {
                 'vscode': 'com.microsoft.VSCode.desktop',
@@ -1965,11 +2129,12 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             raise SkillError('reminder was not found; list reminders and use its exact timer id')
         unit = timer.removesuffix('.timer')
         await self._run(self._command('systemctl'), '--user', 'stop', timer, unit + '.service')
-        reminder_dir = Path(os.getenv('XDG_RUNTIME_DIR') or '/tmp') / 'omarchy-reminders'
-        try:
-            (reminder_dir / (unit + '.message')).unlink(missing_ok=True)
-        except OSError:
-            pass
+        if os.getenv('XDG_RUNTIME_DIR'):
+            try:
+                reminder_dir = self._private_runtime_dir('omarchy-reminders')
+                (reminder_dir / (unit + '.message')).unlink(missing_ok=True)
+            except (OSError, SkillError):
+                log.debug('Could not clean private reminder state')
         return {'status': 'cancelled', 'timer': timer, 'system': 'omarchy'}
 
     @staticmethod
@@ -2312,11 +2477,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         """Inspect what is currently visible on screen or active window, capturing visual layout and OCR text."""
         if region not in ('full', 'active'):
             raise SkillError('screen inspection region must be full or active')
-        screenshots_dir = Path(os.getenv('XDG_RUNTIME_DIR') or '/tmp') / 'jarvis_screen'
-        screenshots_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if screenshots_dir.is_symlink() or screenshots_dir.stat().st_uid != os.getuid():
-            raise SkillError('screen capture directory is not private to this user')
-        screenshots_dir.chmod(0o700)
+        screenshots_dir = self._private_runtime_dir('jarvis_screen')
         # A bounded JPEG frame can be forwarded to Gemini Live as realtime
         # visual input; OCR still runs locally and remains the fallback.
         filename = str(screenshots_dir / f'inspect_{time.time_ns()}.jpg')
@@ -2378,8 +2539,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
 
     async def _screen_stream_loop(self):
         """Periodically capture screen frames to live_stream.jpg for the PiP overlay."""
-        screen_dir = Path(os.getenv('XDG_RUNTIME_DIR') or '/tmp') / 'jarvis_screen'
-        screen_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        screen_dir = self._private_runtime_dir('jarvis_screen')
         tmp_file = screen_dir / 'live_stream.tmp.jpg'
         target_file = screen_dir / 'live_stream.jpg'
         grim = self._commands.get('grim') or shutil.which('grim')
@@ -2405,8 +2565,8 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         """Start persistent background camera streamer (15 FPS MJPEG) for the PiP overlay."""
         if self._camera_stream_proc is not None and self._camera_stream_proc.poll() is None:
             return
-        webcam_dir = Path(os.getenv('XDG_RUNTIME_DIR') or '/tmp') / 'jarvis_webcam'
-        webcam_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        device = self._validated_camera_device(device)
+        webcam_dir = self._private_runtime_dir('jarvis_webcam')
         target_file = str(webcam_dir / 'live_stream.jpg')
         ffmpeg = shutil.which('ffmpeg')
         if not ffmpeg:
@@ -2461,6 +2621,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         if target_mode == 'camera':
             if not Path('/dev/video0').exists():
                 raise SkillError('Camera vision is unavailable: /dev/video0 is missing. Connect a webcam first.')
+            self._validated_camera_device('/dev/video0')
             if not shutil.which('ffmpeg'):
                 raise SkillError('Camera vision is unavailable: ffmpeg is not installed.')
         elif target_mode == 'screen' and not (self._commands.get('grim') or shutil.which('grim')):
@@ -2525,16 +2686,47 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             'message': f"Real-time visual streaming set to '{self.vision_mode}'."
         }
 
+    @staticmethod
+    def _private_runtime_dir(name):
+        if not re.fullmatch(r'[a-z0-9_-]{1,64}', name):
+            raise SkillError('invalid private runtime directory name')
+        runtime_dir = Path(os.getenv('XDG_RUNTIME_DIR') or '/tmp')
+        if os.getenv('XDG_RUNTIME_DIR'):
+            try:
+                info = runtime_dir.stat(follow_symlinks=False)
+            except OSError:
+                raise SkillError('XDG_RUNTIME_DIR is unavailable') from None
+            if (runtime_dir.is_symlink() or not stat.S_ISDIR(info.st_mode)
+                    or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077):
+                raise SkillError('XDG_RUNTIME_DIR is not private to this user')
+        directory = runtime_dir / name
+        try:
+            directory.mkdir(mode=0o700, exist_ok=True)
+            info = directory.stat(follow_symlinks=False)
+        except OSError:
+            raise SkillError('private runtime directory is unavailable') from None
+        if directory.is_symlink() or not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+            raise SkillError('private runtime directory is not owned by this user')
+        if stat.S_IMODE(info.st_mode) != 0o700:
+            directory.chmod(0o700)
+        return directory
+
+    @staticmethod
+    def _validated_camera_device(device):
+        if not isinstance(device, str) or not re.fullmatch(r'/dev/video[0-9]+', device):
+            raise SkillError('invalid camera device path; expected /dev/videoN')
+        try:
+            info = os.stat(device, follow_symlinks=False)
+        except OSError:
+            raise SkillError('camera device is unavailable') from None
+        if not stat.S_ISCHR(info.st_mode):
+            raise SkillError('camera path is not a device')
+        return device
+
     async def _adapter_capture_camera_frame(self, device='/dev/video0'):
         """Capture a single on-demand hardware camera snapshot using direct V4L2 MJPEG actuator."""
-        if not device or not isinstance(device, str) or not device.startswith('/dev/video'):
-            raise SkillError('invalid camera device path; expected /dev/videoN')
-
-        webcam_dir = Path(os.getenv('XDG_RUNTIME_DIR') or '/tmp') / 'jarvis_webcam'
-        webcam_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if webcam_dir.is_symlink() or webcam_dir.stat().st_uid != os.getuid():
-            raise SkillError('webcam directory is not private to this user')
-        webcam_dir.chmod(0o700)
+        device = self._validated_camera_device(device)
+        webcam_dir = self._private_runtime_dir('jarvis_webcam')
 
         filename = str(webcam_dir / f'webcam_{time.time_ns()}.jpg')
         cmd = self._command('vision_ctrl')

@@ -72,11 +72,9 @@ class UniversalAliasFinder(importlib.abc.MetaPathFinder):
         # exists on sys.path, do not shadow it.
         if root_pkg in sys.modules and getattr(sys.modules[root_pkg], "__name__", None) == root_pkg:
             return None
-        if len(parts) == 1:
-            real_spec = importlib.machinery.PathFinder.find_spec(root_pkg, path)
-            if real_spec is not None and real_spec.has_location:
-                return None
-
+        real_spec = importlib.machinery.PathFinder.find_spec(root_pkg)
+        if real_spec is not None and real_spec.has_location:
+            return None
         target_root = ALIASES[root_pkg]
         target_fullname = ".".join([target_root] + parts[1:])
 

@@ -17,11 +17,13 @@ from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
 from connectors.credentials import secure_write
 from control import guardian
 from control.security import redact_text
+from memory.policy import screen_event
 
 LIMIT = 50
 Key = Annotated[str, Field(pattern=r'^[0-9a-f]{64}$')]
 Keys = Annotated[list[Key], Field(max_length=LIMIT)]
 Result = Literal['read', 'conflict', 'blocked']
+
 
 
 class Message(BaseModel):
@@ -65,11 +67,12 @@ def private(path: Path, kind=stat.S_ISREG) -> None:
 class Mailbox:
     """Serialize read-modify-replace across requests, including after a restart."""
 
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, *, clock=time.time):
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         private(root, stat.S_ISDIR)
         self.root = root
         self.path = root / 'inbox.json'
+        self.clock = clock
 
     @contextmanager
     def locked(self):
@@ -107,7 +110,7 @@ class Mailbox:
             history = [k for k, v in actions.items() if v != 'queued']
             for key in history[:-LIMIT]:
                 del actions[key]
-            self.save({'revision': update.revision + 1, 'heartbeat': time.time(),
+            self.save({'revision': update.revision + 1, 'heartbeat': self.clock(),
                        'cards': {k: cards[k] for k in update.keys}, 'actions': actions})
 
     def queue(self, ack: Ack) -> str:
@@ -116,7 +119,7 @@ class Mailbox:
             if ack.key in actions:
                 return actions[ack.key]
             card = state['cards'].get(ack.key)
-            if not card or expired(card) or list(actions.values()).count('queued') >= LIMIT:
+            if not card or expired(card, now=self.clock()) or list(actions.values()).count('queued') >= LIMIT:
                 raise Conflict('Refresh inbox')
             guardian.check_action('companion_ack', ack.model_dump())
             actions[ack.key] = 'queued'
@@ -126,16 +129,15 @@ class Mailbox:
     def view(self) -> dict:
         with self.locked() as state:
             return {'heartbeat': state['heartbeat'], 'actions': state['actions'],
-                    'cards': {k: v for k, v in state['cards'].items() if not expired(v)}}
+                    'cards': {k: v for k, v in state['cards'].items() if not expired(v, now=self.clock())}}
 
 
-def expired(card: dict) -> bool:
-    return card['expires'] is not None and card['expires'] <= time.time()
+def expired(card: dict, *, now: float | None = None) -> bool:
+    return card['expires'] is not None and card['expires'] <= (time.time() if now is None else now)
 
 
 def desktop_update(runtime, cursor: Cursor) -> Update:
     """Revalidate the exact ready version and commit the read and its receipt together."""
-    from memory.policy import screen_event
 
     results = {}
     cards = {}

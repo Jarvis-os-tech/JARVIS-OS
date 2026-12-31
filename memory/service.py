@@ -20,6 +20,8 @@ import queue
 import threading
 from typing import Any
 
+from .policy import screen_event
+
 from .events import Event, EventBus, EventType
 from .extractor import FactExtractor
 from .store import (
@@ -211,6 +213,8 @@ class MemoryService:
 
     def _process(self, job: Any) -> None:
         user_text, assistant_text = job
+        if screen_event({"text": user_text, "reply": assistant_text}) != "ordinary":
+            return
         # Scan BEFORE extraction so an overt injection attempt never reaches the
         # extraction model or the store at all.
         if self._blocks_exchange(self._scan(f"{user_text}\n{assistant_text}")):
@@ -228,7 +232,10 @@ class MemoryService:
         clean: list[str] = []
         quarantined: list[str] = []
         for fact in facts:
-            target = quarantined if self._flagged(self._scan(fact)) else clean
+            verdict = screen_event({"text": fact, "source_type": "user", "speaker_id": "owner"})
+            if verdict == "secret":
+                continue
+            target = clean if verdict == "ordinary" and not self._flagged(self._scan(fact)) else quarantined
             target.append(fact)
         stored = self._store.add_many_with_trust(clean, source="auto", trust=TRUST_AUTO)
         if quarantined:

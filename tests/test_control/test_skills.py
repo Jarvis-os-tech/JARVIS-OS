@@ -396,6 +396,22 @@ async def test_unified_skills_website_and_application_verification():
 
 
 @pytest.mark.asyncio
+async def test_worker_discovery_matches_execution_domain():
+    control = SimpleNamespace(declarations=[{'name': 'task_read', 'description': 'Read a worker artifact'}],
+                              execute_with_approval=AsyncMock(return_value=('artifact', None)))
+    desktop = SimpleNamespace(declarations=[{'name': 'discover_domain_tools'}, {'name': 'execute_domain_tool'}],
+                              execute=AsyncMock(return_value={'status': 'success', 'tools': []}))
+    skills = UnifiedSkills(control_skills=control, desktop_skills=desktop)
+    found = json.loads(await skills.execute('discover_domain_tools', {'domain': 'orchestration', 'query': 'artifact'}))
+    assert [tool['name'] for tool in found['tools']] == ['task_read']
+    args = {'task_id': 'a' * 32, 'path': 'report.txt'}
+    result = await skills.execute('execute_domain_tool', {
+        'domain': 'orchestration', 'tool_name': 'task_read', 'arguments_json': json.dumps(args)})
+    assert result == 'artifact'
+    control.execute_with_approval.assert_awaited_once_with('task_read', args)
+
+
+@pytest.mark.asyncio
 async def test_unified_task_registries():
     native_id = 'a' * 32
     native = {'id': native_id, 'status': 'queued'}

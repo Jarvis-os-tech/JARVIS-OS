@@ -12,6 +12,15 @@ import pytest
 from harness.release_manager import ReleaseManager
 
 
+@pytest.fixture(autouse=True)
+def isolated_release_state(tmp_path, monkeypatch):
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'state'))
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'config'))
+    monkeypatch.delenv('JARVIS_CONFIG', raising=False)
+    monkeypatch.delenv('JARVIS_MEMORY_PATH', raising=False)
+
+
 def test_atomic_activation_and_previous_link(tmp_path):
     rm = ReleaseManager(root_dir=tmp_path)
     releases = tmp_path / "releases"
@@ -107,6 +116,28 @@ def test_state_snapshot(tmp_path):
     with sqlite3.connect(first[0]) as backup:
         assert backup.execute('PRAGMA integrity_check').fetchone() == ('ok',)
         assert backup.execute('SELECT value FROM sessions').fetchone() == ('committed in WAL',)
+
+
+def test_release_snapshots_configured_state_outside_runtime(tmp_path):
+    config = tmp_path / 'config/jarvis-voice/config.toml'
+    config.parent.mkdir(parents=True)
+    config.write_text(f'[memory]\npath="{tmp_path}/store"\n[control.tasks]\nroot="{tmp_path}/jobs"\n')
+    sources = ['store/knowledge.db', 'store/mobile/sessions.db', 'jobs/tasks.sqlite3',
+               'state/jarvis/workflows.sqlite', 'proactive/proactive.db']
+    for name in sources + ['store/unrelated.db']:
+        db = tmp_path / name
+        db.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(db) as conn:
+            conn.execute('CREATE TABLE records (id INTEGER)')
+            conn.execute('INSERT INTO records VALUES (42)')
+        conn.close()
+    backups = ReleaseManager(tmp_path / 'runtime').snapshot_state()
+    assert {str(p.relative_to(tmp_path)).split('.bak.')[0] for p in backups} == set(sources)
+    for backup in backups:
+        assert not backup.stat().st_mode & 0o077
+        with sqlite3.connect(backup) as conn:
+            assert conn.execute('SELECT id FROM records').fetchone() == (42,)
+        conn.close()
 
 
 def test_invalid_database_stops_activation_without_false_backup(tmp_path):

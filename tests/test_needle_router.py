@@ -75,9 +75,12 @@ async def test_local_lock_screen_preserves_confirmation_gate_when_online():
     assert 'Do not call tools' in sent_text
 
 
-@pytest.mark.parametrize('text', ['do not open firefox', "don't open firefox", 'why open firefox',
-                                   'explain how to open firefox', 'open firefox and delete documents',
-                                   'if I open firefox', 'never open firefox'])
+@pytest.mark.parametrize('text', ['do not open firefox', "don't open firefox", 'wont open firefox',
+                                   'shouldnt open firefox', 'cant open firefox',
+                                   'couldnt open firefox', 'wouldnt open firefox',
+                                   'why open firefox', 'explain how to open firefox',
+                                   'open firefox and delete documents', 'if I open firefox',
+                                   'never open firefox'])
 def test_negated_explanatory_or_multiple_actions_are_not_executed(text):
     assert validate_prediction(prediction('open_application', {'app':'firefox'}),text,{'firefox':'firefox'}) is None
 
@@ -216,3 +219,31 @@ async def test_online_needle_respects_negation_protected_ranges_and_phone_target
     voice.local_router.route.assert_not_awaited()
     voice.skills.execute.assert_not_awaited()
 
+
+
+@pytest.mark.asyncio
+async def test_worker_environment_is_minimal_and_preserves_pythonpath(tmp_path, monkeypatch):
+    from voice import needle_router
+
+    root = tmp_path / 'needle'
+    (root / 'python' / 'needle').mkdir(parents=True)
+    (root / 'needle3.cact').touch()
+    (root / 'libneedle.so').touch()
+    monkeypatch.setenv('JARVIS_NEEDLE_HOME', str(root))
+    monkeypatch.setenv('PYTHONPATH', '/existing/python')
+    monkeypatch.setenv('UNRELATED_SECRET', 'not-for-worker')
+    process = NS(
+        stdin=NS(write=lambda data: None, drain=AsyncMock()),
+        stdout=NS(readline=AsyncMock(return_value=b'{"ready": true}\n')),
+        returncode=None, kill=lambda: None, wait=AsyncMock(),
+    )
+    create_process = AsyncMock(return_value=process)
+    monkeypatch.setattr(needle_router.asyncio, 'create_subprocess_exec', create_process)
+
+    router = NeedleRouter(NS(needle_enabled=True))
+    await router.start({})
+
+    env = create_process.call_args.kwargs['env']
+    assert env['PYTHONPATH'] == f'{root / "python"}:/existing/python'
+    assert 'UNRELATED_SECRET' not in env
+    await router.close()

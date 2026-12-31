@@ -258,10 +258,10 @@ class MemorySkills:
         id: str = "",
     ) -> dict[str, Any]:
         from hashlib import sha256
-        from .proactive import ProactiveRuntime
+        from .proactive import ProactiveRuntime, default_root
 
         def _run() -> dict[str, Any]:
-            rt = ProactiveRuntime(self.memory.root / "proactive")
+            rt = ProactiveRuntime(default_root(self.memory.root))
             if action == "status":
                 return {**rt.control_state(), "inbox": len(rt.inbox()), "sources": len(rt.source_list())}
             if action == "inbox":
@@ -311,7 +311,7 @@ class MemorySkills:
         except (ValueError, OSError, sqlite3.Error, WorkerBusyError) as error:
             raise SkillError(str(error)) from None
 
-    def queue_memory_exchange(self, user: str, assistant: str, device: str = "pc") -> None:
+    def queue_memory_exchange(self, user: str, assistant: str, device: str = "pc", *, session_id: str = "") -> None:
         if not self._memory_config.enabled:
             return
         if not user and not assistant:
@@ -324,9 +324,11 @@ class MemorySkills:
         if self._closed:
             return
 
+        session_id = session_id or (self.memory.session.session_id if self.memory.session else '')
+
         async def _do_record():
-            await self._memory_operation('record_exchange', user_text=user, assistant_text=assistant, device=device)
-            log.info("Continuous memory saved exchange (device=%s, user=%d chars, assistant=%d chars)", device, len(user), len(assistant))
+            await self._memory_operation('record_exchange', user_text=user, assistant_text=assistant,
+                                         device=device, session_id=session_id)
 
         task = asyncio.create_task(_do_record())
         self._memory_writes.add(task)

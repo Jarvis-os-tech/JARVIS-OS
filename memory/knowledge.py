@@ -374,7 +374,7 @@ class KnowledgeStore:
             return self._insert(connection, text, row["kind"], row["key"], source,
                                 evidence, 1.0, row["family"], "corrected", reason,
                                 memory_id=replacement_id, scope=row["scope"], author=author,
-                                agent_id=agent_id, observed_at=time.time(), authority=authority,
+                                agent_id=agent_id, observed_at=time.time(), expires_at=row["expires_at"], authority=authority,
                                 sensitivity=row["sensitivity"],
                                 source_hash=sha256(text.encode("utf-8")).hexdigest(),
                                 evidence_refs=row["evidence_refs"])

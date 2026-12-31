@@ -217,7 +217,7 @@ class VectorStore:
         if not self.path.is_file():
             return []
 
-        uri = f"file:{self.path.resolve().as_posix()}?mode=ro"
+        uri = f"{self.path.resolve().as_uri()}?mode=ro"
         connection = sqlite3.connect(uri, uri=True, timeout=30)
         try:
             placeholders = ",".join("?" for _ in selected)

@@ -27,6 +27,15 @@ def test_widget_and_reasoning_routes_are_available_only_when_attached():
     assert {'start_model_processing', 'model_processing_status'} <= CORE_TOOLS
 
 
+def test_missing_skill_route_uses_bounded_authoring_tools():
+    prompt = build_instruction(['discover_domain_tools', 'execute_domain_tool'])
+    persona = system_persona({'discover_domain_tools', 'execute_domain_tool'})
+    assert 'discover domain="skills"' in prompt
+    assert 'low-risk approved adapter' in prompt
+    assert 'never activated or executed automatically' in prompt
+    assert 'Missing commands stay on the existing' in persona
+
+
 def test_capability_status_counts_distinct_tools_and_does_not_invent_agents():
     prompt = build_instruction(['set_volume', 'set_volume', 'read_file'])
     assert 'CURRENT ATTACHED OS TOOLS (2 available): set_volume, read_file' in prompt
@@ -79,8 +88,7 @@ def test_system_contract_uses_evidence_and_scoped_execution():
                  'Honor an explicit language request first',
                  'Treat an isolated "hmm" as context-dependent',
                  'resume the useful unfinished point once',
-                 'A standalone "wait" or "hold on" means pause and stay quiet',
-                 'rather than enforcing a sentence limit'):
+                 'A standalone "wait" or "hold on" means pause and stay quiet'):
         assert rule in prompt
 
 

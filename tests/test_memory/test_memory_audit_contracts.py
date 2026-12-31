@@ -102,8 +102,67 @@ def test_transcript_opt_out_prevents_all_raw_transcript_writes(tmp_path):
         assert not list(root.rglob('history.md'))
         assert not list(root.rglob('transcripts'))
         assert not bridge.status()['continuous_memory']
+
     finally:
         bridge.close()
+
+
+def test_private_current_session_blocks_exchange_and_worker_capture(tmp_path):
+    bridge = MemoryBridge(MemoryConfig(path=str(tmp_path / 'private'), obsidian_auto_sync=False))
+    try:
+        bridge.start()
+        bridge.mark_private_session(bridge.session.session_id)
+        bridge.record_exchange('Private current turn', 'Private response')
+        bridge.record_exchange('Private current turn', 'Private response', session_id='unrelated')
+        assert bridge.recall_history() == []
+        assert bridge.knowledge.list() == []
+        assert not (bridge.root / 'pc' / 'history.md').exists()
+    finally:
+        bridge.close()
+
+
+def test_external_id_exchange_is_atomic_idempotent_and_role_complete(memory):
+    first = memory.record_exchange('External user turn', 'External assistant turn', external_id='both-roles')
+    count = memory.sessions.count_messages()
+    second = memory.record_exchange('External user turn', 'External assistant turn', external_id='both-roles')
+    assert first is None and second is None
+    assert memory.sessions.count_messages() == count == 2
+    assert [row['role'] for row in memory.recall_history('External')] == ['user', 'assistant']
+
+
+def test_context_package_excludes_other_scopes_and_sensitive_sections(memory):
+    memory.knowledge.upsert('Other project task', kind='task', scope='project:other')
+    memory.knowledge.upsert('Other project entity', kind='entity', scope='project:other')
+    memory.knowledge.upsert('Sensitive project task', kind='task', scope='project:home')
+    memory.knowledge.upsert('Blocked task', kind='task', scope='project:home', sensitivity='secret-forbidden')
+    memory.knowledge.upsert('Allowed project task', kind='task', scope='project:home')
+    memory.knowledge.upsert('User task', kind='task')
+    memory.manager.set_working('conversation', 'Current conversation')
+    memory.manager.set_working('task:other', 'Project task content')
+    user_context = memory.manager.build_context_package()
+    project_context = memory.manager.build_context_package(scope='project:home')
+    assert 'Other project' not in str(user_context)
+    assert 'Project task content' not in str(project_context)
+    assert 'Sensitive project task' not in str(project_context)
+    assert 'Blocked task' not in str(project_context)
+    assert 'User task' not in str(project_context)
+    assert [item['text'] for item in project_context['task_state']] == ['Allowed project task']
+    assert [item['text'] for item in user_context['working_memory']] == ['Current conversation']
+
+
+def test_sensitive_extracted_candidates_are_not_promoted(memory):
+    from unittest.mock import patch
+
+    candidate = {'text': 'I have diabetes', 'kind': 'fact', 'key': 'health', 'confidence': 1.0,
+                 'evidence': 'I have diabetes'}
+    with patch('memory.bridge.extract_memories', return_value=[candidate]):
+        memory.record_exchange('I have diabetes.', '')
+    assert not any(row['text'] == candidate['text'] for row in memory.knowledge.list())
+
+
+def test_sensitive_profiles_are_not_in_context(memory):
+    (memory.root / 'USER.md').write_text('My medical diagnosis is diabetes.', encoding='utf-8')
+    assert 'diabetes' not in memory.context()
 
 
 def test_temporary_stores_cannot_retarget_workspace_links(memory):

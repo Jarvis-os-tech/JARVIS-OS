@@ -3,10 +3,10 @@
 Ported from OMA-JAR `control_core/native/src/{plan,engine,scheduler,state}.rs`
 and `control_core/control.py`:
 - 1-32 action DAG with `depends_on`, cycle detection, `when` field conditions,
-  per-resource locks, and per-action timeouts
+  per-resource locks, and per-action deadlines including queue and lock waits
 - SHA-256 approval digests bound to state directory & stop epoch, with 120s plan expiry
 - Persistent SQLite state (`$XDG_STATE_HOME/jarvis/workflows.sqlite`) preventing duplicate dispatch
-- Event triggers (`manual`, `after`, `at`, `calendar`, `path`, `window`, `usb`,
+- Event triggers (`manual`, `after`, `at`, `path`, `window`, `usb`,
   `network`, `battery_below`, `process_exit`, `service_failure`)
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ import subprocess
 import threading
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -35,7 +35,7 @@ log = logging.getLogger("jarvis.dag")
 
 _ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 _VALID_TRIGGERS = frozenset({
-    "manual", "after", "at", "calendar", "path", "window",
+    "manual", "after", "at", "path", "window",
     "usb", "network", "battery_below", "process_exit", "service_failure",
 })
 DEFAULT_PLAN_TTL_SECONDS = 120
@@ -68,7 +68,7 @@ def validate_trigger(name: str, trigger: dict[str, Any]) -> None:
     if not isinstance(trigger, dict):
         raise WorkflowError("invalid_trigger")
     kind = trigger.get("kind")
-    if kind not in _VALID_TRIGGERS:
+    if not isinstance(kind, str) or kind not in _VALID_TRIGGERS:
         raise WorkflowError(f"unsupported trigger kind: {kind!r}")
     if kind == "after":
         sec = trigger.get("seconds")
@@ -78,10 +78,6 @@ def validate_trigger(name: str, trigger: dict[str, Any]) -> None:
         unix_ts = trigger.get("unix")
         if type(unix_ts) is not int or unix_ts <= int(time.time()):
             raise WorkflowError("at trigger requires future unix timestamp")
-    elif kind == "calendar":
-        expr = trigger.get("expression", "")
-        if not isinstance(expr, str) or not 1 <= len(expr) <= 128 or not re.fullmatch(r"[A-Za-z0-9\-:*/, .~+@]+", expr):
-            raise WorkflowError("invalid calendar trigger expression")
     elif kind == "path":
         p = trigger.get("path", "")
         if not isinstance(p, str) or not p.startswith("/") or len(p) >= 4096 or "\x00" in p or "\n" in p:
@@ -303,6 +299,7 @@ class WorkflowStore:
                 raise WorkflowError("invalid_workflow_name")
             wf = self.get_workflow(name)
             if (not wf or not wf["enabled"] or wf["digest"] != plan.get("workflow_revision")
+                    or wf["trigger"] != plan.get("trigger")
                     or wf["plan"]["actions"] != plan["actions"]):
                 raise WorkflowError("workflow_changed_or_disabled")
         deadline = plan.get("deadline_ms")
@@ -328,7 +325,7 @@ class WorkflowStore:
         if not wf or not wf["enabled"]:
             raise WorkflowError("unknown_or_disabled_workflow")
         plan = create_plan(wf["plan"]["actions"])
-        plan.update(workflow_name=name, workflow_revision=wf["digest"])
+        plan.update(workflow_name=name, workflow_revision=wf["digest"], trigger=wf["trigger"])
         return {"plan": plan, **self.review_plan(plan)}
 
     def history(self, task_id: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
@@ -368,7 +365,8 @@ class WorkflowStore:
             "schema_version": 1,
             "actions": [a.to_dict() for a in parsed],
         }
-        dg = hashlib.sha256(_canonical_json([str(self.root.resolve()), name, template, trigger]).encode()).hexdigest()
+        # Re-registering an identical disabled workflow must not revive old approvals.
+        dg = hashlib.sha256(_canonical_json([str(self.root.resolve()), name, template, trigger, uuid.uuid4().hex]).encode()).hexdigest()
         now = _now_ms()
         with self._connect() as db:
             db.execute(
@@ -435,6 +433,8 @@ class DAGEngine:
         self._lock = threading.Lock()
         self._resource_locks: dict[str, threading.Lock] = {}
         self._active_jobs: dict[str, dict[str, Any]] = {}
+        # Keep the worker bound across plans, even if a timed-out handler is still draining.
+        self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="jarvis-dag")
 
     def _get_resource_lock(self, key: str) -> threading.Lock:
         with self._lock:
@@ -498,7 +498,7 @@ class DAGEngine:
 
     def _execute_reviewed(self, plan, executor, approval_digest, task):
         from contextvars import copy_context
-        from .lifecycle import State
+        from .lifecycle import State, workflow_deadline
         stopped, epoch = self.store.policy()
         if stopped:
             raise WorkflowError("emergency_stop")
@@ -516,6 +516,11 @@ class DAGEngine:
         now = _now_ms()
         with self.store._connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            if "workflow_name" in plan and not db.execute(
+                "SELECT 1 FROM workflows WHERE name=? AND enabled=1 AND plan_digest=?",
+                (plan["workflow_name"], plan["workflow_revision"]),
+            ).fetchone():
+                raise WorkflowError("workflow_changed_or_disabled")
             prev = db.execute(
                 "SELECT status FROM executions WHERE idempotency_key=? OR task_id=?",
                 (idem_key, task_id),
@@ -548,25 +553,40 @@ class DAGEngine:
                 cancel_ev.set()
             return cancel_ev.is_set()
 
-        def run_one(action: DAGAction) -> dict[str, Any]:
-            locks = [self._get_resource_lock(k) for k in sorted(set(action.resource_keys))]
-            for lk in locks:
-                lk.acquire()
-            started = time.monotonic()
+        def timed_out(action, started, *, not_started=False):
+            return {"action_id": action.action_id, "tool": action.tool, "status": "timed_out",
+                    "ok": False, "effect_status": "not_started" if not_started else "unknown",
+                    "output": ("Deadline expired before dispatch." if not_started else
+                               "Deadline exceeded; effects unknown. Verify before retrying."),
+                    "duration_ms": round((time.monotonic() - started) * 1000)}
+
+        def run_one(action, started, deadline):
+            # Each worker runs in its own copy_context; never mutate the shared plan envelope.
+            workflow_deadline.set(deadline)
+
+            def stopped():
+                return cancelled() or time.monotonic() >= deadline
+
+            locks = []
             try:
-                while pause_ev.is_set() and not cancelled():
-                    cancel_ev.wait(0.05)
+                for key in sorted(set(action.resource_keys)):
+                    lock = self._get_resource_lock(key)
+                    if not lock.acquire(timeout=max(0, deadline - time.monotonic())):
+                        return timed_out(action, started, not_started=True)
+                    locks.append(lock)
+                while pause_ev.is_set() and not stopped():
+                    cancel_ev.wait(min(0.05, max(0, deadline - time.monotonic())))
+                if time.monotonic() >= deadline:
+                    return timed_out(action, started, not_started=True)
                 if cancelled():
                     return {"action_id": action.action_id, "status": "cancelled", "ok": False, "output": "cancelled"}
                 if action.action_id in skip_set:
                     return {"action_id": action.action_id, "status": "skipped", "ok": True, "output": "skipped by operator"}
-                started = time.monotonic()
-                res = executor.call_workflow_step(action.tool, action.args, cancelled)
-                elapsed_ms = round((time.monotonic() - started) * 1000)
-                if elapsed_ms > action.timeout_ms:
-                    return {"action_id": action.action_id, "tool": action.tool, "status": "timed_out",
-                            "ok": False, "output": "Deadline exceeded; verify effects before retrying.",
-                            "duration_ms": elapsed_ms}
+                res = executor.call_workflow_step(action.tool, action.args, stopped)
+                finished = time.monotonic()
+                if finished >= deadline:
+                    return timed_out(action, started)
+                elapsed_ms = round((finished - started) * 1000)
                 outcome = classify_result(res.as_tool_result())
                 return {
                     "action_id": action.action_id,
@@ -577,6 +597,8 @@ class DAGEngine:
                     "duration_ms": elapsed_ms,
                 }
             except Exception as exc:  # noqa: BLE001
+                if time.monotonic() >= deadline:
+                    return timed_out(action, started)
                 return {
                     "action_id": action.action_id,
                     "tool": action.tool,
@@ -590,53 +612,58 @@ class DAGEngine:
                     lk.release()
 
         try:
-            with ThreadPoolExecutor(max_workers=4, thread_name_prefix="jarvis-dag") as pool:
-                running: dict[str, Any] = {}
-                while pending or running:
-                    # Check completions
-                    for aid in list(running.keys()):
-                        fut = running[aid]
-                        if fut.done():
-                            results[aid] = fut.result()
-                            del running[aid]
+            running = {}
+            plan_deadline = time.monotonic() + (plan["deadline_ms"] - _now_ms()) / 1000
+            while pending or running:
+                for aid, (future, action, started, deadline) in list(running.items()):
+                    if future.done():
+                        results[aid] = future.result()
+                    elif time.monotonic() >= deadline:
+                        # Running threads retain their locks until they exit. Never publish late success.
+                        results[aid] = timed_out(action, started, not_started=future.cancel())
+                    else:
+                        continue
+                    del running[aid]
 
-                    # Dispatch newly ready nodes
-                    for aid in list(pending.keys()):
-                        action = pending[aid]
-                        if not all(dep in results for dep in action.depends_on):
-                            continue
-                        del pending[aid]
+                for aid, action in list(pending.items()):
+                    if not all(dep in results for dep in action.depends_on):
+                        continue
+                    del pending[aid]
+                    if cancelled():
+                        results[aid] = {"action_id": aid, "status": "cancelled", "ok": False, "output": "cancelled"}
+                        continue
 
-                        if cancelled():
-                            results[aid] = {"action_id": aid, "status": "cancelled", "ok": False, "output": "cancelled"}
-                            continue
+                    dep_failed = [d for d in action.depends_on if not results[d].get("ok")]
+                    if dep_failed:
+                        results[aid] = {
+                            "action_id": aid,
+                            "status": "skipped_dependency",
+                            "ok": False,
+                            "output": f"dependency failed: {', '.join(dep_failed)}",
+                        }
+                        continue
 
-                        dep_failed = [d for d in action.depends_on if not results[d].get("ok")]
-                        if dep_failed:
+                    if action.when is not None:
+                        dep_res = results[action.when["action_id"]]
+                        actual = self._extract_field(dep_res, action.when["field"])
+                        if actual != action.when["equals"]:
                             results[aid] = {
                                 "action_id": aid,
-                                "status": "skipped_dependency",
-                                "ok": False,
-                                "output": f"dependency failed: {', '.join(dep_failed)}",
+                                "status": "skipped_condition",
+                                "ok": True,
+                                "output": f"when condition unmet ({action.when['field']}={actual!r})",
                             }
                             continue
 
-                        if action.when is not None:
-                            dep_res = results[action.when["action_id"]]
-                            actual = self._extract_field(dep_res, action.when["field"])
-                            if actual != action.when["equals"]:
-                                results[aid] = {
-                                    "action_id": aid,
-                                    "status": "skipped_condition",
-                                    "ok": True,
-                                    "output": f"when condition unmet ({action.when['field']}={actual!r})",
-                                }
-                                continue
+                    started = time.monotonic()
+                    deadline = min(plan_deadline, started + action.timeout_ms / 1000)
+                    future = self._pool.submit(copy_context().run, run_one, action, started, deadline)
+                    running[aid] = future, action, started, deadline
 
-                        running[aid] = pool.submit(copy_context().run, run_one, action)
-
-                    if running:
-                        time.sleep(0.02)
+                if running:
+                    nearest = min(deadline for _, _, _, deadline in running.values())
+                    wait([future for future, *_ in running.values()],
+                         timeout=max(0, nearest - time.monotonic()), return_when=FIRST_COMPLETED)
 
             if cancelled():
                 overall = "cancelled"
@@ -647,6 +674,7 @@ class DAGEngine:
             else:
                 overall = "failed"
         finally:
+            cancel_ev.set()
             with self._lock:
                 self._active_jobs.pop(task_id, None)
 
@@ -668,7 +696,7 @@ class DAGEngine:
 
 
 class EventScheduler:
-    """User-session event trigger monitor for registered DAG workflows."""
+    """Monitors one explicitly armed, reviewed workflow in the user session."""
 
     def __init__(self, store: WorkflowStore, engine: DAGEngine, executor_factory: Callable[[], Any]):
         self.store = store
@@ -676,7 +704,10 @@ class EventScheduler:
         self.executor_factory = executor_factory
         self._stop = threading.Event()
         self._threads: dict[str, threading.Thread] = {}
+        self._processes: set[subprocess.Popen] = set()
         self._lock = threading.Lock()
+        self._fired: set[str] = set()
+        self.results: dict[str, dict[str, Any]] = {}
 
     def fire(self, name: str, approval_digest: str | None = None, *, plan: dict | None = None) -> dict[str, Any]:
         if not isinstance(plan, dict) or plan.get("workflow_name") != name or not approval_digest:
@@ -685,146 +716,163 @@ class EventScheduler:
         self.store.update_workflow_status(name, result["status"])
         return result
 
-    def start_watchers(self) -> list[str]:
-        started = []
+    def arm(self, name: str, plan: dict[str, Any], digest: str) -> threading.Thread:
+        wf = self.store.get_workflow(name)
+        if not wf or not wf["enabled"]:
+            raise WorkflowError("unknown_or_disabled_workflow")
+        trigger = wf["trigger"]
+        if trigger.get("kind") == "manual":
+            raise WorkflowError("manual workflow has no event trigger")
+        reviewed = self.store.review_plan(plan)
+        if plan.get("workflow_name") != name or plan.get("workflow_revision") != wf["digest"] or reviewed["digest"] != digest:
+            raise WorkflowError("approval_required: reviewed plan, name, or workflow revision changed")
+        if self.store.policy()[0]:
+            raise WorkflowError("emergency_stop")
+        validate_trigger(name, trigger)
         self._stop.clear()
-        for wf in self.store.list_workflows():
-            if not wf["enabled"]:
-                continue
-            name = wf["name"]
-            kind = wf["trigger"].get("kind")
-            if kind == "manual":
-                continue
-            with self._lock:
-                if name in self._threads and self._threads[name].is_alive():
-                    continue
-                t = threading.Thread(
-                    target=self._watch_loop,
-                    args=(name, wf["trigger"]),
-                    name=f"wf-trigger-{name[:16]}",
-                    daemon=True,
-                )
-                self._threads[name] = t
-                t.start()
-                started.append(name)
-        return started
+        with self._lock:
+            current = self._threads.get(name)
+            if current and current.is_alive():
+                raise WorkflowError("workflow watcher already armed")
+            self._fired.discard(name)
+            self.results.pop(name, None)
+            thread = threading.Thread(target=self._watch_loop, args=(name, trigger, plan, digest),
+                                      name=f"wf-trigger-{name[:16]}", daemon=True)
+            self._threads[name] = thread
+            thread.start()
+            return thread
+
+    def watch(self, name: str, plan: dict[str, Any], digest: str) -> dict[str, Any]:
+        thread = self.arm(name, plan, digest)
+        try:
+            thread.join(timeout=max(0, plan["deadline_ms"] / 1000 - time.time()))
+            if thread.is_alive():
+                raise WorkflowError("review_expired; check workflow history before retrying")
+            if name not in self.results:
+                raise WorkflowError("event source unavailable or disconnected before trigger")
+            return self.results[name]
+        finally:
+            self.stop_watchers()
 
     def stop_watchers(self) -> None:
         self._stop.set()
+        with self._lock:
+            processes = tuple(self._processes)
+            threads = tuple(self._threads.values())
+        for proc in processes:
+            proc.terminate()
+        for thread in threads:
+            if thread is not threading.current_thread():
+                thread.join(timeout=2)
 
-    def _watch_loop(self, name: str, trigger: dict[str, Any]) -> None:
+    def _dispatch(self, name: str, plan: dict[str, Any], digest: str) -> None:
+        with self._lock:
+            if self._stop.is_set() or name in self._fired:
+                return
+            self._fired.add(name)
+        try:
+            self.results[name] = self.fire(name, digest, plan=plan)
+        except (WorkflowError, PermissionError, OSError, sqlite3.Error) as exc:
+            self.results[name] = {"ok": False, "status": "blocked", "error": str(exc)}
+
+    def _watch_loop(self, name: str, trigger: dict[str, Any], plan: dict[str, Any], digest: str) -> None:
         kind = trigger["kind"]
         if kind == "after":
             if not self._stop.wait(trigger["seconds"]):
-                try:
-                    self.fire(name)
-                except Exception as exc:  # noqa: BLE001
-                    log.warning("after trigger %s failed: %s", name, exc)
-            return
-        if kind == "at":
-            delay = max(0.0, trigger["unix"] - time.time())
-            if not self._stop.wait(delay):
-                try:
-                    self.fire(name)
-                except Exception as exc:  # noqa: BLE001
-                    log.warning("at trigger %s failed: %s", name, exc)
-                self.store.unschedule_workflow(name)
-            return
-        if kind == "path":
+                self._dispatch(name, plan, digest)
+        elif kind == "at":
+            if not self._stop.wait(max(0.0, trigger["unix"] - time.time())):
+                self._dispatch(name, plan, digest)
+        elif kind == "path":
             target = Path(trigger["path"])
-            last_mtime = target.stat().st_mtime if target.exists() else None
-            while not self._stop.wait(1.0):
-                cur_mtime = target.stat().st_mtime if target.exists() else None
-                if cur_mtime != last_mtime:
-                    last_mtime = cur_mtime
-                    try:
-                        self.fire(name)
-                    except Exception as exc:  # noqa: BLE001
-                        log.warning("path trigger %s failed: %s", name, exc)
-            return
-        if kind == "battery_below":
-            threshold = int(trigger["percent"])
-            below = False
-            while not self._stop.wait(10.0):
-                pct = self._read_battery_percent()
-                if pct is not None and pct <= threshold and not below:
-                    below = True
-                    try:
-                        self.fire(name)
-                    except Exception as exc:  # noqa: BLE001
-                        log.warning("battery_below trigger %s failed: %s", name, exc)
-                elif pct is not None and pct > threshold:
-                    below = False
-            return
-        if kind == "process_exit":
-            pid = int(trigger["pid"])
-            while not self._stop.wait(1.0):
-                if not Path(f"/proc/{pid}").exists():
-                    try:
-                        self.fire(name)
-                    except Exception as exc:  # noqa: BLE001
-                        log.warning("process_exit trigger %s failed: %s", name, exc)
-                    self.store.unschedule_workflow(name)
+            try:
+                last = target.stat().st_mtime_ns if target.exists() else None
+            except OSError:
+                last = None
+            while not self._stop.wait(1):
+                try:
+                    current = target.stat().st_mtime_ns if target.exists() else None
+                except OSError:
+                    current = None
+                if current != last:
+                    self._dispatch(name, plan, digest)
                     return
-            return
-        if kind == "window":
-            wanted_cls = trigger["class"]
+                last = current
+        elif kind == "battery_below":
+            below = False
+            while not self._stop.wait(10):
+                pct = self._read_battery_percent()
+                if pct is not None and pct <= trigger["percent"] and not below:
+                    self._dispatch(name, plan, digest)
+                    return
+                below = pct is not None and pct <= trigger["percent"]
+        elif kind == "process_exit":
+            while not self._stop.wait(1):
+                if not Path(f"/proc/{trigger['pid']}").exists():
+                    self._dispatch(name, plan, digest)
+                    return
+        elif kind == "window":
             sock_path = hypr_native.hypr_socket_path(".socket2.sock")
             if sock_path is None:
                 return
             try:
                 with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-                    conn.settimeout(1.0)
+                    conn.settimeout(1)
                     conn.connect(str(sock_path))
                     buf = b""
                     while not self._stop.is_set():
                         try:
                             chunk = conn.recv(4096)
-                            if not chunk:
-                                break
-                            buf += chunk
-                            while b"\n" in buf:
-                                line, buf = buf.split(b"\n", 1)
-                                if line.startswith(b"openwindow>>"):
-                                    parts = line.decode(errors="replace").split(",")
-                                    if len(parts) >= 3 and parts[2] == wanted_cls:
-                                        self.fire(name)
                         except TimeoutError:
                             continue
+                        if not chunk:
+                            return
+                        buf += chunk
+                        while b"\n" in buf:
+                            line, buf = buf.split(b"\n", 1)
+                            parts = line.decode(errors="replace").split(",")
+                            if line.startswith(b"openwindow>>") and len(parts) >= 3 and parts[2] == trigger["class"]:
+                                self._dispatch(name, plan, digest)
+                                return
             except OSError as exc:
                 log.debug("window trigger %s socket ended: %s", name, exc)
-            return
-
-        # usb / network / service_failure stream watchers via system monitors
-        cmd = {
-            "usb": ["udevadm", "monitor", "--udev", "--subsystem-match=usb/usb_device"],
-            "network": ["nmcli", "monitor"],
-            "service_failure": [
-                "journalctl", "--user", "--follow", "-n0", "-o", "json",
-                "-u", trigger.get("unit", ""),
-            ],
-        }.get(kind)
-        if not cmd or not shutil.which(cmd[0]):
-            return
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-        try:
-            assert proc.stdout is not None
-            for line in proc.stdout:
+        else:
+            cmd = {
+                "usb": ["udevadm", "monitor", "--udev", "--subsystem-match=usb/usb_device"],
+                "network": ["nmcli", "monitor"],
+                "service_failure": ["journalctl", "--user", "--follow", "-n0", "-o", "json",
+                                    "-u", trigger["unit"]],
+            }[kind]
+            if not shutil.which(cmd[0]):
+                return
+            with self._lock:
                 if self._stop.is_set():
-                    break
-                if kind == "usb" and " add " not in line:
-                    continue
-                if kind == "network" and not line.strip():
-                    continue
-                if kind == "service_failure" and "failed" not in line.lower():
-                    continue
+                    return
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                self._processes.add(proc)
+            try:
+                assert proc.stdout is not None
+                for line in proc.stdout:
+                    if self._stop.is_set():
+                        return
+                    if kind == "usb" and " add " not in line:
+                        continue
+                    if kind == "network" and not line.strip():
+                        continue
+                    if kind == "service_failure" and "failed" not in line.lower():
+                        continue
+                    self._dispatch(name, plan, digest)
+                    return
+            finally:
+                with self._lock:
+                    self._processes.discard(proc)
+                if proc.poll() is None:
+                    proc.terminate()
                 try:
-                    self.fire(name)
-                except Exception as exc:  # noqa: BLE001
-                    log.warning("%s trigger %s failed: %s", kind, name, exc)
-        finally:
-            proc.terminate()
-            proc.wait(timeout=2)
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
 
     @staticmethod
     def _read_battery_percent() -> int | None:

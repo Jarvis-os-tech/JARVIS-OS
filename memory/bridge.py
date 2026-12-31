@@ -15,7 +15,7 @@ import tempfile
 import threading
 import time
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from hashlib import sha256
 from itertools import islice
 from pathlib import Path
@@ -232,8 +232,8 @@ class MemoryBridge:
         if scope == 'user':
             added = self.store.add_with_trust(text.strip(), source='jarvis-voice',
                                              trust='trusted' if clean else 'untrusted')
-            stored = next(fact for fact in self.store.list() if fact.text.casefold() == text.strip().casefold())
-            recallable = clean and stored.trusted_for_recall
+            stored = next((fact for fact in self.store.list() if fact.text.casefold() == text.strip().casefold()), None)
+            recallable = clean and stored is not None and stored.trusted_for_recall
         else:
             added, recallable = True, clean
         result = {'status': 'remembered' if added else 'already_present',
@@ -333,6 +333,17 @@ class MemoryBridge:
             Path(temporary).unlink(missing_ok=True)
         return {'status': 'exported', 'scope': scope, 'count': count, 'withheld': withheld, 'path': str(target)}
 
+    @staticmethod
+    def _current_entry(entry, scopes, now):
+        if (entry['status'] != 'active' or entry.get('scope', 'user') not in scopes
+                or entry.get('sensitivity') == 'secret-forbidden'
+                or (entry.get('expires_at') is not None and entry['expires_at'] <= now)):
+            return False
+        verdict = screen_event({'text': entry['text']})
+        evidence = entry.get('evidence')
+        approved = isinstance(evidence, dict) and evidence.get('consent') == 'approved'
+        return verdict == 'ordinary' or (verdict == 'sensitive' and approved)
+
     def recall(self, query='', limit=20, device=None, category='all', scope='user'):
         self._require()
         if not isinstance(query, str) or len(query) > 500 or type(limit) is not int or not 1 <= limit <= 50:
@@ -344,14 +355,11 @@ class MemoryBridge:
         entries = (self.knowledge.project_decisions(scope) if decisions_only
                    else self.knowledge.list(active_only=False))
         now = time.time()
-        current = lambda entry: (entry['status'] == 'active' and entry.get('scope', 'user') in allowed_scopes
-                                 and entry.get('sensitivity') != 'secret-forbidden'
-                                 and (entry.get('expires_at') is None or entry['expires_at'] > now))
         search_facts = category in ('all', 'facts')
         retired, active = set(), set()
         memory_candidates = []
         for entry in entries:
-            eligible = current(entry)
+            eligible = self._current_entry(entry, allowed_scopes, now)
             if search_facts:
                 (active if eligible else retired).add(entry['text'].casefold())
             if not eligible or (category != 'all' and category_for(entry) != category):
@@ -367,6 +375,7 @@ class MemoryBridge:
         memories = rank_all(search_query, memory_candidates, limit)
         facts = [asdict(fact) for fact in reversed(self.store.list())
                  if fact.trusted_for_recall and self.scanner.scan(fact.text).is_clean
+                 and screen_event({'text': fact.text}) == 'ordinary'
                  and (fact.text.casefold() not in retired or fact.text.casefold() in active)
                  and (category == 'all' or category_for({'text': fact.text}) == 'facts')] if search_facts else []
         for fact in facts:
@@ -399,7 +408,7 @@ class MemoryBridge:
                 'conversation': conversation,
                 'count': len(ranked_facts) + len(memories) + len(documents) + len(conversation),
                 'category': category, 'scope': scope,
-                'truncated': len(facts) > limit,
+                'truncated': len(facts) > limit or len(memory_candidates) > limit,
                 'retrieval_backend': ('local-hybrid-semantic-lexical' if self._semantic_state == 'available'
                                       else 'local-ranked-lexical-concept')}
 
@@ -465,7 +474,8 @@ class MemoryBridge:
                                   'text': content[:4000]}}
                     for identifier, role, content, timestamp, channel in rows
                     if (device is None or device == ('mobile' if channel == 'mobile' else 'pc'))
-                    and self.scanner.scan(content).is_clean]
+                    and self.scanner.scan(content).is_clean
+                    and screen_event({'text': content}) == 'ordinary']
         finally:
             connection.close()
 
@@ -505,6 +515,31 @@ class MemoryBridge:
                 filter_sql = " AND (m.channel = ? OR (? = 'pc' AND (m.channel = '' OR m.channel IS NULL OR m.channel = 'voice')))"
                 params.extend([clean_dev, clean_dev])
 
+            q_low = clean_q.casefold()
+            temporal_day = None
+            if re.search(r'\byesterday\b', q_low):
+                temporal_day = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
+                clean_q = re.sub(r'\byesterday\b', ' ', clean_q, flags=re.I)
+            elif re.search(r'\btoday\b', q_low):
+                temporal_day = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+                clean_q = re.sub(r'\btoday\b', ' ', clean_q, flags=re.I)
+            if temporal_day is not None:
+                day_start = temporal_day.timestamp()
+                day_end = (temporal_day + timedelta(days=1)).timestamp()
+                filter_sql += " AND m.timestamp >= ? AND m.timestamp < ?"
+                params.extend([day_start, day_end])
+                remaining_words = [
+                    w for w in re.findall(r'\w+', clean_q.casefold())
+                    if w not in {
+                        'what', 'did', 'do', 'we', 'i', 'you', 'have', 'has', 'had', 'were', 'was',
+                        'discuss', 'discussed', 'discussing', 'talk', 'talked', 'talking', 'about',
+                        'say', 'said', 'chat', 'conversation', 'conversations', 'history', 'tell',
+                        'me', 'our', 'my', 'on', 'in', 'the', 'a', 'an', 'of', 'to', 'for', 'with',
+                    }
+                ]
+                if not remaining_words:
+                    clean_q = ""
+
             if not clean_q:
                 sql = (
                     f'SELECT m.id, m.role, m.content, m.timestamp, m.channel FROM session_messages m '
@@ -517,7 +552,9 @@ class MemoryBridge:
                          'device': 'mobile' if channel == 'mobile' else 'pc',
                          'canonical_key': f'conversation:{identifier}', 'source_type': 'conversation',
                          'source': 'conversation'}
-                        for identifier, role, content, timestamp, channel in reversed(rows) if self.scanner.scan(content).is_clean]
+                        for identifier, role, content, timestamp, channel in reversed(rows)
+                        if self.scanner.scan(content).is_clean
+                        and screen_event({'text': content, 'source_type': role}) == 'ordinary']
             sql = (
                 f'SELECT m.id, m.role, m.content, m.timestamp, m.channel FROM session_messages m '
                 f'JOIN sessions s ON s.session_id=m.session_id WHERE s.user_id=? AND m.role IN ("user", "assistant"){filter_sql} ORDER BY m.timestamp, m.id'
@@ -530,7 +567,8 @@ class MemoryBridge:
                           'timestamp': timestamp, 'source': 'conversation',
                           'device': 'mobile' if channel == 'mobile' else 'pc'}
                          for identifier, role, content, timestamp, channel in rows
-                         if self.scanner.scan(content).is_clean]
+                         if self.scanner.scan(content).is_clean
+                         and screen_event({'text': content, 'source_type': role}) == 'ordinary']
                 best = rank_candidates(clean_q, [*best, *batch], limit)
             return [{'role': item['role'], 'content': item['text'][:4000], 'timestamp': item['timestamp'],
                      'text': item['text'][:4000], 'message_id': item['id'],
@@ -661,7 +699,6 @@ class MemoryBridge:
                 or (existing['text'] == entry['text'] and existing['kind'] == entry['kind'] and not entry.get('key'))
             ):
                 raise MemoryError('conflicting current memory prevents restore')
-        self.lifecycle.pop_trash(memory_id)
         restored = self.knowledge.upsert(
             entry['text'],
             kind=entry['kind'],
@@ -678,6 +715,7 @@ class MemoryBridge:
             sensitivity=entry.get('sensitivity', 'private'),
             evidence_refs=tuple(entry.get('evidence_refs') or ()),
         )
+        self.lifecycle.pop_trash(memory_id)
         if entry.get('scope', 'user') == 'user':
             self.store.add_with_trust(entry['text'], source='jarvis-voice', trust='trusted')
         self.vectors.clear(('memory', 'fact'))
@@ -868,7 +906,9 @@ class MemoryBridge:
             best = []
             while rows := cursor.fetchmany(256):
                 candidates = [{'id': identifier, 'text': content, 'source': source}
-                              for identifier, content, source in rows if self.scanner.scan(content).is_clean]
+                              for identifier, content, source in rows
+                              if self.scanner.scan(content).is_clean
+                              and screen_event({'text': content}) == 'ordinary']
                 best = rank_candidates(query, [*best, *candidates], limit)
         finally:
             connection.close()
@@ -888,7 +928,7 @@ class MemoryBridge:
             if path.is_file():
                 with path.open(encoding='utf-8') as stream:
                     text = stream.read(10000)
-                if self.scanner.scan(text).is_clean:
+                if self.scanner.scan(text).is_clean and screen_event({'text': text}) == 'ordinary':
                     data['profiles'][name] = text
         recent = self.recall_history(query, 10)
         if recent:
@@ -935,51 +975,56 @@ class MemoryBridge:
         return result if any(data.values()) and len(result) <= self.config.context_max_chars else ''
 
     def record_exchange(self, user_text, assistant_text, device="pc", external_id='', timestamp=None, session_id=''):
-        if not self.enabled or (not user_text.strip() and not assistant_text.strip()):
+        if not self.enabled or (not (user_text or '').strip() and not (assistant_text or '').strip()):
             return
-        if not self.lifecycle.is_capture_permitted(session_id):
+        active_session = self.session.session_id if self.session else ''
+        # Never authorize a write to one session using a different session's permission.
+        if session_id and active_session and session_id != active_session:
+            return
+        if not self.lifecycle.is_capture_permitted(session_id or active_session):
             return
         user_text = redact_secrets(user_text) if user_text else ''
         assistant_text = redact_secrets(assistant_text) if assistant_text else ''
         timestamp = time.time() if timestamp is None else timestamp
-        # Synced backlog is history, not the user's current working context.
-        if user_text and not external_id:
-            self.manager.set_working('conversation', user_text[:8000])
         clean_dev = 'mobile' if str(device).lower().strip() in ('mobile', 'phone', 'android') else 'pc'
-        total_saved = 0
+        messages = [(role, text[:16000]) for role, text in
+                    (('user', user_text), ('assistant', assistant_text)) if text]
         if self.sessions:
-            for role, text in [('user', user_text), ('assistant', assistant_text)]:
-                if text:
-                    saved = self.sessions.save_message(self.session.session_id, role, text[:16000],
-                        channel=clean_dev, external_id=external_id, timestamp=timestamp)
-                    if not saved:
-                        return
-                    self.session.add_message(role, text[:16000], channel=clean_dev, timestamp=timestamp)
+            saved_roles = self.sessions.save_messages(
+                self.session.session_id, messages, channel=clean_dev, external_id=external_id, timestamp=timestamp)
+            if external_id:
+                messages = [item for item in messages if item[0] in saved_roles]
+                if not messages:
+                    return
+            for role, text in messages:
+                self.session.add_message(role, text, channel=clean_dev, timestamp=timestamp)
             self.session.messages = self.session.messages[-100:]
             total_saved = self.sessions.count_messages()
-        if self.service:
+        else:
+            total_saved = 0
+        if user_text and not external_id:
+            self.manager.set_working('conversation', user_text[:8000])
+        if self.service and user_text and (not external_id or messages):
             self.service.submit(user_text[:16000], '')
         if self.config.structured_capture and self.scanner.scan(user_text).is_clean:
             for item in extract_memories(user_text[:16000], assistant_text[:16000]):
-                if self.scanner.scan(item['text']).is_clean:
+                verdict = screen_event({'text': item['text'], 'source_type': 'user', 'speaker_id': 'owner'})
+                if self.scanner.scan(item['text']).is_clean and verdict == 'ordinary':
                     self.knowledge.upsert(item['text'], kind=item['kind'], key=item.get('key', ''),
                         source=f'{clean_dev}-conversation', evidence={'role': 'user', 'quote': item['evidence']},
                         confidence=item['confidence'], observed_at=timestamp)
 
-        # Structured capture is independent of raw transcript consent.
         if not self.config.record_sessions:
             return
 
-        # Realtime dual write into dedicated device folder (PC vs Mobile)
         try:
             dev_dir = self.get_device_dir(clean_dev)
             dev_sessions = self._get_device_sessions(clean_dev)
             dev_session = dev_sessions.get_or_create('local-user', channel=clean_dev)
-            for role, text in [('user', user_text), ('assistant', assistant_text)]:
-                if text:
-                    dev_sessions.save_message(dev_session.session_id, role, text[:16000], channel=clean_dev,
-                                              external_id=external_id, timestamp=timestamp)
-                    dev_session.add_message(role, text[:16000], channel=clean_dev, timestamp=timestamp)
+            dev_sessions.save_messages(dev_session.session_id, messages, channel=clean_dev,
+                                       external_id=external_id, timestamp=timestamp)
+            for role, text in messages:
+                dev_session.add_message(role, text, channel=clean_dev, timestamp=timestamp)
 
             now = datetime.fromtimestamp(timestamp)
             ts_str = now.strftime('%Y-%m-%d %H:%M:%S')
@@ -992,10 +1037,8 @@ class MemoryBridge:
                 if is_new_history:
                     f.write(f'# JARVIS {clean_dev.upper()} Continuous Conversation History\n\n')
                 f.write(f'### [{ts_str}]\n')
-                if user_text.strip():
-                    f.write(f'**User:** {user_text.strip()}\n')
-                if assistant_text.strip():
-                    f.write(f'**JARVIS:** {assistant_text.strip()}\n')
+                for role, text in messages:
+                    f.write(f'**{"User" if role == "user" else "JARVIS"}:** {text.strip()}\n')
                 f.write('\n')
 
             transcript_file = dev_dir / 'transcripts' / f'{date_str}.md'
@@ -1003,10 +1046,8 @@ class MemoryBridge:
             with transcript_file.open('a', encoding='utf-8') as f:
                 if is_new_transcript:
                     f.write(f'# Conversation Transcript - {date_str} ({clean_dev.upper()})\n\n')
-                if user_text.strip():
-                    f.write(f'### [{time_str}] User\n{user_text.strip()}\n\n')
-                if assistant_text.strip():
-                    f.write(f'### [{time_str}] JARVIS\n{assistant_text.strip()}\n\n')
+                for role, text in messages:
+                    f.write(f'### [{time_str}] {"User" if role == "user" else "JARVIS"}\n{text.strip()}\n\n')
 
         except OSError as error:
             log.warning('Failed writing to device memory (%s): %s', clean_dev, error)

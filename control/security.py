@@ -93,6 +93,18 @@ def redact_text(text):
     for name, value in os.environ.items():
         if sensitive_name(name) and len(value) >= 8:
             text = text.replace(value, '[redacted]')
+    try:
+        from connectors import credentials
+        for path in (credentials.PROJECT_ROOT / '.env', credentials.SECRET_DIR / 'credentials.env'):
+            try:
+                values = credentials.read_env(path)
+            except (OSError, ValueError):
+                continue
+            for name, value in values.items():
+                if sensitive_name(name) and len(value) >= 8:
+                    text = text.replace(value, '[redacted]')
+    except ImportError:
+        pass
     return _CREDENTIAL.sub('[redacted]', text)
 
 def child_env():
@@ -110,16 +122,24 @@ def child_env():
 # Core OS package protection denylist to prevent unbootable or broken systems
 CORE_PROTECTED_PACKAGES = frozenset({
     'base',
+    'bash',
+    'btrfs-progs',
+    'coreutils',
+    'cryptsetup',
+    'filesystem',
+    'glibc',
+    'hyprland',
     'linux',
     'linux-cachyos',
     'linux-omarchy',
-    'systemd',
-    'hyprland',
+    'openssl',
+    'pacman',
+    'pam',
     'pipewire',
-    'wireplumber',
-    'btrfs-progs',
-    'cryptsetup',
+    'shadow',
     'sudo',
+    'systemd',
+    'wireplumber',
 })
 
 
@@ -218,7 +238,7 @@ SENSITIVE_ADMIN_ACTIONS: dict[str, int] = {
     "packages.upgrade_aur": 2,
     "packages.clean_cache": 1,
     "manage_packages": 1,
-    "manage_packages:remove": 2,
+    "manage_packages:update_system": 2,
     
     # Filesystem
     "files.delete": 2,
@@ -314,11 +334,64 @@ def domain_call(args):
     return (name, payload) if isinstance(payload, dict) else None
 
 
-def get_admin_tier(action: str, args: dict | None = None) -> int:
+_KNOWN_ACTIONS_CACHE: frozenset[str] | None = None
+
+
+def _known_actions() -> frozenset[str]:
+    global _KNOWN_ACTIONS_CACHE
+    if _KNOWN_ACTIONS_CACHE is None:
+        import json
+        from pathlib import Path
+        names: set[str] = set()
+        try:
+            from .tools import FRAMEWORK_TOOL_SCHEMAS, TOOL_SCHEMAS
+            for schema in (*TOOL_SCHEMAS, *FRAMEWORK_TOOL_SCHEMAS):
+                if isinstance(schema, dict) and isinstance(schema.get('name'), str):
+                    names.add(schema['name'])
+        except (ImportError, OSError, ValueError):
+            pass
+        manifests = Path(__file__).resolve().parent.parent / 'skill_manifests'
+        if manifests.is_dir():
+            for path in manifests.glob('*.json'):
+                try:
+                    data = json.loads(path.read_text(encoding='utf-8'))
+                except (OSError, ValueError):
+                    continue
+                items = data if isinstance(data, list) else data.get('skills', data.get('tools', []))
+                for item in items:
+                    if isinstance(item, dict) and isinstance(item.get('name'), str):
+                        names.add(item['name'])
+        try:
+            from .framework_bridge import CAPABILITY_TIER
+            for name, tier in CAPABILITY_TIER.items():
+                if isinstance(name, str) and tier < TIER_FORBIDDEN:
+                    names.add(name)
+        except (ImportError, OSError, ValueError):
+            pass
+        _KNOWN_ACTIONS_CACHE = frozenset(names)
+    return _KNOWN_ACTIONS_CACHE
+
+
+_LEGACY_EXT_ACTIONS = {
+    'audio_output': frozenset({'list', 'status', 'set_default'}),
+    'audio_input': frozenset({'list', 'status', 'set_default'}),
+    'user_service': frozenset({'list', 'status', 'start', 'stop', 'restart'}),
+    'media': frozenset({'list', 'status', 'play', 'pause', 'play_pause', 'stop', 'next', 'previous'}),
+}
+
+
+def get_admin_tier(action: str, args: dict | None = None, *, known_actions=None) -> int:
     """Get the policy tier for an admin action (0=SAFE, 1=ELEVATED, 2=DANGEROUS, 3=FORBIDDEN)."""
     if not isinstance(action, str) or not action.strip() or (args is not None and not isinstance(args, dict)):
         return TIER_FORBIDDEN
     action = action.strip()
+    if action == 'capability_run':
+        from .capability_registry import ALL_CAPABILITIES, needs_review
+        name = (args or {}).get('capability')
+        spec = ALL_CAPABILITIES.get(name) if isinstance(name, str) else None
+        if spec is None or spec.hard_deny:
+            return TIER_FORBIDDEN
+        return TIER_DANGEROUS if needs_review(name) else TIER_SAFE
     sub = (args or {}).get('action', '')
     sub = sub.strip() if isinstance(sub, str) else ''
     if action == 'manage_packages' and sub not in ('install', 'remove', 'search', 'list_installed', 'update_system'):
@@ -353,8 +426,10 @@ def get_admin_tier(action: str, args: dict | None = None) -> int:
         return TIER_SAFE if sub in ('status', 'logs') else TIER_FORBIDDEN
     if action == 'system_control_extension':
         category = (args or {}).get('category', '')
-        if category in ('audio_output', 'audio_input', 'user_service', 'media'):
+        if category in _LEGACY_EXT_ACTIONS:
             # Legacy skills namespace: category-scoped actions, not EXTENSION_ACTIONS.
+            if sub not in _LEGACY_EXT_ACTIONS[category]:
+                return TIER_FORBIDDEN
             if category == 'user_service':
                 if sub == 'stop':
                     return TIER_DANGEROUS
@@ -364,15 +439,17 @@ def get_admin_tier(action: str, args: dict | None = None) -> int:
         from .system_control_extension import EXTENSION_ACTIONS
         if sub not in EXTENSION_ACTIONS:
             return TIER_FORBIDDEN
+        return TIER_SAFE
     if action == 'system_control':
         from .system_control import ACTIONS
-        if sub not in ACTIONS:
-            return TIER_FORBIDDEN
-    if action == 'system_power' and sub not in ('lock', 'lock_screen', 'cancel', 'suspend', 'hibernate', 'logout'):
-        return TIER_FORBIDDEN
+        return TIER_SAFE if sub in ACTIONS else TIER_FORBIDDEN
+    if action == 'system_power':
+        return TIER_SAFE if sub in ('lock', 'lock_screen', 'cancel', 'suspend', 'hibernate', 'logout') else TIER_FORBIDDEN
     if action.startswith(('admin.', 'admin:', 'root.', 'root:', 'sudo:', 'power.', 'packages.', 'manage_system_')):
         return TIER_FORBIDDEN
-    return TIER_SAFE
+    if known_actions is not None and action in known_actions:
+        return TIER_SAFE
+    return TIER_SAFE if action in _known_actions() else TIER_FORBIDDEN
 
 
 def is_forbidden_admin_action(action: str, args: dict | None = None) -> bool:

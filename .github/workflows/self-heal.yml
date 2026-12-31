@@ -11,9 +11,9 @@ on:
         required: true
         default: "main"
       test_cmd:
-        description: "Test command to execute"
+        description: "Allow-listed test command to execute"
         required: true
-        default: "timeout 300 .venv/bin/python -m pytest tests/test_control/ tests/test_skills/ tests/test_memory/ -q"
+        default: "timeout 300 python -m pytest tests/test_control/ tests/test_skills/ tests/test_memory/ -q"
 
 permissions:
   contents: read
@@ -26,19 +26,53 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Determine target branch
+      - name: Determine target branch and suite
         id: branch_info
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_BRANCH: ${{ github.event.inputs.branch }}
+          INPUT_TEST_CMD: ${{ github.event.inputs.test_cmd }}
+          WORKFLOW_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TARGET_BRANCH="${{ github.event.inputs.branch }}"
-            TEST_COMMAND="${{ github.event.inputs.test_cmd }}"
+          set -euo pipefail
+          DEFAULT_CMD="timeout 300 python -m pytest tests/test_control/ tests/test_skills/ tests/test_memory/ -q"
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            TARGET_BRANCH="${INPUT_BRANCH}"
+            REQUESTED_CMD="${INPUT_TEST_CMD:-$DEFAULT_CMD}"
           else
-            TARGET_BRANCH="${{ github.event.workflow_run.head_branch }}"
-            TEST_COMMAND="timeout 300 .venv/bin/python -m pytest tests/test_control/ tests/test_skills/ tests/test_memory/ -q"
+            TARGET_BRANCH="${WORKFLOW_HEAD_BRANCH}"
+            REQUESTED_CMD="${DEFAULT_CMD}"
           fi
-          echo "branch=${TARGET_BRANCH}" >> $GITHUB_OUTPUT
-          echo "test_cmd=${TEST_COMMAND}" >> $GITHUB_OUTPUT
-          echo "Validating branch: ${TARGET_BRANCH}"
+
+          if [ -z "${TARGET_BRANCH}" ] || ! [[ "${TARGET_BRANCH}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || [[ "${TARGET_BRANCH}" == *".."* ]]; then
+            echo "Error: invalid target branch name" >&2
+            exit 1
+          fi
+
+          case "${REQUESTED_CMD}" in
+            "timeout 300 python -m pytest tests/test_control/ tests/test_skills/ tests/test_memory/ -q"|"core")
+              SUITE="core"
+              ;;
+            "timeout 300 python -m pytest tests/test_release_stability.py tests/test_release_switching.py tests/test_release_manager.py tests/test_system_integration_contracts.py tests/test_concurrent_background_voice.py tests/test_proactive/ -q"|"stability")
+              SUITE="stability"
+              ;;
+            "timeout 300 python -m pytest tests/test_voice_latency.py tests/test_voice_responsiveness.py tests/test_voice_tool_catalog.py -q"|"voice")
+              SUITE="voice"
+              ;;
+            "timeout 300 python scripts/behavior_gate.py --report behavior-gate.json"|"behavior_gate")
+              SUITE="behavior_gate"
+              ;;
+            *)
+              echo "Error: test_cmd is not in the allow-list" >&2
+              exit 1
+              ;;
+          esac
+
+          {
+            echo "branch=${TARGET_BRANCH}"
+            echo "suite=${SUITE}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "Validating branch: ${TARGET_BRANCH} (suite: ${SUITE})"
 
       - name: Checkout target branch
         uses: actions/checkout@v4
@@ -56,7 +90,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y portaudio19-dev libasound2-dev libsndfile1 \
             alsa-utils libnotify-bin pipewire-bin qrencode grim \
-            sqlite3 bwrap
+            sqlite3 bubblewrap
 
       - name: Start dummy audio server
         run: |
@@ -70,10 +104,32 @@ jobs:
       - name: Run validation tests
         env:
           PYTHONPATH: .
+          SUITE: ${{ steps.branch_info.outputs.suite }}
         run: |
-          eval "${{ steps.branch_info.outputs.test_cmd }}"
+          set -euo pipefail
+          case "${SUITE}" in
+            core)
+              timeout 300 python -m pytest tests/test_control/ tests/test_skills/ tests/test_memory/ -q
+              ;;
+            stability)
+              timeout 300 python -m pytest tests/test_release_stability.py tests/test_release_switching.py tests/test_release_manager.py tests/test_system_integration_contracts.py tests/test_concurrent_background_voice.py tests/test_proactive/ -q
+              ;;
+            voice)
+              timeout 300 python -m pytest tests/test_voice_latency.py tests/test_voice_responsiveness.py tests/test_voice_tool_catalog.py -q
+              ;;
+            behavior_gate)
+              timeout 300 python scripts/behavior_gate.py --report behavior-gate.json
+              ;;
+            *)
+              echo "Error: unknown suite '${SUITE}'" >&2
+              exit 1
+              ;;
+          esac
 
       - name: Report status
         if: always()
+        env:
+          TARGET_BRANCH: ${{ steps.branch_info.outputs.branch }}
+          SUITE: ${{ steps.branch_info.outputs.suite }}
         run: |
-          echo "Validation completed for branch ${{ steps.branch_info.outputs.branch }}"
+          echo "Validation completed for branch ${TARGET_BRANCH} (suite: ${SUITE})"

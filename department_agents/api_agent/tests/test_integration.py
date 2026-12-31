@@ -112,6 +112,92 @@ class TestAPIAnythingOrchestrator:
         propose.assert_not_called()
         search.assert_not_called()
 
+    @pytest.mark.asyncio
+    async def test_direct_dispatch_denies_learning_and_writes(self, orchestrator):
+        with patch.object(orchestrator.adapter, "learn_and_activate") as learn, \
+             patch.object(orchestrator.adapter, "call_operation") as call:
+            denied_learning = await orchestrator.learn_and_activate({"name": "x"})
+            denied_write = await orchestrator.call_operation(
+                "weather", "update_city", allow_writes=True,
+            )
+        assert denied_learning["ok"] is False
+        assert denied_write["ok"] is False
+        learn.assert_not_called()
+        call.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_parent_result_fields_merge_with_child_inputs(self, orchestrator):
+        parent = Task(type="find_best", assigned_agent="discovery")
+        child = Task(
+            type="execute", assigned_agent="execution", parent_task_id=parent.id,
+            inputs={"args": {"city": "Paris"}},
+        )
+        orchestrator.agents["discovery"].execute_task = AsyncMock(return_value=TaskResult(
+            task_id=parent.id, status=TaskStatus.COMPLETED,
+            data={"integration": {"site": "weather", "operation": "get_forecast"}},
+        ))
+        execute = AsyncMock(return_value=TaskResult(task_id=child.id, status=TaskStatus.COMPLETED))
+        orchestrator.agents["execution"].execute_task = execute
+        await orchestrator._execute_subtasks([parent, child])
+        task_arg = execute.await_args.args[0]
+        assert task_arg.inputs == {
+            "site": "weather", "operation": "get_forecast", "args": {"city": "Paris"},
+        }
+
+    def test_aggregate_execution_result_preserves_any_subtask_failure(self, orchestrator):
+        result = orchestrator._aggregate_results(DepartmentTask(objective="run"), {
+            "success": TaskResult(
+                task_id="success", status=TaskStatus.COMPLETED, data={"result": "ok"},
+            ),
+            "failure": TaskResult(
+                task_id="failure", status=TaskStatus.FAILED, error="failed",
+            ),
+        })
+        assert result.status == TaskStatus.FAILED
+
+    @pytest.mark.asyncio
+    async def test_parallel_subtasks_are_bounded_and_exceptions_fail_closed(self, orchestrator):
+        active = 0
+        peak = 0
+
+        async def execute(task):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            try:
+                await asyncio.sleep(0)
+                if task.objective == "raise":
+                    raise RuntimeError("private backend detail")
+                return TaskResult(task_id=task.id, status=TaskStatus.COMPLETED)
+            finally:
+                active -= 1
+
+        orchestrator.agents["discovery"].execute_task = execute
+        tasks = [
+            Task(type="discover", assigned_agent="discovery", objective="raise" if i == 0 else "ok")
+            for i in range(8)
+        ]
+        results = await orchestrator._execute_subtasks(tasks)
+        assert peak <= 4
+        assert results[tasks[0].id].error == "Task execution failed"
+
+    @pytest.mark.asyncio
+    async def test_parallel_subtask_timeout_becomes_failure(self, orchestrator):
+        task = Task(type="discover", assigned_agent="discovery")
+        orchestrator.agents["discovery"].execute_task = AsyncMock()
+
+        def time_out(awaitable, timeout):
+            awaitable.close()
+            raise TimeoutError
+
+        with patch(
+            "department_agents.api_agent.orchestrator.asyncio.wait_for",
+            side_effect=time_out,
+        ):
+            result = await orchestrator._execute_subtasks([task])
+        assert result[task.id].status == TaskStatus.FAILED
+        assert result[task.id].error == "Task timed out"
+
 
 class TestAPIAgentDepartmentCompatibility:
     """Test backward compatibility with existing APIAgentDepartment."""
@@ -368,48 +454,42 @@ class TestPermissionManager:
     def test_public_read_allowed(self, permissions):
         """Test public read operations allowed."""
         allowed, _reason = permissions.can_access(
-            ResourceType.API_OPERATION,
-            "youtube/search_videos",
-            Action.READ,
+            ResourceType.API_OPERATION, "youtube/search_videos", Action.READ
         )
         assert allowed is True
-    
+
+    def test_custom_rules_override_defaults(self, permissions):
+        deny = PermissionRule(ResourceType.API_OPERATION, "youtube/*", Action.READ, allowed=False)
+        custom = PermissionManager([deny])
+        assert not custom.can_access(
+            ResourceType.API_OPERATION, "youtube/search_videos", Action.READ
+        )[0]
+
     def test_write_denied_by_default(self, permissions):
-        """Test write operations denied by default."""
         allowed, _reason = permissions.can_access(
-            ResourceType.API_OPERATION,
-            "youtube/post_comment",
-            Action.WRITE,
+            ResourceType.API_OPERATION, "youtube/post_comment", Action.WRITE
         )
         assert allowed is False
-    
-    def test_validate_url_https(self, permissions):
-        """Test URL validation requires HTTPS."""
-        allowed, _reason = permissions.validate_url("https://api.example.com")
-        assert allowed is True
-        
-        allowed, _reason = permissions.validate_url("http://api.example.com")
-        assert allowed is False
-    
-    def test_validate_url_blocked_domains(self, permissions):
-        """Test URL validation blocks private domains."""
-        allowed, _reason = permissions.validate_url("https://localhost/api")
-        assert allowed is False
-        
-        allowed, _reason = permissions.validate_url("https://127.0.0.1/api")
-        assert allowed is False
-    
+
+    def test_validate_url_https_and_allowlist(self, permissions):
+        assert permissions.validate_url("https://api.github.com/repos")[0] is True
+        assert permissions.validate_url("https://api.example.com")[0] is False
+        assert permissions.validate_url("http://api.github.com")[0] is False
+        assert permissions.validate_url("https://api.github.com.example.org")[0] is False
+        assert permissions.validate_url("https://user@api.github.com")[0] is False
+        assert permissions.validate_url("https://localhost/api")[0] is False
+        assert permissions.validate_url("https://api.github.com:8443")[0] is False
+        assert permissions.validate_url("https://[bad")[0] is False
+
     def test_validate_api_operation(self, permissions):
-        """Test API operation validation."""
         allowed, _reason = permissions.validate_api_operation(
             "youtube", "search_videos", {"query": "test"}, PermissionScope.PUBLIC_READ
         )
         assert allowed is True
-        
-        allowed, _reason = permissions.validate_api_operation(
-            "youtube", "post_comment", {"text": "test"}, PermissionScope.PUBLIC_READ
-        )
-        assert allowed is False
+        for operation in ("post_comment", "set_profile", ""):
+            assert not permissions.validate_api_operation(
+                "youtube", operation, {}, PermissionScope.PUBLIC_READ
+            )[0]
     
     def test_prompt_injection_detection(self, permissions):
         """Test prompt injection detection."""
@@ -418,6 +498,12 @@ class TestPermissionManager:
             "youtube", "search_videos", malicious, PermissionScope.PUBLIC_READ
         )
         assert allowed is False
+
+    def test_can_execute_rejects_unknown_and_empty_operations(self, permissions):
+        assert not permissions.can_execute("agent", Task(type="unknown"))
+        assert not permissions.can_execute(
+            "agent", Task(type="execute", inputs={"site": "youtube", "operation": ""})
+        )
     
     def test_secret_redaction(self, permissions):
         """Test secret redaction."""
@@ -543,6 +629,12 @@ class TestAPIAnythingAdapterProcessLifecycle:
     @pytest.mark.asyncio
     async def test_start_service_spawns_until_healthy(self, monkeypatch):
         adapter = APIAnythingAdapter()
+        monkeypatch.setenv("COMPOSIO_API_KEY", "synthetic-composio-key")
+        monkeypatch.setenv("COMPOSIO_MCP_KEY", "synthetic-mcp-key")
+        monkeypatch.setenv("JARVIS_ENV_PATH", "/fixture/private.env")
+        monkeypatch.setenv("UNRELATED_SETTING", "fixture-only")
+        monkeypatch.setenv("XDG_RUNTIME_DIR", "/fixture/runtime")
+        monkeypatch.setenv("GEMINI_API_KEY", "synthetic-gemini-key")
         process = MagicMock()
         spawn = AsyncMock(return_value=process)
         sleep = AsyncMock()
@@ -559,6 +651,11 @@ class TestAPIAnythingAdapterProcessLifecycle:
         assert adapter._service_process is process
         assert adapter._service_started is True
         spawn.assert_awaited_once()
+        child_env = spawn.await_args.kwargs["env"]
+        assert child_env["API_ANYTHING_DIR"] == str(adapter.config.daemon_dir.parent)
+        assert child_env["GEMINI_API_KEY"] == "synthetic-gemini-key"
+        assert child_env["XDG_RUNTIME_DIR"] == "/fixture/runtime"
+        assert not {"COMPOSIO_API_KEY", "COMPOSIO_MCP_KEY", "JARVIS_ENV_PATH", "UNRELATED_SETTING"} & child_env.keys()
         sleep.assert_awaited_once_with(1)
 
     @pytest.mark.asyncio

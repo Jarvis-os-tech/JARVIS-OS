@@ -7,7 +7,6 @@ from pathlib import Path
 
 from memory.config import MemoryConfig
 from memory.config import load_config as load_memory_config
-
 from .local_speech import LocalSpeechConfig
 
 CONFIG_HOME = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config'))
@@ -257,6 +256,8 @@ def load() -> Config:
         else:
             fillers_cfg = FillerConfig()
 
+        memory_config = load_memory_config(path).memory
+        data.pop('memory', None)
         unknown = set(data) - set(Config.__dataclass_fields__)
         if unknown:
             raise ValueError('Unsupported jarvis-voice setting: ' + ', '.join(sorted(unknown)))
@@ -268,9 +269,8 @@ def load() -> Config:
         speech_data.setdefault('needle_enabled', (needle_root / 'enabled').is_file())
         local_speech = LocalSpeechConfig(**speech_data)
         standby_cfg = StandbyConfig(**standby_data) if isinstance(standby_data, dict) else StandbyConfig()
-        data.pop('memory', None)
         return Config(**data, standby=standby_cfg, fillers=fillers_cfg, local_speech=local_speech,
-                      decision=decision, vad=vad, memory=load_memory_config(path).memory).validate()
+                      decision=decision, vad=vad, memory=memory_config).validate()
     return Config(memory=load_memory_config().memory).validate()
 
 

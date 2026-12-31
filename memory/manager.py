@@ -15,7 +15,8 @@ class MemoryManager:
             raise ValueError('Invalid working-memory item')
         if type(ttl) is not int or not 1 <= ttl <= 86400:
             raise ValueError('Working-memory TTL must be 1–86400 seconds')
-        if not self.bridge.scanner.scan(text).is_clean:
+        from .policy import screen_event
+        if not self.bridge.scanner.scan(text).is_clean or screen_event({'text': text}) != 'ordinary':
             return {'status': 'rejected'}
         with self._lock:
             self._working.pop(key, None)
@@ -44,22 +45,28 @@ class MemoryManager:
 
     def build_context_package(self, query='', token_budget=2048, *, category='all', scope='user', limit=20):
         from .retrieval import build_context_package
-        working = self.working()
-        task_state = [item for item in working if str(item.get('key', '')).startswith(('task:', 'task_'))]
-        working_only = [item for item in working if item not in task_state]
-        now = time.time()
-        knowledge_rows = [
-            row for row in self.bridge.knowledge.list()
-            if row.get('expires_at') is None or row['expires_at'] > now
-        ]
-        for row in knowledge_rows:
-            if row.get('kind') == 'task':
-                task_state.append(row)
-        entities = [row for row in knowledge_rows if row.get('kind') == 'entity']
         recalled = self.recall(query, category=category, scope=scope, limit=limit)
+        task_state, working_only, entities = [], [], []
+        if scope == 'user' and category in ('all', 'tasks'):
+            for item in self.working():
+                if item['key'].startswith(('task:', 'task_')):
+                    task_state.append(item)
+                elif category == 'all':
+                    working_only.append(item)
+        if category in ('all', 'tasks'):
+            now = time.time()
+            for row in self.bridge.knowledge.list():
+                kind = row.get('kind')
+                if kind != 'task' and not (kind == 'entity' and category == 'all'):
+                    continue
+                if (self.bridge._current_entry(row, (scope,), now)
+                        and self.bridge.scanner.scan(row['text']).is_clean):
+                    (task_state if kind == 'task' else entities).append(row)
         combined = []
-        for bucket in ('facts', 'memories', 'documents', 'conversation'):
-            combined.extend(recalled.get(bucket) or ())
+        buckets = ('memories',) if scope != 'user' else ('facts', 'memories', 'documents', 'conversation')
+        for bucket in buckets:
+            combined.extend(item for item in recalled.get(bucket, ())
+                            if item.get('scope', 'user') == scope and item.get('kind') not in ('task', 'entity'))
         return build_context_package(
             query,
             token_budget=token_budget,
@@ -71,24 +78,28 @@ class MemoryManager:
 
     def record_episode(self, event, outcome, *, occurred_at=None, scope='user'):
         from .categories import validate_selection
+        from .policy import screen_event
         validate_selection('episodes', scope)
         if any(not isinstance(value, str) or not 1 <= len(value) <= 1000 for value in (event, outcome)):
             raise ValueError('Event and reported outcome must be 1–1000 characters')
-        if not self.bridge.scanner.scan(event + ' ' + outcome).is_clean:
-            raise ValueError('Episode contains unsafe content')
+        if (not self.bridge.scanner.scan(event + ' ' + outcome).is_clean
+                or screen_event({'text': event + ' ' + outcome}) != 'ordinary'):
+            raise ValueError('Episode contains unsafe or sensitive content')
         return self.bridge.knowledge.upsert(event, kind='event', scope=scope, source='user-reported-event',
             observed_at=time.time() if occurred_at is None else occurred_at,
             evidence={'reported_outcome': outcome, 'verified': False}, authority='user')
 
     def store_procedure(self, title, steps, *, scope='user'):
         from .categories import validate_selection
+        from .policy import screen_event
         validate_selection('procedures', scope)
         if not isinstance(title, str) or not 1 <= len(title) <= 200:
             raise ValueError('Procedure title must be 1–200 characters')
         if not isinstance(steps, list) or not 1 <= len(steps) <= 30 or any(not isinstance(s, str) or not 1 <= len(s) <= 500 for s in steps):
             raise ValueError('Procedure needs 1–30 bounded text steps')
-        if not self.bridge.scanner.scan(title + ' '.join(steps)).is_clean:
-            raise ValueError('Procedure contains unsafe content')
+        text = title + ' ' + ' '.join(steps)
+        if not self.bridge.scanner.scan(text).is_clean or screen_event({'text': text}) != 'ordinary':
+            raise ValueError('Procedure contains unsafe or sensitive content')
         return self.bridge.knowledge.upsert(title, kind='procedure', scope=scope, source='user-described-procedure',
             evidence={'steps': steps, 'verified': False, 'execution': 'never automatic'}, authority='user')
 

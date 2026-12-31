@@ -27,6 +27,17 @@ def test_disabled_camera_and_tasks_are_not_dispatched(config_file, monkeypatch, 
     assert 'Tool is not enabled' in capsys.readouterr().err
 
 
+def test_capabilities_run_rejects_restricted_or_missing_before_dispatch(config_file, monkeypatch, capsys):
+    executor = Mock()
+    monkeypatch.setattr(cli, 'Executor', executor)
+    assert cli.main(['capabilities', 'run', 'file.trash_list']) == 1
+    assert 'restricted' in capsys.readouterr().err
+    monkeypatch.setattr('control.capability_registry._tool_executable_exists', lambda tool: False)
+    assert cli.main(['capabilities', 'run', 'window.center', '--target', '0x123']) == 1
+    assert 'Missing capability dependencies' in capsys.readouterr().err
+    executor.assert_not_called()
+
+
 def test_non_object_arguments_are_rejected(config_file, monkeypatch, capsys):
     executor = Mock()
     monkeypatch.setattr(cli, 'Executor', executor)
@@ -235,10 +246,21 @@ def test_exact_say_actions_do_not_need_a_cloud_round_trip(config_file, monkeypat
     assert '[dry-run]' in output and expected in output
 
 
+def test_power_requests_are_local_and_hold_for_receipt_confirmation(config_file, monkeypatch, capsys):
+    from control import planner
+    monkeypatch.setattr(planner, '_system_prompt', lambda *_: pytest.fail('unexpected discovery'))
+    monkeypatch.setattr(planner, '_chat', lambda *_: pytest.fail('unexpected model request'))
+    assert cli.main(['say', 'reboot my laptop']) == 0
+    output = capsys.readouterr().out
+    assert 'waiting confirm to run' in output
+    assert 'restart system' in output
+
+
 def test_local_terminal_requests_retain_gates_and_never_replay(config_file, monkeypatch, capsys):
     from control import planner
     send = Mock(return_value=Result(False, 'Window not available'))
     monkeypatch.setattr(cli.Executor, '_tool_run_in_terminal', send)
+    monkeypatch.setattr(cli.Executor, '_foreground_terminal', lambda _: (('0x1', 42, '%1'), ''))
     monkeypatch.setattr(planner, '_chat', lambda *_: pytest.fail('unexpected retry'))
     assert cli.main(['say', 'Run in terminal: sudo whoami']) == 1
     assert 'refused' in capsys.readouterr().out

@@ -111,11 +111,17 @@ class ControlSkills:
 
         def invoke():
             started = time.monotonic()
-            log.info('Control %s started; queue_ms=%d', label, round((started - queued_at) * 1000))
+            routine_poll = label == '_background_events'
+            emit = log.debug if routine_poll else log.info
+            emit('Control %s started; queue_ms=%d', label, round((started - queued_at) * 1000))
             try:
                 return context.run(fn, *args)
             finally:
-                log.info('Control %s finished; handler_ms=%d', label, round((time.monotonic() - started) * 1000))
+                elapsed_ms = round((time.monotonic() - started) * 1000)
+                if routine_poll and elapsed_ms >= 50:
+                    log.warning('Control %s slow poll; handler_ms=%d', label, elapsed_ms)
+                else:
+                    emit('Control %s finished; handler_ms=%d', label, elapsed_ms)
 
         try:
             job = self._ensure_worker().submit(invoke)
@@ -160,6 +166,8 @@ class ControlSkills:
                           'watch timed out; completion is unknown' if job['timed_out'] else
                           'terminal command ended; success or failure is unknown' if job.get('owned') else
                           'terminal became idle; success or failure is unknown')
+                if type(job.get('exit_code')) is int:
+                    status = f"terminal command finished with exit status {job['exit_code']}"
                 self._watch_events[identity] = {
                     'id': identity,
                     'text': f"Terminal watch: {status}.",
@@ -321,15 +329,31 @@ class UnifiedSkills:
         # schema surface to <=50 canonical OS verbs. Advanced domains remain
         # reachable via discover_domain_tools / execute_domain_tool, and legacy
         # aliases remain executable via UnifiedSkills.execute().
-        desktop_live = getattr(self.desktop, 'live_declarations', None)
-        if desktop_live is None:
-            self._live_declarations = self.declarations
-        else:
-            from harness.tool_tiers import CANONICAL_VOICE_TOOLS
-            self._live_declarations = [
-                tool for tool in self.declarations
-                if tool['name'] in CANONICAL_VOICE_TOOLS
-            ]
+        # ── Voice-turn live schema cap ────────────────────────────────
+        # Always filter to exactly CANONICAL_VOICE_TOOLS (51 items) so the
+        # voice turn never exceeds the per-turn limit. DesktopSkills may have
+        # more capabilities; UnifiedSkills caps them unconditionally.
+        from harness.tool_tiers import CANONICAL_VOICE_TOOLS
+        self._live_declarations = [
+            tool for tool in self.declarations
+            if tool['name'] in CANONICAL_VOICE_TOOLS
+        ]
+        # Ensure enter_standby is always present even if not in the canonical set
+        # (wake is handled separately and must not exceed the 51-item limit)
+        names = {t['name'] for t in self._live_declarations}
+        if 'enter_standby' not in names:
+            fallback = "Enter private standby after confirming; 'Hey Jarvis' resumes."
+            self._live_declarations.append({
+                'name': 'enter_standby',
+                'description': fallback,
+                'parameters_json_schema': {
+                    'type': 'object',
+                    'properties': {},
+                    'required': [],
+                    'additionalProperties': False,
+                },
+            })
+        # ── End voice-turn live schema cap ────────────────────────────
         self.on_standby_request = None
         if not any(d.get("name") == "enter_standby" for d in self.declarations):
             self.declarations.append({
@@ -478,7 +502,24 @@ class UnifiedSkills:
             domain = args.get('domain', '') if isinstance(args, dict) else ''
             query = str(args.get('query', '') if isinstance(args, dict) else '').casefold()
             limit = int(args.get('limit', 20) if isinstance(args, dict) else 20)
-            if isinstance(res, dict) and domain in ('core', 'desktop') and self._control_declarations:
+            if isinstance(res, dict) and domain == 'memory' and self._memory_skills:
+                terms = re.findall(r'[a-z0-9]+', query)
+                existing = {t['name'] for t in res.get('tools', []) if isinstance(t, dict)}
+                extra = []
+                for declaration in self._memory_skills.declarations:
+                    name = declaration['name']
+                    if name in existing:
+                        continue
+                    corpus = (name.replace('_', ' ') + ' ' + declaration.get('description', '')).casefold()
+                    if terms and not all(term in corpus for term in terms):
+                        continue
+                    extra.append(declaration)
+                if extra:
+                    combined = [*res.get('tools', []), *extra]
+                    res['tools'] = combined[:limit]
+                    res['total_matches'] = int(res.get('total_matches', 0)) + len(extra)
+                    res['truncated'] = len(combined) > limit
+            if isinstance(res, dict) and domain in ('core', 'desktop', 'orchestration') and self._control_declarations:
                 from harness.tool_tiers import domain_for_tool
                 terms = re.findall(r'[a-z0-9]+', query)
                 existing = {t['name'] for t in res.get('tools', []) if isinstance(t, dict)}

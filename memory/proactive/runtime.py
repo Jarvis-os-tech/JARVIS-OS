@@ -29,10 +29,12 @@ from .store import Store
 _ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 
 
-def default_root() -> Path:
+def default_root(memory_root=None) -> Path:
     data = os.environ.get("JARVIS_PROACTIVE_ROOT")
     if data:
         return Path(data).expanduser()
+    if memory_root:
+        return Path(memory_root).expanduser() / "proactive"
     config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     shared_config = config_home / "jarvis-voice" / "config.toml"
     cfg = load_config(shared_config if shared_config.is_file() else None)
@@ -800,48 +802,58 @@ class ProactiveRuntime:
 
     # ---- ticking & legacy followups.db bridge -----------------------------
     def sync_legacy_followups(self) -> int:
-        """Read-only bridge importing active items from legacy followups.db if present."""
-        legacy = self.root / "followups.db"
-        if not legacy.is_file():
-            return 0
-        imported = 0
-        conn = sqlite3.connect(legacy.as_uri() + "?mode=ro", uri=True)
-        conn.row_factory = sqlite3.Row
-        try:
-            rows = conn.execute("SELECT * FROM followup WHERE status IN ('pending', 'ready')").fetchall()
-        except sqlite3.Error:
-            return 0
-        finally:
-            conn.close()
-        if not rows:
-            return 0
-        instant = self.clock()
+        """Refresh the projection without advancing the reminder clock."""
         with self.store.connect(write=True) as db:
-            for r in rows:
-                fid = r["id"]
+            return self._sync_followups(db, self.clock(), [])
+
+    def _sync_followups(self, db, instant, ready):
+        legacy = self.root / "followups.db"
+        if not legacy.is_file() or legacy.is_symlink():
+            return 0
+        # Only reconcile currently active cards and reminders. History can be large.
+        db.execute("ATTACH DATABASE ? AS legacy", (legacy.as_uri() + "?mode=ro",))
+        try:
+            db.execute("""
+                UPDATE cards SET status=(
+                    SELECT CASE f.status WHEN 'pending' THEN 'superseded' ELSE f.status END
+                    FROM legacy.followup f WHERE f.id=cards.id
+                ), updated_at=?
+                WHERE kind='legacy_followup' AND status IN ('ready','pending','read')
+                  AND EXISTS (SELECT 1 FROM legacy.followup f WHERE f.id=cards.id
+                              AND (f.status NOT IN ('ready', 'read')
+                                   OR (f.status='read' AND cards.status='ready')))
+            """, (instant,))
+            imported = 0
+            for row in db.execute("SELECT * FROM legacy.followup WHERE status='ready' ORDER BY due_at, id"):
+                fid = row["id"]
                 goal_id = "legacy-" + fid[:24]
-                if not db.execute("SELECT 1 FROM goals WHERE id=?", (goal_id,)).fetchone():
-                    db.execute(
-                        "INSERT INTO goals (id, title, status, generation, checkpoint, checkpoint_at, folder, created_at, updated_at) "
-                        "VALUES (?, ?, 'open', ?, ?, ?, NULL, ?, ?)",
-                        (goal_id, r["goal"], 1 if r["checkpoint"] else 0, r["checkpoint"], r["updated_at"] if r["checkpoint"] else None, r["updated_at"], instant),
-                    )
+                db.execute(
+                    "INSERT INTO goals (id, title, status, generation, checkpoint, checkpoint_at, created_at, updated_at) "
+                    "VALUES (?, ?, 'open', ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
+                    "checkpoint=excluded.checkpoint, checkpoint_at=excluded.checkpoint_at, updated_at=excluded.updated_at "
+                    "WHERE goals.checkpoint!=excluded.checkpoint",
+                    (goal_id, row["goal"], int(bool(row["checkpoint"])), row["checkpoint"],
+                     row["updated_at"] if row["checkpoint"] else None, row["updated_at"], instant))
+                changed = db.execute(
+                    "INSERT INTO cards (id, occurrence_key, goal_id, kind, status, due_at, expires_at, title, "
+                    "what_changed, why_it_matters, prep_status, usefulness, created_at, updated_at) "
+                    "VALUES (?, ?, ?, 'legacy_followup', 'ready', ?, ?, ?, ?, 'Scheduled follow-up', "
+                    "'not_applicable', 'high', ?, ?) ON CONFLICT(occurrence_key) DO UPDATE SET "
+                    "status='ready', due_at=excluded.due_at, expires_at=excluded.expires_at, "
+                    "what_changed=excluded.what_changed, updated_at=excluded.updated_at "
+                    "WHERE cards.status='superseded' OR (cards.status IN ('ready','read') AND "
+                    "cards.due_at!=excluded.due_at)",
+                    (fid, 'legacy:' + fid, goal_id, row["due_at"], row["due_at"] + row["grace_seconds"],
+                     row["goal"], row["message"] or row["goal"], row["updated_at"], instant))
+                if changed.rowcount:
                     imported += 1
-                occurrence = "legacy:" + fid
-                if r["status"] == "ready" and not db.execute("SELECT 1 FROM cards WHERE occurrence_key=?", (occurrence,)).fetchone():
-                    db.execute(
-                        "INSERT INTO cards (id, occurrence_key, question_key, goal_id, source_id, kind, status, "
-                        "due_at, expires_at, title, what_changed, why_it_matters, prepared, prep_status, "
-                        "citations, urgency, usefulness, uncertainty, entity_id, meta, created_at, updated_at) "
-                        "VALUES (?, ?, NULL, ?, NULL, 'legacy_followup', 'ready', ?, ?, ?, ?, ?, NULL, 'not_applicable', "
-                        "'[]', 'normal', 'high', 'low', NULL, '{}', ?, ?)",
-                        (
-                            fid, occurrence, goal_id, r["due_at"], r["due_at"] + r["grace_seconds"],
-                            r["goal"], r["message"] or r["goal"], "Mirrored from legacy followups inbox.",
-                            r["updated_at"], instant,
-                        ),
-                    )
-        return imported
+                    ready.append(fid)
+            return imported
+        finally:
+            try:
+                db.execute("DETACH DATABASE legacy")
+            except sqlite3.Error:
+                pass
 
     def tick(self, now=None, quiet: QuietHours | None = None, *, desktop_notify: bool = False) -> list[str]:
         now_dt = self._instant(now)
@@ -859,6 +871,12 @@ class ProactiveRuntime:
                     personal = schedule.personal.contains(local)
                     self._tick_due(db, instant, ready, quiet, schedule.personal, personal)
                     if not personal:
+                        if (self.root / 'followups.db').is_file():
+                            from kernel.proactive.followups import Followups
+                            if (self.root / 'followups.db').is_symlink():
+                                raise PermissionError('Refusing linked follow-up store')
+                            Followups(self.root).tick(now_dt, quiet=quiet)
+                            self._sync_followups(db, instant, ready)
                         notify_count = len(ready)
                     self._tick_routine(db, schedule, activity, local, personal, ready)
         self.publish()

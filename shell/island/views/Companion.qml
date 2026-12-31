@@ -1,4 +1,5 @@
 import QtQuick
+import "../../StateColors.js" as StateColors
 
 // Vector companion: activity motion is distinct from measured microphone level.
 Item {
@@ -12,10 +13,7 @@ Item {
   property real lookY: 0
   readonly property bool busy: voiceState === "thinking" || voiceState === "processing" || voiceState === "connecting"
   readonly property bool animated: visible && !reducedMotion && !isMuted && voiceState !== "offline" && voiceState !== "standby"
-  property color primaryColor: isMuted ? "#f0ba73"
-    : voiceState === "speaking" ? "#78e8ba"
-    : busy ? "#b7a2ff" : voiceState === "error" ? "#fa8e9d"
-    : voiceState === "offline" || voiceState === "standby" ? "#8b99ae" : "#73e0ed"
+  property color primaryColor: StateColors.color(isMuted ? "muted" : voiceState)
   property real breath: 1
   property real blink: 1
   implicitWidth: 32

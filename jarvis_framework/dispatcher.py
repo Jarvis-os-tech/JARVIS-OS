@@ -4,11 +4,16 @@ Tool dispatcher with dynamic plugin discovery and capability gating.
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 import importlib.util
 import logging
+import os
+import stat
 import sys
+from copy import deepcopy
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 from .base import ToolSpec, clear_registry, get_capabilities, get_registry
@@ -37,6 +42,7 @@ class Dispatcher:
     def discover(self) -> dict[str, ToolSpec]:
         """Scan plugin directories and import modules to trigger registration."""
         clear_registry()
+        self._loaded_modules.clear()
 
         for plugin_dir in self.plugin_dirs:
             if not plugin_dir.exists():
@@ -49,13 +55,30 @@ class Dispatcher:
 
     def _load_from_directory(self, directory: Path) -> None:
         for py_file in directory.rglob("*.py"):
-            if py_file.name.startswith("_"):
+            if py_file.name.startswith("_") or py_file.is_symlink():
                 continue
-            module_name = self._path_to_module_name(py_file, directory)
+            resolved = py_file.resolve()
+            if not resolved.is_relative_to(directory):
+                continue
+            trusted = True
+            for candidate in (resolved, *resolved.parents):
+                if candidate == directory.parent:
+                    break
+                metadata = candidate.stat()
+                if (
+                    metadata.st_uid not in (0, os.getuid())
+                    or metadata.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+                ):
+                    trusted = False
+                    break
+            if not trusted or not stat.S_ISREG(resolved.stat().st_mode):
+                log.warning("Skipping untrusted plugin: %s", py_file)
+                continue
+            module_name = self._path_to_module_name(resolved, directory)
             if module_name in self._loaded_modules:
                 continue
             try:
-                spec = importlib.util.spec_from_file_location(module_name, py_file)
+                spec = importlib.util.spec_from_file_location(module_name, resolved)
                 if spec and spec.loader:
                     module = importlib.util.module_from_spec(spec)
                     sys.modules[module_name] = module
@@ -67,7 +90,8 @@ class Dispatcher:
 
     def _path_to_module_name(self, path: Path, root: Path) -> str:
         rel = path.relative_to(root).with_suffix("")
-        return f"jarvis_plugins.{rel.as_posix().replace('/', '.')}"
+        namespace = hashlib.sha256(os.fspath(root).encode()).hexdigest()[:12]
+        return f"jarvis_plugins._{namespace}.{rel.as_posix().replace('/', '.')}"
 
     def list_tools(self) -> list[ToolSpec]:
         return list(get_registry().values())
@@ -94,12 +118,11 @@ class Dispatcher:
         spec = get_registry()[tool_name]
         log.info("Executing tool: %s", tool_name)
 
-        # Inject context if handler accepts it
+        # Inject a read-only snapshot so plugins cannot mutate dispatcher state.
         import inspect
         sig = inspect.signature(spec.handler)
         if "context" in sig.parameters:
-            kwargs["context"] = self._context
-
+            kwargs["context"] = MappingProxyType(deepcopy(self._context))
         return await spec.handler(**kwargs)
 
     def grant_capability(self, cap: str) -> None:

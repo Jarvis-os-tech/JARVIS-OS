@@ -17,13 +17,6 @@ hl.config({
 })
 
 hl.animation({ leaf = "windowsIn", enabled = true, speed = 3, bezier = "default", style = "popin 88%" })
-hl.window_rule({
-    match = { class = ".+" },
-    float = true,
-    size = { "monitor_w * 0.44", "monitor_h * 0.76" },
-    move = { "monitor_w * 0.52", "monitor_h * 0.12" },
-    opacity = "0.92 0.88",
-})
 
 hl.on("hyprland.start", function()
     hl.exec_cmd('python "$JARVIS_ADA_DESKTOP"')
@@ -45,7 +38,7 @@ hl.bind("SUPER + SHIFT + C", hl.dsp.exec_cmd(hud .. "clear"))
 hl.bind("SUPER + SHIFT + J", hl.dsp.exec_cmd("jarvis-hud-preview"))
 hl.bind("SUPER + V", hl.dsp.exec_cmd("jarvis-voice-toggle voice"))
 hl.bind("SUPER + D", hl.dsp.exec_cmd("jarvis-voice-toggle dictation"))
-hl.bind("SUPER + SHIFT + V", hl.dsp.exec_cmd("jarvis-voice standby toggle"))
+hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("jarvis-voice standby toggle"))
 hl.bind("SUPER + Escape", hl.dsp.exec_cmd("jarvis-voice listen cancel"))
 hl.bind("SUPER + SHIFT + Escape", hl.dsp.exit())
 hl.bind("SUPER + mouse:272", hl.dsp.window.drag(), { mouse = true })

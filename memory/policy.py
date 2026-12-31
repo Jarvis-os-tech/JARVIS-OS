@@ -65,7 +65,7 @@ _REMEMBER = re.compile(r"^(?:please )?(?:remember|keep in mind|make a note of)(?
 _CORRECTION = re.compile(r"^(?:(?:no[, :]+)?(?:actually|correction|to correct that|i meant|i was wrong)[,: -]+|no[:,] +)", re.I)
 _SELF = re.compile(r"^(?:i\b|my (?:name|preferred|favorite|favourite|current|native|language|education)\b|call me\b|నా పేరు|నేను|నాకు)")
 _THIRD_PERSON = re.compile(
-    r"^(?:(?:his|her|their|.{1,50}'s) (?:name|preferred|favorite|education|language) (?:is|was)|"
+    r"^(?:(?:his|her|their|(?!user's\b|owner's\b).{1,50}'s) (?:name|preferred|favorite|education|language) (?:is|was)|"
     r"(?:he|she|they|[\w-]+|my [\w-]+) (?:prefers|likes|loves|goes by|is named|is in (?:his|her|their) .+ year)\b|"
     r"(?:he|she|they) (?:works? on|uses?|owns?|knows?)\b)"
 )
@@ -94,11 +94,17 @@ def screen_event(event: dict) -> str:
     subject = event.get("subject_id", speaker)
     sensitive = False
     unsafe = False
+    _SECRET_KEYS = frozenset({
+        "password", "passwd", "pwd", "secret", "token", "api_key", "apikey",
+        "access_token", "refresh_token", "auth", "authorization", "cookie",
+        "credential", "credentials", "pin", "otp", "cvv", "cvc", "mnemonic",
+        "private_key", "signing_key", "signature", "sig",
+    })
     for key, value in event.items():
         if not value:
             continue
         field = clean_text(html.unescape(unquote(str(value)))).casefold()
-        if _SECRET.search(field) or _SECRET.search(key.casefold() + "="):
+        if _SECRET.search(field) or key.casefold() in _SECRET_KEYS:
             return "secret"
         words = field.replace("_", " ")
         unsafe |= bool(_UNSAFE.search(words) or (words != field and _UNSAFE.search(field)))
@@ -110,7 +116,7 @@ def screen_event(event: dict) -> str:
     if unsafe:
         return "unsafe"
     if source in ("user", "voice") and "text" in event:
-        if any(str(person).casefold() in ("", "unknown", "anonymous", "ambiguous", "unsure", "unidentified")
+        if any(person is None or str(person).casefold() in ("", "unknown", "anonymous", "ambiguous", "unsure", "unidentified")
                for person in (speaker, subject)):
             return "ambiguous"
         if source == "voice" and not str(speaker).startswith("voice_"):

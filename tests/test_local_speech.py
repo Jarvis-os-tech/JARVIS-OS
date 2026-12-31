@@ -35,6 +35,12 @@ from voice.speech import GateFrame
     ('take a screenshot', ('take_screenshot', {'region': 'full'})),
     ('screenshot active window', ('take_screenshot', {'region': 'active'})),
     ('lock screen', ('lock_screen', {})),
+    ('reboot my laptop', ('restart_system', {})),
+    ('restart the computer', ('restart_system', {})),
+    ('shut down my pc', ('shutdown_system', {})),
+    ('do not reboot my laptop', None),
+    ('should I reboot my laptop?', None),
+    ('proceed with reboot', None),
     ('play music', ('system_control', {'action': 'media_play'})),
     ('pause music', ('system_control', {'action': 'media_pause'})),
     ('next track', ('system_control', {'action': 'media_next'})),
@@ -48,9 +54,22 @@ from voice.speech import GateFrame
     ('do not open Firefox', None), ('open Firefox and delete documents', None),
     ('could you explain volume down', None), ('set volume to 999', None),
     ('set brightness to 0', None), ('shutdown', None), ('open arbitrary-program', None),
+    ('DNS servers', ('capability_run', {'capability': 'network.dns'})),
+    ('Jarvis, DNS servers', ('capability_run', {'capability': 'network.dns'})),
 ])
 def test_exact_commands_only(text, expected):
     assert command_for(text, {'firefox': 'firefox'}) == expected
+
+
+@pytest.mark.asyncio
+async def test_dns_query_uses_network_capability_and_speaks_readback():
+    voice = instance('DNS servers')
+    voice.skills.execute = AsyncMock(return_value='{"servers":[{"server":"192.0.2.1"}]}')
+    voice.local_router = NS(ready=True, synthesize=AsyncMock(return_value=b'\x01\x00' * 480))
+    token = (voice.gate.accepted_turns, voice.player.generation)
+    assert await voice._try_local_command(bytes(640), token)
+    voice.skills.execute.assert_awaited_once_with('capability_run', {'capability': 'network.dns'})
+    voice.local_router.synthesize.assert_awaited_once_with('DNS servers: 192.0.2.1.')
 
 
 def test_ambiguous_application_name_is_not_routed():
@@ -108,6 +127,28 @@ async def test_local_pronunciation_changes_only_speech_not_input_or_window_targe
     voice.skills.execute.assert_awaited_once_with('system_control', {'action': 'window_focus', 'target': 'kitty'})
     assert voice._last_turn_text == 'focus kitty'
     voice.local_router.synthesize.assert_awaited_once_with('Focused కిట్టీ.')
+
+
+def test_pronunciation_allows_zwj_zwnj_and_rejects_controls(tmp_path, monkeypatch):
+    from voice.pronunciation import speech_text
+
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    config = tmp_path / 'jarvis-voice'
+    config.mkdir()
+    (config / 'pronunciations.json').write_text('{"term": "అ\u200cర\u200d"}', encoding='utf-8')
+    assert speech_text('say term') == 'say అ\u200cర\u200d'
+    (config / 'pronunciations.json').write_text('{"term": "bad\\u0007"}', encoding='utf-8')
+    assert speech_text('say term') == 'say term'
+
+
+@pytest.mark.parametrize('text,expected', [
+    ('Reopen the result card.', True),
+    ("Don't reopen the result card.", False),
+    ('Do not ever reopen that card.', False),
+    ('Show the result card, not reopen it.', False),
+])
+def test_reopen_gate_rejects_negation(text, expected):
+    assert LiveVoice._requests_reopen(text) is expected
 
 
 @pytest.mark.asyncio

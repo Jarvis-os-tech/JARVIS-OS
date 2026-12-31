@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import sqlite3
 import subprocess
+import tempfile
 import wave
 from pathlib import Path
 
@@ -30,22 +32,31 @@ def render_samples(directory: Path) -> None:
         raise FileNotFoundError('eSpeak NG is unavailable. No audio was generated.')
     args = {'directory': str(directory)}
     epoch = guardian.check_action('render_voice_samples', args)
-    directory.mkdir(mode=0o700)
-    for label, language, line in _SAMPLES:
-        target = directory / f'{label}.wav'
-        guardian.check_action('render_voice_samples', args, epoch=epoch)
-        subprocess.run(
-            [engine, '-v', language, '-b', '1', '-w', str(target), '--stdin'],
-            input=speech_text(line).encode('utf-8'), check=True, timeout=10,
-            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-        )
-        target.chmod(0o600)
-        with wave.open(str(target), 'rb') as audio:
-            frames = audio.getnframes()
-            data = audio.readframes(frames)
-            if (audio.getnchannels() != 1 or audio.getsampwidth() != 2
-                    or len(data) != frames * 2 or not any(data)):
-                raise ValueError(f'Invalid or silent sample: {label}')
+    if directory.exists():
+        raise FileExistsError(f'Output directory already exists: {directory}')
+    staging = Path(tempfile.mkdtemp(dir=directory.parent, prefix='.audition-'))
+    staging.chmod(0o700)
+    try:
+        for label, language, line in _SAMPLES:
+            target = staging / f'{label}.wav'
+            guardian.check_action('render_voice_samples', args, epoch=epoch)
+            fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            os.close(fd)
+            subprocess.run(
+                [engine, '-v', language, '-b', '1', '-w', str(target), '--stdin'],
+                input=speech_text(line).encode('utf-8'), check=True, timeout=10,
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            )
+            with wave.open(str(target), 'rb') as audio:
+                frames = audio.getnframes()
+                data = audio.readframes(frames)
+                if (audio.getnchannels() != 1 or audio.getsampwidth() != 2
+                        or len(data) != frames * 2 or not any(data)):
+                    raise ValueError(f'Invalid or silent sample: {label}')
+        staging.rename(directory)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
 
 
 def main() -> None:

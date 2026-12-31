@@ -19,11 +19,24 @@ CONFIG_DIR="$CONFIG_BASE/jarvis-voice"
 
 echo "Installing JARVIS Voice Core..."
 
+umask 077
 mkdir -p "$RELEASES_DIR" "$BIN_DIR" "$SERVICE_DIR" "$CONFIG_DIR"
-
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+INSTALL_DIR=""
+FRESH_INSTALL=0
+PUBLISHED=0
+cleanup_fresh_release() {
+    if [[ "$FRESH_INSTALL" == 1 && "$PUBLISHED" == 0 && -n "$INSTALL_DIR" ]]; then
+        if [[ -L "$CURRENT_LINK" && "$(readlink -f "$CURRENT_LINK")" == "$INSTALL_DIR" ]]; then
+            rm -f -- "$CURRENT_LINK"
+        fi
+        case "$INSTALL_DIR" in
+            "$RELEASES_DIR"/install.*) rm -rf -- "$INSTALL_DIR" ;;
+        esac
+    fi
+}
+trap cleanup_fresh_release EXIT
 
-# Install a fresh standalone release only when there is no active release.
 if [[ -e "$CURRENT_LINK" || -L "$CURRENT_LINK" ]]; then
     [[ -d "$CURRENT_LINK" ]] || { echo "Existing runtime current pointer is invalid: $CURRENT_LINK" >&2; exit 1; }
     INSTALL_DIR="$(readlink -f "$CURRENT_LINK")"
@@ -39,12 +52,17 @@ else
             runtime_packages+=("$package")
         fi
     done
-    tar -C "$REPO_DIR" --exclude='*/state' --exclude='*/tests' \
+    tar -C "$REPO_DIR" --exclude='*/state' --exclude='memory/data' --exclude='*/tests' \
         --exclude='__pycache__' --exclude='.pytest_cache' --exclude='.venv' \
-        --exclude='.env' --exclude='.env.*' --exclude='*.bak' --exclude='*.pyc' \
+        --exclude='.env' --exclude='.env.*' --exclude='connectors/.secrets' \
+        --exclude='connectors/.secrets/**' --exclude='*.bak' --exclude='*.pyc' \
         --exclude='*.db' --exclude='*.db-*' --exclude='*.sqlite*' --exclude='*.log' \
         --exclude='packaging/dist' --exclude='*.raw' \
         -cf - "${runtime_packages[@]}" | tar -C "$INSTALL_DIR" -xf -
+    if [[ -d "$REPO_DIR/connectors/.secrets" ]]; then
+        echo "Existing connector credentials were left in the checkout and excluded from the release." >&2
+        echo "To keep using them, set JARVIS_CONNECTOR_SECRET_DIR=$REPO_DIR/connectors/.secrets in the JARVIS runtime environment." >&2
+    fi
     cp "$REPO_DIR/agent.py" "$REPO_DIR/agent_orchestrator.py" "$REPO_DIR/task_runner.py" "$INSTALL_DIR/"
     cp "$REPO_DIR/requirements.txt" "$INSTALL_DIR/"
     if [[ -f "$REPO_DIR/sitecustomize.py" ]]; then cp "$REPO_DIR/sitecustomize.py" "$INSTALL_DIR/"; fi
@@ -73,9 +91,8 @@ else
     exit 1
 fi
 
-# Finish config setup before making a fresh runtime reachable.
 if [[ ! -f "$CONFIG_DIR/config.toml" ]]; then
-    cp "$REPO_DIR/config/config.toml.example" "$CONFIG_DIR/config.toml"
+    install -m 600 "$REPO_DIR/config/config.toml.example" "$CONFIG_DIR/config.toml"
 fi
 
 if [[ "$FRESH_INSTALL" == 1 ]]; then
@@ -85,7 +102,7 @@ fi
 # Check the payload before making it reachable through current or the CLIs.
 for required in bin/jarvis-voice bin/jarvis bin/jarvis-memory bin/jarvis-control \
                 contracts/task-event-v1.json \
-                learning/__init__.py requirements.txt; do
+                learning/__init__.py memory/__init__.py requirements.txt; do
     if [[ ! -f "$INSTALL_DIR/$required" ]]; then
         echo "Runtime is incomplete (missing $required): $INSTALL_DIR" >&2
         exit 1
@@ -135,6 +152,7 @@ try:
 except ImportError:
     from orchestration.task_events import CONTRACT
 import learning
+import memory
 if fresh:
     from foundation.awareness import readings
     from foundation.status import snapshot
@@ -182,11 +200,22 @@ if [[ ! -e "$RUNTIME_ROOT/venv" && ! -L "$RUNTIME_ROOT/venv" ]]; then
     fi
 fi
 
-"$PYTHON_BIN" -I "$REPO_DIR/scripts/installation.py" install "$RUNTIME_ROOT" "$BIN_DIR" "$SERVICE_DIR" \
-    "$INSTALL_DIR" "$FRESH_INSTALL" "$NEW_VENV"
-if [[ -z "${JARVIS_INSTALL_HOME:-}" ]]; then systemctl --user daemon-reload; fi
+    "$PYTHON_BIN" -I "$REPO_DIR/scripts/installation.py" install "$RUNTIME_ROOT" "$BIN_DIR" "$SERVICE_DIR" \
+        "$INSTALL_DIR" "$FRESH_INSTALL" "$NEW_VENV"
+PUBLISHED=1
+if [[ -z "${JARVIS_INSTALL_HOME:-}" ]]; then
+    if command -v systemd-analyze &>/dev/null; then
+        shopt -s nullglob
+        installed_units=("$SERVICE_DIR"/jarvis-*.service "$SERVICE_DIR"/jarvis-*.timer)
+        shopt -u nullglob
+        if [[ ${#installed_units[@]} -gt 0 ]]; then
+            systemd-analyze --user verify "${installed_units[@]}" || \
+                echo "Warning: systemd-analyze --user verify reported issues." >&2
+        fi
+    fi
+    systemctl --user daemon-reload
+fi
 
-echo "Installed to $INSTALL_DIR"
 echo "CLIs available at: ~/.local/bin/jarvis, ~/.local/bin/jarvis-voice, ~/.local/bin/jarvis-memory, ~/.local/bin/jarvis-control, and ~/.local/bin/jarvis-monitor"
 echo ""
 echo "Control JARVIS with:"

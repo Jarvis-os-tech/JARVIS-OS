@@ -355,7 +355,7 @@ def test_t1_f7_hud_preview_qml_uses_parent_widgets_backend(repo_root: Path) -> N
 
 def test_t1_f7_widgets_backend_references_canonical_shell_entry(repo_root: Path) -> None:
     txt = (repo_root / "widgets/backend.py").read_text(encoding="utf-8")
-    assert "shell.qml" in txt
+    assert "omarchy-shell" in txt
     assert "ui/JarvisDesktop.qml" not in txt
 
 

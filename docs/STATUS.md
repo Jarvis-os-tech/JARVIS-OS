@@ -1,11 +1,13 @@
 # JARVIS-OS Status
 
-## 2026-12-28 Update (current snapshot)
+## 2026-12-29 Update (current snapshot)
 
-Branch `JARVIS-OS` at `33df4dcc` plus integration work now in this tree. Automated isolated suite: **`3617 passed, 23 skipped, 175 subtests passed, 0 failed`** (see [TEST_REPORT.md](TEST_REPORT.md)). The section below is the `2026-12-27` host audit and retains its historical measurements; module labels from that date have been superseded where listed here.
+Branch `starting-phase` (branched from `JARVIS-OS` at `8c60547d`) plus uncommitted integration work in this tree. Last recorded full isolated suite (`2026-12-28`, `33df4dcc`): **`3617 passed, 23 skipped, 175 subtests passed, 0 failed`** (see [TEST_REPORT.md](TEST_REPORT.md)); Phase 1 focused policy/security run on `2026-12-29`: **`93 passed in 1.78s`**. The section below is the historical `2026-12-27` host audit and retains its original measurements; module labels from that date are superseded where listed here.
 
 | Area | Current state | Evidence / remaining gate |
 |---|---|---|
+| Phase 1 safety primitives (`P1`/`AT-07`) | `control/execution_policy.py` (`evaluate_control_mode`, `StopController`, `ObservationState`) + `shell/ExecutionAirlock.qml` mode badge and double-tap `Esc` signal | `tests/test_control/test_execution_policy_phase1.py` + security suite (`93 passed`); `voice/daemon.py` / `bin/cli` / Stop socket wiring pending |
+| Docs & release baseline (`P0`) | `docs/` indexed (20 files in `README.md`), `AGENTS.md` synced with `CLAUDE.md`, `ISSUE_INVENTORY.md` present, release snapshot `20261229T215751Z-pillar5-multitask` recorded in `REDESIGN_CHECKLIST.md` | Owner sign-off on `O-01`–`O-06` in `DECISIONS.md` remains open |
 | Creator pipeline (P5) | Implemented in `department_agents/youtube_production/` (`__main__.py`, `planning.py`, `sponsorship.py`, `department.py`) | 254 focused tests + isolated CLI smoke test; no live YouTube/Gmail publishing |
 | Proactive routine (P6) | Implemented in `memory/proactive/{routine,runtime,store,cli}.py` with `proactive_allowed()` admission in voice delivery | Unit tests + AT-10 simulated checks; physical discipline interventions still require authorization |
 | Companion / cloud queue (P7) | Implemented in `connectors/companion/` (`serve`, `node`, `sync`, PWA) | `tests/test_companion.py`; independent private host not provisioned |
@@ -66,7 +68,7 @@ Zero acceptance tests are `Functionally Verified`.
 | AT-16 | Recovery | Blocked | In-flight DAG threads unabortable; no cloud/offline sync reconciliation or connector duplicate-effect idempotency tests. |
 | AT-17 | Performance | Blocked | Single snapshots exist, but no idle-vs-active RAM/CPU or frame-pacing suite has run. |
 | AT-18 | Stability | Not Started | Zero soak-test runs recorded (`verify/ledger.tsv` has 0 stability entries). |
-| AT-19 | Packaging | Blocked | `packaging/PKGBUILD:4,12` is stale (`pkgrel=13` vs dist `-14`) with `sha256sums=('SKIP' 'SKIP')`; `requirements.txt` is incomplete; Tier-4 repo validators fail on `AGENTS.md`, stray root files, and missing `docs/ISSUE_INVENTORY.md`. |
+| AT-19 | Packaging | Blocked | `packaging/PKGBUILD:4,12` is stale (`pkgrel=13` vs dist `-14`) with `sha256sums=('SKIP' 'SKIP')`; `requirements.txt` is incomplete; Tier-4 validators still need re-check (`AGENTS.md` is now synced and `docs/ISSUE_INVENTORY.md` exists). |
 
 ## 3. Live Runtime Snapshot (2026-12-27)
 

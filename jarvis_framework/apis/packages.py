@@ -34,17 +34,31 @@ class PackageUpdate:
 class PackageManager:
     """Package management via pacman and AUR helpers."""
 
-    def __init__(self, aur_helper: str = "paru"):
-        self.aur_helper = aur_helper  # paru, yay, or none
+    def __init__(self, aur_helper: str | None = "paru"):
+        if aur_helper == "none":
+            aur_helper = None
+        if aur_helper not in (None, "paru", "yay"):
+            raise ValueError("aur_helper must be 'paru', 'yay', or None")
+        self.aur_helper = aur_helper
 
     async def _run(self, *args: str) -> str:
         proc = await asyncio.create_subprocess_exec(
             *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
         )
-        stdout, stderr = await proc.communicate()
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=600)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.communicate()
+            raise
         if proc.returncode != 0:
             raise RuntimeError(f"{' '.join(args)} failed: {stderr.decode().strip()}")
         return stdout.decode().strip()
+
+    @staticmethod
+    def _validate_name(name: str) -> None:
+        if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9@._+][a-zA-Z0-9@._+-]*", name):
+            raise ValueError(f"Invalid package name: {name!r}")
 
     # --- Query ---
     async def list_installed(self, explicit: bool = False) -> list[Package]:
@@ -67,12 +81,14 @@ class PackageManager:
         return await self.list_installed(explicit=True)
 
     async def search(self, query: str, aur: bool = False) -> list[Package]:
+        if not isinstance(query, str) or not query.strip() or query.startswith("-"):
+            raise ValueError("Invalid package search query")
         if aur and self.aur_helper:
             return await self._search_aur(query)
         return await self._search_repo(query)
 
     async def _search_repo(self, query: str) -> list[Package]:
-        output = await self._run("pacman", "-Ss", query)
+        output = await self._run("pacman", "-Ss", "--", query)
         packages = []
         current: Package | None = None
         for line in output.splitlines():
@@ -99,7 +115,7 @@ class PackageManager:
         return packages
 
     async def _search_aur(self, query: str) -> list[Package]:
-        output = await self._run(self.aur_helper, "-Ss", query)
+        output = await self._run(self.aur_helper, "-Ss", "--", query)
         packages = []
         for line in output.splitlines():
             match = re.match(r"(\S+)/(\S+)\s+(\S+)\s+(.+)", line)
@@ -109,10 +125,11 @@ class PackageManager:
         return packages
 
     async def info(self, name: str, aur: bool = False) -> Package | None:
+        self._validate_name(name)
         if aur and self.aur_helper:
-            output = await self._run(self.aur_helper, "-Si", name)
+            output = await self._run(self.aur_helper, "-Si", "--", name)
         else:
-            output = await self._run("pacman", "-Si", name)
+            output = await self._run("pacman", "-Si", "--", name)
 
         data = {}
         for line in output.splitlines():
@@ -136,33 +153,39 @@ class PackageManager:
         )
 
     async def files(self, name: str) -> list[str]:
-        output = await self._run("pacman", "-Ql", name)
+        self._validate_name(name)
+        output = await self._run("pacman", "-Ql", "--", name)
         return [line.split()[1] for line in output.splitlines() if len(line.split()) > 1]
-
     # --- Install/Remove ---
-    async def install(self, *packages: str, aur: bool = False, no_confirm: bool = True) -> str:
+    async def install(self, *packages: str, aur: bool = False, no_confirm: bool = False) -> str:
+        if not packages:
+            raise ValueError("At least one package is required")
+        for package in packages:
+            self._validate_name(package)
         if aur and self.aur_helper:
             args = [self.aur_helper, "-S"]
         else:
             args = ["sudo", "pacman", "-S"]
         if no_confirm:
             args.append("--noconfirm")
-        args.extend(packages)
+        args.extend(("--", *packages))
         return await self._run(*args)
 
-    async def remove(self, *packages: str, recursive: bool = True, no_confirm: bool = True) -> str:
-        args = ["sudo", "pacman", "-R"]
-        if recursive:
-            args.append("s")
+    async def remove(self, *packages: str, recursive: bool = False, no_confirm: bool = False) -> str:
+        if not packages:
+            raise ValueError("At least one package is required")
+        for package in packages:
+            self._validate_name(package)
+        args = ["sudo", "pacman", "-Rs" if recursive else "-R"]
         if no_confirm:
             args.append("--noconfirm")
-        args.extend(packages)
+        args.extend(("--", *packages))
         return await self._run(*args)
 
-    async def remove_orphans(self, no_confirm: bool = True) -> str:
+    async def remove_orphans(self, no_confirm: bool = False) -> str:
         output = await self._run("pacman", "-Qtdq")
         orphans = output.strip().split()
-        if not orphans or orphans == [""]:
+        if not orphans:
             return "No orphans to remove"
         return await self.remove(*orphans, no_confirm=no_confirm)
 
@@ -181,7 +204,7 @@ class PackageManager:
                 updates.append(PackageUpdate(name=name, old_version=old_ver, new_version=new_ver, repository="", size=0))
         return updates
 
-    async def upgrade(self, aur: bool = False, no_confirm: bool = True) -> str:
+    async def upgrade(self, aur: bool = False, no_confirm: bool = False) -> str:
         if aur and self.aur_helper:
             args = [self.aur_helper, "-Syu"]
         else:
@@ -195,6 +218,8 @@ class PackageManager:
 
     # --- Cache ---
     async def clean_cache(self, keep: int = 3) -> str:
+        if type(keep) is not int or keep < 0:
+            raise ValueError("keep must be a non-negative integer")
         return await self._run("sudo", "paccache", "-r", "-k", str(keep))
 
     async def clean_cache_all(self) -> str:

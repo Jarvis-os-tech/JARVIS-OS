@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "ReactiveModel.js" as Reactive
+import "../StateColors.js" as StateColors
 
 // Tracks live JARVIS Continuous Voice Daemon and AI Coding Agents.
 // Bridges real-time speech states, mute controls, weather telemetry, and tool approvals.
@@ -22,7 +23,7 @@ Item {
   property string controlError: ""
   readonly property string displayState: Reactive.state(voiceState, jarvisMuted, jarvisStandby)
   readonly property string stateLabel: Reactive.label(displayState)
-  readonly property color stateTone: Reactive.tone(displayState)
+  readonly property color stateTone: StateColors.color(displayState)
   readonly property bool connected: voiceState !== "offline" && voiceState !== "connecting"
   readonly property bool isJarvisActive: ["listening", "speaking", "thinking", "processing"].indexOf(displayState) !== -1
   readonly property real audioLevel: Reactive.audioLevel(microphoneRms, levelAvailable, jarvisMuted)

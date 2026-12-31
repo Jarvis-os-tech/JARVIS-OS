@@ -86,6 +86,11 @@ class TaskAgents:
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary, path)
+            dir_fd = os.open(self.root, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
         finally:
             temporary.unlink(missing_ok=True)
 

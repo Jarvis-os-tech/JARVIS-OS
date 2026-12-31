@@ -86,6 +86,9 @@ def test_domain_for_tool_mappings():
     assert tool_tiers.domain_for_tool('delegate_agent') == 'orchestration'
     assert tool_tiers.domain_for_tool('delegate_team') == 'orchestration'
     assert tool_tiers.domain_for_tool('check_agent_team') == 'orchestration'
+    for name in ('task_submit', 'task_list', 'task_read', 'task_cancel', 'task_resume'):
+        assert tool_tiers.domain_for_tool(name) == 'orchestration'
+    assert tool_tiers.domain_for_tool('task_status') == 'core'
 
     assert tool_tiers.domain_for_tool('write_file') == 'filesystem'
     assert tool_tiers.domain_for_tool('edit_file') == 'filesystem'

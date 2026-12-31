@@ -2,14 +2,19 @@
 """Publish the active local Jarvis project to the native widget store."""
 from __future__ import annotations
 
+import fcntl
 import hashlib
+import os
 import socketserver
+import stat
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from kernel.ipc import same_user_socket, unlink_owned_socket, user_socket
 from widgets import protocol
 from widgets.store import VISIBLE_SLOTS
 from widgets.projects import PREFIX, activation, active_project, locked_projects, project_data
@@ -144,12 +149,52 @@ class WidgetRequest(socketserver.StreamRequestHandler):
             pass
 
 
+class _WidgetServer(socketserver.UnixStreamServer):
+    def verify_request(self, request, client_address):
+        return same_user_socket(request)
+
+
+@contextmanager
+def _publisher_socket(path):
+    # Serialize stale-socket recovery through listen, not just bind.
+    directory = os.open(path.parent, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        try:
+            node = path.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            if not stat.S_ISSOCK(node.st_mode) or node.st_uid != os.getuid():
+                raise PermissionError('Refusing to replace an unowned or non-socket widget path')
+            try:
+                with user_socket(path, 1):
+                    raise RuntimeError('Widget publisher already running')
+            except (ConnectionRefusedError, FileNotFoundError):
+                unlink_owned_socket(path, (node.st_dev, node.st_ino))
+        server = _WidgetServer(str(path), WidgetRequest)
+        try:
+            node = path.lstat()
+            path.chmod(0o600)
+        except BaseException:
+            server.server_close()
+            raise
+    finally:
+        os.close(directory)
+    try:
+        yield server
+    finally:
+        unlink_owned_socket(path, (node.st_dev, node.st_ino))
+        server.server_close()
+
+
 def run():
     ready = runtime_dir() / "project-ready"
-    path = protocol.socket_path()
-    if path.is_socket():
-        path.unlink()
-    server = socketserver.UnixStreamServer(str(path), WidgetRequest)
+    with _publisher_socket(protocol.socket_path()) as server:
+        _publish_projects(server, ready)
+
+
+def _publish_projects(server, ready):
     previous = object()
     failed = False
     try:
@@ -176,8 +221,6 @@ def run():
                 server.timeout = remaining
                 server.handle_request()
     finally:
-        server.server_close()
-        path.unlink(missing_ok=True)
         ready.unlink(missing_ok=True)
 
 

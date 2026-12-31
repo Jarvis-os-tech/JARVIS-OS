@@ -401,7 +401,7 @@ class MemoryLifecycle:
         revisions = item["snapshot"]["revisions"]
         with self._connection(write=True) as conn:
             if conn.execute("SELECT 1 FROM entries WHERE scope=? AND status='active' "
-                            "AND (key=? OR (text=? AND kind='decision'))",
+                            "AND ((key<>'' AND key=?) OR (text=? AND kind='decision'))",
                             (entry["scope"], entry["key"], entry["text"])).fetchone():
                 raise ValueError("conflicting current memory prevents restore")
             if not conn.execute("DELETE FROM trash_entries WHERE id=? AND version=? AND purge_after>?",

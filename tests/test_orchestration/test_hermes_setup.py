@@ -2,8 +2,9 @@ import json
 import os
 
 import pytest
+import yaml
 
-from harness.hermes_setup import assert_offline, atomic_text, configured
+from harness.hermes_setup import apply, assert_offline, atomic_text, configured
 
 
 @pytest.fixture(autouse=True)
@@ -54,6 +55,23 @@ def test_fresh_configuration_keeps_credentials_model_and_skills_untouched(tmp_pa
     assert updated['mcp_servers']['jarvis_orchestrator']['args'][0] == '-I'
     assert updated['delegation']['subagent_auto_approve'] is False
 
+
+def test_apply_uses_home_state_when_xdg_state_is_empty(tmp_path, monkeypatch):
+    monkeypatch.setenv('XDG_STATE_HOME', '')
+    repo = tmp_path / 'repo'
+    (repo / 'scripts').mkdir(parents=True)
+    (repo / 'scripts/hermes-jarvis-mcp.py').touch()
+    python = tmp_path / 'python'
+    python.touch()
+    home = tmp_path / 'hermes'
+    home.mkdir()
+    (home / 'config.yaml').write_text('mcp_servers: {}\n')
+
+    apply(home, repo, python)
+    config = yaml.safe_load((home / 'config.yaml').read_text())
+    args = config['mcp_servers']['jarvis_memory']['args']
+    assert args[args.index('--database') + 1] == str(
+        tmp_path / 'home/.local/state/jarvis/memory/knowledge.db')
 
 def test_reset_refuses_running_gateway_and_atomic_text_is_private(tmp_path):
     (tmp_path / 'gateway.pid').write_text(str(os.getpid()))

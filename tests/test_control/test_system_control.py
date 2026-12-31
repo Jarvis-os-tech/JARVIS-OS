@@ -234,12 +234,41 @@ def test_idle_stay_awake_get_set_toggle():
     assert executor._shell.call_args_list[1].args[0] == ['omarchy', 'toggle', 'idle', 'allow-idle']
 
 
-def test_dnd_get_set_toggle():
-    executor = Mock()
-    executor._shell.side_effect = [Result(True, ''), Result(True, ''), Result(True, '')]
-    res = execute(executor, 'dnd_get')
-    assert res.ok and 'Do Not Disturb (notification silencing) is enabled' in res.output
+def test_dnd_get_uses_shell_state():
+    executor = shell_executor('on')
+    result = execute(executor, 'dnd_get')
+    assert result.ok and 'enabled' in result.output
+    executor._shell.assert_called_once_with(
+        ['omarchy-shell', 'notifications', 'isDnd'], timeout=5, limit=2000,
+    )
 
+
+@pytest.mark.parametrize('before,enabled,after', [(False, True, True), (True, False, False)])
+def test_dnd_set_uses_shell_setter_and_verifies_state(before, enabled, after):
+    executor = shell_executor(
+        'on' if before else 'off',
+        '',
+        'on' if after else 'off',
+    )
+    result = execute(executor, 'dnd_set', enabled=enabled)
+    assert result.ok and 'verified' in result.output
+    assert executor._shell.call_args_list[1].args[0] == [
+        'omarchy-shell', 'notifications', 'setDnd', 'true' if enabled else 'false',
+    ]
+
+
+def test_dnd_rejects_unreadable_shell_state():
+    result = execute(shell_executor('unknown'), 'dnd_get')
+    assert not result.ok and 'could not read' in result.output.casefold()
+
+
+def test_dnd_toggle_uses_shell_ipc_and_verifies_transition():
+    executor = shell_executor('off', 'on', 'on')
+    result = execute(executor, 'dnd_toggle')
+    assert result.ok and 'toggled on (verified)' in result.output
+    assert executor._shell.call_args_list[1].args[0] == [
+        'omarchy-shell', 'notifications', 'toggleDnd',
+    ]
 
 def test_bluetooth_get_set_toggle():
     executor = Mock()
@@ -274,6 +303,8 @@ def test_microphone_mute_get_set_toggle():
     res = execute(executor, 'mic_mute_set', enabled=False)
     assert res.ok and 'Microphone unmuted (verified)' in res.output
     assert executor._shell.call_args_list[1].args[0] == ['wpctl', 'set-mute', '@DEFAULT_AUDIO_SOURCE@', '0']
+    assert not execute(shell_executor('unavailable'), 'mic_mute_get').ok
+    assert not execute(shell_executor('Volume: 0.5 [MUTED]', '', 'unknown'), 'mic_mute_set', enabled=False).ok
 
 
 
@@ -306,38 +337,70 @@ def test_media_controls_play_pause_and_status():
     assert res.ok and "Skipped to next track: Queen - Don't Stop Me Now (verified)" in res.output
 
 
-def test_window_controls_close_fullscreen_float_pin_center():
+def test_window_controls_verify_the_addressed_client_and_requested_state():
+    def executor_for(initial):
+        executor = Mock()
+        state = dict(initial)
+        def query(kind):
+            if kind == 'clients':
+                return Result(True, json.dumps([state]))
+            if kind == 'activewindow':
+                return Result(True, json.dumps(state))
+            if kind == 'monitors':
+                return Result(True, json.dumps([{'id': state.get('monitor', 0), 'x': 0, 'y': 0, 'width': 1000, 'height': 800}]))
+            return Result(False, '')
+        executor._tool_hypr_query.side_effect = query
+        def dispatch(lua):
+            if 'fullscreen' in lua:
+                state['fullscreen'] = 1
+            elif '.float' in lua:
+                state['floating'] = True
+            elif '.pin' in lua:
+                state['pinned'] = True
+            elif '.center' in lua:
+                state['at'] = [400, 300]
+            return Result(True, '')
+        executor._tool_hypr_dispatch.side_effect = dispatch
+        return executor, state
+
+    win = {'address': '0x123', 'class': 'kitty', 'title': 'Terminal', 'fullscreen': 0, 'floating': False, 'pinned': False, 'at': [0, 0], 'size': [200, 200], 'monitor': 0}
+    for action, wanted, field in (('window_fullscreen', True, 'fullscreen'), ('window_toggle_float', True, 'floating'), ('window_pin', True, 'pinned')):
+        executor, state = executor_for(win)
+        result = execute(executor, action, target='0x123', enabled=wanted)
+        assert result.ok and bool(state[field]) is wanted
+        assert 'address:0x123' in executor._tool_hypr_dispatch.call_args.args[0]
+
+    executor, state = executor_for(win)
+    result = execute(executor, 'window_fullscreen', target='0x123', enabled=False)
+    assert result.ok and not state['fullscreen']
+    executor._tool_hypr_dispatch.assert_not_called()
+
+    executor, state = executor_for(win)
+    executor._tool_hypr_dispatch.side_effect = None
+    result = execute(executor, 'window_fullscreen', target='0x123', enabled=True)
+    assert not result.ok and 'could not be verified' in result.output
+
+    executor, state = executor_for(win)
+    result = execute(executor, 'window_center', target='0x123')
+    assert result.ok and 'Centered' in result.output
+    executor, _state = executor_for(win)
+    result = execute(executor, 'window_close', target='0x123')
+    assert not result.ok and 'was not verified' in result.output
+
+    executor, _state = executor_for(win)
+    result = execute(executor, 'window_minimize', target='0x123')
+    assert not result.ok and 'was not verified' in result.output
+
+
+
+@pytest.mark.parametrize('accepted,changed', [(False, True), (True, False), (True, True)])
+def test_window_split_requires_dispatch_and_geometry_change(accepted, changed):
     executor = Mock()
-    win_data = json.dumps({'address': '0x123', 'class': 'kitty', 'title': 'Terminal', 'fullscreen': 0, 'floating': False, 'pinned': False})
-    fs_win = json.dumps({'address': '0x123', 'class': 'kitty', 'title': 'Terminal', 'fullscreen': 1, 'floating': False, 'pinned': False})
-    fl_win = json.dumps({'address': '0x123', 'class': 'kitty', 'title': 'Terminal', 'fullscreen': 0, 'floating': True, 'pinned': False})
-    pin_win = json.dumps({'address': '0x123', 'class': 'kitty', 'title': 'Terminal', 'fullscreen': 0, 'floating': True, 'pinned': True})
-
-    # window_close
-    executor._tool_hypr_query.return_value = Result(True, win_data)
-    executor._shell.return_value = Result(True, '')
-    res = execute(executor, 'window_close')
-    assert res.ok and 'Closed Terminal (verified)' in res.output
-
-    # window_fullscreen
-    executor._tool_hypr_query.side_effect = [Result(True, win_data), Result(True, fs_win)]
-    res = execute(executor, 'window_fullscreen')
-    assert res.ok and 'Window fullscreen enabled (verified)' in res.output
-
-    # window_toggle_float
-    executor._tool_hypr_query.side_effect = [Result(True, win_data), Result(True, fl_win)]
-    res = execute(executor, 'window_toggle_float')
-    assert res.ok and 'Window set to floating (verified)' in res.output
-
-    # window_pin
-    executor._tool_hypr_query.side_effect = [Result(True, fl_win), Result(True, pin_win)]
-    res = execute(executor, 'window_pin')
-    assert res.ok and 'Window pinned across workspaces (verified)' in res.output
-
-    # window_center
-    executor._tool_hypr_query.side_effect = [Result(True, win_data)]
-    res = execute(executor, 'window_center')
-    assert res.ok and 'Window centered (verified)' in res.output
+    before = {'address': '0x123', 'size': [500, 800]}
+    after = {**before, 'size': [1000, 400]} if changed else before
+    executor._tool_hypr_query.side_effect = [Result(True, json.dumps(before)), Result(True, json.dumps([after]))]
+    executor._tool_hypr_dispatch.return_value = Result(accepted, 'dispatch')
+    assert execute(executor, 'window_split').ok is (accepted and changed)
 
 
 def test_window_focus_by_fuzzy_name():
@@ -346,18 +409,16 @@ def test_window_focus_by_fuzzy_name():
         {'address': '0x1', 'class': 'google-chrome', 'title': 'GitHub - Chrome', 'workspace': {'name': '2'}},
         {'address': '0x2', 'class': 'foot', 'title': 'g0pi@omarchy:~', 'workspace': {'name': '1'}},
     ])
-    executor._tool_hypr_query.return_value = Result(True, clients)
-    executor._shell.return_value = Result(True, '')
+    executor._tool_hypr_query.side_effect = lambda kind: Result(True, clients if kind == 'clients' else json.dumps({'address': '0x1'}))
 
-    # Exact class match
     res = execute(executor, 'window_focus', target='google-chrome')
     assert res.ok and 'Focused google-chrome on workspace 2 (verified)' in res.output
+    assert 'address:0x1' in executor._tool_hypr_dispatch.call_args.args[0]
 
-    # Substring match on title / class
     res = execute(executor, 'window_focus', target='chrome')
     assert res.ok and 'Focused google-chrome on workspace 2 (verified)' in res.output
-
-    # Not found
+    res = execute(executor, 'window_focus', target='0x2')
+    assert not res.ok and 'Focus of 0x2 was not verified' in res.output
     res = execute(executor, 'window_focus', target='nonexistent')
     assert not res.ok and 'No open window matching' in res.output
 
@@ -401,7 +462,7 @@ def test_window_to_vault_verifies_compositor_state():
     executor._shell.return_value = Result(True, '')
     executor._tool_hypr_query.side_effect = [Result(True, active), Result(False, 'err'), Result(False, 'err')]
     res = execute(executor, 'window_to_vault')
-    assert res.ok and 'Moved Terminal to vault workspace (unverified)' in res.output
+    assert not res.ok
 
 
 def test_vault_toggle_verifies_monitors_state():
@@ -434,4 +495,4 @@ def test_vault_toggle_verifies_monitors_state():
     executor._shell.return_value = Result(True, '')
     executor._tool_hypr_query.side_effect = [Result(False, 'err'), Result(False, 'err')]
     res = execute(executor, 'vault_toggle')
-    assert res.ok and res.output == 'Toggled vault workspace (unverified).'
+    assert not res.ok

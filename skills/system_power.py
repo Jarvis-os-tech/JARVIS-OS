@@ -218,42 +218,26 @@ class SystemPowerManager:
         """Execute or schedule execution of the power action command."""
         friendly = self._get_friendly_name(action)
 
-        if action in ("shutdown", "poweroff", "restart", "reboot"):
-            # Schedule execution with a brief delay so audio acknowledgements and IPC responses finish cleanly
-            def _deferred_exec():
-                if delay > 0:
-                    time.sleep(delay)
-                from control.guardian import check_action
-                try:
-                    check_action('system_power', {}, epoch=generation)
-                except PermissionError:
-                    return
-                self._run_cmd(cmd)
-
-            thread = threading.Thread(target=_deferred_exec, daemon=True)
-            thread.start()
-
-            return {
-                "status": "executing",
-                "action": action,
-                "confirmed": True,
-                "message": f"Confirmation received. {friendly.capitalize()} in {delay:.1f} seconds.",
-            }
-
-        # Lock screen executes immediately
-        res = self._run_cmd(cmd)
-        if isinstance(res, subprocess.CompletedProcess) and res.returncode != 0:
-            return {
-                "status": "error",
-                "action": action,
-                "message": f"Failed to {friendly}: {res.stderr or 'command exited with code ' + str(res.returncode)}",
-            }
+        if delay > 0:
+            time.sleep(delay)
+        from control.guardian import check_action
+        try:
+            check_action('system_power', {}, epoch=generation)
+        except PermissionError as exc:
+            return {"status": "error", "action": action, "message": str(exc)}
+        result = self._run_cmd(cmd)
+        if isinstance(result, subprocess.CompletedProcess) and result.returncode != 0:
+            detail = result.stderr or result.stdout or f"command exited with code {result.returncode}"
+            return {"status": "error", "action": action, "message": f"Failed to {friendly}: {detail}"}
+        locked = action in ("lock", "lock_screen", "screen_lock")
         return {
-            "status": "locked",
+            "status": "locked" if locked else "executing",
             "action": action,
             "confirmed": True,
-            "message": "Screen session locked.",
+            "message": "Screen lock command accepted." if locked else
+                       f"Confirmation received. {friendly.capitalize()} command accepted.",
         }
+
 
 
 # Global singleton instance

@@ -391,6 +391,8 @@ def test_t2_f6_memory_skills_zero_deprecation_warnings(repo_root: Path) -> None:
 
 
 def test_t2_f6_ada_frontend_test_isolated_when_8977_occupied(repo_root: Path) -> None:
+    if not (repo_root / "tests/test_ada_jarvis_frontend.py").is_file():
+        pytest.skip("Ada frontend is not part of the normalized shell tree")
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:

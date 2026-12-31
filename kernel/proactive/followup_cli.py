@@ -15,8 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from zoneinfo import ZoneInfoNotFoundError
 
-from memory.config import load_config
-from memory.paths import get_config_dir
+from memory.proactive.runtime import default_root
 
 from .followups import Followups, QuietHours
 
@@ -27,10 +26,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 def _default_root() -> Path:
-    config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    config = load_config(config_home / "jarvis-voice" / "config.toml")
-    return Path(config.memory.path or get_config_dir()).expanduser() / "proactive"
-
+    return default_root()
 
 def _print(value) -> None:
     print(json.dumps(value, default=lambda obj: asdict(cast(Any, obj)) if is_dataclass(obj) else str(obj),

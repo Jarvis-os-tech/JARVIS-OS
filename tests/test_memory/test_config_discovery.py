@@ -78,6 +78,30 @@ def test_kernel_config_override_stays_in_selected_root(readers, tmp_path, monkey
     assert load_config().memory.obsidian_vault == str(vault)
 
 
+
+def test_kernel_config_preserves_voice_and_memory_tuning(tmp_path, monkeypatch, caplog):
+    from kernel.config import load_config
+
+    config_home = tmp_path / 'config'
+    config = config_home / 'jarvis-voice/config.toml'
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        '[vad]\nvad_silence_duration_ms = 950\n'
+        '[standby]\narming_delay = 0.3\n'
+        '[memory]\nobsidian_layout = "organized"\n',
+        encoding='utf-8',
+    )
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(config_home))
+    monkeypatch.delenv('JARVIS_INSTALL_HOME', raising=False)
+    monkeypatch.delenv('JARVIS_CONFIG', raising=False)
+
+    with caplog.at_level('WARNING', logger='kernel.config'):
+        loaded = load_config()
+    assert loaded.vad.vad_silence_duration_ms == 950
+    assert loaded.standby.arming_delay == 0.3
+    assert loaded.memory.obsidian_layout == 'organized'
+    assert 'Unknown config key ignored' not in caplog.text
+
 def test_kernel_keeps_local_config_when_root_overrides_are_empty(readers, tmp_path, monkeypatch):
     monkeypatch.setenv('JARVIS_INSTALL_HOME', '')
     monkeypatch.setenv('XDG_CONFIG_HOME', '')

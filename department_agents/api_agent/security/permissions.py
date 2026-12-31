@@ -153,13 +153,12 @@ class PermissionManager:
     ]
     
     def __init__(self, custom_rules: list[PermissionRule] | None = None):
-        self.rules = self.DEFAULT_RULES.copy()
-        if custom_rules:
-            self.rules.extend(custom_rules)
+        self.rules = [*(custom_rules or ()), *self.DEFAULT_RULES]
         
         # Rate limiting
         self._rate_limits: dict[str, list[float]] = {}  # key -> timestamps
         self._rate_limit_config: dict[str, tuple[int, int]] = {}  # key -> (max_requests, window_seconds)
+    
     
     def add_rule(self, rule: PermissionRule):
         """Add a custom permission rule (evaluated before defaults)."""
@@ -225,28 +224,28 @@ class PermissionManager:
     
     def validate_url(self, url: str) -> tuple[bool, str]:
         """Validate URL for SSRF protection. Returns (allowed, reason)."""
+        if not isinstance(url, str):
+            return False, "Invalid URL"
         try:
             parsed = urlparse(url)
-        except ValueError as e:
-            return False, f"Invalid URL: {e}"
+        except ValueError:
+            return False, "Invalid URL"
         
-        # Must be HTTPS
-        if parsed.scheme != "https":
+        if parsed.scheme.casefold() != "https":
             return False, "Only HTTPS URLs allowed"
-        
-        hostname = parsed.hostname or ""
-        
-        # Check blocked domains
+        try:
+            hostname = (parsed.hostname or "").casefold().rstrip(".")
+            port = parsed.port
+        except ValueError:
+            return False, "Invalid URL authority"
+        if parsed.username is not None or parsed.password is not None or not hostname:
+            return False, "Invalid URL authority"
+        if port not in (None, 443):
+            return False, "Only the HTTPS port is allowed"
         if hostname in self.BLOCKED_DOMAINS:
             return False, f"Blocked domain: {hostname}"
-        
-        # Check private IP ranges
-        for prefix in self.PRIVATE_IP_RANGES:
-            if hostname.startswith(prefix):
-                return False, f"Private IP range blocked: {hostname}"
-        
-        # Check if domain is explicitly allowed (if not in allowed list, deny by default for external)
-        # For now, allow if not blocked - can be tightened
+        if hostname not in self.ALLOWED_DOMAINS:
+            return False, f"Domain is not allowlisted: {hostname}"
         return True, "URL validation passed"
     
     def validate_api_operation(
@@ -256,10 +255,17 @@ class PermissionManager:
         args: dict[str, Any],
         permission_scope: PermissionScope
     ) -> tuple[bool, str]:
-        """Validate an API operation request."""
+        if (not isinstance(site, str) or not site.strip()
+                or not isinstance(operation, str) or not operation.strip()
+                or not isinstance(args, dict)):
+            return False, "Site, operation, and arguments are required"
         # Check if operation is a write operation
-        write_indicators = ["post_", "create_", "update_", "delete_", "write", "put_", "patch_", "send_", "publish_", "submit_"]
-        is_write_op = any(op in operation.lower() for op in write_indicators)
+        write_indicators = (
+            "post_", "create_", "update_", "delete_", "write", "put_", "patch_",
+            "send_", "publish_", "submit_", "remove_", "destroy_", "set_", "reset_",
+            "transfer_", "upload_", "approve_",
+        )
+        is_write_op = any(indicator in operation.lower() for indicator in write_indicators)
         
         # Check permission scope matches operation type
         if permission_scope == PermissionScope.PUBLIC_READ:
@@ -356,37 +362,47 @@ class PermissionManager:
         "rollback": (Action.WRITE,),
         "schedule_check": (Action.MONITOR,),
         "run_check": (Action.MONITOR,),
+        "execute": (Action.EXECUTE,),
+        "batch_execute": (Action.EXECUTE,),
+        "verify": (Action.EXECUTE,),
     }
 
     def can_execute(self, agent_name: str, task: Task) -> bool:
         """Authorize the task before storing inputs or dispatching any batch member."""
         scope = task.permission_scope
-        if not isinstance(scope, PermissionScope) or not isinstance(task.type, str) or not isinstance(task.inputs, dict):
+        if (not isinstance(scope, PermissionScope) or not isinstance(task.type, str)
+                or task.type not in self._TASK_ACTIONS or not isinstance(task.inputs, dict)):
             return False
         context = {"agent": agent_name, "permission_scope": scope.value}
         writing = scope in (PermissionScope.PUBLIC_WRITE, PermissionScope.AUTHENTICATED_WRITE)
-        actions = self._TASK_ACTIONS.get(task.type, ())
+        actions = self._TASK_ACTIONS[task.type]
         if writing:
             actions += (Action.WRITE,)
         if any(not self.can_access(ResourceType.API_OPERATION, "*", action, context)[0] for action in actions):
             return False
 
         calls = task.inputs.get("calls") if task.type == "batch_execute" else [task.inputs]
-        if not isinstance(calls, list):
+        if (not isinstance(calls, list)
+                or (task.type == "batch_execute" and not calls)):
             return False
         for call in calls:
-            if not isinstance(call, dict) or (call.get("allow_writes") and not writing):
+            if not isinstance(call, dict) or type(call.get("allow_writes", False)) is not bool:
+                return False
+            if call.get("allow_writes") and not writing:
                 return False
             site = call.get("site", "")
             operation = call.get("operation", call.get("op", ""))
             if not isinstance(site, str) or not isinstance(operation, str):
                 return False
-            if task.type == "batch_execute" and (not site or not operation or call.get("op", operation) != operation):
+            if task.type in {"execute", "batch_execute", "verify"} and (not site or not operation):
+                return False
+            if task.type == "batch_execute" and call.get("op", operation) != operation:
                 return False
             if operation:
                 if not self.can_access(ResourceType.API_OPERATION, f"{site}/{operation}", Action.EXECUTE, context)[0]:
                     return False
-                if not self.validate_api_operation(site, operation, call.get("args", {}), scope)[0]:
+                args = call.get("args", {})
+                if not isinstance(args, dict) or not self.validate_api_operation(site, operation, args, scope)[0]:
                     return False
         return True
     

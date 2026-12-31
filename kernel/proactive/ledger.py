@@ -17,6 +17,8 @@ from typing import Any
 
 from .events import MAX_PAYLOAD_BYTES, _payload
 
+CURRENT_SCHEMA_VERSION = 2
+
 
 class ActivityStatus(str, Enum):
     OBSERVED = "observed"
@@ -65,11 +67,16 @@ class ActivityLedger:
     def _connect(self) -> sqlite3.Connection:
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         connection = sqlite3.connect(self.path, timeout=30)
-        self._secure_permissions()
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA busy_timeout = 30000")
-        connection.execute("PRAGMA journal_mode = WAL")
-        connection.execute("PRAGMA synchronous = NORMAL")
+        try:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA busy_timeout = 30000")
+            connection.execute("PRAGMA foreign_keys = ON")
+            connection.execute("PRAGMA journal_mode = WAL")
+            connection.execute("PRAGMA synchronous = FULL")
+            self._secure_permissions()
+        except Exception:
+            connection.close()
+            raise
         return connection
 
     @contextmanager
@@ -83,28 +90,75 @@ class ActivityLedger:
 
     def _initialize(self) -> None:
         with self._lock, self._session() as connection:
+            version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if version > CURRENT_SCHEMA_VERSION:
+                raise RuntimeError(
+                    f"unsupported activity ledger schema version {version} > {CURRENT_SCHEMA_VERSION}"
+                )
+            if version < 0:
+                raise RuntimeError(f"invalid activity ledger schema version {version}")
+            if version == CURRENT_SCHEMA_VERSION:
+                return
             connection.execute("BEGIN IMMEDIATE")
-            old = connection.execute("SELECT sql FROM sqlite_master WHERE name='proactive_activity'").fetchone()
-            if old and "'unverified'" not in old['sql']:
-                connection.execute("ALTER TABLE proactive_activity RENAME TO proactive_activity_legacy")
-            connection.execute("""CREATE TABLE IF NOT EXISTS proactive_activity (
-                id TEXT PRIMARY KEY,
-                event_id TEXT,
-                kind TEXT NOT NULL,
-                summary TEXT NOT NULL,
-                details TEXT NOT NULL,
-                status TEXT NOT NULL CHECK(status IN ('observed','planned','running','unverified','interrupted','succeeded','failed','cancelled')),
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            )""")
-            if old and "'unverified'" not in old['sql']:
-                connection.execute("INSERT INTO proactive_activity SELECT * FROM proactive_activity_legacy")
-                connection.execute("DROP TABLE proactive_activity_legacy")
-            connection.execute("CREATE INDEX IF NOT EXISTS proactive_activity_created ON proactive_activity(created_at, id)")
-            connection.execute("CREATE INDEX IF NOT EXISTS proactive_activity_event ON proactive_activity(event_id)")
-            connection.execute("""CREATE TABLE IF NOT EXISTS proactive_execution (
-                activity_id TEXT PRIMARY KEY, record TEXT NOT NULL
-            )""")
+            version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if version > CURRENT_SCHEMA_VERSION:
+                raise RuntimeError(
+                    f"unsupported activity ledger schema version {version} > {CURRENT_SCHEMA_VERSION}"
+                )
+            if version < 0:
+                raise RuntimeError(f"invalid activity ledger schema version {version}")
+            if version < 1:
+                old = connection.execute(
+                    "SELECT sql FROM sqlite_master WHERE type='table' AND name='proactive_activity'"
+                ).fetchone()
+                if old and "'unverified'" not in old["sql"]:
+                    connection.execute("ALTER TABLE proactive_activity RENAME TO proactive_activity_legacy")
+                connection.execute("""CREATE TABLE IF NOT EXISTS proactive_activity (
+                    id TEXT PRIMARY KEY,
+                    event_id TEXT,
+                    kind TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    details TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN ('observed','planned','running','unverified','interrupted','succeeded','failed','cancelled')),
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )""")
+                if old and "'unverified'" not in old["sql"]:
+                    connection.execute("INSERT INTO proactive_activity SELECT * FROM proactive_activity_legacy")
+                    connection.execute("DROP TABLE proactive_activity_legacy")
+                connection.execute("CREATE INDEX IF NOT EXISTS proactive_activity_created ON proactive_activity(created_at, id)")
+                connection.execute("CREATE INDEX IF NOT EXISTS proactive_activity_event ON proactive_activity(event_id)")
+                connection.execute("PRAGMA user_version = 1")
+                version = 1
+            if version < 2:
+                old_exec = connection.execute(
+                    "SELECT sql FROM sqlite_master WHERE type='table' AND name='proactive_execution'"
+                ).fetchone()
+                if old_exec and "FOREIGN KEY" not in old_exec["sql"].upper():
+                    orphans = connection.execute(
+                        "SELECT COUNT(*) FROM proactive_execution e "
+                        "LEFT JOIN proactive_activity a ON a.id = e.activity_id "
+                        "WHERE a.id IS NULL"
+                    ).fetchone()[0]
+                    if orphans:
+                        raise RuntimeError(
+                            f"cannot migrate proactive_execution: {orphans} orphaned activity_id row(s)"
+                        )
+                    connection.execute("ALTER TABLE proactive_execution RENAME TO proactive_execution_legacy")
+                connection.execute("""CREATE TABLE IF NOT EXISTS proactive_execution (
+                    activity_id TEXT PRIMARY KEY,
+                    record TEXT NOT NULL,
+                    FOREIGN KEY (activity_id) REFERENCES proactive_activity(id) ON DELETE CASCADE
+                )""")
+                if old_exec and "FOREIGN KEY" not in old_exec["sql"].upper():
+                    connection.execute(
+                        "INSERT INTO proactive_execution (activity_id, record) "
+                        "SELECT activity_id, record FROM proactive_execution_legacy"
+                    )
+                    connection.execute("DROP TABLE proactive_execution_legacy")
+                if connection.execute("PRAGMA foreign_key_check").fetchall():
+                    raise RuntimeError("foreign key integrity check failed during activity ledger migration")
+                connection.execute(f"PRAGMA user_version = {CURRENT_SCHEMA_VERSION}")
 
     def save_execution(self, activity_id: str, record: Mapping[str, Any]) -> None:
         encoded = _payload(record)
@@ -167,14 +221,20 @@ class ActivityLedger:
             return self._row(row) if row else None
 
     def list(self, *, limit: int = 100, before: str | None = None,
-             event_id: str | None = None) -> list[Activity]:
+             before_id: str | None = None, event_id: str | None = None) -> list[Activity]:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
             raise ValueError("limit must be between 1 and 1000")
+        if before_id is not None and before is None:
+            raise ValueError("before_id requires before")
         query = "SELECT * FROM proactive_activity WHERE 1=1"
         args: list[Any] = []
         if before is not None:
-            query += " AND created_at < ?"
-            args.append(before)
+            if before_id is not None:
+                query += " AND (created_at, id) < (?, ?)"
+                args.extend((before, before_id))
+            else:
+                query += " AND created_at < ?"
+                args.append(before)
         if event_id is not None:
             query += " AND event_id = ?"
             args.append(event_id)
@@ -183,11 +243,24 @@ class ActivityLedger:
         with self._lock, self._session() as connection:
             return [self._row(row) for row in connection.execute(query, args)]
 
-    def transition(self, activity_id: str, status: ActivityStatus | str) -> Activity:
+    def transition(
+        self,
+        activity_id: str,
+        status: ActivityStatus | str,
+        *,
+        expected_status: ActivityStatus | str | None = None,
+        allow_retry: bool = False,
+    ) -> Activity:
         try:
             target = ActivityStatus(status)
         except ValueError as exc:
             raise ValueError("unknown activity status") from exc
+        expected: ActivityStatus | None = None
+        if expected_status is not None:
+            try:
+                expected = ActivityStatus(expected_status)
+            except ValueError as exc:
+                raise ValueError("unknown expected activity status") from exc
         allowed = {
             ActivityStatus.OBSERVED: {ActivityStatus.PLANNED, ActivityStatus.CANCELLED},
             ActivityStatus.PLANNED: {ActivityStatus.RUNNING, ActivityStatus.CANCELLED, ActivityStatus.FAILED, ActivityStatus.INTERRUPTED},
@@ -205,10 +278,20 @@ class ActivityLedger:
             if row is None:
                 raise KeyError(activity_id)
             current = ActivityStatus(row["status"])
+            if expected is not None and current != expected:
+                raise ValueError(
+                    f"activity status conflict: expected {expected.value}, found {current.value}"
+                )
+            if current == ActivityStatus.FAILED and target == ActivityStatus.PLANNED and not allow_retry:
+                raise ValueError("invalid activity transition: failed -> planned requires allow_retry=True")
             if target != current and target not in allowed[current]:
                 raise ValueError(f"invalid activity transition: {current.value} -> {target.value}")
             if target != current:
-                connection.execute("UPDATE proactive_activity SET status=?, updated_at=? WHERE id=?",
-                                   (target.value, _now(), activity_id))
+                cursor = connection.execute(
+                    "UPDATE proactive_activity SET status=?, updated_at=? WHERE id=? AND status=?",
+                    (target.value, _now(), activity_id, current.value),
+                )
+                if cursor.rowcount != 1:
+                    raise ValueError(f"activity status conflict while transitioning {activity_id}")
             return self._row(connection.execute("SELECT * FROM proactive_activity WHERE id=?", (activity_id,)).fetchone())
 

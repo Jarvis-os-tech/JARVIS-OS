@@ -82,6 +82,25 @@ class StandbyTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(controller.active)
         self.assertEqual(detector.frames, [b'noise', b'wake'])
 
+    async def test_failed_request_preserves_preexisting_standby_request(self):
+        controller = StandbyController()
+        controller._requested.set()
+        async def fail_prepare():
+            raise RuntimeError('model unavailable')
+        controller.prepare = fail_prepare
+        with self.assertRaisesRegex(RuntimeError, 'model unavailable'):
+            await controller.request()
+        self.assertTrue(controller.engaged)
+
+    def test_invalid_vosk_json_does_not_break_wake_processing(self):
+        class Recognizer:
+            def Reset(self): pass
+            def AcceptWaveform(self, frame): return False
+            def PartialResult(self): return '{'
+        from voice.standby import LocalPhraseDetector
+        detector = LocalPhraseDetector(recognizer=Recognizer())
+        self.assertFalse(detector.process(b'frame'))
+
     async def test_request_is_immediate_and_separate_from_wake_wait(self):
         controller = StandbyController(detector=FakeModel([]))
         result = await controller.request()

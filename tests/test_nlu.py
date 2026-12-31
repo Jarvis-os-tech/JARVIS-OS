@@ -224,6 +224,22 @@ def test_type_text_literal_requires_explicit_request():
     assert not NLUEngine.validate_tool_intent('type_text', {'text': long_text}, 'Open the browser')[0]
 
 
+def test_text_entry_accepts_natural_verbs_and_tool_aliases():
+    assert NLUEngine.validate_tool_intent('type_text', {'text': 'hello'}, 'Please write hello in the editor')[0]
+    assert NLUEngine.validate_tool_intent('input.type', {'text': 'hello'}, 'Put hello in the search box')[0]
+    assert NLUEngine.validate_tool_intent('input.type', {'text': 'नमस्ते'}, 'Please type "नमस्ते"')[0]
+    assert not NLUEngine.validate_tool_intent('type_text', {'text': 'hello'}, 'Write a note for me')[0]
+    assert not NLUEngine.analyze('Please write hello in the editor').is_conversational_inquiry
+
+
+def test_type_text_enter_requires_explicit_submission_request():
+    assert not NLUEngine.validate_tool_intent(
+        'type_text', {'text': 'hello', 'press_enter': True}, 'Write hello in the editor')[0]
+    assert NLUEngine.validate_tool_intent(
+        'input.type', {'text': 'hello', 'press_enter': True},
+        'Write hello in the editor and press Enter')[0]
+
+
 def test_type_text_empty_transcript_rejected():
     # Empty transcript fails for literal typing
     assert not NLUEngine.validate_tool_intent('type_text', {'text': 'hello'}, '')[0]
@@ -234,6 +250,8 @@ def test_type_text_wrapper_execute_domain_tool():
     wrapped = {'tool_name': 'type_text', 'arguments_json': '{"text": "hello world"}'}
     assert NLUEngine.validate_tool_intent('execute_domain_tool', wrapped, 'Type "hello world"')[0]
     assert not NLUEngine.validate_tool_intent('execute_domain_tool', wrapped, 'Type "hello there"')[0]
+    wrapped_alias = {'tool_name': 'input.type', 'arguments_json': '{"text": "hello world"}'}
+    assert NLUEngine.validate_tool_intent('execute_domain_tool', wrapped_alias, 'Write "hello world"')[0]
 
 
 def test_standby_request_affirmative_only():
@@ -374,6 +392,19 @@ def test_power_and_confirmation_nlu_classification(text, expected_action):
     assert result.suggested_action == expected_action
 
 
+@pytest.mark.parametrize("phrase,expected", [
+    ("restart the computer", ("restart_system", {})),
+    ("reboot my laptop", ("restart_system", {})),
+    ("shut down the computer", ("shutdown_system", {})),
+    ("power off my PC", ("shutdown_system", {})),
+    ("lock my screen", ("lock_screen", {})),
+    ("do not reboot my laptop", None),
+    ("should I reboot my laptop?", None),
+])
+def test_power_requests_resolve_to_receipt_gated_local_tools(phrase, expected):
+    assert NLUEngine.resolve_local_command(phrase) == expected
+
+
 def test_phonetic_misspellings_power_and_confirmation():
     assert "shutdown" in NLUEngine.normalize_text("shudown the computer")
     assert "screen" in NLUEngine.normalize_text("lock the screnn")
@@ -446,6 +477,15 @@ def test_evaluate_confirmation_rejects_reordered_target_arguments():
     assert NLUEngine.evaluate_confirmation(
         "reboot now", held_action="omarchy reboot",
     ) == ConfirmationDecision.AFFIRMED
+
+@pytest.mark.parametrize("phrase,held_action,expected", [
+    ("Proceed with reboot.", "restart the computer", ConfirmationDecision.AFFIRMED),
+    ("Go ahead with the restart.", "restart the computer", ConfirmationDecision.AFFIRMED),
+    ("Proceed with shutdown.", "restart the computer", ConfirmationDecision.AMBIGUOUS),
+    ("Proceed with reboot, but don't do it.", "restart the computer", ConfirmationDecision.DECLINED),
+])
+def test_confirmation_assent_must_match_held_power_action(phrase, held_action, expected):
+    assert NLUEngine.evaluate_confirmation(phrase, held_action=held_action) == expected
 
 
 @pytest.mark.parametrize("text", [

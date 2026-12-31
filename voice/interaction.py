@@ -102,7 +102,8 @@ _FRAGMENT = re.compile(
     r'అంటే|మరి|కానీ|ఎందుకంటే|మీరు|నాకు|(?:what|where|when|why|how|who) (?:is|are|do|does|did))$')
 _REQUEST = re.compile(
     r'^(?:who|what|when|where|why|which|how|is|are|do|does|did|can|could|would|will|should|'
-    r'tell me|explain|describe|show me|open|play|summarize|compare|find|list|help me) .+'
+    r'tell me|explain|describe|show|open|play|summarize|compare|find|list|help me|'
+    r'create|generate|make|build|render|display|draw) .+'
     r'|(?:^| )(?:enti|emiti|ela|enduku|cheppu|ఏంటి|ఏమిటి|ఎలా|ఎందుకు|చెప్పు)(?: |$)')
 _ASIDE = re.compile(
     r'\b(?:quick (?:question|aside)|before you (?:continue|go on)|what does .+ mean|'

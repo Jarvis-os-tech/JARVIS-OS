@@ -285,6 +285,13 @@ class DesktopStartupEnvironmentTests(unittest.IsolatedAsyncioTestCase):
             root = Path(directory)
             launcher = root / 'run.sh'
             launcher.write_text((Path(__file__).resolve().parents[2] / 'run.sh').read_text())
+            env_helper = root / 'bin/_env.sh'
+            env_helper.parent.mkdir()
+            env_helper.write_text((Path(__file__).resolve().parents[2] / 'bin/_env.sh').read_text())
+            marker = root / 'shell-code-ran'
+            env_file = root / '.env'
+            env_file.write_text(f'JARVIS_TEST_ENV=$(touch {marker})\n')
+            env_file.chmod(0o600)
             scripts = root / '.venv/bin'
             scripts.mkdir(parents=True)
             python = scripts / 'python'
@@ -293,10 +300,11 @@ class DesktopStartupEnvironmentTests(unittest.IsolatedAsyncioTestCase):
 if sys.argv[1:3] == ['-m', 'kernel.desktop_session']:
     args = sys.argv[3:]
     wait = args[1] if len(args) == 2 and args[0] == '--wait-seconds' else '0'
-    print('export JARVIS_TEST_WAIT=' + wait)
+    print('JARVIS_TEST_WAIT=' + wait)
 else:
     print(json.dumps({'cli': shutil.which('jarvis-project-only-fixture'),
-                      'wait': os.getenv('JARVIS_TEST_WAIT')}))
+                      'wait': os.getenv('JARVIS_TEST_WAIT'),
+                      'env': os.getenv('JARVIS_TEST_ENV')}))
 ''')
             python.chmod(0o755)
             cli = scripts / 'jarvis-project-only-fixture'
@@ -304,9 +312,19 @@ else:
             cli.chmod(0o755)
             result = subprocess.run(['/usr/bin/bash', str(launcher), '--check'],
                 check=False,
-                env={**os.environ, 'PATH': '/usr/bin:/bin'}, capture_output=True,
+                env={**os.environ, 'HOME': str(root), 'PATH': '/usr/bin:/bin'}, capture_output=True,
                 text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
             output = json.loads(result.stdout)
             self.assertEqual(output['cli'], str(cli))
             self.assertEqual(output['wait'], '5')
+            self.assertEqual(output['env'], f'$(touch {marker})')
+            self.assertFalse(marker.exists())
+            env_file.chmod(0o644)
+            result = subprocess.run(['/usr/bin/bash', str(launcher), '--check'],
+                check=False,
+                env={**os.environ, 'HOME': str(root), 'PATH': '/usr/bin:/bin'}, capture_output=True,
+                text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIsNone(json.loads(result.stdout)['env'])
+            self.assertIn('non-private', result.stderr)

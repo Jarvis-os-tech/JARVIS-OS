@@ -19,6 +19,9 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from harness.integration_paths import locations
+from memory.config import load_config
+from memory.paths import get_config_dir
+
 
 HISTORY = (
     'memories', 'sessions', '.hermes_history', 'MEMORY.md', 'USER.md',
@@ -90,7 +93,7 @@ def configured(current, repo, python, memory_database=None):
             disabled.append(name)
     servers['jarvis_orchestrator'] = {
         'command': str(python), 'args': ['-I', str(repo / 'scripts/hermes-jarvis-mcp.py'),
-            '--state-dir', str(locations()['workers_root']),
+            '--state-dir', str(locations(repo)['workers_root']),
             '--workspace-root', str(repo)],
         'enabled': True, 'timeout': 120, 'connect_timeout': 30,
         'env': {'JARVIS_BRIDGE_PROTOCOL':'3'},
@@ -147,6 +150,17 @@ def atomic_text(path, value):
         Path(temporary).unlink(missing_ok=True)
 
 
+def _memory_database():
+    config_home = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+    voice_config = config_home / "jarvis-voice" / "config.toml"
+    if not voice_config.is_file():
+        state_home = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local/state"))
+        return state_home / "jarvis/memory/knowledge.db"
+    memory_path = load_config(voice_config).memory.path
+    root = Path(memory_path).expanduser() if memory_path else get_config_dir()
+    return root / "knowledge.db"
+
+
 def apply(home, repo, python, *, reset_history=False):
     import yaml
     home, repo, python = Path(home).resolve(strict=True), Path(repo).resolve(strict=True), Path(python).absolute()
@@ -161,10 +175,7 @@ def apply(home, repo, python, *, reset_history=False):
     current = yaml.safe_load((home / 'config.yaml').read_text()) or {}
     if not isinstance(current, dict):
         raise TypeError('Hermes config must be a mapping')
-    from memory.paths import get_config_dir
-    from voice.config import load as load_voice
-    memory = load_voice().memory
-    database = (Path(memory.path).expanduser() if memory.path else get_config_dir()) / 'knowledge.db'
+    database = _memory_database()
     updated, disabled = configured(current, repo, python, database)
     stamp = datetime.now(UTC).strftime('%Y%m%dT%H%M%S%fZ')
     backup = home / 'backups' / ('jarvis-fresh-' + stamp)

@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import stat
+import tempfile
 import time
 from collections.abc import Callable
 from inspect import isawaitable
@@ -48,6 +49,8 @@ class ControlServer:
         send_input_cb: Callable | None = None,
         dictation_cb: Callable | None = None,
         guest_mode_cb: Callable | None = None,
+        emergency_stop_cb: Callable | None = None,
+        set_control_mode_cb: Callable | None = None,
     ):
         self.socket_path = Path(socket_path) if socket_path else SOCKET_PATH
         self.status_provider = status_provider
@@ -65,6 +68,8 @@ class ControlServer:
         self.get_vision_mode_cb = get_vision_mode_cb
         self.set_vision_mode_cb = set_vision_mode_cb
         self.tools_provider = tools_provider
+        self.emergency_stop_cb = emergency_stop_cb
+        self.set_control_mode_cb = set_control_mode_cb
         self.tool_call_cb = tool_call_cb
         self.speak_cb = speak_cb
         self.dictation_cb = dictation_cb
@@ -144,13 +149,25 @@ class ControlServer:
                 log.debug('Could not remove legacy socket symlink: %s', error)
 
     def broadcast_state(self, status: dict):
-        """Persist state and notify connected subscribers."""
+        """Persist redacted stable state and notify connected subscribers."""
         from .config import STATE_FILE
         STATE_FILE.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        temp = STATE_FILE.with_suffix('.tmp')
-        temp.write_text(json.dumps({**status, 'status_written_at': time.time()}))
-        temp.chmod(0o600)
-        temp.replace(STATE_FILE)
+        persisted_fields = ('state', 'muted', 'standby', 'local_wake', 'mode', 'mute_provenance')
+        previous = {}
+        try:
+            previous = json.loads(STATE_FILE.read_text())
+        except (FileNotFoundError, OSError, json.JSONDecodeError):
+            pass
+        stable = {key: previous[key] for key in persisted_fields if key in previous}
+        stable.update({key: status[key] for key in persisted_fields if key in status})
+        with tempfile.NamedTemporaryFile('w', dir=STATE_FILE.parent, delete=False) as temp:
+            os.fchmod(temp.fileno(), 0o600)
+            json.dump({**stable, 'status_written_at': time.time()}, temp)
+            temp.flush()
+        try:
+            os.replace(temp.name, STATE_FILE)
+        finally:
+            Path(temp.name).unlink(missing_ok=True)
         if not self._subscribers:
             return
         message = (json.dumps({'event': 'state_change', **status}) + '\n').encode()
@@ -324,6 +341,29 @@ class ControlServer:
             if not isinstance(res, dict):
                 res = {'active': bool(res)}
             return json.dumps({'status': 'ok', **res}) + '\n'
+        if cmd in ('control_mode', 'set_control_mode'):
+            if 'mode' not in req:
+                return json.dumps({'status': 'ok', 'control_mode': self.status_provider().get('control_mode', 'background')}) + '\n'
+            from control.execution_policy import normalize_control_mode
+            resolved = normalize_control_mode(req.get('mode'))
+            if resolved is None:
+                return json.dumps({'error': f"invalid control_mode: {req.get('mode')!r}"}) + '\n'
+            if not self.set_control_mode_cb:
+                return json.dumps({'error': 'control mode not available'}) + '\n'
+            res = await _call(self.set_control_mode_cb, resolved)
+            return json.dumps({'status': 'ok', **(res if isinstance(res, dict) else {'control_mode': resolved})}) + '\n'
+        if cmd in ('emergency_stop', 'stop_now'):
+            from control.execution_policy import OBSERVATION_STATE, STOP_CONTROLLER
+            reason = str(req.get('reason') or 'socket_stop').strip()[:120] or 'socket_stop'
+            epoch = STOP_CONTROLLER.trigger_stop(reason)
+            OBSERVATION_STATE.invalidate()
+            if self.interrupt_cb:
+                await _call(self.interrupt_cb)
+            if self.cancel_cb:
+                await _call(self.cancel_cb)
+            if self.emergency_stop_cb:
+                await _call(self.emergency_stop_cb, reason)
+            return json.dumps({'status': 'stopped', 'stopped': True, 'epoch': epoch, 'reason': reason}) + '\n'
         if cmd in ('guest_mode', 'speaker_focus'):
             if not self.guest_mode_cb:
                 return json.dumps({'error': 'guest mode not available'}) + '\n'
@@ -474,6 +514,13 @@ class ControlServer:
             if command == 'listen start' and self.wake_cb:
                 return self._handle_json_command({'command': 'wake'})
             return self._handle_json_command({'command': 'set_mute', 'muted': command == 'listen stop'})
+        if command in ('control_mode', 'control-mode') or command.startswith(('control_mode ', 'control-mode ')):
+            _, _, mode = command.partition(' ')
+            req = {'command': 'control_mode'} if not mode.strip() else {'command': 'control_mode', 'mode': mode.strip()}
+            return self._handle_json_command(req)
+        if command in ('emergency_stop', 'emergency-stop', 'stop_now') or command.startswith(('emergency_stop ', 'emergency-stop ')):
+            _, _, reason = command.partition(' ')
+            return self._handle_json_command({'command': 'emergency_stop', 'reason': reason.strip() or 'socket_stop'})
         if command == 'listen cancel':
             if self.interrupt_cb:
                 self.interrupt_cb()

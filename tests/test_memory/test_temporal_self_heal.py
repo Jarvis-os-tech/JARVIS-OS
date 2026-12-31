@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -14,7 +15,7 @@ from memory.staleness_detector import (
     TtlDetector,
     get_pending_clarifications,
 )
-from memory.store import Fact, LocalFactStore
+from memory.store import Fact, FactStore, LocalFactStore
 
 
 @pytest.fixture
@@ -68,7 +69,7 @@ def test_ttl_detector_various_patterns():
     assert issue3 is not None
     assert issue3.suggested_action == "close"
 
-    # 4. "for now" (24h temporary) where created 48h ago
+    # 4. "for now" (24h temporary) where created 48 hours ago
     f4 = Fact(text="Using temporary proxy for now", created_at=now - 48 * 3600)
     issue4 = TtlDetector.check_fact(f4, 3, now=now)
     assert issue4 is not None
@@ -105,7 +106,6 @@ def test_key_collision_detector_supersession():
 
 def test_key_collision_detector_ambiguous_escalation():
     now = time.time()
-    # Two conflicting preferences created nearly at the same time without transition language
     f1 = Fact(
         text="User prefers neovim",
         created_at=now - 20,
@@ -173,6 +173,49 @@ def test_temporal_decay_detector():
     assert issue_pref is None or issue_pref.suggested_action != "close"
 
 
+def test_local_fact_store_review_promotion_checks_current_persisted_text(tmp_path: Path):
+    path = tmp_path / "review_facts.jsonl"
+    reviewer = LocalFactStore(path)
+    writer = LocalFactStore(path)
+    assert reviewer.add("Candidate before review", trust="untrusted")
+    stale_text = reviewer.list()[0].text
+    assert writer.clear() == 1
+    assert writer.add("Candidate after review", trust="untrusted")
+
+    assert not reviewer.promote_reviewed(0, stale_text)
+    assert writer.list()[0].trust == "untrusted"
+    assert reviewer.promote_reviewed(0, "Candidate after review")
+    assert writer.list()[0].trust == "trusted"
+
+
+def test_default_review_promotion_checks_text_for_legacy_stores():
+    class LegacyStore(FactStore):
+        def __init__(self):
+            self.facts = [Fact(text="Current fact", trust="untrusted")]
+
+        def add(self, text, source=""):
+            raise NotImplementedError
+
+        def list(self):
+            return self.facts
+
+        def clear(self):
+            return 0
+
+        def count(self):
+            return len(self.facts)
+
+        def set_trust(self, index, trust):
+            self.facts[index].trust = trust
+            return True
+
+    store = LegacyStore()
+    assert not store.promote_reviewed(0, "Previously reviewed fact")
+    assert store.facts[0].trust == "untrusted"
+    assert store.promote_reviewed(0, "Current fact")
+    assert store.facts[0].trust == "trusted"
+
+
 def test_local_fact_store_bitemporal_operations(temp_store: LocalFactStore):
     time.time()
 
@@ -236,3 +279,9 @@ def test_auto_healer_heal_memory_staleness(temp_store: LocalFactStore, tmp_path:
         assert clarifications[0].entity_key == "preference:shell"
     finally:
         staleness_detector._clarifications_path = orig_path_fn
+
+@pytest.mark.parametrize("alert_type", ["memory_staleness", "cognitive_drift", "fact_contradiction"])
+def test_auto_heal_action_dispatches_memory_staleness(alert_type):
+    with patch.object(AutoHealer, "heal_memory_staleness", return_value=[]) as heal:
+        assert AutoHealer.auto_heal_action(alert_type, "memory") is None
+    heal.assert_called_once_with()

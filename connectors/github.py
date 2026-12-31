@@ -58,13 +58,6 @@ def _client_credentials():
     return credentials.get('GITHUB_CLIENT_ID'), credentials.get('GITHUB_CLIENT_SECRET')
 
 
-def _find_free_oauth_port():
-    server = HTTPServer(('127.0.0.1', 0), BaseHTTPRequestHandler)
-    try:
-        return server.server_address[1]
-    finally:
-        server.server_close()
-
 
 def github_authorize():
     """Open GitHub OAuth in the browser and receive the callback locally."""
@@ -77,8 +70,6 @@ def github_authorize():
     state = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
-    port = _find_free_oauth_port()
-    redirect_uri = f'http://localhost:{port}{_CALLBACK_PATH}'
 
     completed = threading.Event()
 
@@ -146,7 +137,8 @@ def github_authorize():
                 pass
             _auth_server = None
         try:
-            server = HTTPServer(('127.0.0.1', port), CallbackHandler)
+            server = HTTPServer(('127.0.0.1', 0), CallbackHandler)
+            redirect_uri = f'http://localhost:{server.server_port}{_CALLBACK_PATH}'
             _auth_server = server
         except OSError:
             return {'success': False, 'error': 'GitHub authorization callback could not start.'}
@@ -241,7 +233,7 @@ def _request(url, token='', max_bytes=1_000_000):
 
 
 async def _gh_request(path, max_bytes=1_000_000):
-    """Use gh's existing auth without reading or exposing its token."""
+    """Use gh auth while reading no more than the response limit from its pipe."""
     process = await asyncio.to_thread(
         subprocess.Popen,
         ['gh', 'api', '--method', 'GET', path],
@@ -249,29 +241,50 @@ async def _gh_request(path, max_bytes=1_000_000):
         stderr=subprocess.DEVNULL,
         env=None,
     )
-    communicate = asyncio.create_task(asyncio.to_thread(process.communicate))
-    try:
-        output, _ = await asyncio.wait_for(asyncio.shield(communicate), TIMEOUT)
-    except (TimeoutError, asyncio.CancelledError) as exc:
+
+    def read_limited():
+        output = bytearray()
+        while len(output) <= max_bytes:
+            chunk = process.stdout.read(min(65536, max_bytes + 1 - len(output)))
+            if not chunk:
+                break
+            output.extend(chunk)
+        return bytes(output)
+
+    reader = asyncio.create_task(asyncio.to_thread(read_limited))
+
+    async def terminate_and_reap():
+        if process.poll() is None:
+            try:
+                process.terminate()
+            except ProcessLookupError:
+                pass
         try:
-            process.terminate()
-        except ProcessLookupError:
-            pass
-        try:
-            await asyncio.wait_for(asyncio.shield(communicate), 2)
+            await asyncio.wait_for(asyncio.to_thread(process.wait), 2)
         except TimeoutError:
             try:
                 process.kill()
             except ProcessLookupError:
                 pass
-            await communicate
+            await asyncio.to_thread(process.wait)
+        await asyncio.gather(reader, return_exceptions=True)
+
+    try:
+        output = await asyncio.wait_for(asyncio.shield(reader), TIMEOUT)
+        if len(output) > max_bytes:
+            await terminate_and_reap()
+            raise RuntimeError('GitHub response is too large')
+        await asyncio.wait_for(asyncio.to_thread(process.wait), TIMEOUT)
+    except (TimeoutError, asyncio.CancelledError) as exc:
+        await terminate_and_reap()
         if isinstance(exc, asyncio.CancelledError):
             raise
         raise RuntimeError('GitHub request timed out') from None
+    finally:
+        if process.stdout:
+            process.stdout.close()
     if process.returncode:
-        raise RuntimeError('setup_required: configure GITHUB_TOKEN or authenticate with gh')
-    if len(output) > max_bytes:
-        raise RuntimeError('GitHub response is too large')
+        raise RuntimeError('GitHub CLI request failed; check authentication and network')
     try:
         return json.loads(output.decode('utf-8'))
     except (UnicodeError, json.JSONDecodeError):

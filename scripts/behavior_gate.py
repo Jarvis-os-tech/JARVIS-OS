@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = ROOT / "tests/behavior/contracts.json"
-IGNORED_DIGEST_PARTS = {'__pycache__', '.pytest_cache', '.venv', '.git', 'state', 'dist'}
+IGNORED_DIGEST_PARTS = {'__pycache__', '.pytest_cache', '.venv', '.git', '.secrets', 'state', 'dist'}
 IGNORED_DIGEST_SUFFIXES = {
     '.bak', '.pyc', '.db', '.db-shm', '.db-wal', '.sqlite', '.sqlite3', '.log',
     '.raw', '.iso', '.img', '.qcow2', '.vmdk', '.ova',

@@ -22,7 +22,7 @@ class WakeWordUnavailable(RuntimeError):
 class LocalPhraseDetector:
     """Recognize both greetings locally using the bundled English speech model."""
 
-    phrases = ('hey jarvis', 'hello jarvis')
+    phrases = ('hey jarvis', 'hello jarvis', 'jarvis wake up', 'wake up jarvis')
 
     def __init__(self, *, recognizer=None, model_path=None):
         if recognizer is None:
@@ -49,7 +49,10 @@ class LocalPhraseDetector:
 
     def process(self, frame):
         final = self._recognizer.AcceptWaveform(frame)
-        result = json.loads(self._recognizer.Result() if final else self._recognizer.PartialResult())
+        try:
+            result = json.loads(self._recognizer.Result() if final else self._recognizer.PartialResult())
+        except json.JSONDecodeError:
+            return False
         phrase = ' '.join(result.get('text' if final else 'partial', '').casefold().split())
         if phrase not in self.phrases:
             return False
@@ -88,7 +91,7 @@ class JarvisWakeDetector:
 
     @property
     def phrases(self):
-        return ['Hey Jarvis', 'Hello Jarvis'] if any(isinstance(d, LocalPhraseDetector)
+        return ['Hey Jarvis', 'Hello Jarvis', 'Jarvis wake up', 'Wake up Jarvis'] if any(isinstance(d, LocalPhraseDetector)
             for d in self.detectors) else ['Hey Jarvis']
 
     def reset(self):
@@ -97,9 +100,10 @@ class JarvisWakeDetector:
         self.last_score = self.peak_score = 0.0
 
     def process(self, frame):
+        self.last_score = 0.0
         for detector in self.detectors:
             detected = detector.process(frame)
-            self.last_score = detector.last_score
+            self.last_score = max(self.last_score, detector.last_score)
             self.peak_score = max(self.peak_score, detector.peak_score)
             if detected:
                 return True
@@ -188,6 +192,7 @@ class StandbyController:
         self._requested = asyncio.Event()
         self._wake_event = asyncio.Event()
         self.generation = 0
+        self._prepare_lock = asyncio.Lock()
 
     @property
     def engaged(self) -> bool:
@@ -202,23 +207,29 @@ class StandbyController:
             self._wake_event.set()
 
     async def prepare(self) -> None:
-        if self.enabled and self.detector is None:
-            self.detector = JarvisWakeDetector(
-                threshold=self.threshold,
-                vad_threshold=self.vad_threshold,
-            )
+        async with self._prepare_lock:
+            if self.enabled and self.detector is None:
+                self.detector = await asyncio.to_thread(
+                    JarvisWakeDetector,
+                    threshold=self.threshold,
+                    vad_threshold=self.vad_threshold,
+                )
 
     async def request(self) -> dict:
         if not self.enabled:
             raise WakeWordUnavailable('standby mode is disabled')
-        if not self._requested.is_set():
+        initiated = not self._requested.is_set()
+        generation = self.generation
+        if initiated:
             self.generation += 1
+            generation = self.generation
             self._wake_event.clear()
         self._requested.set()
         try:
             await self.prepare()
         except BaseException:
-            self._requested.clear()
+            if initiated and self.generation == generation:
+                self._requested.clear()
             raise
         return {'status': 'standby_requested', 'wake_phrase': 'Hey Jarvis',
                 'wake_phrases': getattr(self.detector, 'phrases', ['Hey Jarvis'])}
@@ -296,7 +307,7 @@ class StandbyController:
                     return
                 if not frame:
                     raise WakeWordUnavailable('wake microphone stream ended before a wake request')
-                if self.detector.process(frame):
+                if await asyncio.to_thread(self.detector.process, frame):
                     if generation == self.generation:
                         self._requested.clear()
                     return

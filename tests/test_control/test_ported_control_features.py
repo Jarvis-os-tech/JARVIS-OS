@@ -39,6 +39,43 @@ def test_capability_registry_tiers_and_mapping():
     assert mapped == ("system_control", {"action": "volume_set", "value": 40})
 
 
+
+def test_window_capabilities_keep_address_and_requested_state():
+    fullscreen = capability_registry.ALL_CAPABILITIES["window.fullscreen"]
+    target = "0x123"
+    params = {"state": "off"}
+    assert fullscreen.validate(target, params) is None
+    assert capability_registry.map_to_executor_call("window.fullscreen", target, params) == (
+        "system_control", {"action": "window_fullscreen", "target": target, "enabled": False},
+    )
+    assert capability_registry.map_to_executor_call("window.center", target, {}) == (
+        "system_control", {"action": "window_center", "target": target},
+    )
+
+
+def test_audio_readback_requires_the_mapped_sink_tools(monkeypatch):
+    monkeypatch.setattr(capability_registry, '_tool_executable_exists', lambda tool: tool != 'pactl')
+    for name in ('audio.mute', 'audio.volume', 'audio.state'):
+        assert not capability_registry.ALL_CAPABILITIES[name].available()
+
+
+def test_capability_catalog_reports_restrictions_dependencies_and_mappings(monkeypatch):
+    monkeypatch.setattr(capability_registry, "_tool_executable_exists", lambda tool: tool != "missing-tool")
+    specs = {
+        "safe": capability_registry.CapabilitySpec("safe", "", 0, "", tools=("ready-tool",)),
+        "restricted": capability_registry.CapabilitySpec("restricted", "", 1, "", hard_deny=True),
+        "missing": capability_registry.CapabilitySpec("missing", "", 0, "", tools=("missing-tool",)),
+        "unmapped": capability_registry.CapabilitySpec("unmapped", "", 0, ""),
+    }
+    monkeypatch.setattr(capability_registry, "ALL_CAPABILITIES", specs)
+    monkeypatch.setattr(capability_registry, "map_to_executor_call", lambda name, target, params: ("system_control", {}) if name == "safe" else None)
+    rows = {item["id"]: item for item in capability_registry.catalog()}
+    assert {name: row["status"] for name, row in rows.items()} == {
+        "safe": "executable", "restricted": "restricted",
+        "missing": "missing_dependencies", "unmapped": "unmapped",
+    }
+    assert [row["id"] for row in capability_registry.catalog(available_only=True)] == ["safe"]
+
 def test_dag_workflows_expiry_cycle_when_and_triggers(tmp_path):
     store = dag_workflows.WorkflowStore(tmp_path / "workflows.sqlite")
     engine = dag_workflows.DAGEngine(store)
@@ -212,3 +249,24 @@ def test_nlu_resolve_local_command():
     assert NLUEngine.resolve_local_command("memory status") == (
         "system_query", {"topic": "memory"}
     )
+
+def test_memory_and_legacy_page_tools_dispatch_with_memory_disabled(tmp_path, monkeypatch):
+    config_home = tmp_path / "config"
+    voice_config = config_home / "jarvis-voice" / "config.toml"
+    voice_config.parent.mkdir(parents=True)
+    voice_config.write_text("[memory]\nenabled = false\n", encoding="utf-8")
+    memory_path = tmp_path / "memory"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config_home))
+    monkeypatch.setenv("JARVIS_MEMORY_PATH", str(memory_path))
+
+    executor = Executor(Config())
+    recalled = executor.call("memory_recall", {"query": "private fact"})
+    assert not recalled.ok
+    assert "memory is disabled" in recalled.output
+    assert "unknown tool" not in recalled.output
+    assert not memory_path.exists()
+
+    monkeypatch.setattr(executor, "_tool_read_url",
+                        lambda url: Result(True, f"read {url}"))
+    fetched = executor.call("fetch_web_page", {"url": "https://example.com"})
+    assert fetched == Result(True, "read https://example.com")

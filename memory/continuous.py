@@ -78,8 +78,12 @@ class ContinuousMemoryStore:
         db_path: str | Path = DEFAULT_CONFIG_DIR / "continuous_memory.db",
     ) -> None:
         self._db_path = Path(db_path)
-        self._db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        import os as _os
+        fd = _os.open(self._db_path, _os.O_RDWR | _os.O_CREAT | _os.O_NOFOLLOW, 0o600)
+        _os.close(fd)
         self._conn = sqlite3.connect(str(self._db_path), check_same_thread=False)
+        _os.chmod(self._db_path, 0o600)
         self._conn.row_factory = sqlite3.Row
         self._create_tables()
 

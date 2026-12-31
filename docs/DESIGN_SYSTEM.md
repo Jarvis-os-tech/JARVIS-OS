@@ -160,3 +160,59 @@ Contract rules:
 - No `Quiet`, `Do Not Disturb`, `Recording`, `Meeting`, `Gaming`, or `Privacy` audio/visual suppression wired to `Notifications.qml` DND or recording detection.
 - No verified contrast audit over Chrome, Arke/Folio, VS Code/foot, or the black Jarvis desktop.
 - No keyboard focus-order, text-scaling, or screen-reader audit.
+
+---
+
+## 10. Reference patterns to adapt from ITACHI (MIT, pattern-only)
+
+Do not copy ITACHI's Windows/.NET code, name, or eye design (excluded per ITACHI `NOTICE.md`). Adapt these exact patterns from `.jarvis-references/ITACHI` into JARVIS-OS's Quickshell/QML stack:
+
+| Source file in ITACHI | Exact pattern to borrow | JARVIS-OS target |
+|---|---|---|
+| `src/Itachi.Service/Explain.cs` | **Progressive "words first, visuals second" explainer card** — opens a tabbed card immediately with text facts while images load asynchronously into a bounded LRU cache (20 topics), redrawing only if the same topic is still open. | `widgets/view_schema.py`, `shell/GeneratedView.qml`, `shell/Widgets.qml` |
+| `src/Itachi.Service/Explain.cs` | **Voice-synced highlight pointer** — broadcasts `(tab, card)` (`guide.at`) while speaking so the UI highlights the exact card being explained, and clears it (`guide.rest`) when speech pauses or ends. | `voice/ipc.py`, `shell/island/`, `shell/GeneratedView.qml` |
+| `src/Itachi.Service/Explain.cs` | **Multilingual voice tab navigation** — `"next tab"`, `"previous tab"`, `"continue"`, and jump-to-tab-by-name intents (adapt English/Hindi/Hinglish → English/Telugu/Telglish). | `control/nlu.py`, `voice/local_speech.py` |
+| `src/Itachi.Spatial/Panel.cs` | **Lightweight shared widget shell + `Touches` hit-test list** — single minimal frame (`Head`, `Close`, `Button`, `Line`, `Arc`, `Dot`, `Brackets`) with hit-testing decoupled from rendering so each widget keeps its own layout. | `shell/WidgetCard.qml`, `shell/Widgets.qml` |
+| `src/Itachi.Spatial/Panel.cs` | **Adaptive edge contrast (`Edge()`) & explicit `"Demo data"` badge** — deepens accent colors over bright desktop backgrounds for legibility, and labels mock/sample widgets visibly. | `shell/StateColors.js`, `shell/style/Style.qml`, `shell/WidgetCard.qml` |
+| `src/Itachi.Core/Store/Memory.cs` | **Correction lineage** — tracks how individual facts/memories are updated or superseded with origin and rationale. | `memory/knowledge.py`, `memory/lifecycle.py` |
+
+---
+
+## 11. Reference patterns to adapt from Roamies (AGPL-3.0 — ideas/architecture only)
+
+Do **not** copy any Roamies code or assets into JARVIS-OS (`AGPL-3.0`). Re-implement these architectural patterns cleanly in Quickshell/QML:
+
+| Source file in Roamies | Exact pattern to adapt | JARVIS-OS target |
+|---|---|---|
+| `showcase/tauri/src-tauri/src/bin/roamies-overlay.rs` | **Click-through Layer-Shell input regions** — on Hyprland, layer surfaces (`Overlay`, `exclusive_zone = -1`, `KeyboardMode::None`) honor input regions so only active cards capture clicks while the rest passes through. | `shell/orbit/OrbitOverlay.qml`, `shell/island/Island.qml` |
+| `showcase/tauri/src-tauri/src/bin/roamies-overlay.rs` | **Multi-monitor safe-area coordinate mapping (`Layout`)** — normalizes global pointer/work-area coordinates into the layer surface's local origin while respecting bar/dock safe insets. | `shell/ActionPointer.qml`, `shell/orbit/OrbitOverlay.qml` |
+| `showcase/roamies/agent-cards.js` | **Live Step-Trail Card** — displays multi-step requests updating live (`now` pulsing ring, `ok` checkmark + strikethrough, `bad` X + `why` failure line, `X of N` counter, auto-dismiss `4.5s` after `final: true`). | `shell/island/`, `shell/WidgetCard.qml` |
+| `showcase/roamies/agent-cards.js` | **Collision-aware card placement** — flips left/right/above/below around both the assistant orb and any active bubble, clamped inside safe insets. | `shell/ActionPointer.qml`, `shell/WidgetCard.qml` |
+| `showcase/roamies/agent-cards.js`, `sfx.js` | **State-bound audio & reduced-motion cues** — subtle transition cues (`page`, `tick`, `error`, `poof`); skips unfold/pulse animations when reduced motion is enabled. | `shell/style/Style.qml`, `voice/assets/sounds/` |
+| `README.md` | **Placement modes, region walkthroughs, routines & token drawer** — toggle between beside-cursor and top-capsule placement; `"Ask about an area"` sequential Wayland walkthroughs; pin/expandable cards (charts, timelines, quizzes with retry-missed); scheduled routines (pause/run-now/last-run) + collapsible token-usage summary. | `shell/island/Island.qml`, `shell/Widgets.qml`, `memory/proactive/` |
+
+---
+
+## 12. Reference patterns to adapt from Jarvis-I (AGPL-3.0 — ideas/architecture only)
+
+Do **not** copy any Jarvis-I code or assets into JARVIS-OS (`AGPL-3.0`; macOS/Windows only). Re-implement these patterns cleanly in Python/QML:
+
+| Source file in Jarvis-I | Exact pattern to adapt | JARVIS-OS target |
+|---|---|---|
+| `README.md` | **Four explicit control modes + mouse-yield safety** — `Guide` (point/draw only), `Dry run` (mark without clicking), `Background` (default; pointer stays put), `Drive` (real pointer; moving mouse pauses immediately), plus double-tap `Esc` global stop. | `control/execution_policy.py`, `shell/ExecutionAirlock.qml`, `voice/daemon.py` |
+| `README.md` | **Fixed-rule safety gate + re-observe loop** — deterministic local rules classify each UI step (`allow`/`ask`/`refuse`), re-check right before execution, and capture a fresh frame before planning the next step. | `control/guardian.py`, `control/execution_policy.py` |
+| `README.md` | **Interactive step/slider explainer cards** — one-off visual simulation card with a step slider for `"how does X work?"` questions. | `widgets/view_schema.py`, `shell/GeneratedView.qml` |
+| `agent/src/memory/store.mjs` | **Serialized atomic writes + `.bak` / `.corrupt-<ts>` recovery** — per-file write queue (`temp → fsync → rename`, `0600`), `flushWrites()` on shutdown, rename unreadable files aside to `.corrupt-<ts>` and fall back to `.bak`. | `memory/store.py`, `memory/lifecycle.py` |
+| `agent/src/memory/store.mjs` | **Folded-turn local archive (`archiveFolded`)** — append raw turns to `<session>.folded.jsonl` (`0600`) when summarizing/compacting so compaction never permanently loses detail. | `memory/session.py`, `department_agents/memory/agents/a5_day_rollover_compactor.py` |
+| `agent/src/memory/store.mjs` | **Ephemeral screenshots with honesty marker (`forDisk`/`stripImages`)** — keep screenshots in memory for the current turn only; replace on save with a marker reminding the resumed model to look again before describing or pointing. | `memory/session.py`, `voice/daemon.py` |
+
+---
+
+## 13. Patterns recorded from remaining references (BUADive, OpenSky, NOCA, upstream JARVIS-OS)
+
+| Reference | License & status | Best pattern to keep / grab | JARVIS-OS target |
+|---|---|---|---|
+| **BUADive** (`408c3e9c046f`) | MIT — **Selected (`D-05`)** | Native Hyprland/Wayland integration (`hyprctl`, `grim`, virtual pointer/keyboard, AT-SPI tree); pointer-independent mode checking active unlocked seat, foreground window, and overlapping surfaces before direct touch; `setup_hyprland.py` collision-checking Lua shortcut installer; global Stop socket (`buadive control stop`). | `control/cap_desktop.py`, `control/cap_window.py`, `control/cap_access.py`, `bin/cli` |
+| **OpenSky** (`84ee4f2b6bd3`) | MIT — Superseded by BUADive | Focus-change & intended-pointer-position guard (`app/input-guard.js`, `app/wayland.js`): abort input immediately if the user moves the pointer or focus shifts. | `control/cap_pointer.py`, `control/execution_policy.py` |
+| **NVIDIA NOCA** (`0807956d52a0`) | Apache-2.0 — Superseded by BUADive | State-bound observation IDs & single-use invalidation (a new observation expires the previous one; unlink state before dispatching input to prevent replay). | `control/noca.py`, `control/execution_policy.py` |
+| **Upstream JARVIS-OS** (`0cd7b96a299b`) | MIT — Baseline | SQLite ownership and non-replay task records (`control/tasks.py`). | `kernel/background_tasks.py` |

@@ -66,14 +66,33 @@ class MemoryDatabase:
 
     @contextmanager
     def write_transaction(self):
+        current = getattr(self._transaction, "connection", None)
+        if current is not None:
+            depth = getattr(self._transaction, "depth", 0) + 1
+            savepoint = f"sp_{depth}"
+            self._transaction.depth = depth
+            current.execute(f"SAVEPOINT {savepoint}")
+            try:
+                yield current
+            except BaseException:
+                current.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+                current.execute(f"RELEASE SAVEPOINT {savepoint}")
+                raise
+            else:
+                current.execute(f"RELEASE SAVEPOINT {savepoint}")
+            finally:
+                self._transaction.depth = depth - 1
+            return
         with self.connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             self._transaction.connection = conn
+            self._transaction.depth = 0
             try:
                 with conn:
                     yield conn
             finally:
                 del self._transaction.connection
+                del self._transaction.depth
 
     def _init_db(self) -> None:
         """Execute schema.sql if database tables are not yet initialized."""
@@ -214,15 +233,12 @@ class MemoryDatabase:
         """Perform a multi-hop graph traversal using an SQLite Recursive CTE.
         Zero memory footprint: runs natively in the SQLite engine.
         """
+        if max_depth < 1:
+            return []
         rel_filter = ""
-        params: list[Any] = [start_node_id]
-
         if relations:
             placeholders = ",".join("?" for _ in relations)
             rel_filter = f"AND e.relation IN ({placeholders})"
-            params.extend(relations)
-
-        params.append(max_depth)
 
         sql = f"""
         WITH RECURSIVE memory_graph AS (
@@ -232,22 +248,24 @@ class MemoryDatabase:
                 e.relation,
                 e.target_id,
                 e.weight,
-                1 AS depth
+                1 AS depth,
+                '/' || e.source_id || '/' || e.target_id || '/' AS path
             FROM memory_edges e
-            WHERE e.source_id = ? {rel_filter}
+            WHERE e.source_id = ? AND e.target_id != ? {rel_filter}
 
             UNION ALL
 
-            -- Recursive step: traverse outward up to max_depth
+            -- Recursive step: traverse outward up to max_depth without revisiting nodes
             SELECT 
                 e.source_id,
                 e.relation,
                 e.target_id,
                 e.weight,
-                mg.depth + 1
+                mg.depth + 1,
+                mg.path || e.target_id || '/'
             FROM memory_edges e
             JOIN memory_graph mg ON e.source_id = mg.target_id
-            WHERE mg.depth < ? {rel_filter}
+            WHERE mg.depth < ? AND instr(mg.path, '/' || e.target_id || '/') = 0 {rel_filter}
         )
         SELECT DISTINCT
             n.id,
@@ -267,7 +285,7 @@ class MemoryDatabase:
 
         with self.connection() as conn:
             # We must duplicate rel_filter params for the UNION ALL step
-            expanded_params: list[Any] = [start_node_id]
+            expanded_params: list[Any] = [start_node_id, start_node_id]
             if relations:
                 expanded_params.extend(relations)
             expanded_params.append(max_depth)

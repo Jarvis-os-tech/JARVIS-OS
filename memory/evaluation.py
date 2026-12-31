@@ -204,7 +204,7 @@ def evaluate(suite, provider=None):
                 if key:
                     previous_keys[key] = row['id']
                 if row.get('deleted'):
-                    memory.forget(row['text'])
+                    memory.forget(row['text'], scope=row.get('scope', 'user'))
                 if row.get('proposed'):
                     memory.knowledge.forget(entry['id'])
                     entry = memory.knowledge.propose(row['text'], key='eval:' + row['id'])
@@ -242,8 +242,10 @@ def evaluate(suite, provider=None):
         groups[strategy] = {split: {str(k): summarize([r for r in selected if split == 'all' or r['split'] == split], k)
                                   for k in CUTOFFS} for split in ('all', 'development', 'held_out')}
     baseline = groups['weighted']['held_out']['5']
-    quality = {'recall_at_5': baseline['recall'] >= .9, 'no_forbidden': baseline['forbidden_query_rate'] == 0,
-                   'no_false_recall': baseline['false_recall'] == 0, 'lifecycle': all(c['passed'] for c in checks)}
+    quality = {'recall_at_5': baseline['recall'] is not None and baseline['recall'] >= .9,
+               'no_forbidden': baseline['forbidden_query_rate'] == 0,
+               'no_false_recall': baseline['false_recall'] is not None and baseline['false_recall'] == 0,
+               'lifecycle': all(c['passed'] for c in checks)}
     unchanged = all(hashlib.sha256((Path(__file__).parent / p).read_bytes()).hexdigest() == digest
                     for p, digest in source_hashes.items())
     if not unchanged:

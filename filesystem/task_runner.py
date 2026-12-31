@@ -1,7 +1,7 @@
 """In-process, bounded multi-step jobs for approved desktop skills."""
 from __future__ import annotations
-
 import asyncio
+import copy
 import time
 import uuid
 from datetime import datetime
@@ -76,12 +76,26 @@ class TaskRunner:
             if not isinstance(step, dict) or set(step) != {'tool', 'args'}:
                 raise TaskPlanError(f'step {index} must contain tool and args')
             tool, args = step['tool'], step['args']
-            if (not isinstance(tool, str) or tool in TASK_CONTROL_TOOLS
-                    or not isinstance(args, dict) or requires_confirmation(tool, args)
+            if not isinstance(tool, str):
+                raise TaskPlanError(f'step {index} uses an unavailable tool or invalid arguments')
+            required_paths = {
+                'make_directory': ('path',),
+                'write_file': ('path',),
+                'append_file': ('path',),
+                'edit_file': ('path',),
+                'copy_path': ('source', 'destination'),
+                'move_path': ('source', 'destination'),
+                'trash_path': ('path',),
+            }.get(tool, ())
+            if (tool in TASK_CONTROL_TOOLS
+                    or not isinstance(args, dict)
+                    or any(not isinstance(args.get(key), str) or not args[key].strip()
+                           for key in required_paths)
+                    or requires_confirmation(tool, args)
                     or not task_allows_awareness(tool, args)
                     or not self._validate(tool, args)):
                 raise TaskPlanError(f'step {index} uses an unavailable tool or invalid arguments')
-            steps.append({'tool': tool, 'args': args, 'status': 'pending'})
+            steps.append({'tool': tool, 'args': copy.deepcopy(args), 'status': 'pending'})
         if len(self._jobs) >= MAX_JOBS:
             finished = next((key for key, job in self._jobs.items()
                              if job['status'] in ('completed', 'failed', 'cancelled')), None)
@@ -115,9 +129,11 @@ class TaskRunner:
                 try:
                     if not task_allows_awareness(step['tool'], step['args']):
                         raise TaskPlanError('Workspace contents cannot be read by background tasks')
+                    if (requires_confirmation(step['tool'], step['args'])
+                            or not self._validate(step['tool'], step['args'])):
+                        raise TaskPlanError('Task step is no longer permitted')
                     if 'contract_deadline' in job:
-                        if (not read_only_step(step['tool'], step['args'])
-                                or not self._validate(step['tool'], step['args'])):
+                        if not read_only_step(step['tool'], step['args']):
                             raise TaskPlanError('Contract step is no longer permitted')
                         remaining = _contract_time_left(job)
                         if remaining <= 0:
@@ -133,19 +149,15 @@ class TaskRunner:
                     if not outcome.completed:
                         step['result'] = result
                         raise TaskPlanError(outcome.detail or 'Action is incomplete; inspect the result before retrying')
+                    if step['tool'] in FILE_TASK_TOOLS:
+                        await self._verify_step_ground_truth(step['tool'], step['args'])
                     if task_id in self._cancel_requested:
                         step['status'] = 'completed'
                         step['result'] = result
                         job['completed_steps'] += 1
                         job['status'] = 'cancelled'
                         break
-                    if step['tool'] in FILE_TASK_TOOLS:
-                        await self._verify_step_ground_truth(step['tool'], step['args'])
                 except Exception as error:  # noqa: BLE001 - every registered tool failure must fail the task.
-                    if task_id in self._cancel_requested:
-                        step['status'] = 'cancelled'
-                        job['status'] = 'cancelled'
-                        break
                     step['status'] = 'failed'
                     step['error'] = str(error)[:300]
                     job['status'] = 'failed'
@@ -234,7 +246,7 @@ class TaskRunner:
         return {'id': job['id'], 'description': job['description'], 'status': job['status'],
                 'created_at': job['created_at'], 'updated_at': job['updated_at'],
                 'completed_steps': job['completed_steps'], 'total_steps': job['total_steps'],
-                'steps': [{**{key: value for key, value in step.items() if key != 'args'},
+                'steps': [{**{key: value for key, value in step.items() if key not in {'args', 'result'}},
                            'target': {key: value for key, value in step['args'].items()
                                       if key in ('path', 'source', 'destination', 'overwrite')}}
                           for step in job['steps']]}

@@ -91,7 +91,12 @@
         "intent_id": {"$ref": "#/$defs/id"}, "approval_ref": {"$ref": "#/$defs/approval"},
         "receipt": {"type": "object"}, "execution_state": {"enum": ["not_started", "dispatched", "completed", "failed", "interrupted", "unknown"]},
         "verification_evidence": {"type": "array", "items": {"type": "object"}, "maxItems": 128},
-        "unresolved_uncertainties": {"$ref": "#/$defs/texts"}
+        "unresolved_uncertainties": {"$ref": "#/$defs/texts"},
+        "reconciliation_required": {"type": "boolean"},
+        "retry_count": {"type": "integer", "minimum": 0, "maximum": 128},
+        "recorded_at": {"$ref": "#/$defs/time"},
+        "reason": {"$ref": "#/$defs/text"},
+        "correlation_id": {"$ref": "#/$defs/approval"}
       }
     }
   }

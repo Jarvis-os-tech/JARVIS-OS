@@ -451,7 +451,8 @@
       "type": "string"
     },
     "tools": [
-      "wpctl"
+      "omarchy",
+      "pactl"
     ]
   },
   "audio.output": {
@@ -483,7 +484,8 @@
       "type": "string"
     },
     "tools": [
-      "wpctl"
+      "omarchy",
+      "pactl"
     ]
   },
   "audio.stream_mute": {
@@ -549,7 +551,8 @@
       "type": "string"
     },
     "tools": [
-      "wpctl"
+      "omarchy",
+      "pactl"
     ]
   },
   "battery.state": {
@@ -4355,7 +4358,7 @@
     ]
   },
   "window.center": {
-    "description": "Center the active window on screen",
+    "description": "Center an explicitly addressed window on screen",
     "hard_deny": false,
     "params": {},
     "risk": 1,
@@ -4363,7 +4366,7 @@
     "source": "window position",
     "target": {
       "maxLength": 128,
-      "pattern": "^local$",
+      "pattern": "^0x[0-9a-f]{1,16}$",
       "type": "string"
     },
     "tools": [

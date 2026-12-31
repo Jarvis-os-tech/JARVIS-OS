@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(dirname "$(dirname "$(readlink -f "$0")")")"
+if [[ -f "$root/bin/_env.sh" ]]; then
+    # shellcheck disable=SC1091
+    source "$root/bin/_env.sh"
+    SCRIPT_DIR="$root"
+    if declare -F jarvis_select_runtime >/dev/null 2>&1; then
+        jarvis_select_runtime jarvis-widgets
+        root="$SCRIPT_DIR"
+    fi
+fi
 python="$root/.venv/bin/python"
 if [[ ! -x "$python" ]]; then python="${XDG_DATA_HOME:-$HOME/.local/share}/jarvis-runtime/venv/bin/python"; fi
 if [[ ! -x "$python" ]]; then python=python3; fi

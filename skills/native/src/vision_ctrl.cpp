@@ -27,6 +27,7 @@
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <linux/videodev2.h>
+#include <sys/wait.h>
 
 namespace fs = std::filesystem;
 
@@ -53,29 +54,74 @@ static std::string json_escape(const std::string& s) {
     return out;
 }
 
-static std::string trim(const std::string& s) {
-    auto start = s.find_first_not_of(" \t\r\n");
-    if (start == std::string::npos) return "";
-    auto end = s.find_last_not_of(" \t\r\n");
-    return s.substr(start, end - start + 1);
-}
 
-struct PipeCloser {
-    void operator()(FILE* f) const {
-        if (f) pclose(f);
-    }
+struct ProcessResult {
+    int status = -1;
+    std::string output;
 };
 
-static std::string run_fast_cmd(const std::string& cmd) {
-    std::array<char, 256> buffer;
-    std::string result;
-    std::unique_ptr<FILE, PipeCloser> pipe(popen(cmd.c_str(), "r"));
-    if (!pipe) return "";
-    while (fgets(buffer.data(), static_cast<int>(buffer.size()), pipe.get()) != nullptr) {
-        result += buffer.data();
+static ProcessResult run_process(const std::vector<std::string>& args, bool capture_output = false) {
+    ProcessResult result;
+    int pipefd[2] = {-1, -1};
+    if (args.empty() || (capture_output && pipe(pipefd) != 0)) return result;
+
+    pid_t pid = fork();
+    if (pid == 0) {
+        int null_fd = open("/dev/null", O_WRONLY);
+        if (null_fd >= 0) {
+            dup2(null_fd, STDERR_FILENO);
+            if (!capture_output) dup2(null_fd, STDOUT_FILENO);
+            close(null_fd);
+        }
+        if (capture_output) {
+            close(pipefd[0]);
+            if (dup2(pipefd[1], STDOUT_FILENO) < 0) _exit(127);
+            close(pipefd[1]);
+        }
+        std::vector<char*> argv;
+        argv.reserve(args.size() + 1);
+        for (const auto& arg : args) argv.push_back(const_cast<char*>(arg.c_str()));
+        argv.push_back(nullptr);
+        execvp(argv[0], argv.data());
+        _exit(127);
     }
-    return trim(result);
+    if (capture_output) {
+        close(pipefd[1]);
+        if (pid < 0) {
+            close(pipefd[0]);
+            return result;
+        }
+        std::array<char, 256> buffer;
+        ssize_t count;
+        while ((count = read(pipefd[0], buffer.data(), buffer.size())) > 0)
+            result.output.append(buffer.data(), static_cast<size_t>(count));
+        close(pipefd[0]);
+    }
+    if (pid < 0) return result;
+    int wait_status = 0;
+    if (waitpid(pid, &wait_status, 0) == pid && WIFEXITED(wait_status))
+        result.status = WEXITSTATUS(wait_status);
+    return result;
 }
+
+static bool valid_camera_device(const std::string& dev) {
+    if (dev.compare(0, 10, "/dev/video") != 0 || dev.size() <= 10) return false;
+    return std::all_of(dev.begin() + 10, dev.end(), [](unsigned char c) { return c >= '0' && c <= '9'; });
+}
+
+static std::string first_xrandr_resolution(const std::string& output) {
+    std::istringstream lines(output);
+    std::string line;
+    while (std::getline(lines, line)) {
+        size_t marker = line.find('*');
+        if (marker == std::string::npos) continue;
+        std::istringstream fields(line.substr(0, marker));
+        std::string resolution;
+        if (fields >> resolution) return resolution;
+    }
+    return "";
+}
+
 
 // ── 1. HARDWARE CAMERA SCANNER (V4L2 DIRECT POSIX IOCTL) ───────────────────
 
@@ -162,13 +208,10 @@ DisplayInfo scan_display() {
     uid_t uid = getuid();
     std::string user_run = "/run/user/" + std::to_string(uid);
     disp.pipewire_active = fs::exists(user_run + "/pipewire-0");
-    disp.portal_active = fs::exists(user_run + "/doc") || (std::system("pidof xdg-desktop-portal >/dev/null 2>&1") == 0);
+    disp.portal_active = fs::exists(user_run + "/doc") || run_process({"pidof", "xdg-desktop-portal"}).status == 0;
 
     if (disp.is_x11) {
-        std::string xrandr_out = run_fast_cmd("xrandr --current 2>/dev/null | grep '\\*' | awk '{print $1}' | head -n 1");
-        if (!xrandr_out.empty()) {
-            disp.resolution = xrandr_out;
-        }
+        disp.resolution = first_xrandr_resolution(run_process({"xrandr", "--current"}, true).output);
     }
     if (disp.resolution.empty()) {
         disp.resolution = "1920x1080 (standard/virtual)";
@@ -186,59 +229,60 @@ struct FrameCaptureResult {
     std::string method;
     std::string error;
 };
+static bool capture_command(const std::vector<std::string>& args, const std::string& tmp_path,
+                            const std::string& out_path, FrameCaptureResult& res,
+                            const std::string& method) {
+    if (run_process(args).status != 0) return false;
+    struct stat st;
+    if (stat(tmp_path.c_str(), &st) != 0 || st.st_size <= 0 ||
+        std::rename(tmp_path.c_str(), out_path.c_str()) != 0) return false;
+    res.success = true;
+    res.file_size = st.st_size;
+    res.method = method;
+    return true;
+}
 
 FrameCaptureResult capture_webcam_frame(const std::string& target_path, const std::string& dev = "/dev/video0") {
     FrameCaptureResult res;
+    if (!valid_camera_device(dev)) {
+        res.path = target_path;
+        res.error = "Camera capture failed: device unavailable or permission denied";
+        return res;
+    }
     std::string out_path = target_path.empty() ? ("/tmp/jarvis_webcam_" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) + ".jpg") : target_path;
     res.path = out_path;
 
     size_t last_slash = out_path.find_last_of('/');
     if (last_slash != std::string::npos && last_slash > 0) {
-        std::string parent_dir = out_path.substr(0, last_slash);
-        std::string mkdir_cmd = "mkdir -p \"" + parent_dir + "\" 2>/dev/null";
-        (void)std::system(mkdir_cmd.c_str());
+        std::error_code ec;
+        fs::create_directories(out_path.substr(0, last_slash), ec);
+        if (ec) {
+            res.error = "Camera capture failed: device unavailable or permission denied";
+            return res;
+        }
     }
 
-    std::string tmp_path = out_path + ".tmp";
+    std::string temp_pattern = (last_slash == std::string::npos ? "" : out_path.substr(0, last_slash + 1)) + ".jarvis_capture_XXXXXX.jpg";
+    int temp_fd = mkstemps(temp_pattern.data(), 4);
+    if (temp_fd < 0) {
+        res.error = "Camera capture failed: device unavailable or permission denied";
+        return res;
+    }
+    close(temp_fd);
+    const std::string& tmp_path = temp_pattern;
 
     // Try 1: Fast direct MJPEG stream copy via ffmpeg (sub-40ms, zero transcoding)
-    std::string mjpeg_cmd = "ffmpeg -f v4l2 -input_format mjpeg -video_size 1280x720 -i " + dev + " -vframes 1 \"" + tmp_path + "\" -y >/dev/null 2>&1";
-    if (std::system(mjpeg_cmd.c_str()) == 0) {
-        struct stat st;
-        if (stat(tmp_path.c_str(), &st) == 0 && st.st_size > 0) {
-            std::rename(tmp_path.c_str(), out_path.c_str());
-            res.success = true;
-            res.file_size = st.st_size;
-            res.method = "ffmpeg-mjpeg";
-            return res;
-        }
-    }
+    if (capture_command({"ffmpeg", "-f", "v4l2", "-input_format", "mjpeg", "-video_size", "1280x720", "-i", dev, "-vframes", "1", tmp_path, "-y"},
+                        tmp_path, out_path, res, "ffmpeg-mjpeg")) return res;
 
     // Try 2: Standard v4l2 raw grab via ffmpeg
-    std::string ffmpeg_cmd = "ffmpeg -f v4l2 -video_size 1280x720 -i " + dev + " -vframes 1 \"" + tmp_path + "\" -y >/dev/null 2>&1";
-    if (std::system(ffmpeg_cmd.c_str()) == 0) {
-        struct stat st;
-        if (stat(tmp_path.c_str(), &st) == 0 && st.st_size > 0) {
-            std::rename(tmp_path.c_str(), out_path.c_str());
-            res.success = true;
-            res.file_size = st.st_size;
-            res.method = "ffmpeg-v4l2";
-            return res;
-        }
-    }
+    if (capture_command({"ffmpeg", "-f", "v4l2", "-video_size", "1280x720", "-i", dev, "-vframes", "1", tmp_path, "-y"},
+                        tmp_path, out_path, res, "ffmpeg-v4l2")) return res;
 
     // Try 3: fswebcam fallback
-    std::string fswebcam_cmd = "fswebcam -d " + dev + " -r 1280x720 --no-banner \"" + tmp_path + "\" >/dev/null 2>&1";
-    if (std::system(fswebcam_cmd.c_str()) == 0) {
-        struct stat st;
-        if (stat(tmp_path.c_str(), &st) == 0 && st.st_size > 0) {
-            std::rename(tmp_path.c_str(), out_path.c_str());
-            res.success = true;
-            res.file_size = st.st_size;
-            res.method = "fswebcam";
-            return res;
-        }
-    }
+    if (capture_command({"fswebcam", "-d", dev, "-r", "1280x720", "--no-banner", tmp_path},
+                        tmp_path, out_path, res, "fswebcam")) return res;
+    unlink(tmp_path.c_str());
 
     res.success = false;
     res.error = "Camera capture failed: device unavailable or permission denied";

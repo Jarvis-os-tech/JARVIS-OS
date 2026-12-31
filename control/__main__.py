@@ -104,6 +104,7 @@ def main(argv: list[str] | None = None) -> int:
     caps_run.add_argument('capability')
     caps_run.add_argument('--target', default='local')
     caps_run.add_argument('--params', default='{}')
+    caps_run.add_argument('--dry-run', action='store_true', help='Validate without executing a capability')
 
     # workflow (persistent 1-32 action DAG + event scheduler + SHA-256 plan expiry)
     wf = subparsers.add_parser('workflow', help='Persistent 1-32 action DAG workflows and event triggers')
@@ -127,6 +128,10 @@ def main(argv: list[str] | None = None) -> int:
     wf_run.add_argument('name')
     wf_run.add_argument('--plan', required=True, type=Path, help='Saved workflow review')
     wf_run.add_argument('--digest', required=True, help='Digest of the plan you reviewed')
+    wf_watch = wf_actions.add_parser('watch', help='Arm a trigger using a saved named-workflow review')
+    wf_watch.add_argument('name')
+    wf_watch.add_argument('--plan', required=True, type=Path, help='Saved workflow review JSON')
+    wf_watch.add_argument('--digest', required=True, help='Digest printed by workflow review')
     wf_unsched = wf_actions.add_parser('unschedule', help='Disable a registered workflow')
     wf_unsched.add_argument('name')
     wf_hist = wf_actions.add_parser('history', help='Inspect DAG workflow execution history')
@@ -385,16 +390,49 @@ def main(argv: list[str] | None = None) -> int:
             if spec is None:
                 print(f'Unknown capability: {args.capability}', file=sys.stderr)
                 return 1
+            if spec.hard_deny:
+                print(f'Capability {args.capability!r} is restricted by policy', file=sys.stderr)
+                return 1
+            if missing := spec.missing_tools():
+                print('Missing capability dependencies: ' + ', '.join(missing), file=sys.stderr)
+                return 1
             if err := spec.validate(args.target, params):
                 print(f'Validation error: {err}', file=sys.stderr)
                 return 1
             mapped = capability_registry.map_to_executor_call(args.capability, args.target, params)
             if mapped is None:
-                print(f'Capability {args.capability!r} is cataloged (tier={spec.tier}, available={spec.available()}) but has no direct Executor mapping', file=sys.stderr)
+                print(f'No direct Executor mapping for {args.capability!r} with those parameters', file=sys.stderr)
                 return 1
-            res = Executor(config).call(mapped[0], mapped[1])
+            executor = Executor(config)
+            request = {'capability': spec.name, 'target': args.target, 'params': params}
+            if config.dry_run:
+                from .guardian import check_action
+                from .tools import Denied, NeedsConfirmation
+                tool, arguments = mapped
+                confirmation = capability_registry.needs_review(spec.name)
+                try:
+                    check_action(tool, arguments)
+                    executor.policy.check(executor.describe(tool, arguments), tool_name=tool, args=arguments)
+                except NeedsConfirmation:
+                    confirmation = True
+                except (PermissionError, Denied) as error:
+                    print(f'Refused: {error}', file=sys.stderr)
+                    return 1
+                print(json.dumps({'status':'dry_run', 'capability':spec.name, 'tool':tool,
+                                  'requires_confirmation':confirmation, 'completed':False}))
+                return 0
+            res, receipt = executor.call_with_approval('capability_run', request)
+            if receipt and sys.stdin.isatty() and not config.dry_run:
+                held = executor.pending_approval()
+                if held and held['id'] == receipt:
+                    approved = input(f"Approve {held['description']}? [y/N] ").strip().casefold() == 'y'
+                    res = executor.resolve_approval(receipt, approved)
+                    if not approved:
+                        print(res.as_tool_result())
+                        return 1
             print(res.as_tool_result())
-            return 0 if res.ok else 1
+            from .outcomes import classify_result
+            return 0 if res.ok and (config.dry_run or classify_result(res.output).completed) else 1
         return 1
 
     elif args.command == 'workflow':
@@ -412,6 +450,13 @@ def main(argv: list[str] | None = None) -> int:
             if args.wf_action == 'review':
                 print(json.dumps(store.review_workflow(args.name), indent=2))
                 return 0
+            if args.wf_action == 'watch':
+                raw = json.loads(args.plan.read_text(encoding='utf-8'))
+                plan = raw['plan'] if isinstance(raw, dict) and 'plan' in raw else raw
+                scheduler = dag_workflows.EventScheduler(store, engine, lambda: Executor(config))
+                result = scheduler.watch(args.name, plan, args.digest)
+                print(json.dumps(result, indent=2))
+                return 0 if result.get('ok') else 1
             if args.wf_action in ('execute', 'run'):
                 raw = json.loads(args.plan.read_text(encoding='utf-8'))
                 plan = raw['plan'] if isinstance(raw, dict) and 'plan' in raw else raw

@@ -13,6 +13,8 @@ let session = new AbortController();
 function lock() {
   session.abort();
   session = new AbortController();
+  busy = false;
+  el('refresh').disabled = false;
   token = lastCards = '';
   el('inbox').hidden = true;
   el('login').hidden = false;
@@ -88,16 +90,21 @@ async function refresh() {
   el('refresh').disabled = true;
   const current = session;
   try {
-    let result;
+    let result, ackError;
     // Persist only opaque, version-specific intent. Never cache tokens or inbox text.
     for (const name of Object.keys(localStorage).filter(name => name.startsWith(prefix))) {
-      const {status} = await request('/ack', name.slice(prefix.length));
-      localStorage.removeItem(name);
-      result = outcome[status];
+      try {
+        const {status} = await request('/ack', name.slice(prefix.length));
+        localStorage.removeItem(name);
+        result = outcome[status];
+      } catch (error) {
+        if (session !== current || error === 401 || error === 403) throw error;
+        ackError = error;
+      }
     }
     const view = await request('/inbox');
     if (session !== current) return;
-    el('message').textContent = '';
+    el('message').textContent = ackError ? 'Sync unavailable. Unsent requests stay on this device.' : '';
     render(view);
     if (result) el('result').textContent = result;
   } catch (error) {
@@ -110,8 +117,10 @@ async function refresh() {
       el('message').textContent = 'Sync unavailable. Displayed items may be stale. Unsent requests stay on this device.';
     }
   } finally {
-    busy = false;
-    el('refresh').disabled = false;
+    if (session === current) {
+      busy = false;
+      el('refresh').disabled = false;
+    }
   }
 }
 

@@ -33,7 +33,32 @@ def test_clear_operational_requests_require_receipts(text):
     assert requires_action_evidence(text)
 
 
-@pytest.mark.parametrize('text',['Explain how browsers work','Start telling me a story','Why is volume not working?'])
+@pytest.mark.parametrize('text', ['Jarvis, what is the current output volume?',
+                                  'What is my battery level?', 'Check CPU usage', 'List my active workspaces',
+                                  'How much free memory do I have?', 'Jarvis, is my microphone muted?'])
+def test_live_questions_require_fresh_readings(text):
+    assert requires_action_evidence(text)
+
+
+@pytest.mark.asyncio
+async def test_volume_question_requires_matching_uncached_read():
+    voice, skills, session = fixture('Output volume is 35%.')
+    skills.declarations = [{'name': 'system_control'}, {'name': 'system_query'}]
+    voice._user_text = 'What is the current output volume?'
+    await voice.handle(audio('It is 35%.'), session)
+    assert voice.player.queue.empty()
+    await voice.handle_tools(NS(function_calls=[NS(id='time', name='system_query', args={'topic': 'time'})]), session)
+    assert voice._action_speech_blocked()
+    call = NS(function_calls=[NS(id='volume', name='system_control', args={'action': 'volume_get'})])
+    await voice.handle_tools(call, session)
+    assert not voice._action_speech_blocked()
+    voice._start_reply_watch()
+    await voice.handle_tools(call, session)
+    assert voice._action_speech_blocked()
+
+
+@pytest.mark.parametrize('text',['Explain how browsers work','Start telling me a story','Why is volume not working?',
+                                 'What is the volume of a sphere?', 'What is RAM?', 'What is the temperature in Paris?'])
 def test_explanations_and_conversation_keep_normal_speech(text):
     assert not requires_action_evidence(text)
 
@@ -92,6 +117,7 @@ async def test_unverified_failure_uses_local_notice_when_provider_cannot_speak()
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('status,phrase',[('needs_confirmation','Say confirm or cancel'),
+                                        ('confirmation_required','waiting for your consent'),
                                         ('awaiting_authorization','not connected yet')])
 async def test_grounded_feedback_preserves_required_confirmation_and_authorization(status,phrase):
     voice,_,_=fixture()

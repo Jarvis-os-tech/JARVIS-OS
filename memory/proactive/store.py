@@ -168,7 +168,8 @@ class Store:
                     pass
 
     def _connect(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.path, timeout=30, isolation_level=None)
+        # ATTACH needs URI handling on the owning connection for the read-only follow-up store.
+        db = sqlite3.connect(self.path.as_uri(), uri=True, timeout=30, isolation_level=None)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA busy_timeout = 30000")
         db.execute("PRAGMA journal_mode = WAL")

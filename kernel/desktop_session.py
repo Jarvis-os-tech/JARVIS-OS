@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import os
-import shlex
+import re
 import stat
 import sys
 import time
@@ -77,7 +77,7 @@ def wait_for_desktop_environment(
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Print safely quoted shell exports for variables that were recovered."""
+    """Print validated environment assignments for a non-evaluating launcher."""
     args = list(sys.argv[1:] if argv is None else argv)
     wait_seconds = 0.0
     if args:
@@ -91,7 +91,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     recovered, missing = wait_for_desktop_environment(timeout=wait_seconds)
     for name, value in recovered.items():
-        print(f"export {name}={shlex.quote(value)}")
+        if name in {"WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE"} and re.fullmatch(r"[A-Za-z0-9_.-]+", value):
+            print(f"{name}={value}")
     if missing:
         print(f"JARVIS desktop session unavailable: missing {', '.join(missing)}", file=sys.stderr)
     return 0
