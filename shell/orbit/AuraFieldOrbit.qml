@@ -11,9 +11,6 @@ Item {
     property real speed: 1.0
     property bool reducedMotion: false
 
-    // Listening uses smooth ring motion; only thinking retains the small jitter.
-    readonly property bool vibrating: !reducedMotion && orbitState === "thinking"
-
     implicitWidth: 96
     implicitHeight: 96
 
@@ -25,7 +22,6 @@ Item {
         anchors.fill: parent
         property real clock: 0
         property real energy: 0
-        property real vibeClock: 0
         property real lastTick: 0
 
         Timer {
@@ -42,7 +38,6 @@ Item {
                               : root.orbitState === "speaking" ? 1.55
                               : root.orbitState === "listening" ? 1.0 : 0.5
                 field.clock += dt * root.speed * stateRate
-                field.vibeClock += dt
 
                 var procedural = 0.05
                 if (root.orbitState === "listening")
@@ -81,14 +76,8 @@ Item {
             var b = rgb(root.colorB)
             var e = field.energy
             var t = field.clock
-            var vt = field.vibeClock
-            var vib = root.vibrating
-            var working = root.orbitState === "thinking"
-            var amp = vib ? size * (working
-                ? 0.024 * (0.75 + 0.25 * Math.sin(vt * 9))
-                : 0.016 * (0.55 + 0.45 * Math.min(1, e * 2.5))) : 0
-            var cx = width / 2 + (vib ? Math.sin(vt * (working ? 58 : 46)) * amp : 0)
-            var cy = height / 2 + (vib ? Math.cos(vt * (working ? 51 : 41)) * amp * 0.8 : 0)
+            var cx = width / 2
+            var cy = height / 2
             var standby = root.orbitState === "standby" || root.orbitState === "disabled"
             var base = size * (standby ? 0.25 : 0.30)
             var open = root.orbitState === "listening" ? size * 0.055 : 0
@@ -107,13 +96,15 @@ Item {
             var points = 112
             for (var layer = 0; layer < 3; layer++) {
                 ctx.beginPath()
-                for (var i = 0; i <= points; i++) {
+                if (open) {
+                    var spacing = size * (0.05 + 0.012 * Math.sin(t * 3))
+                    ctx.arc(cx, cy, radius + (layer - 1) * spacing, 0, Math.PI * 2)
+                } else for (var i = 0; i <= points; i++) {
                     var angle = i / points * Math.PI * 2
                     var wave = Math.sin(angle * 3 + t * 2.4 + layer * 1.7)
                              + 0.48 * Math.sin(angle * 7 - t * 1.8 + layer)
                     var ripple = wave * size * (0.006 + e * 0.025)
-                    var vibeRipple = vib ? Math.sin(angle * 11 + vt * 52 + layer * 2.3) * amp * 0.55 : 0
-                    var rr = radius + ripple + vibeRipple + (layer - 1) * size * 0.018
+                    var rr = radius + ripple + (layer - 1) * size * 0.018
                     var x = cx + Math.cos(angle) * rr
                     var y = cy + Math.sin(angle) * rr
                     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)

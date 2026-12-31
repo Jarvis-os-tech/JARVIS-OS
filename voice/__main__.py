@@ -56,6 +56,9 @@ def _ipc_command(args):
         if action in ('dictate', 'dictation'):
             sub = args.text_args[0] if getattr(args, 'text_args', None) else 'toggle'
             cmd = f'listen dictation {sub}'
+        elif action == 'toggle-mic':
+            # Unlike the wake shortcut, the orb never leaves standby.
+            cmd = json.dumps({'command': 'toggle_mute'})
         else:
             cmd = f'listen {action}'
     elif args.command in ('dictate', 'dictation'):
@@ -132,8 +135,8 @@ def main(argv=None):
     parser.add_argument('--retries', type=int, default=5)
 
     args = parser.parse_args(argv)
-    if args.command == 'listen' and args.action not in (None, 'toggle', 'start', 'stop', 'cancel', 'confirm', 'standby', 'dictate', 'dictation'):
-        parser.error('listen action must be toggle, start, stop, cancel, confirm, standby, dictate or dictation')
+    if args.command == 'listen' and args.action not in (None, 'toggle', 'toggle-mic', 'start', 'stop', 'cancel', 'confirm', 'standby', 'dictate', 'dictation'):
+        parser.error('listen action must be toggle, toggle-mic, start, stop, cancel, confirm, standby, dictate or dictation')
     if (args.command == 'listen' and args.action in ('dictate', 'dictation')
             and (len(args.text_args) > 1 or (
                 args.text_args and args.text_args[0] not in ('start', 'stop', 'toggle', 'cancel', 'status', 'on', 'off')))):

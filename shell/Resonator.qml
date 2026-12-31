@@ -7,38 +7,22 @@ Item {
   required property bool muted
   required property bool highlighted
   property bool listening: false
-  property bool working: false
-  property real level: 0.0
   property bool reducedMotion: false
-  readonly property bool vibrating: !reducedMotion && !muted && working && !listening
   width: 300
   height: width
-
-  // Listening uses the moving rings below instead of jitter.
-  Timer {
-    interval: 45
-    repeat: true
-    running: dial.vibrating && dial.visible
-    property real clock: 0
-    onTriggered: {
-      clock += 0.045
-      const s = Math.max(0.75, Math.min(1.4, dial.width / 160))
-      const amp = dial.working
-        ? 2.8 * s * (0.75 + 0.25 * Math.sin(clock * 8))
-        : (1.8 + 0.9 * Math.min(1, dial.level)) * s
-      body.vibeX = Math.sin(clock * (dial.working ? 92 : 54)) * amp
-      body.vibeY = Math.cos(clock * (dial.working ? 81 : 49)) * amp * 0.8
-    }
-    onRunningChanged: if (!running) { body.vibeX = 0; body.vibeY = 0 }
-  }
 
   Item {
     id: body
     anchors.fill: parent
-    property real vibeX: 0
-    property real vibeY: 0
-    transform: Translate { x: body.vibeX; y: body.vibeY }
-
+    readonly property bool animate: dial.visible && dial.active && !dial.reducedMotion
+    readonly property bool showRings: animate && dial.listening && !dial.muted
+    property real ringPhase: 0
+    NumberAnimation on ringPhase {
+      running: body.showRings
+      from: 0; to: 1
+      duration: 2100
+      loops: Animation.Infinite
+    }
     // Paint the filaments only on state changes; animate the cached texture.
     Canvas {
       id: field
@@ -52,7 +36,7 @@ Item {
         to: 360
         duration: 44000
         loops: Animation.Infinite
-        running: dial.active && dial.visible
+        running: body.animate
       }
       onPaint: {
         const c = getContext("2d")
@@ -102,42 +86,21 @@ Item {
     }
 
     Repeater {
-      id: listeningRings
-      model: dial.listening && !dial.reducedMotion ? 3 : 0
+      model: body.showRings ? 3 : 0
       delegate: Rectangle {
         id: ring
         required property int index
+        readonly property real phase: (body.ringPhase + index / 3) % 1
         anchors.centerIn: parent
-        width: 48 * dial.width / 300
+        width: 84 * dial.width / 300
         height: width
         radius: width / 2
         color: "transparent"
-        border.color: Qt.alpha(dial.accent, 0.7)
-        border.width: Math.max(0.8, dial.width / 300)
-        opacity: 0
-        scale: 0.55
-        SequentialAnimation {
-          running: dial.listening && dial.visible && !dial.reducedMotion
-          loops: Animation.Infinite
-          PauseAnimation { duration: ring.index * 360 }
-          ParallelAnimation {
-            NumberAnimation {
-              target: ring
-              property: "scale"
-              from: 0.55
-              to: 2.45
-              duration: 1500
-              easing.type: Easing.OutCubic
-            }
-            NumberAnimation {
-              target: ring
-              property: "opacity"
-              from: 0.65
-              to: 0
-              duration: 1500
-            }
-          }
-        }
+        border.color: dial.accent
+        border.pixelAligned: false
+        border.width: Math.max(1, dial.width / 180) / scale
+        scale: 1 + phase * 1.55
+        opacity: 0.85 * (1 - phase)
       }
     }
 
@@ -150,13 +113,14 @@ Item {
       border.color: dial.accent
       opacity: 0.5
       SequentialAnimation on scale {
-        running: dial.active && dial.visible
+        running: body.animate
         loops: Animation.Infinite
         NumberAnimation { to: 1.12; duration: 1500; easing.type: Easing.InOutSine }
         NumberAnimation { to: 1; duration: 1500; easing.type: Easing.InOutSine }
       }
     }
     Rectangle {
+      objectName: "microphone"
       anchors.centerIn: parent
       width: 82 * dial.width / 300
       height: width

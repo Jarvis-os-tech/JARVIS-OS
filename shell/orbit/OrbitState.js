@@ -12,7 +12,7 @@ function update(previous, payload, now) {
         var age = now / 1000 - Number(a.timestamp);
         return (a.priority === "critical" || a.priority === "alert") && age >= 0 && age < 6;
     });
-    var state = payload.standby ? "standby" : payload.muted ? "disabled"
+    var state = payload.standby ? "standby" : payload.muted ? (raw === "speaking" ? "speaking" : "disabled")
         : alert || raw === "error" || raw === "alert" ? "alert"
         : raw === "offline" ? "offline"
         : tools > 0 || raw === "thinking" || raw === "processing" || raw === "working" ? "thinking"
@@ -20,8 +20,7 @@ function update(previous, payload, now) {
     var until = previous.completeUntil || 0;
     if (previous.tools > 0 && tools === 0 && state !== "alert" && state !== "offline") until = now + 900;
     if (state === "idle" && until > now) state = "complete";
-    var gesture = state === previous.state ? "" : state === "listening" ? "nod"
-        : state === "complete" ? "roll" : state === "alert" ? "recoil" : "";
+    var gesture = state !== previous.state && state === "complete" ? "roll" : "";
     var level = Number(payload.microphone_rms) || 0;
     return {state: state, tools: tools, completeUntil: until,
         level: Math.max(0, Math.min(1, level * 25)), gesture: gesture};

@@ -46,6 +46,7 @@ PanelWindow {
   property var status: ({})
   readonly property string voice: status.voice || "unavailable"
   readonly property string activeState: {
+    if (voice === "muted" && voiceActivity.state === "speaking") return "speaking"
     if (!voiceAwake)
       return voice === "local wake" ? "standby"
         : ["live", "connecting"].includes(voice) ? voice : "offline"
@@ -144,30 +145,25 @@ PanelWindow {
     printErrors: false
     property string state: "idle"
     property int tools: 0
-    property real rms: 0
     onFileChanged: this.reload()
     onLoaded: {
       try {
         const next = JSON.parse(text())
         state = String(next.state || "")
         tools = Number(next.tools_in_flight) || 0
-        rms = Math.max(0, Math.min(1, (Number(next.microphone_rms) || 0) * 25))
       } catch (e) {
         state = "idle"
         tools = 0
-        rms = 0
       }
     }
-    onLoadFailed: { state = "idle"; tools = 0; rms = 0 }
+    onLoadFailed: { state = "idle"; tools = 0 }
   }
   readonly property bool voiceAwake: ["live", "local wake"].includes(orb.voice)
   readonly property bool voiceListening: voiceAwake && voiceActivity.state === "listening"
-  readonly property bool voiceWorking: voiceAwake
-    && (voiceActivity.state === "thinking" || voiceActivity.tools > 0)
 
   Process {
     id: voiceToggle
-    command: [Quickshell.env("HOME") + "/.local/bin/jarvis-voice-toggle"]
+    command: [Quickshell.env("HOME") + "/.local/bin/jarvis-voice", "listen", "toggle-mic"]
   }
 
   SystemClock {
@@ -302,8 +298,6 @@ PanelWindow {
     muted: !["live", "local wake", "connecting"].includes(orb.voice)
     highlighted: toggle.containsMouse
     listening: orb.voiceListening
-    working: orb.voiceWorking
-    level: voiceActivity.rms
     reducedMotion: orb.reducedMotion
     Behavior on x { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
     Behavior on y { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }

@@ -31,6 +31,21 @@ def interrupted_voice(*, speaking=True):
 
 
 @pytest.mark.asyncio
+async def test_muting_mid_input_discards_provisional_reply_even_after_unmute():
+    voice = LiveVoice(Playback('default'))
+    voice.gate.active = voice._reply_authorized = voice._waiting = True
+    voice._speech_opened_at = time.monotonic()
+    await voice.handle(audio_event(b'\x01\x00' * 480))
+    await voice.change_mute(True)
+    voice.gate.reset()
+    await voice.change_mute(False)
+    await voice._release_output()
+    await voice.handle(audio_event(b'\x02\x00' * 480))
+    assert not voice._waiting and not voice._reply_authorized
+    assert voice.player.queue.empty()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('speaking', [False, True])
 async def test_interrupting_waiting_or_speaking_reply_preserves_new_turn(speaking):
     voice = interrupted_voice(speaking=speaking)

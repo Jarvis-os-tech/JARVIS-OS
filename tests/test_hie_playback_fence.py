@@ -20,6 +20,56 @@ def process(*, drain=None):
 
 
 @pytest.mark.asyncio
+async def test_orbit_mic_toggle_keeps_streaming_the_same_reply(tmp_path, monkeypatch):
+    from kernel.ipc import start_control_server
+    from voice.__main__ import main
+    from voice.daemon import LiveVoice
+    from voice.ipc import ControlServer
+
+    player = Playback('test')
+    sink = process()
+    monkeypatch.setattr(asyncio, 'create_subprocess_exec', AsyncMock(return_value=sink))
+    monkeypatch.setattr('voice.playback.time', NS(monotonic=lambda: 100.0))
+    voice = LiveVoice(player, barge_in=True)
+    voice.connected = voice._reply_authorized = True
+    path = tmp_path / 'mic.sock'
+    monkeypatch.setattr('voice.config.SOCKET_PATH', path)
+    server = ControlServer(status_provider=voice.status, toggle_mute_cb=lambda: voice.change_mute(not voice.muted))
+    async with await start_control_server(server._handle_client, path):
+        worker = asyncio.create_task(player.run())
+        try:
+            for index, muted in enumerate((False, True, False, True)):
+                if index:
+                    assert await asyncio.to_thread(main, ['listen', 'toggle-mic']) == 0
+                assert voice.muted is muted
+                chunk = bytes([index + 1, 0]) * 480
+                content = NS(model_turn=NS(parts=[NS(inline_data=NS(data=chunk))]))
+                if muted:
+                    content.input_transcription = NS(text='ignore this')
+                    assert not voice.status()['listening']
+                    assert voice.status()['state'] == 'speaking'
+                await voice.handle(NS(server_content=content))
+                expected = (index + 1) * len(chunk)
+                await until(lambda target=expected: player.drained_bytes == target)
+                sink.stdin.write.assert_called_with(chunk)
+            await voice.handle(NS(server_content=NS(turn_complete=True)))
+            assert player.reply_complete and not voice._reply_authorized
+            assert voice.recognized_input_events == 0
+            sink.terminate.assert_not_called()
+            assert sink.stdin.write.call_count == 4
+
+            reader = asyncio.StreamReader()
+            reader.feed_data(bytes(640))
+            reader.feed_eof()
+            capture = asyncio.Queue()
+            await voice._capture_audio(reader, capture)
+            assert capture.empty()
+        finally:
+            worker.cancel()
+            await asyncio.gather(worker, return_exceptions=True)
+
+
+@pytest.mark.asyncio
 async def test_preserving_cancel_during_prime_discards_old_chunk():
     player = Playback('test')
     spawned = process()

@@ -650,7 +650,8 @@ class LiveVoice:
         input_issue = self.microphone_state['issue'] if input_state and self.connected else ''
         inactive = ('muted' if self.muted else 'standby' if standby_engaged else
                     'offline' if self.offline else 'connecting' if not self.connected else '')
-        state = (inactive if inactive and not (self.dictation_mode and inactive == 'connecting') else
+        state = (inactive if inactive and not (self.dictation_mode and inactive == 'connecting')
+                 and not (self.muted and speaking and not standby_engaged) else
                  'speaking' if speaking else
                  input_state if input_state else
                  'thinking' if buffering else
@@ -762,6 +763,10 @@ class LiveVoice:
             self._capture_changed.set()
             if muted:
                 self.microphone_rms = 0.0
+                # Discard an unfinished microphone turn, not the assistant's playback.
+                if self.gate.active and not self._reply_started:
+                    self._reply_authorized = self._waiting = False
+                    self._clear_early_output()
             if callable(self.broadcast):
                 self.broadcast(self.status())
         return self.muted
@@ -2673,7 +2678,7 @@ class LiveVoice:
         # Only the response worker drains this FIFO; capture never awaits playback or recovery.
         token = self._early_token
         while self._early_output and token == self._early_token:
-            if (token != self._output_token() or self.muted or self.dictation_mode or self.standby.engaged
+            if (token != self._output_token() or self.dictation_mode or self.standby.engaged
                     or self.standby_active or self._barge_pending or self._drop_response
                     or not self._reply_authorized or self._turn_speaker_rejected or self._quiet_turn):
                 self._clear_early_output()
@@ -2709,14 +2714,15 @@ class LiveVoice:
 
         content = getattr(event, 'server_content', None)
         if content is not None:
-            if self.muted or self.standby_active or self.standby.engaged or self.dictation_mode:
+            if self.standby_active or self.standby.engaged or self.dictation_mode:
                 return
-            partial = getattr(content, 'interim_input_transcription', None)
+            # Mic mute blocks input, not PCM or completion markers for an authorized reply.
+            partial = None if self.muted else getattr(content, 'interim_input_transcription', None)
             if self._reply_authorized and partial is not None:
                 self._interim = (getattr(partial, 'text', '') or '')[-2048:]
             # Input transcription is independent of model-turn ordering. It can
             # arrive while the previous answer's interruption boundary drains.
-            incoming = getattr(content, 'input_transcription', None)
+            incoming = None if self.muted else getattr(content, 'input_transcription', None)
             if self._reply_authorized and (incoming is not None or partial is not None):
                 self._transcript_at = time.monotonic()
                 self._input_finished = getattr(incoming, 'finished', None)
@@ -2841,8 +2847,7 @@ class LiveVoice:
                                     and self._reply_authorized and not self._drop_response):
                                 self.player.enqueue(blob.data)
                             continue
-                        if (not self.muted and not self._drop_response
-                                and not self._turn_speaker_rejected and self._reply_authorized):
+                        if not self._drop_response and not self._turn_speaker_rejected and self._reply_authorized:
                             self._waiting = False
                             self._stop_backchannel()
                             self._reply_generation_done = False

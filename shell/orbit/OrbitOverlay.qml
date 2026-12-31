@@ -24,7 +24,7 @@ Item {
     function acceptStatus(payload) {
         reaction = OrbitState.update(reaction, payload, Date.now());
         micLevel = reaction.level;
-        muted = displayState === "disabled";
+        muted = !!payload?.muted || displayState === "disabled";
         standby = displayState === "standby";
         if (reaction.gesture) reacted(reaction.gesture);
     }
@@ -106,7 +106,7 @@ Item {
     // 3. Mute Toggle Process
     Process {
         id: muteProc
-        command: [Quickshell.env("HOME") + "/.local/bin/jarvis-voice-toggle"]
+        command: [Quickshell.env("HOME") + "/.local/bin/jarvis-voice", "listen", "toggle-mic"]
     }
 
     function toggleMute() {
@@ -221,26 +221,10 @@ Item {
                         Connections {
                             target: root
                             function onReacted(gesture) {
-                                if (gesture === "roll") roll.restart();
-                                else if (gesture === "nod") nod.restart();
-                                else if (gesture === "recoil") recoil.restart();
+                                if (gesture === "roll" && !root.reducedMotion) roll.restart();
                             }
                         }
                         NumberAnimation { id: roll; target: aura; property: "rotation"; from: 0; to: 360; duration: 700; easing.type: Easing.InOutCubic }
-                        SequentialAnimation {
-                            id: nod
-                            NumberAnimation { target: aura; property: "translationY"; to: 5; duration: 110 }
-                            NumberAnimation { target: aura; property: "translationY"; to: 0; duration: 170 }
-                        }
-                        SequentialAnimation {
-                            id: recoil
-                            NumberAnimation { target: aura; property: "translationX"; to: -6; duration: 70 }
-                            NumberAnimation { target: aura; property: "translationX"; to: 5; duration: 90 }
-                            NumberAnimation { target: aura; property: "translationX"; to: 0; duration: 110 }
-                        }
-                        property real translationX: 0
-                        property real translationY: 0
-                        transform: Translate { x: aura.translationX; y: aura.translationY }
                     }
                 }
 
