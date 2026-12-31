@@ -51,7 +51,7 @@ PanelWindow {
         : ["live", "connecting"].includes(voice) ? voice : "offline"
     const raw = String(voiceActivity.state || "").toLowerCase().trim()
     if (["listening", "speaking", "thinking", "processing", "complete", "standby",
-      "muted", "connecting", "error", "offline", "microphone_muted",
+      "muted", "connecting", "error", "alert", "offline", "microphone_muted",
       "microphone_silent", "ducked", "barged_in"].includes(raw))
       return raw
     return voiceActivity.tools > 0 ? "thinking" : "idle"

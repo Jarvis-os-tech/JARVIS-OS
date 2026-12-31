@@ -237,6 +237,27 @@ async def test_capture_overflow_does_not_drop_turn_boundary():
 
 
 @pytest.mark.asyncio
+async def test_speech_activity_does_not_trigger_haptics():
+    from unittest.mock import MagicMock
+
+    from voice.daemon import INPUT_BYTES, LiveVoice
+    from voice.playback import Playback
+    from voice.speech import GateFrame
+
+    gate = MagicMock(active=True, tail_seconds=0.45)
+    gate.process.return_value = GateFrame(bytes(INPUT_BYTES), opened=True)
+    voice = LiveVoice(Playback('default'), speech_gate=gate)
+    voice.haptic = MagicMock()
+    reader = asyncio.StreamReader()
+    reader.feed_data(bytes(INPUT_BYTES))
+    reader.feed_eof()
+
+    with pytest.raises(EOFError, match='Microphone stream ended'):
+        await asyncio.wait_for(voice._capture_audio(reader, asyncio.Queue()), 0.5)
+    voice.haptic.start.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_turn_audio_sent_in_order_with_explicit_boundaries():
     from voice.daemon import INPUT_BYTES, LiveVoice, supervise
     from voice.playback import Playback
@@ -1927,5 +1948,6 @@ async def test_confirmation_does_not_block_voice_loop_on_executor_lock():
         release.set()
         await worker
         await control.close()
+
 
 

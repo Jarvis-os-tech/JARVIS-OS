@@ -1,8 +1,7 @@
-"""Haptic / vibration feedback for the voice layer.
+"""Optional force-feedback vibration controls for the voice layer.
 
-Discovers an existing Linux force-feedback input device supporting
-``FF_RUMBLE`` and sends rumble events while JARVIS is listening.
-Degrades gracefully when no vibration hardware or access is available.
+Exposes explicit device start/stop and timed vibration; speech listening does not
+activate the device.
 """
 
 from __future__ import annotations

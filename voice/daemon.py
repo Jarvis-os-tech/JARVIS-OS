@@ -3445,7 +3445,6 @@ class LiveVoice:
                 activity_open = True
                 self._trace('speech', 'opened')
                 log.info('Accepted local speech turn id=%d', self.gate.accepted_turns)
-                self.haptic.start()
             if self.gate.active:
                 self._turn_peak = max(self._turn_peak, self.microphone_rms)
                 prob = getattr(self.gate, 'last_probability', 0.0)

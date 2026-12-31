@@ -1326,3 +1326,11 @@ Verification: full pytest collection was blocked by missing `google.genai`, `pyu
 Limit: only the theme hook's start/stop requests were demonstrated with an isolated stub; a full package install, unit rollback, and live host disable were not exercised.
 
 Sources: live `pacman -Q`, `uname -r`, `systemctl --user show`, `/home/gopi/.config/omarchy/shell.json`, `/home/gopi/.config/omarchy/hooks/post-boot.d/99-jarvis-shell`, `/home/gopi/.config/omarchy/hooks/theme-set.d/99-jarvis-shell`, `python -m pytest -q`, `python scripts/behavior_gate.py`, `python scripts/evaluate_memory.py --report /tmp/jarvis-memory-eval.json`, and `git diff --check`.
+
+## 2026-12-31 — Use rings, not jitter, for listening feedback
+
+Listening now uses the blue state colour and animated concentric rings; thinking, speaking and alert/error use yellow, orange and red. Removed the listener-triggered force-feedback start and suppressed visual shake during listening while retaining thinking-state motion.
+
+Verification: state-colour and haptic regression tests passed (4 total); focused Ruff passed. `qmltestrunner` is unavailable, so QML rendering was not visually verified.
+
+Sources: `shell/StateColors.js`, `shell/Resonator.qml`, `shell/VoiceOrb.qml`, `shell/orbit/AuraFieldOrbit.qml`, `voice/daemon.py`, `tests/test_state_colors.py`, `tests/orbit/tst_orbit.qml`, `tests/test_daemon.py`.

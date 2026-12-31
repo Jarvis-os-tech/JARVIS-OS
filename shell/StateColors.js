@@ -4,14 +4,14 @@
 // that indicates state (aura, status pill, island tone, companion).
 var COLORS = {
   idle: "#00f0a8",
-  listening: "#00e5ff",
-  thinking: "#a855f7",
-  speaking: "#ffb86b",
+  listening: "#3b82f6",
+  thinking: "#facc15",
+  speaking: "#f97316",
   complete: "#34d399",
   standby: "#64748b",
   muted: "#d1baff",
   connecting: "#818cf8",
-  error: "#fb7185",
+  error: "#ef4444",
   offline: "#8b99ae"
 };
 

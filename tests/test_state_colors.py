@@ -47,10 +47,11 @@ def test_every_state_has_one_distinct_colour(state_colors):
 
 def test_state_colours_are_stable_and_aliases_share_them(state_colors):
     samples = dict(state_colors["samples"])
-    assert samples["listening"] == "#00e5ff"
-    assert samples["speaking"] == "#ffb86b"
-    assert samples["thinking"] == "#a855f7"
+    assert samples["listening"] == "#3b82f6"
+    assert samples["speaking"] == "#f97316"
+    assert samples["thinking"] == "#facc15"
     assert samples["idle"] == "#00f0a8"
+    assert samples["error"] == "#ef4444"
     assert samples["processing"] == samples["thinking"]
     assert samples["disabled"] == samples["muted"]
     assert samples["microphone_muted"] == samples["muted"]

@@ -2,11 +2,19 @@ import QtQuick
 import QtTest
 import "../../shell/orbit/OrbitState.js" as State
 import "../../shell/orbit"
+import "../../shell" as Shell
 TestCase {
     name: "OrbitReactions"
     when: windowShown
     width: 120; height: 120
     AuraFieldOrbit { id: aura; width: 100; height: 100 }
+
+    Shell.Resonator {
+        id: resonator
+        width: 100; height: 100
+        accent: "#3b82f6"
+        active: true; muted: false; highlighted: false
+    }
     function test_malformed_alerts_do_not_break_reactions() {
         const value = State.update(State.initial(), {state: "listening", tools_in_flight: "Infinity", recent_alerts: [null, "invalid"]}, 1000);
         compare(value.state, "listening"); compare(value.tools, 0);
@@ -25,7 +33,7 @@ TestCase {
         value = State.update(value, {state: "error"}, 12200);
         compare(value.state, "alert"); compare(value.gesture, "recoil");
         aura.orbitState = value.state; wait(30);
-        compare(aura.colorA, "#fb7185");
+        compare(aura.colorA, "#ef4444");
     }
     function test_offline_privacy_and_levels() {
         compare(State.update(State.initial(), {}, 1000).state, "offline");
@@ -35,12 +43,18 @@ TestCase {
         compare(State.update(State.initial(), {state: "listening", microphone_rms: 2}, 1000).level, 1);
         compare(State.update(State.initial(), {state: "idle", recent_alerts: [{priority: "critical", timestamp: 8}]}, 10000).state, "alert");
     }
-    function test_vibration_while_listening_and_working() {
+    function test_listening_uses_rings_without_vibration() {
         aura.orbitState = "listening";
-        compare(aura.vibrating, true);
+        compare(aura.vibrating, false);
+        resonator.listening = true;
+        compare(resonator.vibrating, false);
+        resonator.working = true;
+        compare(resonator.vibrating, false);
+        resonator.listening = false;
+        compare(resonator.vibrating, true);
+        resonator.working = false;
         aura.orbitState = "thinking";
         compare(aura.vibrating, true);
-        compare(State.update(State.initial(), {state: "working"}, 1000).state, "thinking");
         aura.orbitState = "speaking";
         compare(aura.vibrating, false);
         aura.orbitState = "idle";

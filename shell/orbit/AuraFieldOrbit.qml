@@ -11,9 +11,8 @@ Item {
     property real speed: 1.0
     property bool reducedMotion: false
 
-    // The orbit vibrates while taking in speech and while working on a turn.
-    readonly property bool vibrating: !reducedMotion
-        && (orbitState === "listening" || orbitState === "thinking")
+    // Listening uses smooth ring motion; only thinking retains the small jitter.
+    readonly property bool vibrating: !reducedMotion && orbitState === "thinking"
 
     implicitWidth: 96
     implicitHeight: 96

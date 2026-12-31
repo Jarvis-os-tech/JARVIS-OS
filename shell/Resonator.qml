@@ -10,12 +10,11 @@ Item {
   property bool working: false
   property real level: 0.0
   property bool reducedMotion: false
-  readonly property bool vibrating: !reducedMotion && !muted && (listening || working)
+  readonly property bool vibrating: !reducedMotion && !muted && working && !listening
   width: 300
   height: width
 
-  // Tremor the cached orb as a whole so listening and working stay legible
-  // without repainting the filament texture every frame.
+  // Listening uses the moving rings below instead of jitter.
   Timer {
     interval: 45
     repeat: true
@@ -98,6 +97,46 @@ Item {
           }
           c.closePath()
           c.stroke()
+        }
+      }
+    }
+
+    Repeater {
+      id: listeningRings
+      model: dial.listening && !dial.reducedMotion ? 3 : 0
+      delegate: Rectangle {
+        id: ring
+        required property int index
+        anchors.centerIn: parent
+        width: 48 * dial.width / 300
+        height: width
+        radius: width / 2
+        color: "transparent"
+        border.color: Qt.alpha(dial.accent, 0.7)
+        border.width: Math.max(0.8, dial.width / 300)
+        opacity: 0
+        scale: 0.55
+        SequentialAnimation {
+          running: dial.listening && dial.visible && !dial.reducedMotion
+          loops: Animation.Infinite
+          PauseAnimation { duration: ring.index * 360 }
+          ParallelAnimation {
+            NumberAnimation {
+              target: ring
+              property: "scale"
+              from: 0.55
+              to: 2.45
+              duration: 1500
+              easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+              target: ring
+              property: "opacity"
+              from: 0.65
+              to: 0
+              duration: 1500
+            }
+          }
         }
       }
     }
