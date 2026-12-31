@@ -18,13 +18,13 @@ This inventory records observed failures and their verification boundaries. Unre
 - Remediation: Preserve exact receipt binding while allowing validated declared actions to reach the approval path.
 - Verification: `pytest -q tests/test_control/test_execution_bus_controls.py tests/test_control/test_policy.py`
 
-## ISS-03 — Noca response fixture consumes an immutable tuple
+## ISS-03 — Retired NOCA controller and tests
 
 - Severity: MEDIUM
-- Affected path: `tests/test_control/test_noca_client.py`
-- Evidence: The mock transport calls `responses.pop(0)` on a tuple.
-- Remediation: Copy the response sequence to a mutable queue before consumption.
-- Verification: `pytest -q tests/test_control/test_noca_client.py`
+- Affected path: `bin/cli`, `control/hypr_shortcuts.py`
+- Evidence: The computer command now dispatches to native Hyprland control; the old NOCA client had no production callers.
+- Fix: Removed the unused NOCA implementation and legacy-only tests after migrating the CLI.
+- Verification: `pytest -q tests/test_control/test_hypr_shortcuts.py`
 
 ## ISS-04 — Clipboard acceptance depends on a live Wayland selection
 

@@ -1,7 +1,7 @@
 # JARVIS-OS Design System
 
 - **Snapshot:** 2026-12-27, HEAD `7ba9deee`
-- **Status:** Prototype / fragmented across active QML shell, Ada web prototype, and spec candidates. See [DECISIONS.md](DECISIONS.md) for pending palette and OpenUI sign-offs.
+- **Status:** Prototype / fragmented across the active QML shell and spec candidates. See [DECISIONS.md](DECISIONS.md) for pending palette and OpenUI sign-offs.
 
 ---
 
@@ -22,7 +22,6 @@ From [PROJECT_SPEC.md](PROJECT_SPEC.md) Sections 02 and 16:
 | Source | Tokens / Values | Active? |
 |---|---|---|
 | **Active Omarchy theme** (`shell/island/Island.qml:99-127`) | Reads `Color.currentThemePath + "/colors.toml"` dynamically (`surface`, `fg`, `fgDim`, `accentColor`, `urgentColor`, `greenColor` = `themeColors.color2`, `orangeColor` = `themeColors.color3`, `outline`, `surfaceTop`, `surfaceBottom`, `rim`). | Used by `Island.qml` only. Note: `/home/gopi/.config/omarchy/current/theme/` was absent during the 2026-12-27 probe. |
-| **Ada prototype accents** (`shell/ada/frontend/{style,constellation}.css`) | Background `#020809`, text `#d7f5ef`, panel fills `#052023ed` / `#252219f0` / `#20162bef` / `#062a2cf0`, state accents `#8de6c8` (connected), `#e6a293` (disconnected), `#8dbbb6` (closed), `#c4eee5` (status), `#e4cd9c` (thinking), `#efc28b` (muted), `#c7ad7c` (pill), border `#4fd9cf25`, pill bg `#061315cc`. CSS vars `--cyan`, `--amber`, `--violet`. | Unwired Pi-era web prototype (`shell/ada/`). |
 | **Spec Sec 16 candidates** | Ice white, graphite, neutral translucent surfaces, restrained cyan, amber warnings, limited green verified success, controlled red optical identity. | Candidate guidance only. No hex values locked in spec. |
 | **Hardcoded shell drift** | `#06151e`, `#59ede3`, `#00e5ff`, `#ff4da6`. `jarvis.controls` opaque `#06151e`. | Hardcoded in `VoiceOrb`, `Widgets`, `WidgetCard`, `Briefing`, `Telemetry`, `OrbitOverlay`, and `AuraFieldOrbit`. Breaks live Omarchy theming and transparency. |
 
@@ -30,7 +29,7 @@ From [PROJECT_SPEC.md](PROJECT_SPEC.md) Sections 02 and 16:
 
 ## 3. Typography and multilingual fallbacks
 
-- Referenced font families: `Inter`, `JetBrainsMono Nerd Font`, `iA Writer Quattro V` (and `DejaVu Sans`, `system-ui` in Ada CSS). None have verified license records yet (flagged in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)).
+- Referenced font families: `Inter`, `JetBrainsMono Nerd Font`, `iA Writer Quattro V`. None have verified license records yet (flagged in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)).
 - **Telugu fallback gap:** `Noto Sans Telugu`, `Noto Sans Telugu UI`, and `Noto Serif Telugu` exist on the host under `/usr/share/fonts/noto/`, but neither `shell/` nor `widgets/` declares a Telugu fallback font. Telugu and Telglish cards risk missing glyphs or mismatched fallback metrics until configured.
 - Support contrast against both dark and light applications (untested across live apps).
 
@@ -134,7 +133,6 @@ Contract rules:
 
 ## 7. Optical Core and render load
 
-- **Unwired Three.js orb (`shell/ada/frontend/`):** vendored Three.js r170 (MIT) renders 156,000 particles (`64k+42k+34k+16k`) with `EffectComposer`, `UnrealBloomPass`, and `OutputPass` (`voice-core.js:38,87-92`, `powerPreference: 'high-performance'`, Pi-era prototype targeting 30 fps in `orb.js:102`). **Do not mount** on the `i5-1235U` / Iris Xe / `7.4 GiB` laptop without replacing or heavily cutting particle/post-process load.
 - **Active Canvas 2D:** `shell/Resonator.qml` and `shell/orbit/AuraFieldOrbit.qml` (3×112-point paths + 2 radial gradients every `16 ms`, or `80 ms` in reduced mode).
 - **Subprocess polling storms (audio-jitter & CPU risk):**
   - `OrbitOverlay.qml:31-52`: spawns `sh -c cat` every `200 ms` (5 forks/s).
@@ -149,7 +147,7 @@ Contract rules:
 
 - **Motion tokens (`shell/style/Style.qml`):** `easeOut: [0.23, 1.0, 0.32, 1.0, 1.0, 1.0]`, duration capped at `300 ms` (`duration(ms)` returns `0` when `reduceMotion` is true).
 - **Sound cues required (Sec 18):** startup, core assembly, listening, optical activation, task start, advanced routing, agent coordination, info reveal, verified success, warning, error, dismissal, shutdown. Feedback is audiovisual tactility only. Never describe it as physical haptics.
-- **Current sound reality:** `bin/voice-toggle` plays `wake.wav` and `standby.wav`; only `complete.wav` and `notice.wav` in `voice/assets/sounds/` are unreferenced. `voice/daemon.py:64-73` generates an inline sine wake chime at `48 kHz` into `pw-play --rate 24000` (plays half-pitch), and `Clocks.qml:102-103` plays `alarm-clock-elapsed.oga`. `FillerConfig` (`voice/config.py:124-130`) points to missing `~/.local/share/jarvis/audio/fillers/humm_thoughtful.pcm`. No shared AV timeline, alignment checks, or complete audio license register exist.
+- **Current sound reality:** `bin/voice-toggle` plays `wake.wav` and `standby.wav`. `voice/daemon.py:64-73` generates an inline sine wake chime at `48 kHz` into `pw-play --rate 24000` (plays half-pitch), and `Clocks.qml:102-103` plays `alarm-clock-elapsed.oga`. `FillerConfig` (`voice/config.py:124-130`) points to missing `~/.local/share/jarvis/audio/fillers/humm_thoughtful.pcm`. No shared AV timeline, alignment checks, or complete audio license register exist.
 
 ---
 
@@ -214,5 +212,5 @@ Do **not** copy any Jarvis-I code or assets into JARVIS-OS (`AGPL-3.0`; macOS/Wi
 |---|---|---|---|
 | **BUADive** (`408c3e9c046f`) | MIT — **Selected (`D-05`)** | Native Hyprland/Wayland integration (`hyprctl`, `grim`, virtual pointer/keyboard, AT-SPI tree); pointer-independent mode checking active unlocked seat, foreground window, and overlapping surfaces before direct touch; `setup_hyprland.py` collision-checking Lua shortcut installer; global Stop socket (`buadive control stop`). | `control/cap_desktop.py`, `control/cap_window.py`, `control/cap_access.py`, `bin/cli` |
 | **OpenSky** (`84ee4f2b6bd3`) | MIT — Superseded by BUADive | Focus-change & intended-pointer-position guard (`app/input-guard.js`, `app/wayland.js`): abort input immediately if the user moves the pointer or focus shifts. | `control/cap_pointer.py`, `control/execution_policy.py` |
-| **NVIDIA NOCA** (`0807956d52a0`) | Apache-2.0 — Superseded by BUADive | State-bound observation IDs & single-use invalidation (a new observation expires the previous one; unlink state before dispatching input to prevent replay). | `control/noca.py`, `control/execution_policy.py` |
+| **NVIDIA NOCA** (`0807956d52a0`) | Apache-2.0 — Superseded by BUADive | State-bound observation IDs & single-use invalidation (a new observation expires the previous one; unlink state before dispatching input to prevent replay). | `control/execution_policy.py` |
 | **Upstream JARVIS-OS** (`0cd7b96a299b`) | MIT — Baseline | SQLite ownership and non-replay task records (`control/tasks.py`). | `kernel/background_tasks.py` |

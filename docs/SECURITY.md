@@ -2,7 +2,7 @@
 
 Snapshot date: `2026-12-27` (HEAD `7ba9deee`). Zero secret values were read or printed during this audit.
 
-Current posture: **not safe for autonomous external or privileged actions** until the P0 defects below are fixed and tested. Related records: [KNOWN_ISSUES.md](KNOWN_ISSUES.md), [INTEGRATIONS.md](INTEGRATIONS.md), [STATUS.md](STATUS.md), and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+This document is a **2026-12-27 audit snapshot**, not a current-branch security verdict. The current source has since added Google destructive-action classification, fail-closed unknown-action handling, reviewed-plan digest requirements, and sanitized environments in the inspected privileged runner. The findings below are historical until each is revalidated against current code and tests; do not treat this table alone as a release blocker list or as security sign-off. Related records: [KNOWN_ISSUES.md](KNOWN_ISSUES.md), [INTEGRATIONS.md](INTEGRATIONS.md), [STATUS.md](STATUS.md), and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 ## 1. P0 defects (verified in source or host)
 

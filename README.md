@@ -86,7 +86,7 @@ Prerequisites on Arch/Omarchy:
 - Bind a global Stop shortcut on Wayland before running computer-use tasks (`~/.local/bin/buadive control stop`).
 - Optional pointer-independent touch fallback uses `/dev/uinput` (`root:input 0660`) and never requests `sudo`.
 
-*(Note: existing `jarvis computer` CLI bindings currently target the superseded `control/noca*.py` path until migrated to the BUADive-aligned workflow.)*
+The `jarvis computer` command supports `observe`, `ui`, and `shortcuts` through native Hyprland control in `control/hypr_shortcuts.py`.
 
 ### Reviewed workflows
 
@@ -169,7 +169,7 @@ Task spec example (`spec.json`):
 
 - **Daemon**: `voice/daemon.py` — Gemini Live WebSocket, auto-VAD, reconnection
 - **Local router**: `voice/needle_router.py` — Cactus-Needle offline commands (<200ms)
-- **TTS**: `voice/fish_speaker.py` (Fish Audio) + `voice/os_speaker.py` (system)
+- **TTS**: `voice/os_speaker.py` (system playback)
 - **Standby**: `voice/standby.py` — Vosk + OpenWakeWord hotword
 
 Frozen components (do not modify): `voice/engine.py`, `voice/downstream.py`, `voice/echo_cancel.py`, and `voice/assets/`

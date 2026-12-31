@@ -136,7 +136,7 @@ sequenceDiagram
 
 ## 4. Visual Shell, Transparency Stack, and OpenUI Architecture
 
-All overlays run as native Wayland layer-shell surfaces in Quickshell over Hyprland on `eDP-1` (`1920x1080@60.056Hz`, `scale: 1.5` → **`1280x720` logical pixels**). Keep the unwired 156k-particle Three.js orb (`shell/ada/`) off the live desktop because Iris Xe and `7.4 GiB` RAM cannot sustain it cleanly alongside audio.
+All overlays run as native Wayland layer-shell surfaces in Quickshell over Hyprland on `eDP-1` (`1920x1080@60.056Hz`, `scale: 1.5` → **`1280x720` logical pixels**). Keep the live desktop on the native QML/Canvas rendering path to preserve headroom for voice and audio.
 
 ```mermaid
 flowchart TB
@@ -265,7 +265,7 @@ xychart-beta
     bar [646, 284, 236, 176, 158]
 ```
 
-- **Build implication:** `quickshell` (`284 MiB`) fits the `<500 MB` shell cap, while `jarvis-voice` (`646 MiB`) and duplicate `omarchy-healer` processes (`236 MiB`) leave tight headroom. Stop the duplicate healer, add systemd `MemoryHigh`/`MemoryMax` limits, and replace shell polling loops in QML. Keep heavy local models (`ollama`/`llama.cpp`, Whisper, Chatterbox, Fish Speech) out of default startup, and keep `shell/ada/` unmounted.
+- **Build implication:** `quickshell` (`284 MiB`) fits the `<500 MB` shell cap, while `jarvis-voice` (`646 MiB`) and duplicate `omarchy-healer` processes (`236 MiB`) leave tight headroom. Stop the duplicate healer, add systemd `MemoryHigh`/`MemoryMax` limits, and replace shell polling loops in QML. Keep heavy local models (`ollama`/`llama.cpp`, Whisper, Chatterbox, Fish Speech) out of default startup.
 
 ---
 
@@ -293,7 +293,7 @@ flowchart LR
 ### Phase-by-phase build checklist
 
 1. **P0 — Baseline, Owner Sign-Off, and Runtime Decoupling (Current Gate)**
-   - Resolve `O-01`–`O-06` in [DECISIONS.md](DECISIONS.md) (`INR 0`/privacy, `shutdown -h +1`, offline TTS/SLA, `shell/ada/` + license, cloud DB, `AUTONOMY_MODE`/OAuth scopes).
+   - Resolve `O-01`–`O-06` in [DECISIONS.md](DECISIONS.md) (`INR 0`/privacy, `shutdown -h +1`, offline TTS/SLA, cloud DB, `AUTONOMY_MODE`/OAuth scopes).
    - Point `~/.local/share/jarvis-runtime/{current,venv}` to a release snapshot instead of `/home/gopi/JARVIS-OS`, stop duplicate `omarchy-healer`, and `chmod 600 ~/.config/jarvis/pairing_credentials.json`.
    - Sync `AGENTS.md` with `CLAUDE.md`, clean stray root files (`final*.txt`, `ponytail_done.txt`), and reconcile `docs/ISSUE_INVENTORY.md` with Tier-4 validators.
 2. **P1 — Core Spine (`CORTEX` + `GUARDIAN`)**
@@ -314,7 +314,7 @@ flowchart LR
    - Fix OpenUI `reopen=True`, `Image`-in-`Stack`, `store.py` path check, and `16_384` B bridge cap. Add `Noto Sans Telugu` fallback and `Style.qml` tokens. Move `jarvis.voice` to L3 `overlay` with fullscreen yield, add an `OrbitOverlay` click-through mask, remove QML polling storms, and wire 8 interface modes.
    - **Verify:** visual contrast, click-through, non-focus-steal, and dismissals (`SUPER+SHIFT+S`, `Escape`, `jarvis-canvas`) over Chrome, Arke/Folio, VS Code, and foot.
 7. **P6 — Sound, Motion, and Optical Core (`AT-12`)**
-   - Replace or downscale the unwired 156k-particle Three.js orb for Iris Xe. Wire `complete.wav`/`notice.wav` and all 13 Sec 18 cues onto a shared AV event timeline. Tie `reducedMotion` and DND/Quiet/Recording suppression across QML and audio, and finish audio/font provenance in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+   - Keep optical effects on the native QML/Canvas path. Wire remaining Sec 18 cues onto a shared AV event timeline. Tie `reducedMotion` and DND/Quiet/Recording suppression across QML and audio, and finish audio/font provenance in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 8. **P7 — `NEXUS` and Creator/Business Ops (`AT-09`, `AT-14`)**
    - Re-auth expired Google OAuth with minimal approved scopes, add live auth/expiry/quota/last-sync status, and fix `composio.py`. Add Gmail `threads.get`/incremental sync, sponsor/conflict extraction, and draft-only reply. Add YouTube Data + Reporting bulk CTR jobs, vidIQ MCP (`≤150` free credits/mo), `UPLOAD_CADENCE_DAYS`, and the 11-stage creator ledger.
 9. **P8 — Routine, `PREDICT`, `RESEARCH`, and Discipline (`AT-01`, `AT-10`)**

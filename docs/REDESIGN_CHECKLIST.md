@@ -38,8 +38,8 @@ Trackable to-do list translating the selected patterns from **BUADive** (`MIT`),
 - [x] **Collision-checking Hyprland Lua shortcut helper** *(BUADive `setup_hyprland.py`)* — `control/hypr_shortcuts.py` + `jarvis computer shortcuts [--apply] [--file PATH]` preview free vs conflicting bindings and check `hyprctl configerrors` before/after writing (unit-tested; host `~/.config/hypr/` untouched)
   - Targets: `bin/cli`, `control/hypr_shortcuts.py`, `display_server/hypr/minimal.lua`
   - Done when: Installer previews free keybindings before modifying Lua config and checks `hyprctl configerrors`.
-- [x] **Migrate `jarvis computer` off `control/noca*.py` to native BUADive-aligned workflow** *(BUADive)* — `bin/cli` now routes `jarvis computer` to `control.hypr_shortcuts` (`observe`, `ui`, `shortcuts`) with no X11/NOCA controller dependency (`control/noca*.py` retained only for legacy tests)
-  - Targets: `bin/cli`, `control/hypr_shortcuts.py`, `control/noca.py`, `control/noca_client.py`
+- [x] **Migrate `jarvis computer` off NOCA to native Hyprland control** *(BUADive)* — `bin/cli` routes `jarvis computer` to `control.hypr_shortcuts` (`observe`, `ui`, `shortcuts`); the retired NOCA runtime and tests have been removed.
+  - Targets: `bin/cli`, `control/hypr_shortcuts.py`
   - Done when: `jarvis computer` uses native Hyprland/AT-SPI control with no X11 controller dependency.
 
 ---

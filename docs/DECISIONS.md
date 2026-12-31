@@ -10,13 +10,14 @@
 | ID | Decision | Status | Evidence / Rationale |
 |---|---|---|---|
 | `D-01` | Run on Omarchy/Hyprland/Quickshell/PipeWire. Drop Windows composition and standalone ISO | Adopted | `docs/JARVIS-STACK-SETUP.md`, `docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md`, Spec Sec 22. Avoids competing compositor/shell. |
-| `D-02` | Python stdlib + `asyncio` daemons with Unix-socket IPC, D-Bus, and systemd user units. No LangGraph. FastAPI isolated to Ada prototype | Adopted | `harness/state_graph.py` already replaces LangGraph. FastAPI is absent from `.venv` and confined to `shell/ada/backend/main.py`. |
+| `D-02` | Python stdlib + `asyncio` daemons with Unix-socket IPC, D-Bus, and systemd user units. No LangGraph or prototype FastAPI service | Adopted | `harness/state_graph.py` replaces LangGraph; the isolated Ada web prototype has been retired. |
 | `D-03` | Local-first SQLite memory + packed cosine vectors + lexical fallback + Obsidian mirror (`~/JARVIS-OMA-Vault`) | Adopted | `memory/{continuous,vector_store,hybrid,obsidian}.py`. Avoids extra DB daemon on `7.4 GiB` RAM. |
 | `D-04` | Native real-time voice (`gemini-3.8-live`, `Aoede`) replaces local-TTS-first assumption | Spec Baseline (audition pending) | Spec Sec 02 `L50`. Live PID `48278` connects to `gemini-3.8-live`. Permanent voice still requires owner audition. |
 | `D-05` | Use [BUADive](https://github.com/AliSharjeell/BUADive) (`MIT`, native Linux/Wayland/Hyprland) as the lightweight computer-use reference instead of NVIDIA NOCA and OpenSky. Keep the previously excluded `AGPL-3.0`/Windows-only references out of the runtime. | Adopted | BUADive uses `hyprctl`, `grim`, Wayland virtual input protocols, and AT-SPI — matching Omarchy directly without a separate X11 controller. NOCA and OpenSky are superseded. See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). |
-| `D-06` | Do not mount `shell/ada/` 156k-particle Three.js bloom orb on the live desktop | Adopted (HW limit) | Tuned for Pi at 30 fps (`orb.js:102`). 156k points + `UnrealBloomPass` risks heat and frame drops on Iris Xe / `7.4 GiB` RAM. |
+| `D-06` | Retire the unintegrated Ada web prototype and its bundled Three.js renderer | Adopted | It was not part of the live Quickshell shell, and its browser/CAD/printing stack duplicated the native desktop surface. |
 | `D-07` | Put Core+Permissions (`P1`) ahead of Voice tool calls (`P2`) in the reconciled roadmap | Proposed baseline | Differs from `omp` Voice-first order so we fix P0 ungated Google tools, fail-open tier, and DAG self-signing before expanding autonomy. |
-| `D-08` | Keep `docs/JARVIS-STACK-SETUP.md` and `docs/OMARCHY_TO_JARVIS_ISO_ROADMAP.md` untouched as historical/setup references | Adopted | Preserves working docs while noting known drift in [README.md](README.md). |
+| `D-08` | Preserve historical setup context, but keep active implementation and setup claims synchronized with the repository | Adopted | Historical host snapshots remain dated; references to retired code and current paths are maintained. |
+| `D-10` | Remove the retired NOCA runtime, unused Fish Audio client, and unreferenced completion/notice sound files | Adopted | Native Hyprland control replaces NOCA; Fish Audio had no daemon playback path; the two WAVs had no runtime references. Keep `/dev/jarvis` policy helpers and active voice assets intact. |
 
 ---
 
@@ -68,18 +69,18 @@ None of the 6 groups below may be assumed resolved. Foundational bug fixes and P
 ### `O-03`: Voice stack, latency SLA, and offline TTS
 
 - Keep `gemini-3.8-live` (`Aoede`) as `PRIMARY` after owner auditions real English, Telugu, and Telglish recordings?
-- Resolve offline TTS: `voice/offline_speech.py:11-13` (`OfflineSpeech.synthesize`) still returns `b""` (`"disabled per user policy"` — the recent fix only hardened JSON parsing in `result_text()`), whereas Spec Sec 02/13 requires local fallback speech (`piper`, `espeak-ng`, `kokoro`, or `Fish Audio` candidate).
+- Resolve offline TTS: `voice/offline_speech.py:11-13` (`OfflineSpeech.synthesize`) still returns `b""` (`"disabled per user policy"` — the recent fix only hardened JSON parsing in `result_text()`), whereas Spec Sec 02/13 requires local fallback speech (`piper`, `espeak-ng`, or `kokoro`).
 - Reconcile latency targets: Spec Sec 14 (`0.5–1.5 s` first audio, `100–200 ms` cancel, `1–3 s` context-aware) vs `omp` / `contracts/native-voice-core.yaml:60-62` (`p50 <=800 ms`, `p95 <=1,200 ms`, confirmed stop `p95 <=100 ms`, speech onset `p95 <=300 ms`).
 - Approve or revise `voice/config.py` barge-in thresholds (`0.018`/`0.40` vs `config.toml.example` `0.004`/`0.45`).
 
 ### `O-04`: UI, OpenUI, display, and RAM budget scope
 
-- Active Omarchy theme (`colors.toml`) vs fixed Spec Sec 16 palette? Define or retire `"Ada"` (`shell/ada/`, FastAPI prototype, accents) and clarify `/dev/jarvis` ioctl scope.
+- Active Omarchy theme (`colors.toml`) vs fixed Spec Sec 16 palette? Clarify `/dev/jarvis` ioctl scope.
 - OpenUI trigger rule: explicit `"show me"` only (`L391`) vs auto-cards for briefings and `AT-04` (`L564`)?
 - External image rule: keep runtime-assets-only (`L393`) or approve a bounded fetch/cache/SSRF pipeline for sourced portraits and product images? May the 14-node `view_schema` catalog expand for `Image`-in-`Stack`, maps, timelines, and charts?
 - Confirm single `60.056 Hz` panel (`eDP-1`, `1280x720` logical) — drop `100 Hz` (`L487`) and flag `AT-03` multi-monitor unverified?
 - Move `jarvis.voice` from Layer 2 (`top`) to Layer 3 (`overlay`)?
-- RAM budget `<500 MB` idle: shell-only (`quickshell` currently `284 MiB`, fits) or shell + `jarvis-voice` (`284 + 646 MiB = 930 MiB`, impossible without major shrink)? Also decide whether to defer heavy local models (`ollama`, `llama.cpp`, Chatterbox, CosyVoice, Fish Speech).
+- RAM budget `<500 MB` idle: shell-only (`quickshell` currently `284 MiB`, fits) or shell + `jarvis-voice` (`284 + 646 MiB = 930 MiB`, impossible without major shrink)? Also decide whether to defer heavy local models (`ollama`, `llama.cpp`, Chatterbox, CosyVoice).
 
 ### `O-05`: Cloud database and remote access (`AT-13`)
 

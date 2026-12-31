@@ -47,8 +47,4 @@ mkdir -p "$out/site"
 tar -C "$site" --exclude='*.pth' --exclude='__pycache__' --exclude='direct_url.json' -cf - . | tar -xf - -C "$out/site"
 cp -a /usr/lib/chromium "$out/chromium"
 ldd /usr/lib/chromium/chromium | awk '/=> \// {print $3}' | while read -r lib; do cp -L "$lib" "$out/browser-libs/"; done
-mkdir -p "$out/ada/backend"
-cp -a "$root/shell/ada/frontend" "$out/ada/"
-cp "$root"/shell/ada/{desktop.py,desktop.js} "$out/ada/"
-cp "$root"/shell/ada/backend/{__init__,projects,config}.py "$out/ada/backend/"
 chmod -R a+rX "$out"

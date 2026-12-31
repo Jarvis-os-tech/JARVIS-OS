@@ -1233,6 +1233,14 @@ Focused skill, routing, and behavior tests passed; the memory evaluation passed.
 
 Runtime inspection found the voice service running from `jarvis-runtime/current` while user launchers resolved to the checkout. Installed launchers now select the active release; direct checkout calls remain usable for development. The release manager activated staged local snapshots, restarted active services only, and confirmed release identity and voice health. Listening was briefly enabled and stopped to verify prior mute state restoration; no acoustic command was supplied. Per `docs/TESTING_GUIDE.md`, muted `jarvis send` returned only a dispatch receipt and `jarvis say` failed the zero-INR provider gate. `jarvis-control intent --exec "list active workspaces"` returned two live workspaces while muted; display, system health, Bluetooth, and audio read-only intents also returned with exit 0.
 
+## 2026-12-31 — Remove retired runtime paths instead of preserving dead wrappers
+
+Outcome: removed the NOCA computer-control implementation after `jarvis computer` migrated to native Hyprland control, retired the unintegrated Ada web/CAD/Three.js prototype and its historical staging copy, removed the Fish Audio client that had no daemon playback path, and deleted two unreferenced sound cues. Kept the kernel policy helper and all other frozen voice assets.
+
+Lesson: remove an obsolete feature end-to-end—runtime module, exports, packaging, tests, and active documentation—while preserving historical records and safety-boundary helpers. Keep regression checks narrow enough to allow only explicitly approved asset removals.
+
+Sources: `bin/cli`, `control/hypr_shortcuts.py`, `voice/__init__.py`, `packaging/historical/iso/voice/stage`, `tests/test_voice_asset_lock.py`, and the matching component removals.
+
 The first live DND probe exposed a false readback: the CLI reported failure after toggling Omarchy DND, because its state query targeted a nonexistent flag. The state was restored using Omarchy shell IPC, then `system_control` was changed to use documented `isDnd`, `setDnd`, and `toggleDnd` methods. A live disabled → enabled → disabled cycle then passed verified readback.
 
 The same startup logs showed three existing settings being ignored by the kernel config schema (`vad.vad_silence_duration_ms`, `standby.arming_delay`, `memory.obsidian_layout`). The schema now accepts and validates them, with a regression test proving values survive discovery and produce no unknown-key warning.

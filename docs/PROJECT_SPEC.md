@@ -398,12 +398,12 @@ Measure CPU, RAM, disk, frame pacing, and latency across idle, listening, speaki
 | Layer | Spec Baseline |
 |---|---|
 | Desktop | Quickshell/QML in Omarchy session, Hyprland/Wayland layer surfaces, Rust native helper when needed; no Windows composition |
-| Rendering | Qt Quick/QML animations, Canvas 2D, CSS and vendored Three.js for the orb; WebGPU only when justified; no GSAP |
-| Services | Python asyncio daemons with secured Unix-socket IPC, D-Bus, and `/dev/jarvis` ioctls; FastAPI only for the Ada prototype |
+| Rendering | Qt Quick/QML animations, Canvas 2D and CSS; WebGPU only when justified; no GSAP or separate web-rendered orb |
+| Services | Python asyncio daemons with secured Unix-socket IPC, D-Bus, and `/dev/jarvis` ioctls |
 | Intelligence | JARVIS event/task engine and typed StateGraph, authorized Gemini/Groq/NIM providers, optional Ollama/llama.cpp; no LangGraph added |
 | Storage | SQLite with cosine vector retrieval and lexical fallback, explicit entity/task relationships, Obsidian mirror; no cloud database |
 | Voice/control | Verified voice chain (Gemini Live, Cactus-Needle offline router, OpenWakeWord standby, Fish/system TTS) with frozen assets and policy gates (see Errata vs Sec 14) |
-| Assets | Procedural QML/Canvas visuals, active Omarchy theme palette with Ada accents, licensed vendored Three.js; Blender only when helpful |
+| Assets | Procedural QML/Canvas visuals and active Omarchy theme palette; Blender only when helpful |
 
 Document significant choices and rejected alternatives in [DECISIONS.md](DECISIONS.md).
 

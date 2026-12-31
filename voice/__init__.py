@@ -12,7 +12,6 @@ from .playback import Playback, MicrophoneBacklogError, PlaybackBacklogError
 from .recovery import ConnectionRecovery, RecoveryDecision
 from .standby import OpenWakeWordDetector, StandbyController, WakeWordUnavailable
 from .ipc import ControlServer
-from .fish_speaker import FishAudioClient, has_emotion_cues, strip_cues
 from .config import Config, load as load_config, load_env
 from .hypr_monitor import HyprlandMonitor, SessionContext
 from . import daemon as daemon
@@ -25,7 +24,6 @@ from . import hypr_monitor as hypr_monitor
 from . import ipc as ipc
 from . import recovery as recovery
 from . import standby as standby
-from . import fish_speaker as fish_speaker
 from . import local_speech as local_speech
 from . import needle_router as needle_router
 from . import progress as progress
@@ -51,7 +49,6 @@ __all__ = [
     'DecisionResult',
     'DecisionRouter',
     'EchoCancellation',
-    'FishAudioClient',
     'GateFrame',
     'HyprlandMonitor',
     'LiveVoice',
@@ -67,10 +64,8 @@ __all__ = [
     'SpokenInterruption',
     'StandbyController',
     'WakeWordUnavailable',
-    'has_emotion_cues',
     'live_config',
     'load_config',
     'load_env',
     'monitor_properties',
-    'strip_cues',
 ]
