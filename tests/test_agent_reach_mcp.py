@@ -1,16 +1,31 @@
 """Tests for Agent-Reach Universal MCP Server."""
 import json
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-MCP_BIN = Path.home() / ".local/bin/agent-reach-mcp"
-pytestmark = pytest.mark.skipif(not MCP_BIN.is_file(), reason="agent-reach-mcp not installed")
+repo_root = Path(__file__).resolve().parent.parent
+repo_mcp_bin = repo_root / "scripts" / "agent_reach_mcp.py"
+home_mcp_bin = Path.home() / ".local/bin/agent-reach-mcp"
+
+if repo_mcp_bin.is_file():
+    MCP_BIN = repo_mcp_bin
+    MCP_CMD = [sys.executable, str(repo_mcp_bin)]
+elif home_mcp_bin.is_file():
+    MCP_BIN = home_mcp_bin
+    MCP_CMD = [str(home_mcp_bin)]
+else:
+    MCP_BIN = None
+    MCP_CMD = []
+
+pytestmark = pytest.mark.skipif(MCP_BIN is None, reason="agent-reach-mcp not installed")
 
 def test_mcp_initialize():
     proc = subprocess.Popen(
-        [str(MCP_BIN)],
+        MCP_CMD,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -35,7 +50,7 @@ def test_mcp_initialize():
 
 def test_mcp_tools_list():
     proc = subprocess.Popen(
-        [str(MCP_BIN)],
+        MCP_CMD,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

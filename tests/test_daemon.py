@@ -1950,5 +1950,224 @@ async def test_confirmation_does_not_block_voice_loop_on_executor_lock():
         await control.close()
 
 
+@pytest.mark.asyncio
+async def test_dictation_timeout_stops_process_and_does_not_replay(monkeypatch):
+    from voice.daemon import LiveVoice
+
+    voice = LiveVoice.__new__(LiveVoice)
+    voice._dictation_emitter = None
+    voice._dictation_segments = []
+    spawned = []
+    stopped = []
+
+    class HangingProcess:
+        returncode = None
+
+        async def communicate(self, *_args):
+            raise TimeoutError('hung')
+
+    async def fake_spawn(*args, **_kwargs):
+        spawned.append(args[0])
+        return HangingProcess()
+
+    async def fake_stop(proc):
+        stopped.append(proc)
+
+    monkeypatch.setattr('voice.daemon.shutil.which', lambda name: f'/usr/bin/{name}')
+    monkeypatch.setattr('kernel.desktop_session.recover_desktop_environment', lambda _env: {})
+    monkeypatch.setattr('kernel.secret_env.sanitized_subprocess_env', lambda _env: {})
+    monkeypatch.setattr('voice.daemon.asyncio.create_subprocess_exec', fake_spawn)
+    monkeypatch.setattr('voice.daemon.stop_process', fake_stop)
+
+    assert await voice._type_dictated_text('hello world') is False
+    assert spawned == ['/usr/bin/wtype']
+    assert len(stopped) == 1
 
 
+@pytest.mark.asyncio
+async def test_vision_capture_stops_timed_out_subprocess(monkeypatch, tmp_path):
+    from voice.daemon import LiveVoice
+
+    voice = LiveVoice.__new__(LiveVoice)
+    voice._camera_device = str(tmp_path / 'video0')
+    (tmp_path / 'video0').write_bytes(b'')
+    stopped = []
+
+    class HangingProcess:
+        returncode = None
+
+        async def communicate(self):
+            raise TimeoutError('hung')
+
+    async def fake_spawn(*_args, **_kwargs):
+        return HangingProcess()
+
+    async def fake_stop(proc):
+        stopped.append(proc)
+
+    monkeypatch.setenv('XDG_RUNTIME_DIR', str(tmp_path))
+    monkeypatch.setattr('voice.daemon.shutil.which', lambda name: f'/usr/bin/{name}')
+    monkeypatch.setattr('voice.daemon.asyncio.create_subprocess_exec', fake_spawn)
+    monkeypatch.setattr('voice.daemon.stop_process', fake_stop)
+
+    assert await voice._capture_screen_frame() is None
+    assert await voice._capture_camera_frame() is None
+    assert len(stopped) == 2
+
+
+@pytest.mark.asyncio
+async def test_recover_empty_reply_resets_recovery_active_on_error():
+    from voice.daemon import LiveVoice
+    from voice.playback import Playback
+
+    voice = LiveVoice(Playback('default'))
+    voice.connected = True
+    voice._reply_authorized = True
+    session = SimpleNamespace(send_client_content=AsyncMock(side_effect=RuntimeError('boom')))
+    voice._session = session
+
+    result = await voice._recover_empty_reply(session, status_text='test status')
+    assert result is False
+    assert voice._reply_recovery_active is False
+    assert voice._status_reply_active is False
+
+
+@pytest.mark.asyncio
+async def test_handle_tools_logs_non_ok_and_avoids_stale_private_read_commit(monkeypatch, caplog):
+    from voice.daemon import LiveVoice
+    from voice.playback import Playback
+
+    skills = SimpleNamespace(
+        declarations=[{'name': 'read_terminal', 'description': 'read'}],
+        execute=AsyncMock(return_value='{"ok": true, "status": "success", "completed": true, "text": "secret"}'),
+    )
+    voice = LiveVoice(Playback('default'), skills=skills)
+    voice._reply_authorized = True
+    voice._user_text = 'read the terminal'
+    voice._input_finished = True
+    session = SimpleNamespace(send_tool_response=AsyncMock())
+
+    monkeypatch.setattr('control.nlu.workspace_action', lambda name, _args: 'read_terminal' if name == 'read_terminal' else None)
+    monkeypatch.setattr('kernel.awareness.read_snapshot', lambda _kind: {'window': 'a'})
+    monkeypatch.setattr('kernel.workspace_observer.current_workspace', lambda: {'window': 'b'})
+
+    with caplog.at_level('WARNING', logger='voice_layer'):
+        await voice.handle_tools(SimpleNamespace(function_calls=[
+            SimpleNamespace(id='pr-1', name='read_terminal', args={}),
+        ]), session)
+
+    sent = session.send_tool_response.await_args.kwargs['function_responses'][0].response
+    assert sent['status'] == 'rejected'
+    assert voice._last_tool['status'] == 'rejected'
+    assert voice._last_tool['ok'] is False
+    assert 'no longer current' in voice._last_tool['error']
+    assert voice._action_evidence_verified is False
+    assert voice._action_evidence_status == 'rejected'
+    assert any('read_terminal returned rejected' in rec.message for rec in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_standby_detector_lock_serializes_reset_and_process():
+    import threading
+
+    from voice.standby import StandbyController
+
+    overlap = False
+    in_call = False
+    guard = threading.Lock()
+
+    class SlowDetector:
+        phrases = ('hey jarvis',)
+        peak_score = 0.0
+
+        def reset(self):
+            nonlocal overlap, in_call
+            with guard:
+                if in_call:
+                    overlap = True
+                in_call = True
+            try:
+                import time
+                time.sleep(0.02)
+            finally:
+                with guard:
+                    in_call = False
+
+        def process(self, _frame):
+            nonlocal overlap, in_call
+            with guard:
+                if in_call:
+                    overlap = True
+                in_call = True
+            try:
+                import time
+                time.sleep(0.02)
+                return False
+            finally:
+                with guard:
+                    in_call = False
+
+    controller = StandbyController(detector=SlowDetector())
+    await asyncio.gather(
+        asyncio.to_thread(controller._reset_detector),
+        asyncio.to_thread(controller._process_detector_frame, b'\x00' * 640),
+    )
+    assert overlap is False
+
+
+@pytest.mark.asyncio
+async def test_playback_cancel_pending_tracks_cleanup_task():
+    from voice.playback import Playback
+
+    playback = Playback('default')
+    gate = asyncio.Event()
+
+    class DummyProcess:
+        returncode = None
+        stdin = None
+
+        def terminate(self):
+            pass
+
+        async def wait(self):
+            await gate.wait()
+
+    playback.process = DummyProcess()
+    playback.cancel_pending()
+    assert len(playback._cleanup_tasks) == 1
+    gate.set()
+    await asyncio.gather(*list(playback._cleanup_tasks))
+    assert len(playback._cleanup_tasks) == 0
+
+
+@pytest.mark.asyncio
+async def test_os_speaker_watchers_stop_process_on_cancel(monkeypatch):
+    from voice import os_speaker
+
+    stopped = []
+
+    class FakeStdout:
+        async def readline(self):
+            await asyncio.Event().wait()
+
+    class FakeProcess:
+        returncode = None
+        stdout = FakeStdout()
+
+    async def fake_spawn(*_args, **_kwargs):
+        return FakeProcess()
+
+    async def fake_stop(proc):
+        stopped.append(proc)
+
+    monkeypatch.setattr('voice.os_speaker.asyncio.create_subprocess_exec', fake_spawn)
+    monkeypatch.setattr('voice.os_speaker.stop_process', fake_stop)
+
+    arbiter = SimpleNamespace(handle_event=AsyncMock())
+    for watcher in (os_speaker.watch_dbus_notifications, os_speaker.watch_systemd_health):
+        task = asyncio.create_task(watcher(arbiter))
+        await asyncio.sleep(0.02)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    assert len(stopped) == 2

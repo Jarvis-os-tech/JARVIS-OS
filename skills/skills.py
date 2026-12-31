@@ -907,7 +907,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             self._validate_schema(schema['items'], depth=depth + 1)
         if 'enum' in schema:
             enum = schema['enum']
-            if not isinstance(enum, list) or not enum or len(enum) > 32:
+            if not isinstance(enum, list) or not enum or len(enum) > 64:
                 raise SkillError('invalid enum skill schema')
             check = {'string': lambda item: isinstance(item, str),
                      'integer': lambda item: isinstance(item, int) and not isinstance(item, bool),
@@ -2870,7 +2870,11 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
     async def _adapter_get_system_control_status(self, category='all'):
         return await system_control.get_control_status(category=category)
 
-    async def _adapter_system_control_extension(self, category, action, target=None, value=None):
+    async def _adapter_system_control_extension(
+        self, category=None, action=None, target=None, value=None, password=None,
+    ):
+        if password:
+            raise SkillError('password is only supported by the WiFi control route')
         from skills.system_extensions import system_control_extension
         return await system_control_extension(category=category, action=action, target=target, value=value)
 

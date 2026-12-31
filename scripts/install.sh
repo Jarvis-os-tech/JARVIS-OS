@@ -41,6 +41,7 @@ if [[ -e "$CURRENT_LINK" || -L "$CURRENT_LINK" ]]; then
     [[ -d "$CURRENT_LINK" ]] || { echo "Existing runtime current pointer is invalid: $CURRENT_LINK" >&2; exit 1; }
     INSTALL_DIR="$(readlink -f "$CURRENT_LINK")"
     FRESH_INSTALL=0
+    echo "WARNING: Existing runtime release found at $INSTALL_DIR; install.sh does not update the live release in-place." >&2
 else
     INSTALL_DIR="$(mktemp -d "$RELEASES_DIR/install.XXXXXXXX")"
     FRESH_INSTALL=1

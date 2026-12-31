@@ -568,19 +568,72 @@ class NLUEngine:
             from .command_values import mask_protected
             raw_text = (arguments.get('text') if isinstance(arguments, dict) else '')
             utterance = user_text or ''
-            command_text = mask_protected(utterance).casefold()
-            explicit_entry = re.search(
-                r'\b(?:type|write|enter|input|insert|fill(?:\s+in)?|put|likho|likh(?:\s+do)?)\b',
-                command_text,
-            )
-            if not (isinstance(raw_text, str) and raw_text and explicit_entry
-                    and raw_text.casefold() in utterance.casefold()):
+            command_text = mask_protected(utterance)
+            entry_pattern = r'\b(?:type|write|enter|input|insert|fill(?:\s+in)?|put|likho|likh(?:\s+do)?)\b'
+            entries = list(re.finditer(entry_pattern, command_text, re.IGNORECASE))
+            explicit_entry = None
+            for entry in entries:
+                if (entry.group().casefold() == 'enter' and
+                        re.search(r'\b(?:press|hit|tap)(?:\s+the)?\s*$', command_text[:entry.start()], re.IGNORECASE)):
+                    continue
+                if (explicit_entry is None or
+                        re.search(r'[,;.!?]|\b(?:but|however|instead|then|and)\b',
+                                  command_text[explicit_entry.end():entry.start()], re.IGNORECASE)):
+                    explicit_entry = entry
+            if explicit_entry:
+                prior = command_text[:explicit_entry.start()]
+                separators = list(re.finditer(r'[,;.!?]|\b(?:but|however|instead|then|and)\b', prior, re.IGNORECASE))
+                prior_clause = prior[separators[-1].end():] if separators else prior
+                negated_entry = re.search(
+                    r"\b(?:don'?t|do\s+not|didn'?t|did\s+not|never|cannot|can'?t|should\s+not|shouldn't|"
+                    r"must\s+not|mustn't|will\s+not|won't|would\s+not|wouldn't|not|no|without|avoid|"
+                    r"refuse\s+to)\b(?:\s+\w+){0,5}\s*$",
+                    prior_clause.replace('’', "'"),
+                    re.IGNORECASE,
+                )
+                if negated_entry:
+                    return False, 'The user explicitly declined text entry in this turn.'
+            literal = raw_text if isinstance(raw_text, str) and raw_text.strip() else ''
+            spoken_text = utterance[explicit_entry.end():] if explicit_entry else ''
+            if literal:
+                left = r'(?<!\w)' if literal[0].isalnum() or literal[0] == '_' else ''
+                right = r'(?!\w)' if literal[-1].isalnum() or literal[-1] == '_' else ''
+                raw_match = re.search(left + re.escape(literal) + right, spoken_text, re.IGNORECASE)
+            else:
+                raw_match = None
+            if not (literal and explicit_entry and raw_match):
                 return False, ('Literal typing requires an explicit text-entry request in the current turn; '
                                'model may not substitute or translate the spoken text.')
-            if isinstance(arguments, dict) and arguments.get('press_enter'):  # noqa: SIM102 - keep consent and request-intent checks distinct
-                if not re.search(
-                        r'\b(?:press|hit|tap)\s+(?:the\s+)?(?:enter|return)\b|\b(?:submit|send|search)\b',
-                        command_text):
+            if re.search(
+                    r"\b(?:never\s+mind|cancel(?:\s+(?:that|it))?|stop\s+typing|"
+                    r"(?:i\s+)?(?:do\s+not|don'?t|didn'?t)\s+want\s+(?:that|it|this)|"
+                    r"(?:i\s+)?changed\s+my\s+mind)\b|"
+                    r"\bbut\s+no\s*[.!?]?\s*$",
+                    spoken_text[raw_match.end():],
+                    re.IGNORECASE,
+            ):
+                return False, 'The user withdrew the text-entry request.'
+            if isinstance(arguments, dict) and arguments.get('press_enter'):
+                # A destination such as "in the search box" is not a request to submit.
+                end = explicit_entry.end() + raw_match.end()
+                suffix = command_text[end:]
+                other_words = command_text[:explicit_entry.end() + raw_match.start()] + ' ' + suffix
+                negated_enter = re.search(
+                    r"\b(?:do\s+not|don'?t|never|without|not\s+to|no)\s+"
+                    r"(?:(?:press|hit|tap|pressing)\s+(?:the\s+)?(?:enter|return)|"
+                    r"submit(?:ting)?|send(?:ing)?|search(?:ing)?|enter|return)\b",
+                    other_words.replace('’', "'"),
+                    re.IGNORECASE,
+                )
+                explicit_enter = re.search(
+                    r'(?:^\s*(?:press|hit|tap)\s+(?:the\s+)?(?:enter|return)|'
+                    r'(?:[,;.]|\b(?:and|then))\s+(?:please\s+)?'
+                    r'(?:(?:press|hit|tap)\s+(?:the\s+)?(?:enter|return)|(?:submit|send|search)(?:\s+it)?))'
+                    r'(?:\s+please)?[.!?]?\s*$',
+                    suffix,
+                    re.IGNORECASE,
+                )
+                if negated_enter or not explicit_enter:
                     return False, 'Pressing Enter requires an explicit submit, search, or Enter/Return request.'
         if tool_name == 'enter_standby':
             from .command_values import standby_request

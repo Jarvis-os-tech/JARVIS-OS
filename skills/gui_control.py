@@ -46,10 +46,18 @@ class GuiControl:
             raise GuiControlError(detail[:500]) from None
         try:
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout)
-        except (TimeoutError,asyncio.CancelledError) as error:
-            if proc.returncode is None:proc.kill()
-            await proc.communicate()
-            if isinstance(error,asyncio.CancelledError):raise
+        except (TimeoutError, asyncio.CancelledError) as error:
+            if proc.returncode is None:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+            try:
+                await asyncio.wait_for(proc.communicate(), timeout=1.0)
+            except (TimeoutError, OSError):
+                pass
+            if isinstance(error, asyncio.CancelledError):
+                raise
             raise GuiControlError('GUI driver timed out') from None
         if proc.returncode:
             detail = stderr.decode(errors='replace').strip() or stdout.decode(errors='replace').strip()
@@ -219,13 +227,25 @@ class GuiControl:
                 stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE,env=sanitized_subprocess_env())
             try:
                 stdout,stderr=await asyncio.wait_for(process.communicate(),5)
-            except (TimeoutError,asyncio.CancelledError):
-                if process.returncode is None:process.kill()
-                await process.communicate()
+            except (TimeoutError, asyncio.CancelledError):
+                if process.returncode is None:
+                    try:
+                        process.kill()
+                    except OSError:
+                        pass
+                try:
+                    await asyncio.wait_for(process.communicate(), timeout=1.0)
+                except (TimeoutError, OSError):
+                    pass
                 raise
             if process.returncode:
                 raise GuiControlError('Native click could not be verified; inspect before retrying: '+stderr.decode(errors='replace')[:250])
-            result=json.loads(stdout)
+            try:
+                result = json.loads(stdout)
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                raise GuiControlError('Native click returned an invalid response; inspect before retrying') from None
+            if not isinstance(result, dict):
+                raise GuiControlError('Native click returned an invalid response; inspect before retrying')
         if verify_active:
             acknowledged = self._window_address(result.get('target_address'))
             if result.get('target_verified') is False or (acknowledged and acknowledged != verification['window_address']):
@@ -256,6 +276,7 @@ class GuiControl:
         hyprctl = shutil.which('hyprctl')
         if not hyprctl:
             return None
+        proc = None
         try:
             proc = await asyncio.create_subprocess_exec(
                 hyprctl, 'activewindow', '-j',
@@ -263,8 +284,22 @@ class GuiControl:
             )
             stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=2)
             if proc.returncode == 0 and stdout:
-                return json.loads(stdout.decode('utf-8', errors='replace'))
-        except (TimeoutError, OSError, json.JSONDecodeError):
+                data = json.loads(stdout.decode('utf-8', errors='replace'))
+                return data if isinstance(data, dict) else None
+        except (TimeoutError, asyncio.CancelledError) as exc:
+            if proc is not None and proc.returncode is None:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=1.0)
+                except (TimeoutError, OSError):
+                    pass
+            if isinstance(exc, asyncio.CancelledError):
+                raise
+            return None
+        except (OSError, json.JSONDecodeError):
             return None
         return None
 

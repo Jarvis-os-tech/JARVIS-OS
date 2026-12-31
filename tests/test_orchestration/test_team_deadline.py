@@ -105,7 +105,8 @@ async def test_deadline_interrupts_only_owned_blocked_panes(
 
 
 @pytest.mark.asyncio
-async def test_provider_failure_cannot_launch_fallback_after_deadline(tmp_path, monkeypatch):
+@pytest.mark.parametrize("finish", [110.0, 110.5])
+async def test_provider_failure_cannot_launch_fallback_after_deadline(tmp_path, monkeypatch, finish):
     clock = [100.0]
     monkeypatch.setattr("harness.agent_orchestrator.time", SimpleNamespace(monotonic=lambda: clock[0]))
     orch = AgentOrchestrator(
@@ -116,25 +117,26 @@ async def test_provider_failure_cannot_launch_fallback_after_deadline(tmp_path, 
 
     class FailedProvider:
         returncode = 1
-        stdout = stderr = None
+        stdout = asyncio.StreamReader()
+        stderr = asyncio.StreamReader()
 
         async def wait(self):
-            clock[0] = 110.0
+            clock[0] = finish
             return self.returncode
 
     async def spawn(*args, **kwargs):
         launches.append(args)
-        return FailedProvider()
-
-    async def read_failure(job, stream):
-        job["output"] = "ECONNREFUSED"
+        process = FailedProvider()
+        process.stdout.feed_eof()
+        process.stderr.feed_data(b"ECONNREFUSED")
+        process.stderr.feed_eof()
+        return process
 
     async def retire(process):
         if process is not None:
             retired.append(process)
 
     monkeypatch.setattr("harness.agent_orchestrator.asyncio.create_subprocess_exec", spawn)
-    monkeypatch.setattr(orch, "_read", read_failure)
     monkeypatch.setattr(orch, "_stop_process", retire)
     monkeypatch.setattr(orch, "_prepare_prompt", lambda job, prompt: prompt)
     monkeypatch.setattr(orch.harness2, "record_outcome", lambda **kwargs: None)
@@ -142,8 +144,64 @@ async def test_provider_failure_cannot_launch_fallback_after_deadline(tmp_path, 
     job_id = result["job"]["id"]
     await orch.workers[job_id]
     assert launches == [("/fake/claude",)]
-    assert retired
+    assert len(retired) == 1
+    assert not orch.jobs[job_id]["failover_history"]
     assert orch.jobs[job_id]["state"] == "timed_out"
+    await orch.close()
+
+
+@pytest.mark.asyncio
+async def test_expiry_while_preparing_command_prevents_spawn(tmp_path, monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr("harness.agent_orchestrator.time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    def prepare(agent, executable, prompt):
+        clock[0] += 10
+        return [executable]
+
+    async def unexpected_spawn(*args, **kwargs):
+        pytest.fail("expired command started")
+
+    orch = AgentOrchestrator(executables={"claude": "/fake/claude"}, command_builder=prepare, persist_path=False)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", unexpected_spawn)
+    monkeypatch.setattr(orch, "_prepare_prompt", lambda job, prompt: prompt)
+    monkeypatch.setattr(orch.harness2, "record_outcome", lambda **kwargs: None)
+    result = orch.delegate("claude", "Do work", str(tmp_path), timeout_seconds=10)
+    job_id = result["job"]["id"]
+    await orch.workers[job_id]
+    assert orch.jobs[job_id]["state"] == "timed_out"
+    await orch.close()
+
+
+@pytest.mark.asyncio
+async def test_reader_failure_does_not_replay_an_already_started_job(tmp_path, monkeypatch):
+    orch = AgentOrchestrator(
+        executables={"claude": "/fake/claude", "opencode": "/fake/opencode"},
+        command_builder=lambda agent, executable, prompt: [executable], persist_path=False,
+    )
+    launches = []
+    retired = []
+
+    async def spawn(*args, **kwargs):
+        launches.append(args)
+        stream = asyncio.StreamReader()
+        stream.set_exception(OSError("lost pipe"))
+        return SimpleNamespace(stdout=stream, stderr=asyncio.StreamReader(), returncode=0,
+                               wait=lambda: asyncio.sleep(0))
+
+    async def retire(process):
+        retired.append(process)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+    monkeypatch.setattr(orch, "_stop_process", retire)
+    monkeypatch.setattr(orch, "_prepare_prompt", lambda job, prompt: prompt)
+    monkeypatch.setattr(orch.harness2, "record_outcome", lambda **kwargs: None)
+    result = orch.delegate("claude", "Do work", str(tmp_path))
+    job_id = result["job"]["id"]
+    await orch.workers[job_id]
+    assert launches == [("/fake/claude",)]
+    assert len(retired) == 1
+    assert orch.jobs[job_id]["state"] == "failed"
     await orch.close()
 
 
@@ -203,7 +261,8 @@ async def test_team_expiry_during_sigterm_grace_still_kills_and_reaps(
     class IgnoringProcess:
         pid = 12345
         returncode = None
-        stdout = stderr = None
+        stdout = asyncio.StreamReader()
+        stderr = asyncio.StreamReader()
         waits = 0
 
         async def wait(self):
@@ -229,18 +288,14 @@ async def test_team_expiry_during_sigterm_grace_still_kills_and_reaps(
         if sig == signal.SIGKILL and retirement_confirmed:
             process.returncode = -signal.SIGKILL
 
-    async def read_output(job, stream):
-        await asyncio.Future()
-
     monkeypatch.setattr("harness.agent_orchestrator.asyncio.create_subprocess_exec", spawn)
     monkeypatch.setattr("harness.agent_orchestrator.os.killpg", killpg)
-    monkeypatch.setattr(orch, "_read", read_output)
     monkeypatch.setattr(orch, "_prepare_prompt", lambda job, prompt: prompt)
     monkeypatch.setattr(orch.harness2, "record_outcome", lambda **kwargs: None)
     result = orch.delegate("claude", "Do work", str(tmp_path), timeout_seconds=10)
     job_id = result["job"]["id"]
     worker = orch.workers[job_id]
-    await in_grace.wait()
+    await asyncio.wait_for(in_grace.wait(), 2)
     assert await orch._cancel_team_jobs({"jobs": [job_id]}) is retirement_confirmed
     assert worker.done()
     assert signals == [signal.SIGTERM, signal.SIGKILL]

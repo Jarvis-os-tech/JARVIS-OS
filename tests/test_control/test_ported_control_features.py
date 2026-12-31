@@ -169,6 +169,31 @@ def test_safe_trash_and_sha256_snapshots(tmp_path, monkeypatch):
     assert target.read_text(encoding="utf-8") == "v1"
 
 
+def test_safe_trash_state_root_fallback_and_exdev_mismatch(tmp_path, monkeypatch):
+    monkeypatch.delenv("XDG_STATE_HOME", raising=False)
+    monkeypatch.setattr(safe_trash.Path, "home", lambda: tmp_path / "home")
+    assert safe_trash._state_root() == tmp_path / "home" / ".local/state" / "jarvis"
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    target = tmp_path / "keep.txt"
+    target.write_text("important", encoding="utf-8")
+
+    def fake_rename(_src, _dst):
+        raise OSError(18, "Invalid cross-device link")
+
+    def fake_copy2(_src, dst):
+        dst.write_text("corrupted", encoding="utf-8")
+
+    monkeypatch.setattr(safe_trash.os, "rename", fake_rename)
+    monkeypatch.setattr(safe_trash.shutil, "copy2", fake_copy2)
+    with pytest.raises(safe_trash.SafeTrashError, match="verification failed"):
+        safe_trash.safe_trash(target)
+    assert target.exists()
+    assert target.read_text(encoding="utf-8") == "important"
+    items_dir = safe_trash.trash_root() / "items"
+    assert not any(items_dir.iterdir())
+
+
 def test_package_mgr_grants_and_protection(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     monkeypatch.delenv("JARVIS_GRANTS", raising=False)

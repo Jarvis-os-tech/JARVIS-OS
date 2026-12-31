@@ -284,7 +284,6 @@ async def test_skills_read_file_multimodal(tmp_path: Path):
     assert res_audio["type"] == "audio"
     assert "16.0 kHz" in res_audio["content"]
 
-    # 5. Read without path defaults to home
-    res_home = await skills.execute("read_file", {})
-    assert res_home["type"] == "directory"
-    assert res_home["is_directory"] is True
+    from skills.errors import SkillError
+    with pytest.raises(SkillError, match="cannot read a protected path"):
+        await skills.execute("read_file", {})

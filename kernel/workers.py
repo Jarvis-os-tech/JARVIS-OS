@@ -9,17 +9,15 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 
 def _validate_timeout(timeout: float | None, *, allow_none: bool = True) -> float | None:
-    if timeout is None:
-        if allow_none:
-            return None
+    if timeout is None and allow_none:
+        return None
+    if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout < 0:
         raise ValueError('timeout must be a non-negative finite number')
-    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
-        raise TypeError('timeout must be a non-negative finite number')
     try:
         value = float(timeout)
     except OverflowError as error:
         raise ValueError('timeout must be a non-negative finite number') from error
-    if not math.isfinite(value) or value < 0:
+    if not math.isfinite(value):
         raise ValueError('timeout must be a non-negative finite number')
     return value
 
@@ -70,6 +68,9 @@ class BoundedWorker:
                 raise WorkerClosedError(f'{self.name} is closed')
             if len(self._jobs) >= self.capacity:
                 raise WorkerBusyError(f'{self.name} capacity ({self.capacity}) is full')
+            # An idle executor can start the callable before cancellation is possible.
+            if timeout == 0:
+                raise TimeoutError(f'{self.name} job timed out after {timeout}s')
             job = self._get_executor().submit(fn, *args, **kwargs)
             self._jobs.add(job)
             job.add_done_callback(self._finished)

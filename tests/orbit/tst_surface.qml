@@ -1,16 +1,29 @@
 import QtQuick
 import QtTest
 import "../../shell"
+import "../../shell/StateColors.js" as StateColors
 TestCase {
     name: "NativeWidgetSurface"
     when: windowShown
     width: 500; height: 400
-    ArcReactorCore { id: reactor; width: 100; height: 100 }
+    visible: true
+    Resonator {
+        id: reactor
+        width: 100
+        active: true
+        muted: false
+        highlighted: false
+        accent: StateColors.color("complete")
+    }
     function test_content_controls_and_reactions() {
-        reactor.voiceState = "complete";
-        compare(reactor.accent, "#34d399");
-        reactor.voiceState = "alert";
-        compare(reactor.accent, "#ff5577");
-        wait(30);
+        const mic = findChild(reactor, "microphone");
+        verify(mic !== null);
+        compare(mic.border.color, "#34d399");
+        reactor.accent = StateColors.color("alert");
+        compare(mic.border.color, "#ef4444");
+        reactor.highlighted = true;
+        compare(mic.color, "#ef4444");
+        reactor.highlighted = false;
+        verify(mic.color !== mic.border.color);
     }
 }

@@ -527,6 +527,9 @@ class AgentOrchestrator:
                     arguments = (job['agent'], self.executables[job['agent']], current_prompt)
                     command = (command_for(*arguments, model=task_model)
                                if self._command_builder is command_for else self._command_builder(*arguments))
+                    if time.monotonic() >= deadline:
+                        job['state'] = 'timed_out'
+                        break
                     if self._command_builder is command_for:
                         from control.budget import reserve
                         reserve('agent-' + current_agent, task_model)
@@ -548,6 +551,10 @@ class AgentOrchestrator:
                         if job['cancel_requested']:
                             job['state'] = 'cancelled'
                             await save_checkpoint('cancelled')
+                            break
+                        if time.monotonic() >= deadline:
+                            job['state'] = 'timed_out'
+                            await save_checkpoint('timed_out')
                             break
                         if process.returncode == 0:
                             # Validate acceptance predicate for specialist capability
@@ -788,6 +795,8 @@ class AgentOrchestrator:
             await asyncio.wait_for(process.wait(), 2)
         except asyncio.CancelledError:
             raise OrchestrationError('Process retirement interrupted before confirmation') from None
+        except TimeoutError:
+            raise OrchestrationError('Process retirement could not be confirmed') from None
         if cancelled:
             raise asyncio.CancelledError
 
@@ -820,6 +829,9 @@ class AgentOrchestrator:
                     # Existing injected builders use the original three-argument contract.
                     command = (command_for(*arguments, model=job.get('model'))
                                if self._command_builder is command_for else self._command_builder(*arguments))
+                    if time.monotonic() >= deadline:
+                        job['state'] = 'timed_out'
+                        break
                     if self._command_builder is command_for:
                         from control.budget import reserve
                         reserve('agent-' + current_agent, job.get('model'))
@@ -839,6 +851,9 @@ class AgentOrchestrator:
                             asyncio.gather(*readers), min(3, max(0, deadline - time.monotonic())))
                         if job['cancel_requested']:
                             job['state'] = 'cancelled'
+                            break
+                        if time.monotonic() >= deadline:
+                            job['state'] = 'timed_out'
                             break
                         if process.returncode == 0:
                             job['state'] = 'completed'
@@ -873,8 +888,6 @@ class AgentOrchestrator:
                                     self._append(job, msg)
                                     job['agent'] = fallback
                                     job['role'] = PERSONAS.get(fallback, {}).get('role', job.get('role'))
-                                    await self._stop_process(process)
-                                    self.processes.pop(job_id, None)
                                     continue
                             job['state'] = 'cancelled' if job['cancel_requested'] else 'failed'
                             break
@@ -894,6 +907,14 @@ class AgentOrchestrator:
                 except Exception as error:  # noqa: BLE001 - provider failures require safe failover.
                     if job['cancel_requested']:
                         job['state'] = 'cancelled'
+                        break
+                    if time.monotonic() >= deadline:
+                        job['state'] = 'timed_out'
+                        break
+                    # A started worker may already have made changes. Never replay an observation failure.
+                    if process is not None:
+                        job['state'] = 'failed'
+                        self._append(job, f'\nWorker monitoring failed: {type(error).__name__}\n')
                         break
                     reason = detect_failover_reason(str(error)) or f"Launch error: {type(error).__name__}"
                     if job.get('auto_failover', True):

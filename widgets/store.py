@@ -166,8 +166,8 @@ def _qr_image(content):
         image = qrcode.make(content)
     except qrcode.exceptions.DataOverflowError as error:
         raise ValueError("Content exceeds QR capacity") from error
-    with tempfile.NamedTemporaryFile(dir=runtime_dir(), prefix="qr-", suffix=".png",
-                                     delete=False) as output:
+    assets = _safe_dir(runtime_dir() / "assets")
+    with tempfile.NamedTemporaryFile(dir=assets, prefix="qr-", suffix=".png", delete=False) as output:
         path = Path(output.name)
         try:
             image.save(output, format="PNG")

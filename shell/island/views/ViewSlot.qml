@@ -1,10 +1,9 @@
 import QtQuick
-import QtQuick.Effects
 
 // Holds one island view at its own target size, centered in the island.
 // Because the view never resizes with the spring, the morphing shape reveals
-// it instead of squashing it; the view itself only fades, scales and
-// un-blurs in, the way iOS content resolves as the island settles.
+// it instead of squashing it; pure opacity + scale transitions stay smooth
+// without per-frame offscreen blur shaders.
 Item {
   id: slot
 
@@ -17,30 +16,24 @@ Item {
   x: parent ? Math.round((parent.width - width) / 2 * dpr) / dpr : 0
   y: parent ? Math.round((parent.height - height) / 2 * dpr) / dpr : 0
   opacity: active ? 1 : 0
-  scale: active ? 1 : 0.86
+  scale: active ? 1 : 0.92
   visible: opacity > 0.01
   enabled: active
 
   Behavior on opacity {
     enabled: !slot.reducedMotion
-    SequentialAnimation {
-      PauseAnimation { duration: slot.active ? 40 : 0 }
-      NumberAnimation { duration: slot.active ? 240 : 80; easing.type: Easing.OutCubic }
+    NumberAnimation {
+      duration: slot.active ? 140 : 90
+      easing.type: Easing.OutCubic
     }
   }
 
   Behavior on scale {
     enabled: !slot.reducedMotion
-    SequentialAnimation {
-      PauseAnimation { duration: slot.active ? 40 : 0 }
-      NumberAnimation { duration: slot.active ? 380 : 90; easing.type: slot.active ? Easing.OutBack : Easing.InCubic; easing.overshoot: 1.1 }
+    NumberAnimation {
+      duration: slot.active ? 190 : 100
+      easing.type: slot.active ? Easing.OutBack : Easing.InCubic
+      easing.overshoot: 1.05
     }
-  }
-
-  layer.enabled: opacity > 0.01 && opacity < 0.99
-  layer.effect: MultiEffect {
-    blurEnabled: true
-    blurMax: 32
-    blur: 1 - slot.opacity
   }
 }

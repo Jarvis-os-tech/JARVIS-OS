@@ -56,10 +56,12 @@ def resolve_window_target(windows: list, query: str) -> dict | None:
             [w for w in windows if candidate in str(w.get('class', '')).casefold()],
             [w for w in windows if candidate in str(w.get('title', '')).casefold()],
         ]
-        aliases = (system_control._TERMINAL_CLASSES if candidate in ('terminal', 'term', 'shell', 'console')
-                   else ('firefox', 'chrome', 'chromium', 'brave', 'zen') if candidate in ('browser', 'web')
-                   else ('code', 'antigravity', 'cursor', 'nvim', 'emacs') if candidate in ('editor', 'ide', 'chat') else ())
-        groups.append([w for w in windows if any(alias in str(w.get('class', '')).casefold() for alias in aliases)])
+        if candidate in ('terminal', 'term', 'shell', 'console'):
+            groups.append([w for w in windows if system_control._is_terminal_class(w.get('class', ''))])
+        else:
+            aliases = (('firefox', 'chrome', 'chromium', 'brave', 'zen') if candidate in ('browser', 'web')
+                       else ('code', 'antigravity', 'cursor', 'nvim', 'emacs') if candidate in ('editor', 'ide', 'chat') else ())
+            groups.append([w for w in windows if any(alias in str(w.get('class', '')).casefold() for alias in aliases)])
         for matches in groups:
             unique = {window_identity(w): w for w in matches}
             if len(unique) > 1:

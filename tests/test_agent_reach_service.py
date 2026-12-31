@@ -1,26 +1,30 @@
 """Tests for Agent-Reach Daemon REST Service."""
-import pytest
-
-pytest.importorskip('fastapi', reason='Agent-Reach service tests use its separate FastAPI environment')
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
-# Add the agent-reach source path
-agent_reach_src = Path.home() / ".local/share/agent-reach/src"
-if str(agent_reach_src) not in sys.path:
-    sys.path.insert(0, str(agent_reach_src))
+repo_root = Path(__file__).resolve().parent.parent
 
-daemon_path = agent_reach_src.parent / 'service' / 'daemon.py'
-if not daemon_path.is_file():
-    pytest.skip('Agent-Reach daemon is not installed on this machine', allow_module_level=True)
-spec = importlib.util.spec_from_file_location('agent_reach_daemon_under_test', daemon_path)
-module = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = module
-spec.loader.exec_module(module)
-app = module.app
+# 1. Check for local repo connector first
+if (repo_root / "connectors" / "agent_reach_service.py").is_file():
+    from connectors.agent_reach_service import app
+else:
+    agent_reach_src = Path.home() / ".local/share/agent-reach/src"
+    if str(agent_reach_src) not in sys.path:
+        sys.path.insert(0, str(agent_reach_src))
+
+    daemon_path = agent_reach_src.parent / 'service' / 'daemon.py'
+    if not daemon_path.is_file():
+        pytest.skip('Agent-Reach daemon is not installed on this machine', allow_module_level=True)
+    spec = importlib.util.spec_from_file_location('agent_reach_daemon_under_test', daemon_path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    app = module.app
 
 @pytest.fixture
 def client():

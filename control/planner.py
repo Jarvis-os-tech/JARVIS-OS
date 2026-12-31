@@ -21,7 +21,7 @@ from kernel.workspace_observer import current_workspace
 
 from . import budget, capabilities
 from .config import Config
-from .nlu import NLUEngine, workspace_action
+from .nlu import NLUEngine
 from .persona import PERSONA
 from .tools import TOOL_SCHEMAS, Executor, model_terminal_output, tools_for
 
@@ -225,11 +225,9 @@ class Planner:
                 else:
                     if not isinstance(args, dict):
                         return "Tool arguments must be an object."
-                    if (workspace_action(name, args) is not None or name in {'start_task', 'type_text'}
-                            or name == 'execute_domain_tool' and args.get('tool_name') == 'type_text'):
-                        allowed, reason = NLUEngine.validate_tool_intent(name, args, text)
-                        if not allowed:
-                            return reason
+                    allowed, reason = NLUEngine.validate_tool_intent(name, args, text)
+                    if not allowed:
+                        return reason
                     if name == 'read_terminal':
                         if terminal_snapshot is None:
                             terminal_snapshot = read_snapshot('workspace')

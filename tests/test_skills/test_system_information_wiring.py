@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+from control.system_control_extension import SCHEMA as CONTROL_EXTENSION_SCHEMA
 from kernel.agent import live_config
 from kernel.config import AgentConfig, Config
 from skills import DesktopSkills
@@ -59,6 +60,7 @@ class SystemInformationWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('LIVE SYSTEM EVIDENCE RULE', instruction)
         self.assertIn('not CPU utilization', instruction)
         self.assertIn('do not reuse old conversation', instruction)
+        self.assertIn('category=audio_output', instruction)
         self.assertNotIn('LIVE SYSTEM EVIDENCE RULE', live_config('Aoede')['system_instruction'])
 
     def test_manifest_parameters_match_handlers_and_mirrors(self):
@@ -68,6 +70,10 @@ class SystemInformationWiringTests(unittest.IsolatedAsyncioTestCase):
             handler = getattr(self.skills, self.skills.ADAPTERS[spec['adapter']])
             parameters = set(inspect.signature(handler).parameters)
             self.assertFalse(set(spec['parameters_json_schema']['properties']) - parameters, name)
+        self.assertEqual(
+            self.skills._skills['system_control_extension']['parameters_json_schema'],
+            CONTROL_EXTENSION_SCHEMA['input_schema'],
+        )
         root = Path(__file__).resolve().parents[2]
         canonical = root / 'skill_manifests'
         canonical_names = {path.name for path in canonical.glob('*.json')}

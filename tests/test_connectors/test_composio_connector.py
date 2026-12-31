@@ -83,15 +83,16 @@ class ComposioConnectorTests(unittest.IsolatedAsyncioTestCase):
     def test_client_uses_explicit_key_without_exporting_it(self):
         composio._client = None
         try:
-            client = composio.get_client()
-            self.assertEqual(client._client.sdk_auth.credential, 'test-key')
-            self.assertNotIn('COMPOSIO_API_KEY', os.environ)
-            self.assertNotIn('COMPOSIO_MCP_KEY', os.environ)
-            child_env = subprocess.run(
-                [os.sys.executable, '-c', 'import os; print(os.environ.get("COMPOSIO_API_KEY", "") + os.environ.get("COMPOSIO_MCP_KEY", ""))'],
-                capture_output=True, text=True, check=True,
-            ).stdout.strip()
-            self.assertEqual(child_env, '')
+            with patch.dict(os.environ, {}, clear=True):
+                client = composio.get_client()
+                self.assertEqual(client._client.sdk_auth.credential, 'test-key')
+                self.assertNotIn('COMPOSIO_API_KEY', os.environ)
+                self.assertNotIn('COMPOSIO_MCP_KEY', os.environ)
+                child_env = subprocess.run(
+                    [os.sys.executable, '-c', 'import os; print(os.environ.get("COMPOSIO_API_KEY", "") + os.environ.get("COMPOSIO_MCP_KEY", ""))'],
+                    capture_output=True, text=True, check=True,
+                ).stdout.strip()
+                self.assertEqual(child_env, '')
         finally:
             composio._client = None
 

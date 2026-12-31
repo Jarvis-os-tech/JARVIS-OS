@@ -1,6 +1,7 @@
 """User-local NVIDIA NIM planning service for CLI Agent development jobs."""
 
 import asyncio
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -93,20 +94,29 @@ async def serve():
     if path.parent.is_symlink() or path.parent.stat().st_uid != os.getuid():
         raise RuntimeError('Unsafe CLI Agent socket directory')
     path.parent.chmod(0o700)
-    if os.path.lexists(path):
-        if path.is_symlink() or not path.is_socket():
-            raise RuntimeError('CLI Agent socket path is occupied')
+    lock_path = path.with_suffix('.lock')
+    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    try:
         try:
-            _, writer = await asyncio.open_unix_connection(str(path))
-        except ConnectionRefusedError:
-            path.unlink()
-        else:
-            writer.close()
-            raise RuntimeError('CLI Agent service already has a listener')
-    server = await asyncio.start_unix_server(CLIAgentService().handle, str(path), limit=LIMIT)
-    path.chmod(0o600)
-    async with server:
-        await server.serve_forever()
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise RuntimeError('CLI Agent service already has a listener') from error
+        if os.path.lexists(path):
+            if path.is_symlink() or not path.is_socket():
+                raise RuntimeError('CLI Agent socket path is occupied')
+            try:
+                _, writer = await asyncio.open_unix_connection(str(path))
+            except ConnectionRefusedError:
+                path.unlink()
+            else:
+                writer.close()
+                raise RuntimeError('CLI Agent service already has a listener')
+        server = await asyncio.start_unix_server(CLIAgentService().handle, str(path), limit=LIMIT)
+        path.chmod(0o600)
+        async with server:
+            await server.serve_forever()
+    finally:
+        os.close(lock_fd)
 
 
 if __name__ == '__main__':

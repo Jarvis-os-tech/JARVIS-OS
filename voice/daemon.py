@@ -1036,6 +1036,7 @@ class LiveVoice:
 
         wtype = shutil.which('wtype')
         if wtype:
+            proc = None
             try:
                 proc = await asyncio.create_subprocess_exec(
                     wtype, '-d', '2', '--', emit_text,
@@ -1046,10 +1047,21 @@ class LiveVoice:
                 if proc.returncode == 0:
                     return True
                 log.warning('Dictation wtype failed: %s', stderr.decode('utf-8', errors='replace').strip())
-            except (OSError, subprocess.SubprocessError, TimeoutError, ValueError) as exc:
+            except TimeoutError:
+                await stop_process(proc)
+                log.warning('Dictation wtype timed out; skipping replay to avoid duplicate text')
+                return False
+            except (OSError, subprocess.SubprocessError, ValueError) as exc:
                 log.warning('Dictation typing failed: %s', exc)
+                if proc is not None:
+                    await stop_process(proc)
+                    return False
+            except asyncio.CancelledError:
+                await stop_process(proc)
+                raise
         ydotool = shutil.which('ydotool')
         if ydotool:
+            proc = None
             try:
                 proc = await asyncio.create_subprocess_exec(
                     ydotool, 'type', '--key-delay', '2', '--', emit_text,
@@ -1060,10 +1072,21 @@ class LiveVoice:
                 if proc.returncode == 0:
                     return True
                 log.warning('Dictation ydotool failed: %s', stderr.decode('utf-8', errors='replace').strip())
-            except (OSError, subprocess.SubprocessError, TimeoutError, ValueError) as exc:
+            except TimeoutError:
+                await stop_process(proc)
+                log.warning('Dictation ydotool timed out; skipping replay to avoid duplicate text')
+                return False
+            except (OSError, subprocess.SubprocessError, ValueError) as exc:
                 log.warning('Dictation ydotool typing failed: %s', exc)
+                if proc is not None:
+                    await stop_process(proc)
+                    return False
+            except asyncio.CancelledError:
+                await stop_process(proc)
+                raise
         if len(emit_text) <= 10000:
             keyboard_script = Path(__file__).resolve().parents[1] / 'control' / 'wayland_keyboard.py'
+            proc = None
             try:
                 proc = await asyncio.create_subprocess_exec(
                     sys.executable, str(keyboard_script), '--text',
@@ -1078,8 +1101,18 @@ class LiveVoice:
                     return True
                 log.warning('Dictation virtual-keyboard fallback failed: %s',
                             stderr.decode('utf-8', errors='replace').strip())
-            except (OSError, subprocess.SubprocessError, TimeoutError, ValueError) as exc:
+            except TimeoutError:
+                await stop_process(proc)
+                log.warning('Dictation virtual-keyboard fallback timed out')
+                return False
+            except (OSError, subprocess.SubprocessError, ValueError) as exc:
                 log.warning('Dictation virtual-keyboard fallback failed: %s', type(exc).__name__)
+                if proc is not None:
+                    await stop_process(proc)
+                    return False
+            except asyncio.CancelledError:
+                await stop_process(proc)
+                raise
 
         return False
 
@@ -1365,6 +1398,7 @@ class LiveVoice:
         grim = shutil.which('grim')
         if not grim:
             return None
+        proc = None
         try:
             proc = await asyncio.create_subprocess_exec(
                 grim, '-t', 'jpeg', '-q', '60', '-',
@@ -1378,6 +1412,9 @@ class LiveVoice:
                 return stdout
         except (OSError, subprocess.SubprocessError, TimeoutError, ValueError) as error:
             log.debug("Screen capture failed: %s", error)
+        finally:
+            if proc is not None and proc.returncode is None:
+                await stop_process(proc)
         return None
 
     async def _capture_camera_frame(self) -> bytes | None:
@@ -1394,6 +1431,7 @@ class LiveVoice:
         ffmpeg = shutil.which('ffmpeg')
         if not ffmpeg or not os.path.exists(self._camera_device):
             return None
+        proc = None
         try:
             cam_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             proc = await asyncio.create_subprocess_exec(
@@ -1409,6 +1447,9 @@ class LiveVoice:
                     return data
         except (OSError, subprocess.SubprocessError, TimeoutError, ValueError) as error:
             log.debug("Camera capture failed: %s", error)
+        finally:
+            if proc is not None and proc.returncode is None:
+                await stop_process(proc)
         return None
 
     async def stream_vision(self, session):
@@ -1538,6 +1579,7 @@ class LiveVoice:
             return True
         except Exception as error:  # noqa: BLE001  # Keep speech recovery nonfatal when the provider is unavailable.
             if serial == self._reply_serial:
+                self._reply_recovery_active = False
                 self._status_reply_active = False
             self._trace('recovery', 'failed', serial)
             log.warning('Spoken reply recovery failed: %s', type(error).__name__)
@@ -3001,9 +3043,14 @@ class LiveVoice:
             self._resolve_turn(self._user_text)
         if not stop_batch and self._correction_task is not None:
             stop_batch = not await asyncio.shield(self._correction_task) or batch_token != self._output_token()
+        outcome_updates = []
         for call in getattr(tool_call, 'function_calls', []) or []:
             name = call.name
             call_id = getattr(call, 'id', None)
+            record_last_tool = False
+            duration_ms = 0
+            logged_error = False
+            arguments = {}
             if call_id in self._cancelled_calls:
                 self._trace('tool', 'cancelled', serial)
                 continue
@@ -3243,6 +3290,7 @@ class LiveVoice:
                     from control.security import redact_text
                     log.warning('Tool %s failed: %s: %s', name, type(error).__name__,
                                 redact_text(str(error))[:500].replace('\n', ' '))
+                    logged_error = True
                     response = {'ok': False, 'status': 'failed', 'error': str(error)}
                 if response.get('status') in ('failed', 'unknown'):
                     self._turn_rejected_tools += 1
@@ -3251,10 +3299,8 @@ class LiveVoice:
                     self._tool_results[call_id] = (signature, None if private_read else response, captured_approval_id)
                     if len(self._tool_results) > 64:
                         self._tool_results.pop(next(iter(self._tool_results)))
-                if batch_token == self._output_token():
-                    self._last_tool = {'name': name, 'ok': response['ok'], 'status': response['status'],
-                                       'route': 'live', 'turn': serial, 'cached': bool(response.get('cached')),
-                                       'duration_ms': max(0, round((time.monotonic() - started) * 1000))}
+                record_last_tool = True
+                duration_ms = max(0, round((time.monotonic() - started) * 1000))
             if not response['ok'] or response.get('completed') is False:
                 stop_batch = True
             effective_name = name
@@ -3267,11 +3313,10 @@ class LiveVoice:
             if (effective_name not in META_TOOLS
                     and batch_token == self._output_token()):
                 self._action_tool_attempted = True
-                self._action_evidence_verified = response.get('completed') is True and response.get('ok') is True
-                if self._action_evidence_verified and not response.get('cached'):
-                    self._observed_metrics.update(observed_metrics(name, arguments))
-                self._action_evidence_status = response.get('status','unknown')
-            self._trace('tool_outcome', response['status'], serial)
+            outcome_updates.append((
+                len(responses), call_id, name, effective_name, arguments,
+                record_last_tool, duration_ms, logged_error,
+            ))
             responses.append(types.FunctionResponse(id=call_id, name=name, response=response))
         if not responses and not stop_batch:
             self._tool_response_pending = False
@@ -3291,6 +3336,28 @@ class LiveVoice:
                                 'ok': False, 'status': 'rejected',
                                 'error': 'Workspace request or observation is no longer current. No content shared.',
                             }
+                from control.security import redact_text
+                for idx, cid, name, effective_name, args, rec_last, dur_ms, already_logged in outcome_updates:
+                    if cid in self._cancelled_calls:
+                        continue
+                    final_resp = responses[idx].response
+                    status = final_resp.get('status', 'unknown')
+                    reason = redact_text(str(final_resp.get('error', '')))[:300].replace('\n', ' ')
+                    if not final_resp.get('ok') and not already_logged:
+                        log.warning('Tool %s returned %s: %s', name, status, reason)
+                    if rec_last and batch_token == self._output_token():
+                        last_tool = {'name': name, 'ok': final_resp['ok'], 'status': status,
+                                     'route': 'live', 'turn': serial, 'cached': bool(final_resp.get('cached')),
+                                     'duration_ms': dur_ms}
+                        if not final_resp.get('ok'):
+                            last_tool['error'] = reason
+                        self._last_tool = last_tool
+                    if effective_name not in META_TOOLS and batch_token == self._output_token():
+                        self._action_evidence_verified = final_resp.get('completed') is True and final_resp.get('ok') is True
+                        if self._action_evidence_verified and not final_resp.get('cached'):
+                            self._observed_metrics.update(observed_metrics(name, args))
+                        self._action_evidence_status = status
+                    self._trace('tool_outcome', status, serial)
                 if self._cancelled_calls:
                     responses = [response for response in responses if response.id not in self._cancelled_calls]
                 if not responses:
@@ -4356,6 +4423,7 @@ async def _run_voice(args, key: str, config, skills):
             session_opened = False
             attempted_resume = bool(voice.resume_handle)
             retry_delay = 0.0
+            woke_from_standby = False
             try:
                 if not live_keys:
                     if voice.local_speech.ready and not voice.standby.engaged:
@@ -4445,6 +4513,7 @@ async def _run_voice(args, key: str, config, skills):
                 if not voice.muted:
                     try:
                         voice.player.enqueue(_standby_release_sound())
+                        woke_from_standby = True
                     except (OSError, RuntimeError, ValueError) as err:
                         log.debug('Could not play standby release sound: %s', err)
                     if live_keys:
@@ -4527,6 +4596,8 @@ async def _run_voice(args, key: str, config, skills):
                 voice._barge_pending = voice._barge_turn = False
                 voice._tool_response_pending = False
                 voice._reply_generation_done = False
+                voice._reply_recovery_active = False
+                voice._status_reply_active = False
                 voice._user_text = voice._assistant_text = ''
                 voice._speech_opened_at = voice._speech_closed_at = None
                 voice.activity_end_sent_at = None
@@ -4537,7 +4608,8 @@ async def _run_voice(args, key: str, config, skills):
                 voice.gate.reset()
                 if voice.barge_gate is not None:
                     voice.barge_gate.reset()
-                await player.interrupt()
+                if not woke_from_standby:
+                    await player.interrupt()
             start_offline()
             try:
                 # Sleep for backoff duration but awake early if standby is engaged

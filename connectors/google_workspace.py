@@ -72,16 +72,14 @@ _opener = urllib.request.build_opener(_NoRedirect)
 
 
 def _load_tokens():
-    path = credentials.token_path()
     try:
-        with open(path, encoding="utf-8") as stream:
-            tokens = json.load(stream)
+        tokens = credentials.load_tokens()
         if not isinstance(tokens, dict):
             raise TypeError
         if not tokens.get('access_token') and tokens.get('token'):
             tokens['access_token'] = tokens['token']
         return tokens
-    except (OSError, ValueError, json.JSONDecodeError):
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
         raise RuntimeError("Google tokens are not configured; complete Google authorization setup.") from None
 
 

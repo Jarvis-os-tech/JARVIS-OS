@@ -21,6 +21,11 @@ extra_workers=(
     jarvis-cli-agent.service
 )
 
+# An explicitly disabled or masked voice unit is a privacy choice, not a failed session.
+voice_unit_state="$("${ctl[@]}" is-enabled jarvis-voice.service 2>/dev/null || true)"
+if [[ "$voice_unit_state" == disabled || "$voice_unit_state" == masked || "$voice_unit_state" == masked-runtime ]]; then
+    workers=("${workers[@]:1}")
+fi
 check() {
     local worker attempt
     local -a missing=()

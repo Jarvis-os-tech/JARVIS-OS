@@ -27,7 +27,7 @@ class SafeTrashError(ValueError):
 
 def _state_root() -> Path:
     base = os.environ.get("XDG_STATE_HOME")
-    root = (Path(base) if base and os.path.isabs(base) else Path.home() / ".local/share") / "jarvis"
+    root = (Path(base) if base and os.path.isabs(base) else Path.home() / ".local/state") / "jarvis"
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(root, 0o700)
     return root
@@ -139,13 +139,31 @@ def safe_trash(path: str | Path, expected_sha256: str | None = None) -> dict[str
     if os.path.lexists(dest):
         raise SafeTrashError("trash destination collision")
 
+    moved_cross_device = False
     try:
         os.rename(target, dest)
     except OSError:
-        shutil.move(str(target), str(dest))
+        moved_cross_device = True
+        if is_dir:
+            shutil.copytree(target, dest, symlinks=True)
+        else:
+            shutil.copy2(target, dest)
 
     if not is_dir and _sha256_file(dest) != sha:
+        if moved_cross_device:
+            dest.unlink(missing_ok=True)
+        else:
+            try:
+                os.rename(dest, target)
+            except OSError:
+                pass
         raise SafeTrashError("trash verification failed after move")
+
+    if moved_cross_device:
+        if is_dir:
+            shutil.rmtree(target)
+        else:
+            target.unlink()
 
     entry = TrashEntry(
         trash_id=trash_id,

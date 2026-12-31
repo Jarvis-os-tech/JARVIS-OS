@@ -32,6 +32,11 @@ _TIMEOUT = 10.0
 _KEYBINDINGS_SCRIPT = "/usr/share/omarchy/bin/omarchy-menu-keybindings"
 _WTYPE_MODIFIERS = {"shift", "ctrl", "alt", "logo", "altgr", "capslock"}
 _TERMINAL_CLASSES = ("foot", "kitty", "alacritty", "ghostty", "wezterm", "konsole", "terminal", "xterm", "gnome-terminal", "st")
+
+
+def _is_terminal_class(app_class: str) -> bool:
+    normalized = str(app_class or "").casefold()
+    return any(term == normalized if term == "st" else term in normalized for term in _TERMINAL_CLASSES)
 _PASTE_PREFERRED_CLASSES = (
     "antigravity",
     "code",
@@ -311,8 +316,8 @@ async def _focus_window_target(target: str) -> tuple[bool, str, dict[str, Any] |
                 return True, "verified_active_healed", recovered_active
 
         # Verification failed! Check if still stuck in terminal:
-        is_terminal = any(term in active_class for term in _TERMINAL_CLASSES)
-        target_is_terminal = cleaned == "terminal" or any(term in cleaned for term in _TERMINAL_CLASSES)
+        is_terminal = _is_terminal_class(active_class)
+        target_is_terminal = cleaned == "terminal" or _is_terminal_class(cleaned)
         if is_terminal and not target_is_terminal:
             return False, (
                 f"Pre-action focus verification failed: active window is still terminal '{active_class}' ('{active_title}'). "
@@ -338,12 +343,17 @@ async def _subprocess_exec_bytes(*args: str, input_bytes: bytes | None = None, t
     try:
         stdout_b, stderr_b = await asyncio.wait_for(process.communicate(input_bytes), timeout=timeout)
         return int(process.returncode if process.returncode is not None else 1), stdout_b or b"", stderr_b or b""
-    except TimeoutError:
+    except (TimeoutError, asyncio.CancelledError) as exc:
         try:
             process.kill()
-            await process.wait()
         except OSError:
             pass
+        try:
+            await asyncio.wait_for(process.wait(), timeout=1.0)
+        except (TimeoutError, OSError):
+            pass
+        if isinstance(exc, asyncio.CancelledError):
+            raise
         return -1, b"", b"command timed out"
 
 
@@ -385,8 +395,7 @@ async def type_text(text: str, target_window: str | None = None, press_enter: bo
         return {"status": "blocked", "verified": False, "dispatched": False, "message": reason}
 
     app_class = str(target.get("class", "")).casefold()
-    is_terminal = any(term == app_class if term == "st" else term in app_class
-                      for term in _TERMINAL_CLASSES)
+    is_terminal = _is_terminal_class(app_class)
     if is_terminal and press_enter:
         return {"status": "blocked", "verified": False, "dispatched": False,
                 "message": "Return is blocked in terminals because the existing input is unknown"}
@@ -440,24 +449,28 @@ async def type_text(text: str, target_window: str | None = None, press_enter: bo
                 if rc != 0:
                     formats = b""
                 plain = {b"text/plain", b"text/plain;charset=utf-8", b"UTF8_STRING", b"TEXT", b"STRING"}
-                if any(kind not in plain for kind in formats.splitlines()):
-                    # Preserve rich/binary clipboard data by typing printable ASCII directly instead of failing.
+                mime_types = [kind.strip() for kind in formats.splitlines() if kind.strip()]
+                if mime_types and not any(kind in plain for kind in mime_types):
+                    # Preserve rich/binary-only clipboard data by typing printable ASCII directly instead of failing.
                     if is_direct_ascii:
                         fallback_to_direct = True
                     else:
                         return {"status": "error", "message": "clipboard contains rich or binary data; refusing to replace it"}
                 else:
                     previous = None
-                    if formats:
+                    if mime_types:
                         rc, previous, _ = await _subprocess_exec_bytes(
                             wl_paste, "--no-newline", "--type", "text/plain", timeout=2.0)
                         if rc != 0 or len(previous) > 1_000_000:
                             return {"status": "error", "message": "could not preserve clipboard"}
+                    copied = False
+
                     async def paste() -> dict[str, Any] | None:
-                        nonlocal paste_started
+                        nonlocal paste_started, copied
                         if not await dispatch(wl_copy, "--", input_bytes=payload):
                             return {"status": "error", "verified": False, "dispatched": False,
                                     "message": "clipboard copy failed; no paste or Return key was sent"}
+                        copied = True
                         rc, current, _ = await _subprocess_exec_bytes(
                             wl_paste, "--no-newline", "--type", "text/plain", timeout=2.0)
                         if rc != 0 or current != payload:
@@ -477,15 +490,17 @@ async def type_text(text: str, target_window: str | None = None, press_enter: bo
                     try:
                         result = await paste()
                     finally:
-                        rc, current, _ = await _subprocess_exec_bytes(
-                            wl_paste, "--no-newline", "--type", "text/plain", timeout=2.0)
-                        if rc != 0:
-                            restore_failed = True
-                        elif current == payload:
-                            if previous is None:
-                                restore_failed = not await dispatch(wl_copy, "--clear")
-                            else:
-                                restore_failed = not await dispatch(wl_copy, "--", input_bytes=previous)
+                        if copied:
+                            rc, current, err = await _subprocess_exec_bytes(
+                                wl_paste, "--no-newline", "--type", "text/plain", timeout=2.0)
+                            if rc != 0:
+                                if not (previous is None and b"Nothing is copied" in err):
+                                    restore_failed = True
+                            elif current == payload:
+                                if previous is None:
+                                    restore_failed = not await dispatch(wl_copy, "--clear")
+                                else:
+                                    restore_failed = not await dispatch(wl_copy, "--", input_bytes=previous)
                     if restore_failed:
                         return {"status": "error", "verified": False, "dispatched": paste_started,
                                 "partial": paste_started,
@@ -2638,7 +2653,7 @@ async def clipboard_paste_item(item_id: str | int, paste: bool = True) -> dict[s
             "message": "Copied item to clipboard, but wtype is not installed to paste.",
         }
 
-    from skills import ground_truth
+    from skills import ground_truth, modal_healing
     before = await _query_active_window()
     if ground_truth.window_identity(before) is None:
         return {
@@ -2650,8 +2665,30 @@ async def clipboard_paste_item(item_id: str | int, paste: bool = True) -> dict[s
             "message": "Copied item to clipboard, but no exact active window is focused to paste into.",
         }
 
+    dialog = modal_healing.classify_dialog(before) if before else None
+    if dialog and dialog.requires_user_auth:
+        return {
+            "status": "blocked",
+            "verified": False,
+            "item_id": resolved_id,
+            "length": len(decoded),
+            "pasted": False,
+            "message": "authentication prompt requires the user",
+        }
+    if ground_truth.ACTION_TARGET.get() is not None:
+        focused, reason = await ground_truth.ensure_dispatch_focus()
+        if not focused:
+            return {
+                "status": "blocked",
+                "verified": False,
+                "item_id": resolved_id,
+                "length": len(decoded),
+                "pasted": False,
+                "message": reason,
+            }
+
     app_class = str((before or {}).get("class", "")).casefold()
-    is_terminal = any(term in app_class for term in _TERMINAL_CLASSES)
+    is_terminal = _is_terminal_class(app_class)
     argv = [wtype, "-M", "ctrl"] + (["-M", "shift"] if is_terminal else []) + ["-k", "v"]
     argv += (["-m", "shift"] if is_terminal else []) + ["-m", "ctrl"]
     p_code, _, p_err = await _run_command(*argv)
@@ -2872,7 +2909,7 @@ async def screen_record(
             *cmd,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
             env=_desktop_env(),
             start_new_session=True,
         )
@@ -2936,7 +2973,8 @@ async def screen_record(
                 stopped = True
                 break
 
-    _write_screen_record_state(None)
+    if stopped:
+        _write_screen_record_state(None)
     size_bytes = out_file.stat().st_size if out_file.is_file() else 0
     file_verified = stopped and out_file.is_file() and size_bytes > 0
     return {
@@ -2973,11 +3011,17 @@ async def write_clipboard(content: str) -> dict[str, Any]:
         if proc.returncode == 0:
             return {"status": "success", "length": len(content)}
         return {"status": "error", "message": stderr.decode("utf-8", errors="replace")}
-    except TimeoutError:
+    except (TimeoutError, asyncio.CancelledError) as exc:
         try:
             proc.kill()
         except OSError:
             pass
+        try:
+            await asyncio.wait_for(proc.wait(), timeout=1.0)
+        except (TimeoutError, OSError):
+            pass
+        if isinstance(exc, asyncio.CancelledError):
+            raise
         return {"status": "error", "message": "clipboard write timed out"}
 
 

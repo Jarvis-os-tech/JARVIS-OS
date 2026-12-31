@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -82,13 +83,17 @@ class ContinuousMemoryStore:
         import os as _os
         fd = _os.open(self._db_path, _os.O_RDWR | _os.O_CREAT | _os.O_NOFOLLOW, 0o600)
         _os.close(fd)
-        self._conn = sqlite3.connect(str(self._db_path), check_same_thread=False)
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(str(self._db_path), timeout=30.0, check_same_thread=False)
         _os.chmod(self._db_path, 0o600)
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA busy_timeout=30000")
         self._conn.row_factory = sqlite3.Row
         self._create_tables()
 
     def _create_tables(self) -> None:
-        self._conn.executescript("""
+        with self._lock:
+            self._conn.executescript("""
             CREATE TABLE IF NOT EXISTS working_memory (
                 key           TEXT PRIMARY KEY,
                 value_json    TEXT NOT NULL,
@@ -147,7 +152,8 @@ class ContinuousMemoryStore:
         now = time.time()
         val_json = json.dumps(value, ensure_ascii=False)
         meta_json = json.dumps(metadata or {}, ensure_ascii=False)
-        with self._conn:
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
             row = self._conn.execute(
                 "SELECT state_version FROM working_memory WHERE key = ?",
                 (key,),
@@ -177,10 +183,11 @@ class ContinuousMemoryStore:
         )
 
     def get_working_memory(self, key: str) -> WorkingMemoryEntry | None:
-        row = self._conn.execute(
-            "SELECT * FROM working_memory WHERE key = ?",
-            (key,),
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM working_memory WHERE key = ?",
+                (key,),
+            ).fetchone()
         if row is None:
             return None
         return WorkingMemoryEntry(
@@ -193,9 +200,10 @@ class ContinuousMemoryStore:
         )
 
     def list_working_memory(self) -> list[WorkingMemoryEntry]:
-        rows = self._conn.execute(
-            "SELECT * FROM working_memory ORDER BY updated_at DESC"
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM working_memory ORDER BY updated_at DESC"
+            ).fetchall()
         return [
             WorkingMemoryEntry(
                 key=r["key"],
@@ -209,7 +217,7 @@ class ContinuousMemoryStore:
         ]
 
     def delete_working_memory(self, key: str) -> bool:
-        with self._conn:
+        with self._lock, self._conn:
             cur = self._conn.execute("DELETE FROM working_memory WHERE key = ?", (key,))
             return cur.rowcount > 0
 
@@ -249,7 +257,8 @@ class ContinuousMemoryStore:
         idempotency_key: str = "",
     ) -> TaskState:
         now = time.time()
-        with self._conn:
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
             if idempotency_key:
                 existing_key = self._conn.execute(
                     "SELECT task_id FROM task_idempotency WHERE idempotency_key = ?",
@@ -294,10 +303,11 @@ class ContinuousMemoryStore:
         return task
 
     def get_task(self, task_id: str) -> TaskState | None:
-        row = self._conn.execute(
-            "SELECT * FROM task_state WHERE task_id = ?",
-            (task_id,),
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM task_state WHERE task_id = ?",
+                (task_id,),
+            ).fetchone()
         return self._row_to_task(row) if row is not None else None
 
     def list_tasks(
@@ -317,7 +327,8 @@ class ContinuousMemoryStore:
         if clauses:
             sql += " WHERE " + " AND ".join(clauses)
         sql += " ORDER BY last_updated DESC"
-        rows = self._conn.execute(sql, params).fetchall()
+        with self._lock:
+            rows = self._conn.execute(sql, params).fetchall()
         return [self._row_to_task(r) for r in rows]
 
     def update_task(
@@ -336,7 +347,8 @@ class ContinuousMemoryStore:
         idempotency_key: str = "",
     ) -> TaskState:
         now = time.time()
-        with self._conn:
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
             if idempotency_key:
                 seen = self._conn.execute(
                     "SELECT task_id FROM task_idempotency WHERE idempotency_key = ?",
@@ -437,7 +449,7 @@ class ContinuousMemoryStore:
     ) -> EntityRecord:
         eid = entity_id or f"ent_{uuid.uuid4().hex[:12]}"
         now = time.time()
-        with self._conn:
+        with self._lock, self._conn:
             self._conn.execute(
                 """
                 INSERT INTO entities (
@@ -468,10 +480,11 @@ class ContinuousMemoryStore:
         return rec
 
     def get_entity(self, entity_id: str) -> EntityRecord | None:
-        row = self._conn.execute(
-            "SELECT * FROM entities WHERE entity_id = ?",
-            (entity_id,),
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM entities WHERE entity_id = ?",
+                (entity_id,),
+            ).fetchone()
         return self._row_to_entity(row) if row is not None else None
 
     def resolve_entity(self, query: str) -> EntityResolution:
@@ -479,7 +492,8 @@ class ContinuousMemoryStore:
         if not q:
             return EntityResolution(status="not_found", entity=None, candidates=[])
 
-        rows = self._conn.execute("SELECT * FROM entities").fetchall()
+        with self._lock:
+            rows = self._conn.execute("SELECT * FROM entities").fetchall()
         entities = [self._row_to_entity(r) for r in rows]
 
         exact: list[EntityRecord] = []
@@ -502,7 +516,8 @@ class ContinuousMemoryStore:
     def register_rename(self, old_path: str, new_path: str) -> list[EntityRecord]:
         now = time.time()
         updated: list[EntityRecord] = []
-        with self._conn:
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
             rows = self._conn.execute("SELECT * FROM entities").fetchall()
             for row in rows:
                 ent = self._row_to_entity(row)
@@ -529,7 +544,8 @@ class ContinuousMemoryStore:
         return updated
 
     def close(self) -> None:
-        self._conn.close()
+        with self._lock:
+            self._conn.close()
 
 
 __all__ = [

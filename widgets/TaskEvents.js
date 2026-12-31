@@ -177,7 +177,7 @@ function apply(items, state, batch, now) {
         }
         if (known && (event.revision < known.revision || event.generation < known.generation ||
                     (known.terminal && event.generation === known.generation))) return;
-        if (!old && event.sequence <= state.cursor && !state.pending[event.task_id]) return;
+        // The batch is an authoritative snapshot; its global cursor does not prove this task was delivered earlier.
         const eventJson = stable(event);
         next.latest[event.task_id] = {revision: event.revision, generation: event.generation,
             terminal: event.terminal, sequence: event.sequence, widget_id: event.widget_id,

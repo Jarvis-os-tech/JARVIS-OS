@@ -39,31 +39,49 @@ JARVIS-OS/
 ├── tests_e2e/          # End-to-end and boundary self-validation tests
 ├── docs/               # Architecture, build guide, roadmap, status, decisions, security
 └── youtube_brain/      # YouTube analysis module
+```
 
 ## Quick Start
+
+Use a fresh x86-64 Omarchy/Hyprland session with Quickshell, PipeWire, WirePlumber, `pactl`, PortAudio and Python 3.12 or newer. This is a user installation, not a bootable image.
+
+If you have the portable archive, keep its `.sha256` file beside it and run:
+
+```bash
+sha256sum -c JARVIS-OS-v1-rc1.tar.gz.sha256 &&
+  mkdir "$HOME/JARVIS-OS" &&
+  tar -xzf JARVIS-OS-v1-rc1.tar.gz -C "$HOME/JARVIS-OS" &&
+  cd "$HOME/JARVIS-OS"
+```
+
+Stop if any command fails. Do not extract over an existing checkout. The installer preserves an existing runtime rather than upgrading it. On a fresh machine, install from a permanent directory and keep its `.venv` in place.
 
 ```bash
 # From repository root
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ./scripts/install.sh
+export PATH="$HOME/.local/bin:$PATH"
 jarvis check                            # Offline dependencies and config
 jarvis setup                            # Optional private credentials
 jarvis-theme-setup                      # Register the panel in the running Omarchy session
 systemctl --user enable --now jarvis-shell.service
-# Start voice only when ready to listen:
+```
+
+Select the JARVIS theme in Omarchy. Drag the small orbit to reposition it. Click the orbit to toggle microphone capture without cutting off a reply. Check microphone and speaker behavior before using live voice. Configure a new private key with `jarvis setup` and review the provider budget before streaming.
+
+```bash
+# Only when ready to start listening, including on future logins:
 systemctl --user enable --now jarvis-voice.service
 
 # Verify
 jarvis-de --check                       # Loaded panel and theme visibility
 jarvis task list                        # Task providers status
-```
+Changing themes does not change microphone consent. The installer uses `config/config.toml.example` for new voice configurations, and the root example is for the separate kernel agent. Run `scripts/uninstall.sh` to remove unchanged installer-owned files; settings, user data and modified files stay in place.
 
-Select the JARVIS theme through Omarchy to display the panel. Changing themes does not change microphone consent. The installer uses `config/config.toml.example` for new voice configurations; the root example is for the separate kernel agent. Keep the selected Python environment available after installation. Run `scripts/uninstall.sh` to remove unchanged installer-owned files; settings, user data and modified files stay in place.
+Connector credentials live in `${XDG_DATA_HOME:-~/.local/share}/jarvis/connectors/` (directory `0700`, files `0600`). Releases exclude `connectors/.secrets/`. We do not move or delete existing files. To keep using an existing private store, set `JARVIS_CONNECTOR_SECRET_DIR` to its absolute path in the runtime environment. The installer copies `jarvis-memory-highlights.timer` but does not enable or start it.
 
-Connector credentials now live in `${XDG_DATA_HOME:-~/.local/share}/jarvis/connectors/` (directory `0700`, files `0600`). Releases exclude `connectors/.secrets/`. Existing files are not moved or deleted. To keep using an existing private store, set `JARVIS_CONNECTOR_SECRET_DIR` to its absolute path in the runtime environment. The installer copies `jarvis-memory-highlights.timer` but does not enable or start it.
-
-`python -m connectors.companion serve` starts a loopback inbox. Run `python -m connectors.companion --help` for private queue setup. Native mobile pairing and an update service are not included. Existing device-tagged memory remains available and is not deleted.
+`python -m connectors.companion serve` starts a loopback inbox. Run `python -m connectors.companion --help` for private queue setup. We do not include native mobile pairing or an update service. Existing device-tagged memory remains available and is not deleted.
 
 `jarvis mission` opens the local briefing without taking keyboard focus. `jarvis ambient` dismisses it. `jarvis point 480 240 circle` highlights a point in logical desktop coordinates without moving the mouse. Other indicators: `arrow`, `underline`, `spotlight`. A dismissed OpenUI card needs an explicit reopen with a newer revision. Model-provided images must be in JARVIS runtime assets or generated Sculta storage.
 
@@ -73,15 +91,11 @@ Connector credentials now live in `${XDG_DATA_HOME:-~/.local/share}/jarvis/conne
 
 `jarvis memory proactive routine` shows the local timezone, personal time, preparation, work start and focus review. `--discipline-mode contextual` enables suggestions, not application control. Mark a check-in with `add "Goal" --due ISO_DATE_TIME --urgent`. Use `activity research`, `activity recording` or `activity meeting` to protect that activity. A focus review needs fresh explicit `activity off-task --application APP_ID` evidence.
 
-`jarvis say 'Run in terminal: pwd'`, `jarvis say 'Type "Hello"'`, and `jarvis say 'Set volume to 35 percent'` run locally through the normal policy checks. Use the colon only for a literal shell command. Terminal commands use the focused terminal; JARVIS does not open another terminal or attach tmux as a fallback. Other requests use the configured planner.
-
-### Computer use with BUADive (lightweight native Hyprland)
-
-Decision `D-05` selects [BUADive](https://github.com/AliSharjeell/BUADive) (`MIT`, native Linux/Wayland/Hyprland) as the lightweight computer-use reference, replacing NVIDIA NOCA and OpenSky. It uses `hyprctl`, `grim`, Wayland virtual pointer/keyboard protocols, and AT-SPI accessibility directly as your desktop user (never with `sudo`).
+`jarvis say 'Run in terminal: pwd'`, `jarvis say 'Type "Hello"'`, and `jarvis say 'Set volume to 35 percent'` run locally through the normal policy checks. Use the colon only for a literal shell command. Terminal commands use the focused terminal. JARVIS does not open another terminal or attach tmux as a fallback. Other requests use the configured planner.
 
 Prerequisites on Arch/Omarchy:
 
-- Present by default here: `python-gobject`, `python-cairo`, `python-dbus`, `gtk3`, `at-spi2-core`, `libxtst`, `alsa-lib`, `libxkbcommon`, `grim`, `hyprctl`, `cargo`/`rustc`, `luac`, `xprop`.
+- Present by default: `python-gobject`, `python-cairo`, `python-dbus`, `gtk3`, `at-spi2-core`, `libxtst`, `alsa-lib`, `libxkbcommon`, `grim`, `hyprctl`, `cargo`/`rustc`, `luac`, `xprop`.
 - Additional packages if building BUADive locally: `gtk-layer-shell` (Wayland overlay) and `wmctrl` (X11 fallback).
 - Bind a global Stop shortcut on Wayland before running computer-use tasks (`~/.local/bin/buadive control stop`).
 - Optional pointer-independent touch fallback uses `/dev/uinput` (`root:input 0660`) and never requests `sudo`.
@@ -99,7 +113,6 @@ For a registered event trigger, run `jarvis-control workflow watch NAME --plan R
 `jarvis-control history [--correlation-id ID]` shows recent action transitions without arguments or outputs. `jarvis-control budget` shows remaining UTC daily quotas. Remote model calls require an owner-only `~/.config/jarvis/budget.json` (mode `0600`). Only list exact models verified to have no paid overage, for example `{"routes":[{"provider":"gemini-live","model":"EXACT_MODEL_ID","verified_free":true,"paid_overage":false,"daily_calls":12}]}`. Each connection attempt counts, including retries across keys. The local limit cannot verify a provider's billing terms.
 
 Gmail draft sends and Calendar deletions require a scoped control confirmation. The standalone desktop connector cannot authorize them. A voice service restart in the same login preserves microphone mute. If the last state was standby, dictation or unreadable, the service starts muted.
-
 ## Direct commands in foot
 
 In an interactive Bash terminal, opt in after updating the installed runtime:
@@ -108,43 +121,25 @@ In an interactive Bash terminal, opt in after updating the installed runtime:
 source "$HOME/.local/share/jarvis-runtime/current/scripts/jarvis-terminal.bash"
 ```
 
-From the checkout root, use `source ./scripts/jarvis-terminal.bash` instead. No startup file is changed automatically. Other shells and conflicting signal hooks are refused rather than replaced.
+From the checkout root, use `source ./scripts/jarvis-terminal.bash` instead. No startup file is changed automatically. We refuse other shells and conflicting signal hooks rather than replacing them.
 
-Keep that terminal focused at an idle prompt when requesting a command by voice. JARVIS runs it visibly in a child shell using the current directory, preserves your unfinished input line, and returns the command's bounded output and exit status. `cd`, aliases and variable changes inside the command do not modify your interactive shell. Missing integration, a busy shell or changed focus stops dispatch; there is no automatic tmux fallback. Running the CLI in that same shell makes it busy; use voice or a separate client instead.
+Keep that terminal focused at an idle prompt when requesting a command by voice. JARVIS runs it visibly in a child shell using the current directory, preserves your unfinished input line, and returns the command's bounded output and exit status. `cd`, aliases and variable changes inside the command do not modify your interactive shell. Missing integration, a busy shell or changed focus stops dispatch. There is no automatic tmux fallback. Running the CLI in that same shell makes it busy; use voice or a separate client instead.
 
-Long commands return a `shell:` target for `read_terminal` and `watch_terminal`. Output is private to that command and is shared only while its terminal is focused and unlocked. Background notices report exit status, not output. Existing attached tmux sessions retain isolated-window execution and dispatch-only receipts; a launch receipt is not proof of success.
+Long commands return a `shell:` target for `read_terminal` and `watch_terminal`. Output is private to that command and is shared only while its terminal is focused and unlocked. Background notices report exit status, not output. Existing attached tmux sessions retain isolated-window execution and dispatch-only receipts. A launch receipt is not proof of success.
 
 Speech interruption stops JARVIS's reply, not the terminal command. DNS-server questions use the network capability and speak its returned servers without opening a terminal.
 
 ## Optional workspace awareness
 
-The workspace observer samples the focused app, primary selection and attached
-tmux pane locally. To include command metadata in an ordinary interactive Bash
-terminal, run this **after** prompt setup in that terminal:
+The workspace observer samples the focused app, primary selection and attached tmux pane locally. To include command metadata in an ordinary interactive Bash terminal, run this **after** prompt setup in that terminal:
 
 ```bash
 source "$HOME/.local/share/jarvis-runtime/current/scripts/jarvis-shell-awareness.bash" "$(trap -p DEBUG)"
 ```
 
-No tmux is needed for executable, working directory, lifecycle and exit status.
-The hook skips incompatible DEBUG traps. Automatic context excludes arguments,
-paths, titles, command history and raw text. Ask explicitly about a selection or
-terminal to share it. Ordinary terminal scrollback is unavailable; inspecting
-the visible screen is a separate request. Say “Read my screen” for the screen
-or “Inspect the active window” for just that window. If JARVIS cannot locate
-the active window, it stops rather than capturing the whole screen.
+No tmux is needed for executable, working directory, lifecycle and exit status. The hook skips incompatible DEBUG traps. Automatic context excludes arguments, paths, titles, command history and raw text. Ask explicitly about a selection or terminal to share it. Ordinary terminal scrollback is unavailable. Inspecting the visible screen is a separate request. Say "Read my screen" for the screen or "Inspect the active window" for just that window. If JARVIS cannot locate the active window, it stops rather than capturing the whole screen.
 
-From the checkout, run `python -m kernel.workspace_observer status` for source
-health and timestamps. Replace `status` with `pause` to clear captures or
-`resume` to start fresh. Lock and unknown lock state clear captures. Workspace
-samples expire after 5 seconds and OS samples after 10. To revoke workspace
-access, run `systemctl --user disable --now jarvis-awareness.service` and
-remove the source line if you added it to your Bash startup file.
-
-## Task Workers
-
-Two providers (both require external credentials):
-
+From the checkout, run `python -m kernel.workspace_observer status` for source health and timestamps. Replace `status` with `pause` to clear captures or `resume` to start fresh. Lock and unknown lock state clear captures. Workspace samples expire after 5 seconds and OS samples after 10. To revoke workspace access, run `systemctl --user disable --now jarvis-awareness.service` and remove the source line if you added it to your Bash startup file.
 ```bash
 # OpenAI Responses API
 export OPENAI_API_KEY=sk-...
@@ -155,6 +150,7 @@ jarvis task submit spec.json
 ```
 
 Task spec example (`spec.json`):
+
 ```json
 {
   "goal": "Create a Python script that prints hello world",
@@ -179,7 +175,7 @@ Frozen components (do not modify): `voice/engine.py`, `voice/downstream.py`, `vo
 - **Policy & Confirmation Gates**: Never weaken confirmation gates in `control/tools.py` or policy boundaries in `control/security.py`. Dangerous operations (deletions, drafts, root execution) require explicit user confirmation.
 - **Kernel ABI**: Preserve `/dev/jarvis` character device ABI contracts in `kernel/jarvis_dev.py` (ioctls 1–3, 8, 10, 20–23). Requires `linux-jarvisos` kernel (signed modules, `CONFIG_MODULE_SIG_FORCE=y`).
 - **Voice Assets**: Frozen voice assets (`voice/assets/`) and engine pipeline (`voice/engine.py`, `voice/downstream.py`, `voice/echo_cancel.py`) are strictly preserved.
-- **Test Isolation**: Development and install tests must keep the host OS intact—run tests against isolated temporary `HOME` and `XDG_*` directories (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`).
+- **Test Isolation**: Development and install tests must keep the host OS intact. Run tests against isolated temporary `HOME` and `XDG_*` directories (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`).
 
 ## Development
 

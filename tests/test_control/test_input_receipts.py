@@ -81,3 +81,31 @@ def test_editor_typing_still_accepts_multiline(monkeypatch):
     result = executor.call('type_text', {'text': 'first\nsecond'})
     assert result.ok
     assert paste.call_args.args[0] == 'first\nsecond'
+
+
+def test_typing_aborts_if_target_window_does_not_retain_focus(monkeypatch):
+    executor = Executor(Config())
+    monkeypatch.setattr(executor, '_tool_system_control', lambda *a, **k: Result(True, 'focused'))
+    monkeypatch.setattr(executor, '_window_geometry', lambda _: ({'address': '0x999', 'pid': 7, 'class': 'fixture'}, ''))
+    monkeypatch.setattr('control.tools.time.sleep', lambda _: None)
+    dispatch = Mock(return_value=Result(True, ''))
+    monkeypatch.setattr(executor, '_shell', dispatch)
+    result = executor.call('type_text', {'text': 'hi', 'target_window': 'address:0x123'})
+    assert not result.ok
+    assert 'did not retain focus' in result.output
+    dispatch.assert_not_called()
+
+
+def test_typing_does_not_replay_or_run_ydotool_after_failure(monkeypatch):
+    executor = Executor(Config())
+    monkeypatch.setattr(executor, '_window_geometry', lambda _: (focused_window(), ''))
+    monkeypatch.setattr('control.tools.shutil.which', lambda name: '/bin/ydotool' if name == 'ydotool' else None)
+    calls = []
+    def fake_shell(cmd, **_kwargs):
+        calls.append(cmd)
+        return Result(False, 'wayland_keyboard.py timed out')
+    monkeypatch.setattr(executor, '_shell', fake_shell)
+    result = executor.call('type_text', {'text': 'secret'})
+    assert not result.ok
+    assert len(calls) == 1
+    assert 'wayland_keyboard.py' in calls[0][1]

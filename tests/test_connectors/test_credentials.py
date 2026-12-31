@@ -67,6 +67,37 @@ def test_read_env_rejects_public_and_symlinked_credential_files(tmp_path):
     assert credentials.read_env(link) == {}
 
 
+
+def test_project_env_is_ignored_in_test_mode(tmp_path, monkeypatch):
+    project = tmp_path / 'project'
+    project.mkdir()
+    (project / '.env').write_text('SYNTHETIC_TOKEN=project-only\n')
+    monkeypatch.setattr(credentials, 'PROJECT_ROOT', project)
+    monkeypatch.setattr(credentials, 'SECRET_DIR', tmp_path / 'secrets')
+    monkeypatch.setenv('JARVIS_TESTING', '1')
+    monkeypatch.delenv('SYNTHETIC_TOKEN', raising=False)
+
+    assert credentials.get('SYNTHETIC_TOKEN', 'unset') == 'unset'
+
+def test_google_tokens_use_private_store_in_test_mode(tmp_path, monkeypatch):
+    project = tmp_path / 'project'
+    project.mkdir()
+    project_env = project / '.env'
+    project_env.write_text('GOOGLE_TOKENS_JSON={"project":"synthetic"}\n')
+    monkeypatch.setattr(credentials, 'PROJECT_ROOT', project)
+    monkeypatch.setattr(credentials, 'SECRET_DIR', tmp_path / 'secrets')
+    monkeypatch.setenv('JARVIS_TESTING', '1')
+    monkeypatch.delenv('GOOGLE_TOKENS_JSON', raising=False)
+
+    with pytest.raises(FileNotFoundError):
+        credentials.load_tokens()
+    tokens = {'refresh_token': 'synthetic'}
+    credentials.save_tokens(tokens)
+    assert project_env.read_text() == 'GOOGLE_TOKENS_JSON={"project":"synthetic"}\n'
+    assert credentials.load_tokens() == tokens
+
+
+
 def test_placeholder_environment_key_falls_back_to_private_store(tmp_path, monkeypatch):
     monkeypatch.setattr(credentials, 'PROJECT_ROOT', tmp_path / 'project')
     monkeypatch.setattr(credentials, 'SECRET_DIR', tmp_path / 'secrets')

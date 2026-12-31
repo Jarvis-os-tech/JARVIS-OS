@@ -207,7 +207,7 @@ class JarvisIPCServer:
             else:
                 writer.write((json.dumps({"status": "error", "error": f"Unknown command: {cmd}"}) + "\n").encode("utf-8"))
                 await writer.drain()
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
             log.debug("Ignoring malformed or disconnected IPC client: %s", error)
         finally:
             if is_subscriber:

@@ -19,6 +19,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from connectors import credentials
+from kernel.env import is_placeholder
 
 open_url = webbrowser.open
 
@@ -51,7 +52,11 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 def _token():
     # Check both environment names before asking the private-file helper, so an
     # environment GH_TOKEN takes precedence over a file GITHUB_TOKEN.
-    return os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN') or credentials.get('GITHUB_TOKEN') or credentials.get('GH_TOKEN')
+    for name in ('GITHUB_TOKEN', 'GH_TOKEN'):
+        val = os.environ.get(name)
+        if not is_placeholder(val):
+            return val
+    return credentials.get('GITHUB_TOKEN') or credentials.get('GH_TOKEN')
 
 
 def _client_credentials():

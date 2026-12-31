@@ -29,7 +29,6 @@ _AUTH_CLASSES = {
     "lxpolkit",
     "mate-polkit",
     "xfce-polkit",
-    "org.freedesktop.impl.portal.desktop.gtk",
 }
 
 _AUTH_TITLE_PATTERNS = [
@@ -130,6 +129,7 @@ def _desktop_env() -> dict[str, str]:
 
 
 async def _run_command(*args: str, timeout: float = 3.0) -> tuple[int, str, str]:
+    proc = None
     try:
         proc = await asyncio.create_subprocess_exec(
             *args,
@@ -141,7 +141,20 @@ async def _run_command(*args: str, timeout: float = 3.0) -> tuple[int, str, str]
         return (proc.returncode if proc.returncode is not None else 1,
                 stdout.decode("utf-8", errors="replace").strip(),
                 stderr.decode("utf-8", errors="replace").strip())
-    except (TimeoutError, OSError) as exc:
+    except (TimeoutError, asyncio.CancelledError) as exc:
+        if proc is not None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=1.0)
+            except (TimeoutError, OSError):
+                pass
+        if isinstance(exc, asyncio.CancelledError):
+            raise
+        return 1, "", str(exc)
+    except OSError as exc:
         return 1, "", str(exc)
 
 
@@ -191,10 +204,15 @@ def classify_dialog(window: dict[str, Any]) -> DesktopDialog | None:
         return None
 
     # Check 1: Authentication prompt (Polkit, Keyring, Pinentry)
+    is_auth_title_eligible = (
+        is_floating
+        or app_class in _DIALOG_TOOL_CLASSES
+        or app_class == "org.freedesktop.impl.portal.desktop.gtk"
+    )
     is_auth = (
         app_class in _AUTH_CLASSES
         or any(auth_cls in app_class for auth_cls in ("polkit", "pinentry", "gcr-prompter", "gnome-keyring"))
-        or any(re.search(pat, title_lower) for pat in _AUTH_TITLE_PATTERNS)
+        or (is_auth_title_eligible and any(re.search(pat, title_lower) for pat in _AUTH_TITLE_PATTERNS))
     )
     if is_auth:
         return DesktopDialog(
@@ -366,12 +384,32 @@ async def handle_desktop_dialog(action: str, dialog_id: str | None = None) -> di
         # Dismissing/cancelling an auth prompt is allowed to abort the privilege escalation
         log.info("Safely cancelling authentication prompt %s", target_dialog.get("address"))
 
-    addr = target_dialog.get("address", "")
+    from skills import ground_truth
 
-    # Focus the dialog first
+    identity = ground_truth.window_identity(target_dialog)
+    if identity is None:
+        return {
+            "status": "error",
+            "message": "Invalid dialog window address; refusing to dispatch focus or input.",
+            "dialog": target_dialog,
+        }
+    addr = identity[0]
+
+    # Focus the dialog first (with legacy focuswindow fallback)
     lua_focus = f'hl.dsp.focus({{ window = "address:{addr}" }})'
-    await _run_command(hyprctl, "dispatch", lua_focus, timeout=2)
+    code, _, _ = await _run_command(hyprctl, "dispatch", lua_focus, timeout=2)
+    if code != 0:
+        await _run_command(hyprctl, "dispatch", "focuswindow", f"address:{addr}", timeout=2)
     await asyncio.sleep(0.06)
+
+    # Re-check active window before sending any keystrokes
+    active = await _query_active_window()
+    if not ground_truth.same_window(target_dialog, active):
+        return {
+            "status": "error",
+            "message": f"Could not focus dialog {addr}; no keystroke was sent.",
+            "dialog": target_dialog,
+        }
 
     # Dispatch resolution action
     if clean_action in ("dismiss", "cancel"):
@@ -382,7 +420,7 @@ async def handle_desktop_dialog(action: str, dialog_id: str | None = None) -> di
 
         # Check if still open; if so, send close dispatch
         active = await _query_active_window()
-        if active and active.get("address", "").casefold() == addr.casefold():
+        if ground_truth.same_window(target_dialog, active):
             lua_close = f'hl.dsp.window.close({{ window = "address:{addr}" }})'
             code, _, _ = await _run_command(hyprctl, "dispatch", lua_close, timeout=2)
             if code != 0:
@@ -397,8 +435,13 @@ async def handle_desktop_dialog(action: str, dialog_id: str | None = None) -> di
     await asyncio.sleep(0.08)
 
     remaining = await detect_desktop_dialogs()
+    still_present = any(d.get("address", "").casefold() == addr.casefold() for d in remaining)
+    if not still_present:
+        after_active = await _query_active_window()
+        if after_active and ground_truth.same_window(target_dialog, after_active):
+            still_present = True
     return {
-        "status": "handled",
+        "status": "unverified" if still_present else "handled",
         "action": clean_action,
         "handled_dialog": target_dialog,
         "remaining_dialogs": len(remaining),

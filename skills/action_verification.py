@@ -47,8 +47,15 @@ def verified_desktop_action(owner, adapter, arguments):
                 # A foreground readback proves the target, not that the app
                 # accepted text or performed the requested click/shortcut.
                 result['verified'] = False
-                result.update(status='unverified_effect', fallback='use_accessibility_or_cli')
-                result.setdefault('reason', 'input delivery or requested effect could not be proven')
+                if result.get('status') in ('success', 'dispatched', 'typed', 'pasted') or result.get('dispatched') is True:
+                    result['dispatched'] = True
+                    result['effect_status'] = 'dispatched_without_readback'
+                    result.update(status='unverified_effect')
+                    result.setdefault('fallback', 'observe_if_needed')
+                    result.setdefault('reason', 'input dispatched to verified target; application effect was not read back')
+                else:
+                    result.update(status='unverified_effect', fallback='use_accessibility_or_cli')
+                    result.setdefault('reason', 'input delivery or requested effect could not be proven')
             return result
         return guarded
     return decorate

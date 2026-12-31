@@ -64,3 +64,20 @@ def test_state_colours_are_stable_and_aliases_share_them(state_colors):
 def test_all_state_indicators_use_the_shared_table():
     for consumer in CONSUMERS:
         assert "StateColors.js" in consumer.read_text(encoding="utf-8"), consumer
+
+
+def test_docked_orb_position_clamps_to_display_bounds():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is required to evaluate Assistant.js")
+    source = (ROOT / "shell" / "Assistant.js").read_text(encoding="utf-8").replace(".pragma library", "", 1)
+    args = [[600, 450, 80, 55, 800, 600, 100], [0, 0, -20, -30, 800, 600, 100],
+            [300, 250, 0, 0, 800, 600, 100], [0, 0, -5, -5, 40, 40, 100]]
+    script = source + "\nconsole.log(JSON.stringify(" + json.dumps(args) + ".map(a => dockedOrbPosition(...a))));\n"
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True, timeout=10)
+    assert json.loads(result.stdout) == [
+        {"x": 680, "y": 500},
+        {"x": 0, "y": 0},
+        {"x": 300, "y": 250},
+        {"x": 0, "y": 0},
+    ]

@@ -43,6 +43,7 @@ class Shell:
         except ProcessLookupError:
             pass
         os.close(self.fd)
+        os.waitpid(self.pid, 0)
 
 
 @pytest.fixture
@@ -82,34 +83,46 @@ def shell(tmp_path, monkeypatch):
     monkeypatch.setattr(observer, 'bounded', probe)
     instance = Shell(pid, fd, current)
     try:
-        instance.send(f"source {ROOT / 'scripts/jarvis-terminal.bash'}; PS1='PROMPT_READY> '; echo SHELL_READY\n")
-        deadline = time.monotonic() + 2
-        while time.monotonic() < deadline:
-            registered = terminal.sessions()
-            if registered and terminal._terminal_ok(registered[0]):
-                break
-            time.sleep(.01)
-        assert registered and terminal._terminal_ok(registered[0])
+        # A literal prompt in the echoed setup command isn't a readiness signal.
+        instance.send(f"source '{ROOT / 'scripts/jarvis-terminal.bash'}'; PS1='PROMPT_'READY'> '; echo SHELL_READY\n")
         instance.until('PROMPT_READY> ')
+        registered = terminal.sessions()
+        assert registered and terminal._terminal_ok(registered[0])
         yield instance, active_path
     finally:
         instance.close()
 
 
+def read_after_prompt_returns(target):
+    # The receipt is published just before Bash takes foreground ownership back.
+    deadline = time.monotonic() + 2
+    output = terminal.read(target)
+    while output['status'] == 'unknown' and time.monotonic() < deadline:
+        time.sleep(.03)
+        output = terminal.read(target)
+    return output
+
+
+def test_foreground_program_cannot_receive_a_shell_request(shell):
+    session, _ = shell
+    session.send("bash -c 'printf \"CHILD_%s\" READY; read -r input'\n")
+    session.until('CHILD_READY')
+    assert terminal.run('printf SHOULD_NOT_RUN', session.window)['status'] == 'not_run'
+    session.send('\n')
+    session.until('PROMPT_READY> ')
+    assert terminal.select(session.window).startswith('shell:')
+
+
 def test_real_bash_pty_preserves_typed_draft_and_captures_both_streams(shell):
     session, _ = shell
-    session.send('printf DRAFT_REMAINS')
+    session.send("printf 'DRAFT_%s' REMAINS")
     result = terminal.run("printf 'OUT_MARK\\n'; printf 'ERR_MARK\\n' >&2; exit 7", session.window)
     deadline = time.monotonic() + 3
     while result['status'] == 'pending' and time.monotonic() < deadline:
         time.sleep(.03)
         result = terminal.read(result['target'], include_output=False)
     assert result['status'] == 'failed', result
-    output_deadline = time.monotonic() + 2
-    output = terminal.read(result['target'])
-    while output['status'] == 'unknown' and time.monotonic() < output_deadline:
-        time.sleep(.03)
-        output = terminal.read(result['target'])
+    output = read_after_prompt_returns(result['target'])
     assert 'OUT_MARK' in output['data']['text']
     assert 'ERR_MARK' in output['data']['text']
     assert output['data']['exit_code'] == 7
@@ -117,9 +130,10 @@ def test_real_bash_pty_preserves_typed_draft_and_captures_both_streams(shell):
     assert 'DRAFT_REMAINS' in session.until('DRAFT_REMAINS')
 
 
-def test_pending_receipt_reads_real_long_command_without_scrollback(shell):
+@pytest.mark.parametrize('wait', [0, .05])
+def test_pending_receipt_reads_real_long_command_without_scrollback(shell, wait):
     session, _ = shell
-    result = terminal.run("sleep .25; printf LONG_RESULT", session.window, wait=.05)
+    result = terminal.run("sleep .25; printf LONG_RESULT", session.window, wait=wait)
     assert result['status'] == 'pending'
     assert result['data']['text'] == ''
     deadline = time.monotonic() + 2
@@ -129,7 +143,7 @@ def test_pending_receipt_reads_real_long_command_without_scrollback(shell):
         metadata = terminal.read(result['target'], include_output=False)
     assert metadata['status'] == 'completed'
     assert metadata['data'] == {'text': '', 'exit_code': 0}
-    output = terminal.read(result['target'])
+    output = read_after_prompt_returns(result['target'])
     assert output['data']['text'].endswith('LONG_RESULT')
     assert 'SHELL_READY' not in output['data']['text']
 

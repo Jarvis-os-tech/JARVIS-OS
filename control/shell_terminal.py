@@ -85,7 +85,7 @@ def _terminal_ok(shell, foreground_pid=None):
     try:
         fields = Path(f"/proc/{shell['pid']}/stat").read_text().rsplit(')', 1)[1].split()
         tty = os.stat(shell['tty'])
-        foreground = int(fields[5]) if foreground_pid is None else os.getpgid(foreground_pid)
+        foreground = os.getpgid(shell['pid'] if foreground_pid is None else foreground_pid)
         return (int(fields[4]) == (os.major(tty.st_rdev) << 8 | os.minor(tty.st_rdev))
                 and int(fields[5]) == foreground)
     except (OSError, KeyError, ValueError, IndexError, ProcessLookupError):

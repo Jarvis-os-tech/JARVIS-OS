@@ -150,19 +150,93 @@ class ModalHealingUnitTests(unittest.IsolatedAsyncioTestCase):
         mock_which.side_effect = lambda cmd: f"/usr/bin/{cmd}"
         mock_run.return_value = (0, "", "")
         file_win = {
-            "address": "0xfile1",
+            "address": "0xf11e1",
             "class": "gedit",
             "title": "Confirm save: file already exists",
             "floating": True,
         }
         mock_clients.side_effect = [[file_win], []]
-        mock_active.side_effect = [file_win, None]
+        # 1st active check: discover target_dialog; 2nd: verify focus before wtype; 3rd: after Escape; 4th: post-action check
+        mock_active.side_effect = [file_win, file_win, None, None]
 
         res = await modal_healing.handle_desktop_dialog(action="dismiss")
         self.assertEqual(res["status"], "handled")
         self.assertEqual(res["action"], "dismiss")
         # Ensure Escape was sent via wtype
         mock_run.assert_any_await("/usr/bin/wtype", "-k", "Escape", timeout=2)
+
+    def test_auth_title_only_matches_floating_or_dialog_windows(self):
+        browser_tab = {
+            "address": "0x501",
+            "class": "google-chrome",
+            "title": "How to configure polkit authentication required on Linux",
+            "floating": False,
+        }
+        self.assertIsNone(modal_healing.classify_dialog(browser_tab))
+
+        gtk_file_chooser = {
+            "address": "0x502",
+            "class": "org.freedesktop.impl.portal.desktop.gtk",
+            "title": "Open File",
+            "floating": True,
+        }
+        self.assertIsNone(modal_healing.classify_dialog(gtk_file_chooser))
+
+        gtk_auth_portal = {
+            "address": "0x503",
+            "class": "org.freedesktop.impl.portal.desktop.gtk",
+            "title": "Authentication Required",
+            "floating": True,
+        }
+        dlg = modal_healing.classify_dialog(gtk_auth_portal)
+        self.assertIsNotNone(dlg)
+        self.assertTrue(dlg.requires_user_auth)
+
+    @patch("shutil.which")
+    @patch("skills.modal_healing._query_clients")
+    @patch("skills.modal_healing._query_active_window")
+    @patch("skills.modal_healing._run_command", new_callable=AsyncMock)
+    async def test_handle_dialog_aborts_if_focus_not_verified(self, mock_run, mock_active, mock_clients, mock_which):
+        mock_which.side_effect = lambda cmd: f"/usr/bin/{cmd}"
+        mock_run.return_value = (0, "", "")
+        file_win = {
+            "address": "0xf11e2",
+            "class": "gedit",
+            "title": "Confirm save: file already exists",
+            "floating": True,
+        }
+        other_win = {
+            "address": "0xbeef",
+            "class": "foot",
+            "title": "terminal",
+            "floating": False,
+        }
+        mock_clients.return_value = [file_win, other_win]
+        mock_active.return_value = other_win
+
+        res = await modal_healing.handle_desktop_dialog(action="confirm", dialog_id="0xf11e2")
+        self.assertEqual(res["status"], "error")
+        for call_args in mock_run.call_args_list:
+            self.assertNotIn("wtype", call_args[0][0])
+
+    @patch("shutil.which")
+    @patch("skills.modal_healing._query_clients")
+    @patch("skills.modal_healing._query_active_window")
+    @patch("skills.modal_healing._run_command", new_callable=AsyncMock)
+    async def test_handle_dialog_unverified_when_still_open(self, mock_run, mock_active, mock_clients, mock_which):
+        mock_which.side_effect = lambda cmd: f"/usr/bin/{cmd}"
+        mock_run.return_value = (0, "", "")
+        file_win = {
+            "address": "0xf11e3",
+            "class": "gedit",
+            "title": "Confirm save: file already exists",
+            "floating": True,
+        }
+        mock_clients.return_value = [file_win]
+        mock_active.return_value = file_win
+
+        res = await modal_healing.handle_desktop_dialog(action="confirm", dialog_id="0xf11e3")
+        self.assertEqual(res["status"], "unverified")
 
     @patch("shutil.which")
     @patch("skills.modal_healing._query_clients")

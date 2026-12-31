@@ -95,7 +95,11 @@ def redact_text(text):
             text = text.replace(value, '[redacted]')
     try:
         from connectors import credentials
-        for path in (credentials.PROJECT_ROOT / '.env', credentials.SECRET_DIR / 'credentials.env'):
+        project_env = credentials.project_env_path()
+        paths = [credentials.SECRET_DIR / 'credentials.env']
+        if project_env is not None:
+            paths.insert(0, project_env)
+        for path in paths:
             try:
                 values = credentials.read_env(path)
             except (OSError, ValueError):
@@ -375,12 +379,6 @@ def _known_actions() -> frozenset[str]:
     return _KNOWN_ACTIONS_CACHE
 
 
-_LEGACY_EXT_ACTIONS = {
-    'audio_output': frozenset({'list', 'status', 'set_default'}),
-    'audio_input': frozenset({'list', 'status', 'set_default'}),
-    'user_service': frozenset({'list', 'status', 'start', 'stop', 'restart'}),
-    'media': frozenset({'list', 'status', 'play', 'pause', 'play_pause', 'stop', 'next', 'previous'}),
-}
 
 
 def get_admin_tier(action: str, args: dict | None = None, *, known_actions=None) -> int:
@@ -412,26 +410,12 @@ def get_admin_tier(action: str, args: dict | None = None, *, known_actions=None)
             return TIER_DANGEROUS
         if sub in ("start", "restart", "enable"):
             return TIER_ELEVATED
-    if action == "system_control_extension" and sub in (
-        "stop", "disable", "remove", "reboot", "shutdown",
-        "process_kill", "wifi_forget", "bt_remove",
-    ):
-        return TIER_DANGEROUS
-    if action == 'execute_domain_tool':
-        call = domain_call(args)
-        return get_admin_tier(*call) if call else TIER_FORBIDDEN
-    if action.startswith('framework:'):
-        inner = action.removeprefix('framework:').strip()
-        if ':' in inner or inner == 'execute_domain_tool':
-            return TIER_FORBIDDEN
-        return get_admin_tier(inner, args)
-    if action == 'manage_system_service':
-        return TIER_SAFE if sub in ('status', 'logs') else TIER_FORBIDDEN
     if action == 'system_control_extension':
-        category = (args or {}).get('category', '')
-        if category in _LEGACY_EXT_ACTIONS:
-            # Legacy skills namespace: category-scoped actions, not EXTENSION_ACTIONS.
-            if sub not in _LEGACY_EXT_ACTIONS[category]:
+        category = (args or {}).get('category')
+        if category is not None:
+            from .system_control_extension import CATEGORY_ACTIONS
+            allowed = CATEGORY_ACTIONS.get(category) if isinstance(category, str) else None
+            if allowed is None or sub not in allowed:
                 return TIER_FORBIDDEN
             if category == 'user_service':
                 if sub == 'stop':
@@ -442,7 +426,20 @@ def get_admin_tier(action: str, args: dict | None = None, *, known_actions=None)
         from .system_control_extension import EXTENSION_ACTIONS
         if sub not in EXTENSION_ACTIONS:
             return TIER_FORBIDDEN
+        if sub in ('process_kill', 'wifi_forget', 'bt_remove'):
+            return TIER_DANGEROUS
         return TIER_SAFE
+
+    if action == 'execute_domain_tool':
+        call = domain_call(args)
+        return get_admin_tier(*call) if call else TIER_FORBIDDEN
+    if action.startswith('framework:'):
+        inner = action.removeprefix('framework:').strip()
+        if ':' in inner or inner == 'execute_domain_tool':
+            return TIER_FORBIDDEN
+        return get_admin_tier(inner, args)
+    if action == 'manage_system_service':
+        return TIER_SAFE if sub in ('status', 'logs') else TIER_FORBIDDEN
     if action == 'system_control':
         from .system_control import ACTIONS
         return TIER_SAFE if sub in ACTIONS else TIER_FORBIDDEN

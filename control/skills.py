@@ -542,7 +542,9 @@ class UnifiedSkills:
             domain = args.get('domain', '')
             desktop_skills = getattr(self.desktop, '_skills', {}) if self.desktop else {}
             if (tool_name in self._control_names and tool_name not in self._desktop_names
-                    and tool_name not in desktop_skills and self.control):
+                    and (tool_name not in desktop_skills or tool_name == 'system_control_extension')
+                    and self.control):
+                # The combined extension schema relies on Control's approval gate.
                 from harness.tool_tiers import domain_for_tool
                 if domain_for_tool(tool_name) != domain:
                     from skills.errors import SkillError

@@ -2792,7 +2792,7 @@ class Executor:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE,
                                     stdin=subprocess.PIPE if input_text is not None else None,
-                                    text=True, env=env, start_new_session=deadline is not None)
+                                    text=True, env=env, start_new_session=True)
         except FileNotFoundError:
             return Result(False, f"{cmd[0]} is not installed")
         budget = grace if grace is not None else timeout
@@ -2807,13 +2807,10 @@ class Executor:
                 stdout, stderr = proc.communicate(input=input_text, timeout=budget)
         except subprocess.TimeoutExpired:
             if grace is None:
-                if deadline is None:
-                    proc.kill()
-                else:
-                    try:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
                 proc.communicate()
                 return Result(False, f"{cmd[0]} timed out")
             # Still running: a foreground application, not a hung command.
@@ -3919,14 +3916,20 @@ class Executor:
         return Result(True, summary)
 
     def _tool_type_text(self, text: str, target_window: str = "", press_enter: bool = False) -> Result:
-        if target_window and str(target_window).strip():
-            focus_res = self._tool_system_control('window_focus', target=str(target_window).strip())
+        requested_target = str(target_window).strip() if target_window else ""
+        if requested_target:
+            focus_res = self._tool_system_control('window_focus', target=requested_target)
             if not focus_res.ok:
                 return focus_res
             time.sleep(0.08)
         window, why = self._window_geometry('activewindow')
         if window is None:
             return Result(False, why or 'No focused window was observed; text was not typed')
+        if requested_target.lower().startswith('address:'):
+            expected_addr = requested_target.split(':', 1)[1].strip().lower()
+            actual_addr = str(window.get('address') or '').strip().lower()
+            if actual_addr != expected_addr:
+                return Result(False, f'Target window {requested_target} did not retain focus; text was not typed')
         win_class = (window or {}).get('class', '').lower()
         address = window['address']
         terminal_classes = ('foot', 'kitty', 'alacritty', 'ghostty', 'wezterm', 'konsole', 'terminal', 'xterm', 'gnome-terminal', 'st')
@@ -3977,16 +3980,11 @@ class Executor:
         # real clients even when their process reports success.
         is_xwayland = bool(window.get('xwayland'))
         ydotool = shutil.which('ydotool')
-        result = Result(False, '')
         if is_xwayland and ydotool:
             result = self._shell([ydotool, 'type', '--key-delay', '2', '--', text])
-        if not result.ok:
+        else:
             result = self._shell([sys.executable, str(Path(__file__).with_name('wayland_keyboard.py')),
                                   '--text'], input_text=text)
-        if not result.ok and not is_xwayland and ydotool:
-            fallback = self._shell([ydotool, 'type', '--key-delay', '2', '--', text])
-            if fallback.ok:
-                result = fallback
         if not result.ok:
             if result.output.startswith('Unsupported literal text:'):
                 def focused():
@@ -4988,13 +4986,13 @@ class Executor:
         from .system_control import execute
         return execute(self, action, value, enabled, workspace, target=target, direction=direction)
 
-    def _validate_system_control_extension(self, action, target='', password=''):
+    def _validate_system_control_extension(self, action, target='', password='', category=None):
         from .system_control_extension import validate
-        return validate(action, target, password)
+        return validate(action, target, password, category)
 
-    def _tool_system_control_extension(self, action, target='', password=''):
+    def _tool_system_control_extension(self, action, target='', password='', category=None):
         from .system_control_extension import execute
-        return execute(self, action, target, password)
+        return execute(self, action, target, password, category)
 
     def _tool_system_update(self, action: str = "check") -> Result:
         try:

@@ -48,6 +48,25 @@ def test_load_env_sets_key(tmp_path, monkeypatch):
     load_env()
     assert os.environ.get('GEMINI_API_KEY') == 'test-key-12345'
 
+
+def test_project_env_is_ignored_in_test_mode(tmp_path, monkeypatch):
+    from voice import config
+
+    project = tmp_path / 'project'
+    (project / 'voice').mkdir(parents=True)
+    (project / '.env').write_text('GEMINI_API_KEY=synthetic-project-only\n')
+    monkeypatch.setattr(config, '__file__', str(project / 'voice/config.py'))
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'isolated'))
+    monkeypatch.setenv('JARVIS_TESTING', '1')
+    monkeypatch.delenv('GEMINI_API_KEY', raising=False)
+    # Also clear numbered fallbacks that load_env() may copy from
+    for i in range(1, 8):
+        monkeypatch.delenv(f'GEMINI_API_KEY_{i}', raising=False)
+
+    config.load_env()
+    assert 'GEMINI_API_KEY' not in os.environ
+
+
 @pytest.mark.parametrize('consent,mode,enabled', [
     ('', 0o600, False), ('JARVIS_LIVE=0\n', 0o600, False),
     ('JARVIS_LIVE=1\n', 0o644, False), ('JARVIS_LIVE=1\n', 0o600, True),

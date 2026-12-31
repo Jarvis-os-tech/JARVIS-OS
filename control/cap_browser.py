@@ -72,6 +72,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             self.send_error(403)
             return
         upstream = None
+        established = False
         try:
             entry = _public_address(host)
             if entry is None:
@@ -82,21 +83,43 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             upstream.connect(address)
             self.send_response(200, 'Connection Established')
             self.end_headers()
+            established = True
             self.connection.setblocking(False)
             upstream.setblocking(False)
             import select
             deadline = time.monotonic() + 12
-            peers = ((self.connection, upstream), (upstream, self.connection))
+            peers = {self.connection: upstream, upstream: self.connection}
+            pending = {self.connection: bytearray(), upstream: bytearray()}
+            closed_read = set()
             while time.monotonic() < deadline:
-                ready, _, _ = select.select([src for src, _ in peers], [], [], min(1, deadline - time.monotonic()))
-                for source, destination in peers:
-                    if source in ready:
-                        data = source.recv(65536)
-                        if not data:
-                            return
-                        destination.sendall(data)
+                rlist = [s for s in peers if s not in closed_read and len(pending[peers[s]]) < 262144]
+                wlist = [s for s, buf in pending.items() if buf]
+                if not rlist and not wlist:
+                    return
+                timeout = max(0.0, min(1.0, deadline - time.monotonic()))
+                readable, writable, _ = select.select(rlist, wlist, [], timeout)
+                for sock in writable:
+                    buf = pending[sock]
+                    try:
+                        sent = sock.send(buf)
+                    except BlockingIOError:
+                        continue
+                    if sent <= 0:
+                        return
+                    del buf[:sent]
+                for sock in readable:
+                    try:
+                        data = sock.recv(65536)
+                    except BlockingIOError:
+                        continue
+                    if not data:
+                        closed_read.add(sock)
+                        continue
+                    pending[peers[sock]].extend(data)
+                if len(closed_read) == len(peers) and not any(pending.values()):
+                    return
         except (OSError, ValueError):
-            if not self.wfile.closed:
+            if not established and not self.wfile.closed:
                 self.send_error(502)
         finally:
             if upstream:

@@ -326,16 +326,16 @@ def get_connection_status(toolkit: str, user_id: str = DEFAULT_USER_ID) -> dict[
     # Try SDK client first (requires production API key)
     sdk_key = _sdk_key()
     if sdk_key:
-        client = get_client()
-        slug = resolve_platform(toolkit, user_id=user_id)
         try:
+            client = get_client()
+            slug = resolve_platform(toolkit, user_id=user_id)
             response = client.connected_accounts.list(user_ids=[user_id])
             active_account = None
             pending_account = None
             items = list(getattr(response, 'items', []) or [])
             for item in items:
                 item_slug = getattr(getattr(item, 'toolkit', None), 'slug', '')
-                item_status = getattr(item, 'status', '').upper()
+                item_status = (getattr(item, 'status', None) or '').upper()
                 if item_slug.lower() == slug:
                     if item_status == 'ACTIVE':
                         active_account = item
@@ -381,7 +381,7 @@ def get_connection_status(toolkit: str, user_id: str = DEFAULT_USER_ID) -> dict[
     # Try MCP if SDK not available or failed
     mcp_key = _mcp_credential()
     if mcp_key:
-        return asyncio.run(_mcp_check_connection_status(toolkit, user_id))
+        return _run_coro_sync(_mcp_check_connection_status(toolkit, user_id))
 
     return {
         'success': False,
@@ -427,7 +427,7 @@ async def _mcp_check_connection_status(toolkit: str, user_id: str = DEFAULT_USER
     toolkit_statuses = results[0].get('toolkit_connection_statuses', [])
     for status_info in toolkit_statuses:
         if status_info.get('toolkit', '').lower() == toolkit.lower():
-            status = status_info.get('status', '').upper()
+            status = (status_info.get('status') or '').upper()
             if status == 'ACTIVE':
                 return {
                     'success': True,
@@ -530,7 +530,7 @@ def authorize(toolkit: str, user_id: str = DEFAULT_USER_ID, open_in_browser: boo
     # Try MCP authorization if SDK not available or failed
     mcp_key = _mcp_credential()
     if mcp_key:
-        return asyncio.run(_mcp_authorize(toolkit, user_id, open_in_browser))
+        return _run_coro_sync(_mcp_authorize(toolkit, user_id, open_in_browser))
 
     return {
         'success': False,
@@ -629,6 +629,17 @@ def check_platform_connection(platform: str, user_id: str = DEFAULT_USER_ID) -> 
 
     toolkit = resolve_platform(platform, user_id=user_id)
     status = get_connection_status(toolkit, user_id=user_id)
+    if status.get('success') is False or status.get('status') == 'ERROR':
+        return {
+            'success': False,
+            'connected': False,
+            'connecting': False,
+            'toolkit': toolkit,
+            'status': 'ERROR',
+            'setup_required': status.get('setup_required', False),
+            'error': status.get('error', 'Failed to check connection status'),
+            'message': status.get('message', f"Could not check {toolkit.title()} connection status: {status.get('error', 'unknown error')}"),
+        }
     if status.get('connected'):
         return {
             'success': True,
@@ -1080,17 +1091,21 @@ def execute_platform_action_mcp(platform: str, action: str, arguments: dict[str,
     }
 
 
-def _mcp_call_tool_sync(tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    """Synchronous wrapper for MCP tool call."""
+def _run_coro_sync(coro, timeout: float = 60):
+    """Run a coroutine from sync code even when an event loop is already running."""
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         loop = None
-    
+
     if loop and loop.is_running():
         import concurrent.futures
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-            future = pool.submit(asyncio.run, _mcp_call_tool(tool_name, arguments))
-            return future.result(timeout=60)
-    else:
-        return asyncio.run(_mcp_call_tool(tool_name, arguments))
+            future = pool.submit(asyncio.run, coro)
+            return future.result(timeout=timeout)
+    return asyncio.run(coro)
+
+
+def _mcp_call_tool_sync(tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Synchronous wrapper for MCP tool call."""
+    return _run_coro_sync(_mcp_call_tool(tool_name, arguments))

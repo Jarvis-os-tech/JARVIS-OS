@@ -6,7 +6,9 @@ Supports consolidation and decay.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -86,14 +88,21 @@ class SessionStore:
         consolidation_threshold: int = 0,
     ) -> None:
         self._db_path = Path(db_path)
-        self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(str(self._db_path), check_same_thread=False)
+        self._db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(self._db_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        os.close(fd)
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(str(self._db_path), timeout=30.0, check_same_thread=False)
+        os.chmod(self._db_path, 0o600)
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA busy_timeout=30000")
         self._max_age_hours = max_age_hours
         self._consolidation_threshold = consolidation_threshold
         self._create_tables()
 
     def _create_tables(self) -> None:
-        self._conn.executescript("""
+        with self._lock:
+            self._conn.executescript("""
             CREATE TABLE IF NOT EXISTS sessions (
                 session_id    TEXT PRIMARY KEY,
                 user_id       TEXT,
@@ -145,16 +154,17 @@ class SessionStore:
 
     def count_messages(self, user_id: str | None = None) -> int:
         """Count total conversation messages across continuous history."""
-        if user_id:
-            row = self._conn.execute(
-                "SELECT COUNT(*) FROM session_messages m "
-                "JOIN sessions s ON s.session_id = m.session_id "
-                "WHERE s.user_id = ?",
-                (user_id,),
-            ).fetchone()
+        with self._lock:
+            if user_id:
+                row = self._conn.execute(
+                    "SELECT COUNT(*) FROM session_messages m "
+                    "JOIN sessions s ON s.session_id = m.session_id "
+                    "WHERE s.user_id = ?",
+                    (user_id,),
+                ).fetchone()
+                return row[0] if row else 0
+            row = self._conn.execute("SELECT COUNT(*) FROM session_messages").fetchone()
             return row[0] if row else 0
-        row = self._conn.execute("SELECT COUNT(*) FROM session_messages").fetchone()
-        return row[0] if row else 0
 
     def get_or_create(
         self,
@@ -165,57 +175,58 @@ class SessionStore:
         display_name: str = "",
     ) -> Session:
         """Get existing session for user or create a new one."""
-        row = self._conn.execute(
-            "SELECT session_id, user_id, display_name,"
-            " channel_ids, created_at, last_activity,"
-            " metadata "
-            "FROM sessions WHERE user_id = ?"
-            " ORDER BY last_activity DESC LIMIT 1",
-            (user_id,),
-        ).fetchone()
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            row = self._conn.execute(
+                "SELECT session_id, user_id, display_name,"
+                " channel_ids, created_at, last_activity,"
+                " metadata "
+                "FROM sessions WHERE user_id = ?"
+                " ORDER BY last_activity DESC LIMIT 1",
+                (user_id,),
+            ).fetchone()
 
-        if row:
-            session_id = row[0]
-            # Check age only if finite max_age_hours explicitly configured
-            if self._max_age_hours < float("inf"):
-                age_hours = (time.time() - (row[5] or 0)) / 3600
-                if age_hours > self._max_age_hours:
-                    # Session expired, create new
-                    return self._create_session(
-                        user_id,
-                        channel,
-                        channel_user_id,
-                        display_name,
+            if row:
+                session_id = row[0]
+                # Check age only if finite max_age_hours explicitly configured
+                if self._max_age_hours < float("inf"):
+                    age_hours = (time.time() - (row[5] or 0)) / 3600
+                    if age_hours > self._max_age_hours:
+                        # Session expired, create new
+                        return self._create_session(
+                            user_id,
+                            channel,
+                            channel_user_id,
+                            display_name,
+                        )
+
+                channel_ids = json.loads(row[3]) if row[3] else {}
+                if channel and channel_user_id:
+                    channel_ids[channel] = channel_user_id
+                    self._conn.execute(
+                        "UPDATE sessions SET channel_ids = ?,"
+                        " last_activity = ?"
+                        " WHERE session_id = ?",
+                        (json.dumps(channel_ids), time.time(), session_id),
                     )
 
-            channel_ids = json.loads(row[3]) if row[3] else {}
-            if channel and channel_user_id:
-                channel_ids[channel] = channel_user_id
-                self._conn.execute(
-                    "UPDATE sessions SET channel_ids = ?,"
-                    " last_activity = ?"
-                    " WHERE session_id = ?",
-                    (json.dumps(channel_ids), time.time(), session_id),
+                # Load messages
+                messages = self._load_messages(session_id)
+
+                return Session(
+                    session_id=session_id,
+                    identity=SessionIdentity(
+                        user_id=row[1],
+                        display_name=row[2] or display_name,
+                        channel_ids=channel_ids,
+                    ),
+                    messages=messages,
+                    created_at=row[4] or 0.0,
+                    last_activity=row[5] or 0.0,
+                    metadata=json.loads(row[6]) if row[6] else {},
                 )
-                self._conn.commit()
 
-            # Load messages
-            messages = self._load_messages(session_id)
-
-            return Session(
-                session_id=session_id,
-                identity=SessionIdentity(
-                    user_id=row[1],
-                    display_name=row[2] or display_name,
-                    channel_ids=channel_ids,
-                ),
-                messages=messages,
-                created_at=row[4] or 0.0,
-                last_activity=row[5] or 0.0,
-                metadata=json.loads(row[6]) if row[6] else {},
-            )
-
-        return self._create_session(user_id, channel, channel_user_id, display_name)
+            return self._create_session(user_id, channel, channel_user_id, display_name)
 
     def _create_session(
         self,
@@ -227,14 +238,14 @@ class SessionStore:
         session_id = uuid.uuid4().hex[:16]
         now = time.time()
         channel_ids = {channel: channel_user_id} if channel and channel_user_id else {}
-        self._conn.execute(
-            "INSERT INTO sessions (session_id, user_id,"
-            " display_name, channel_ids,"
-            " created_at, last_activity) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (session_id, user_id, display_name, json.dumps(channel_ids), now, now),
-        )
-        self._conn.commit()
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO sessions (session_id, user_id,"
+                " display_name, channel_ids,"
+                " created_at, last_activity) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (session_id, user_id, display_name, json.dumps(channel_ids), now, now),
+            )
         return Session(
             session_id=session_id,
             identity=SessionIdentity(
@@ -274,30 +285,31 @@ class SessionStore:
     ) -> list[str]:
         """Atomically persist the not-yet-seen roles for one external exchange."""
         saved = []
-        with self._conn:
-            for role, content in messages:
-                if external_id:
-                    inserted = self._conn.execute(
-                        "INSERT INTO companion_message_ids (external_id, role) SELECT ?, ? "
-                        "WHERE NOT EXISTS (SELECT 1 FROM companion_message_ids WHERE external_id=? AND role='') "
-                        "ON CONFLICT(external_id, role) DO NOTHING",
-                        (external_id, role, external_id))
-                    if not inserted.rowcount:
-                        continue
-                self._conn.execute(
-                    "INSERT INTO session_messages (session_id, role, content, channel, timestamp, metadata) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
-                    (session_id, role, content, channel,
-                     timestamp if timestamp is not None else time.time(), json.dumps(metadata or {})))
-                saved.append(role)
-            if saved:
-                self._conn.execute(
-                    "UPDATE sessions SET last_activity=? WHERE session_id=?", (time.time(), session_id))
-        if saved and self._consolidation_threshold > 0:
-            count = self._conn.execute(
-                "SELECT COUNT(*) FROM session_messages WHERE session_id=?", (session_id,)).fetchone()[0]
-            if count > self._consolidation_threshold:
-                self.consolidate(session_id)
+        with self._lock:
+            with self._conn:
+                for role, content in messages:
+                    if external_id:
+                        inserted = self._conn.execute(
+                            "INSERT INTO companion_message_ids (external_id, role) SELECT ?, ? "
+                            "WHERE NOT EXISTS (SELECT 1 FROM companion_message_ids WHERE external_id=? AND role='') "
+                            "ON CONFLICT(external_id, role) DO NOTHING",
+                            (external_id, role, external_id))
+                        if not inserted.rowcount:
+                            continue
+                    self._conn.execute(
+                        "INSERT INTO session_messages (session_id, role, content, channel, timestamp, metadata) "
+                        "VALUES (?, ?, ?, ?, ?, ?)",
+                        (session_id, role, content, channel,
+                         timestamp if timestamp is not None else time.time(), json.dumps(metadata or {})))
+                    saved.append(role)
+                if saved:
+                    self._conn.execute(
+                        "UPDATE sessions SET last_activity=? WHERE session_id=?", (time.time(), session_id))
+            if saved and self._consolidation_threshold > 0:
+                count = self._conn.execute(
+                    "SELECT COUNT(*) FROM session_messages WHERE session_id=?", (session_id,)).fetchone()[0]
+                if count > self._consolidation_threshold:
+                    self.consolidate(session_id)
         return saved
 
     @staticmethod
@@ -311,7 +323,7 @@ class SessionStore:
 
     def consolidate(self, session_id: str) -> None:
         """Consolidate old messages: summarize oldest half, keep recent half and protected state."""
-        with self._conn:
+        with self._lock, self._conn:
             rows = self._conn.execute(
                 "SELECT id, role, content, channel, timestamp, metadata "
                 "FROM session_messages WHERE session_id = ? ORDER BY timestamp, id",
@@ -356,37 +368,39 @@ class SessionStore:
         if age == float("inf"):
             return 0
         cutoff = time.time() - (age * 3600)
-        cur = self._conn.execute(
-            "SELECT session_id FROM sessions WHERE last_activity < ?",
-            (cutoff,),
-        )
-        session_ids = [row[0] for row in cur.fetchall()]
-        for sid in session_ids:
-            self._conn.execute(
-                "DELETE FROM session_messages WHERE session_id = ?",
-                (sid,),
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            cur = self._conn.execute(
+                "SELECT session_id FROM sessions WHERE last_activity < ?",
+                (cutoff,),
             )
-            self._conn.execute(
-                "DELETE FROM sessions WHERE session_id = ?",
-                (sid,),
-            )
-        self._conn.commit()
+            session_ids = [row[0] for row in cur.fetchall()]
+            for sid in session_ids:
+                self._conn.execute(
+                    "DELETE FROM session_messages WHERE session_id = ?",
+                    (sid,),
+                )
+                self._conn.execute(
+                    "DELETE FROM sessions WHERE session_id = ?",
+                    (sid,),
+                )
         return len(session_ids)
 
     def link_channel(self, session_id: str, channel: str, channel_user_id: str) -> None:
         """Link a channel identity to an existing session."""
-        row = self._conn.execute(
-            "SELECT channel_ids FROM sessions WHERE session_id = ?",
-            (session_id,),
-        ).fetchone()
-        if row:
-            channel_ids = json.loads(row[0]) if row[0] else {}
-            channel_ids[channel] = channel_user_id
-            self._conn.execute(
-                "UPDATE sessions SET channel_ids = ? WHERE session_id = ?",
-                (json.dumps(channel_ids), session_id),
-            )
-            self._conn.commit()
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            row = self._conn.execute(
+                "SELECT channel_ids FROM sessions WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            if row:
+                channel_ids = json.loads(row[0]) if row[0] else {}
+                channel_ids[channel] = channel_user_id
+                self._conn.execute(
+                    "UPDATE sessions SET channel_ids = ? WHERE session_id = ?",
+                    (json.dumps(channel_ids), session_id),
+                )
 
     def list_sessions(
         self,
@@ -408,7 +422,8 @@ class SessionStore:
         sql += " ORDER BY last_activity DESC LIMIT ?"
         params.append(limit)
 
-        rows = self._conn.execute(sql, params).fetchall()
+        with self._lock:
+            rows = self._conn.execute(sql, params).fetchall()
         sessions = []
         for row in rows:
             sessions.append(
@@ -427,11 +442,12 @@ class SessionStore:
         return sessions
 
     def _load_messages(self, session_id: str) -> list[SessionMessage]:
-        rows = self._conn.execute(
-            "SELECT role, content, channel, timestamp, metadata "
-            "FROM session_messages WHERE session_id = ? ORDER BY timestamp",
-            (session_id,),
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT role, content, channel, timestamp, metadata "
+                "FROM session_messages WHERE session_id = ? ORDER BY timestamp",
+                (session_id,),
+            ).fetchall()
         return [
             SessionMessage(
                 role=row[0],
@@ -444,7 +460,8 @@ class SessionStore:
         ]
 
     def close(self) -> None:
-        self._conn.close()
+        with self._lock:
+            self._conn.close()
 
 
 __all__ = ["Session", "SessionIdentity", "SessionMessage", "SessionStore"]

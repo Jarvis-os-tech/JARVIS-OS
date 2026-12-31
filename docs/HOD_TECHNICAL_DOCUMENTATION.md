@@ -39,7 +39,7 @@ Voice, memory, control, and awareness form the core capabilities. Three to four 
 | **07** | Competitive Analysis | Positioning Comparison Table |
 | **08** | Engineering, Security & Reliability | 3-Tier Safety Flow · Threat & Reliability Matrices |
 | **09** | Practical Applications & Impact | Use-Case Matrix · Illustrative Case Study |
-| **10** | Implementation & Development Evidence | **Figure 3 (SVG)** · **Figure 4 (SVG)** · Evaluation Matrix |
+| **10** | Implementation & Development Evidence | Status Register · Evaluation Matrix |
 | **11** | Future Roadmap | 7-Phase Gated Plan · Open Decisions |
 | **12** | Conclusion & Research Contributions | Contributions Table · Request for Academic Guidance |
 | **A** | Comparable Products & Systems | Products & Platforms Compared Against JARVIS OS |
@@ -79,6 +79,27 @@ An assistant can have extensive tools, but its integration depends on the host a
 | **⚙️ Distribution & Services** | Boot, packages, login, updates, recovery, `systemd` |
 | **🧠 Intelligence Runtime** | Intent, memory, policies, agents, and task execution |
 | **🖥️ Desktop Experience** | Hyprland, QuickShell, voice, and adaptive workspace |
+
+#### App-Layer Assistant vs. OS-Layer Integration
+
+```text
+Existing Assistant (App Layer)         JARVIS OS (System / OS Layer)
+─────────────────────────────────      ──────────────────────────────────────
+[ You open an app / browser tab ]      [ Boot → Intelligence is already live ]
+[ ChatGPT / Siri / Alexa / Bot  ]      [ Orbit UI + Voice + Native Control   ]
+        ↕ (limited API/sandbox)                ↕ (direct IPC, systemd, D-Bus)
+[ Windows / macOS / Linux       ]      [ Linux Kernel + Services + Memory    ]
+```
+
+| Dimension | Existing Assistant (App Layer) | JARVIS OS (System Layer) |
+|---|---|---|
+| **Where it lives** | Inside an app window, browser, or plugin | Integrated into login, compositor (Hyprland), background services (`systemd`), and audio (PipeWire) |
+| **Lifecycle** | Runs only when launched; stops or resets easily | Starts with the session; keeps a durable task ledger and continuous local memory |
+| **System control** | Limited to what the host OS lets a third-party app touch | Direct native control over windows, volume, brightness, files, services, and CLI/API adapters |
+| **Context & memory** | Usually siloed per chat, per app, or in a vendor cloud | One shared, local-first memory across apps, files, projects, and sessions |
+| **Safety & verification** | App asks for broad access or returns text claims | Centralized policy gate + postcondition checks (reads actual OS state before saying "done") |
+| **Offline / local ownership** | Most cloud assistants stop working without internet | Desktop, local files, native controls, and local state keep working even if cloud AI is down |
+| **Self-healing / recovery** | Cannot manage or recover the host OS | Monitors service health, handles bounded restarts, and protects config changes with snapshots |
 
 ### 1.4 Scope & Boundaries
 
@@ -371,15 +392,7 @@ The illustrative user spends an estimated **3 hours** manually researching AI ne
 
 ## 10 · Implementation & Development Evidence
 
-### 10.1 Workstation Resource Profile & Voice Latency
-
-![Figure 3 — Hardware Telemetry Snapshot (20 GB RAM Configuration)](./assets/jarvis_telemetry_charts.svg)
-
-### 10.2 Subsystem Status Matrix & 7-Phase Roadmap
-
-![Figure 4 — Subsystem Status Matrix & 7-Phase Roadmap](./assets/jarvis_status_and_roadmap.svg)
-
-### 10.3 Current Status Register
+### 10.1 Current Status Register
 
 | Subsystem | Current Status | Next Milestone |
 |---|---|---|
@@ -396,7 +409,7 @@ The illustrative user spends an estimated **3 hours** manually researching AI ne
 
 *Early Tester Feedback:* Three to four classmates frequently test the prototype in ordinary work, reporting failures (e.g., a volume-setting command issue that was fixed, pushed, and retested).
 
-### 10.4 Target Evaluation Matrix
+### 10.2 Target Evaluation Matrix
 
 | Metric | Method | Acceptance Direction |
 |---|---|---|

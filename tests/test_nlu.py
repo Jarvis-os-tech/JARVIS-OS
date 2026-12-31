@@ -212,6 +212,38 @@ def test_type_text_literal_requires_explicit_request():
     # Matching literal text passes
     assert NLUEngine.validate_tool_intent('type_text', {'text': 'hello world'}, 'Please type "hello world"')[0]
     assert NLUEngine.validate_tool_intent('type_text', {'text': 'hello'}, 'Type hello world now')[0]
+    assert not NLUEngine.validate_tool_intent('type_text', {'text': 'hello'}, "Don't type 'hello'")[0]
+    assert not NLUEngine.validate_tool_intent('type_text', {'text': 'hello'}, 'Do not type hello')[0]
+    assert not NLUEngine.validate_tool_intent(
+        'type_text', {'text': 'hello'}, 'I do not want you to type hello')[0]
+    assert not NLUEngine.validate_tool_intent(
+        'type_text', {'text': 'hello'}, 'I really do not want to type hello')[0]
+    assert not NLUEngine.validate_tool_intent(
+        'type_text', {'text': 'hello'}, "I didn't want you to type hello")[0]
+    assert NLUEngine.validate_tool_intent(
+        'type_text', {'text': 'hello'}, "Don't type 'no'; type hello")[0]
+    assert not NLUEngine.validate_tool_intent(
+        'type_text', {'text': 'no'}, "Don't type 'no'; type hello")[0]
+    assert NLUEngine.validate_tool_intent('type_text', {'text': 'enter'}, 'Type enter')[0]
+    assert NLUEngine.validate_tool_intent('type_text', {'text': 'file.txt'}, 'Type file.txt')[0]
+    assert NLUEngine.validate_tool_intent(
+        'type_text', {'text': 'hello, world'}, 'Type hello, world')[0]
+    assert not NLUEngine.validate_tool_intent(
+        'type_text', {'text': 'hello'}, "Type hello, don't type hello")[0]
+    assert not NLUEngine.validate_tool_intent(
+        'type_text', {'text': 'hello'}, "Type hello, but I don't want that")[0]
+    assert NLUEngine.validate_tool_intent(
+        'type_text', {'text': "I don't want that"}, "Type \"I don't want that\"")[0]
+    assert not NLUEngine.validate_tool_intent(
+        'type_text', {'text': 'hello'}, 'Type hello, but no')[0]
+    assert not NLUEngine.validate_tool_intent(
+        'type_text', {'text': 'hello'}, 'Type hello, but I changed my mind')[0]
+    assert NLUEngine.validate_tool_intent(
+        'type_text', {'text': 'I changed my mind'}, 'Type "I changed my mind"')[0]
+    assert not NLUEngine.validate_tool_intent(
+        'type_text', {'text': ' hello '}, 'Type hello')[0]
+    assert NLUEngine.validate_tool_intent(
+        'type_text', {'text': 'but no'}, 'Type "but no"')[0]
     # Model substitution fails
     assert not NLUEngine.validate_tool_intent('type_text', {'text': 'hello world'}, 'Type "hello there"')[0]
     assert not NLUEngine.validate_tool_intent('type_text', {'text': '45'}, 'Type "forty five"')[0]
@@ -238,6 +270,10 @@ def test_type_text_enter_requires_explicit_submission_request():
     assert NLUEngine.validate_tool_intent(
         'input.type', {'text': 'hello', 'press_enter': True},
         'Write hello in the editor and press Enter')[0]
+    assert not NLUEngine.validate_tool_intent(
+        'type_text', {'text': 'hello submit', 'press_enter': True}, 'Type hello submit')[0]
+    assert not NLUEngine.validate_tool_intent(
+        'type_text', {'text': 'press Enter', 'press_enter': True}, 'Type "press Enter"')[0]
 
 
 def test_type_text_empty_transcript_rejected():
@@ -496,6 +532,27 @@ def test_confirmation_assent_must_match_held_power_action(phrase, held_action, e
 ])
 def test_polite_hinglish_action_requests(text):
     assert NLUEngine._is_action_request(text)
+
+
+@pytest.mark.parametrize("args,utterance,expected", [
+    ({"text": "hello", "press_enter": True}, "type hello and do not press enter", False),
+    ({"text": "hello", "press_enter": True}, "type hello, don't submit", False),
+    ({"text": "hello", "press_enter": True}, "type hello without pressing return", False),
+    ({"text": "hello", "press_enter": True}, "type hello and press enter", True),
+    ({"text": "hello", "press_enter": True}, "Type hello in the search box", False),
+    ({"text": "hello", "press_enter": True}, "Type hello and send me an example", False),
+    ({"text": "hello", "press_enter": True}, "Type hello but don’t press Return", False),
+    ({"text": "hello", "press_enter": True}, "Type hello and send it.", True),
+    ({"text": "hello", "press_enter": True}, "Type hello, then search", True),
+    ({"text": "hello", "press_enter": True}, 'Type "hello" and hit Return', True),
+    ({"text": "నమస్తే"}, "Type నమస్తే", True),
+    ({"text": "type"}, "type hello", False),
+    ({"text": "type"}, "type type", True),
+    ({"text": "hello"}, "type hello", True),
+])
+def test_type_text_negated_enter_and_verb_match(args, utterance, expected):
+    allowed, _ = NLUEngine.validate_tool_intent("type_text", args, utterance)
+    assert allowed is expected
 
 
 

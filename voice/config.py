@@ -28,10 +28,9 @@ def load_env(api_key_env="GEMINI_API_KEY"):
     config_home = Path(os.environ.get('XDG_CONFIG_HOME', CONFIG_HOME))
     env_file = config_home / 'jarvis-voice' / 'env'
     cfg_dot_env = config_home / 'jarvis-voice' / '.env'
-    project_env = Path(__file__).resolve().parents[1] / '.env'
-    
+    project_env = None if os.environ.get('JARVIS_TESTING') == '1' else Path(__file__).resolve().parents[1] / '.env'
     for f in (env_file, cfg_dot_env, project_env):
-        if f.is_file():
+        if f is not None and f.is_file():
             for line in f.read_text(encoding='utf-8').splitlines():
                 line = line.strip()
                 if line.startswith('export '):

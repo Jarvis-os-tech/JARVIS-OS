@@ -7,11 +7,7 @@ SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
 if [[ -f "${SCRIPT_DIR}/bin/_env.sh" ]]; then
     # shellcheck disable=SC1091
     source "${SCRIPT_DIR}/bin/_env.sh"
-    if [[ -f "${SCRIPT_DIR}/.env" ]]; then
-        jarvis_load_env "${SCRIPT_DIR}/.env"
-    else
-        jarvis_load_env "${XDG_CONFIG_HOME:-$HOME/.config}/jarvis-voice/.env"
-    fi
+    jarvis_load_project_env "${SCRIPT_DIR}/.env"
 fi
 if declare -F jarvis_select_runtime >/dev/null 2>&1; then
     jarvis_select_runtime jarvis-memory

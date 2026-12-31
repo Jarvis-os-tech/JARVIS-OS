@@ -12,6 +12,19 @@ class SelectionError(Exception):
     pass
 
 
+_PLAIN_MIMES = ('text/plain;charset=utf-8', 'text/plain', 'UTF8_STRING', 'TEXT', 'STRING')
+
+
+def _select_plain_mime(formats):
+    return next((kind for kind in _PLAIN_MIMES if kind in formats), None)
+
+
+def _matches_payload(current, expected):
+    return current is not None and expected is not None and (
+        current == expected or current == expected.removesuffix(b'\n')
+    )
+
+
 def paste_text(text, paste, focused):
     """Paste exact UTF-8 while retaining a plain-text clipboard.
 
@@ -19,15 +32,16 @@ def paste_text(text, paste, focused):
     automatically: focus loss or a timeout can leave its outcome uncertain.
     """
     formats = (_read('--list-types', primary=False) or b'').decode(errors='replace').splitlines()
-    plain = {'text/plain', 'text/plain;charset=utf-8', 'UTF8_STRING', 'TEXT', 'STRING'}
-    if any(kind not in plain for kind in formats):
+    plain_mime = _select_plain_mime(formats)
+    if formats and plain_mime is None:
         raise SelectionError('clipboard has rich/binary data; refused to replace it for browser typing')
-    original = _read('--no-newline', '--type', 'text/plain', primary=False) if formats else None
+    original = _read('--no-newline', '--type', plain_mime, primary=False) if plain_mime else None
     if original is not None and len(original) > 1_000_000:
         raise SelectionError('clipboard is too large to preserve')
     owned = text.encode('utf-8')
     if not focused():
         raise SelectionError('browser lost focus before paste')
+    failed = False
     try:
         _write(owned, primary=False)
         if not focused():
@@ -37,9 +51,17 @@ def paste_text(text, paste, focused):
         time.sleep(.15)
         if not focused():
             raise SelectionError('browser lost focus after paste; inspect input before retrying')
+    except BaseException:
+        failed = True
+        raise
     finally:
-        if _read('--no-newline', '--type', 'text/plain', primary=False) == owned:
-            _write(original, primary=False)
+        try:
+            current = _read('--no-newline', '--type', 'text/plain', primary=False)
+            if _matches_payload(current, owned):
+                _write(original, primary=False)
+        except SelectionError:
+            if not failed:
+                raise
 
 
 def _read(*args, primary=True):
@@ -78,14 +100,15 @@ def read_selection(select, focused, timeout=0.7, *, primary=True):
     read = _read if primary else partial(_read, primary=False)
     write = _write if primary else partial(_write, primary=False)
     formats = (read("--list-types") or b"").decode(errors="replace").splitlines()
-    plain = {"text/plain", "text/plain;charset=utf-8", "UTF8_STRING", "TEXT", "STRING"}
-    if any(kind not in plain for kind in formats):
+    plain_mime = _select_plain_mime(formats)
+    if formats and plain_mime is None:
         raise SelectionError("primary selection has rich data; using screen reading instead")
-    original = read("--no-newline", "--type", "text/plain") if formats else None
+    original = read("--no-newline", "--type", plain_mime) if plain_mime else None
     if original is not None and len(original) > 1_000_000:
         raise SelectionError("primary selection is too large to preserve")
     marker = ("oma-selection-" + uuid.uuid4().hex).encode()
     owned = marker
+    failed = False
     try:
         write(marker)
         if not focused():
@@ -96,14 +119,21 @@ def read_selection(select, focused, timeout=0.7, *, primary=True):
             if not focused():
                 raise SelectionError("browser lost focus while reading")
             got = read("--no-newline", "--type", "text/plain")
-            if got and got != marker:
+            if got and not _matches_payload(got, marker):
                 owned = got
                 return got.decode("utf-8", errors="replace")[:16000]
             if time.monotonic() >= deadline:
                 raise SelectionError("browser did not provide fresh selection text")
             time.sleep(0.04)
+    except BaseException:
+        failed = True
+        raise
     finally:
         # Restore only our temporary selection; do not overwrite a newer copy.
-        current = read("--no-newline", "--type", "text/plain")
-        if current == marker or (focused() and current == owned):
-            write(original)
+        try:
+            current = read("--no-newline", "--type", "text/plain")
+            if _matches_payload(current, marker) or (focused() and _matches_payload(current, owned)):
+                write(original)
+        except SelectionError:
+            if not failed:
+                raise

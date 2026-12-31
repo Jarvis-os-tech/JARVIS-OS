@@ -43,33 +43,38 @@ EXTENSION_ACTIONS = (
     'screenshot_full', 'screenshot_region', 'screenshot_window',
 )
 
+CATEGORY_ACTIONS = {
+    'audio_output': ('list', 'status', 'set_default'),
+    'audio_input': ('list', 'status', 'set_default'),
+    'user_service': ('list', 'status', 'start', 'stop', 'restart'),
+    'media': ('list', 'status', 'play', 'pause', 'play_pause', 'stop', 'next', 'previous'),
+}
+
+VOICE_ACTIONS = tuple(dict.fromkeys(
+    EXTENSION_ACTIONS + tuple(action for actions in CATEGORY_ACTIONS.values() for action in actions)
+))
 SCHEMA = {
     'name': 'system_control_extension',
     'description': (
-        'Deep OS integration tools for WiFi management (scan, connect, disconnect, forget, saved networks), '
-        'Bluetooth device management (scan, pair, connect, disconnect, remove, audio routing), '
-        'VPN control (connect, disconnect, list), full network status (IP, gateway, interface details), '
-        'process management (list top processes, kill by name or PID), '
-        'and screenshots (full screen, region selection, active window). '
-        'Use system_control for basic toggles (bluetooth on/off, volume, brightness). '
-        'Use system_control_extension for deeper operations like WiFi network selection, '
-        'Bluetooth device pairing, or taking screenshots.'
+        'Unified extended OS controls. Omit category for WiFi, VPN, Bluetooth, process, and screenshot actions. '
+        'Set category to audio_output, audio_input, user_service, or media for those controls. '
+        'Discover exact device, service, or player targets before changing them.'
     ),
     'input_schema': {
         'type': 'object',
         'properties': {
             'action': {
                 'type': 'string',
-                'enum': list(EXTENSION_ACTIONS),
+                'enum': list(VOICE_ACTIONS),
+            },
+            'category': {
+                'type': 'string',
+                'enum': list(CATEGORY_ACTIONS),
+                'description': 'Select the audio, user-service, or media control route; omit for network, Bluetooth, process, and screenshot actions.',
             },
             'target': {
                 'type': 'string',
-                'description': (
-                    'Target identifier: SSID for wifi_connect/wifi_forget, '
-                    'device name/address for bt_connect/bt_disconnect/bt_pair/bt_remove/bt_audio_route, '
-                    'VPN profile name for vpn_connect/vpn_disconnect, '
-                    'process name or PID for process_kill.'
-                ),
+                'description': 'Exact SSID, device, VPN profile, process, audio device, user service, or media player target when required.',
             },
             'password': {
                 'type': 'string',
@@ -86,15 +91,23 @@ class SystemControlExtensionError(ValueError):
     pass
 
 
-def validate(action: str, target: str = '', password: str = '') -> str | None:
+def validate(action: str, target: str = '', password: str = '', category: str | None = None) -> str | None:
     """Return an argument error without touching the system."""
+    if target is not None and not isinstance(target, str):
+        return 'target must be text'
+    if category is not None:
+        if not isinstance(category, str) or category not in CATEGORY_ACTIONS:
+            return 'category must be audio_output, audio_input, user_service, or media'
+        if action not in CATEGORY_ACTIONS[category]:
+            return f'Unknown {category} action: {action}'
+        if password:
+            return 'password is only supported for wifi_connect'
+        return None
     if action not in EXTENSION_ACTIONS:
         return 'Unknown extension action; choose one of: ' + ', '.join(EXTENSION_ACTIONS)
     if action in ('wifi_connect', 'wifi_forget', 'bt_connect', 'bt_disconnect',
                   'bt_pair', 'bt_remove', 'bt_audio_route',
-                  'vpn_connect', 'vpn_disconnect', 'process_kill') and (
-        not target or not isinstance(target, str) or not target.strip()
-    ):
+                  'vpn_connect', 'vpn_disconnect', 'process_kill') and (not target or not target.strip()):
         return f'target is required for {action}'
     return None
 
@@ -107,11 +120,20 @@ def _run_cmd(cmd: list[str], timeout: float = 10.0) -> tuple[int, str, str]:
         return 1, "", str(exc)
 
 
-def execute(executor, action: str, target: str = '', password: str = '') -> Any:
-    """Execute an extended system control action and return a verified Result."""
+def execute(executor, action: str, target: str = '', password: str = '',
+            category: str | None = None) -> Any:
+    """Execute either extended-control route through one validated tool."""
     from .tools import Result
 
+    if error := validate(action, target, password, category):
+        return Result(False, error)
+
     try:
+        if category is not None:
+            from skills.system_extensions import system_control_extension
+            result = _run_async(system_control_extension(category, action, target or None))
+            return Result(result.get('status') in ('success', 'partial'),
+                          json.dumps(result, ensure_ascii=False))
         target = target.strip() if target else ''
 
         # ── Network Actions ──

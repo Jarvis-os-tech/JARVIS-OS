@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from kernel.ipc import open_user_connection
+from voice.playback import stop_process
 
 logging.basicConfig(
     level=logging.INFO,
@@ -243,6 +244,7 @@ async def watch_dbus_notifications(arbiter: SpeechArbiter):
     }
 
     while True:
+        proc = None
         try:
             cmd = ['dbus-monitor', '--session', "interface='org.freedesktop.Notifications',member='Notify'"]
             proc = await asyncio.create_subprocess_exec(
@@ -308,6 +310,8 @@ async def watch_dbus_notifications(arbiter: SpeechArbiter):
         except (OSError, TimeoutError, RuntimeError, ValueError) as err:
             log.warning("D-Bus notification monitor error: %s", err)
             await asyncio.sleep(2.0)
+        finally:
+            await stop_process(proc)
 
 
 # ============================================================================
@@ -381,6 +385,7 @@ async def watch_upower_and_hardware(arbiter: SpeechArbiter):
 
     async def _udev_loop():
         while True:
+            proc = None
             try:
                 proc = await asyncio.create_subprocess_exec(
                     'udevadm', 'monitor', '--udev', '-s', 'usb', '-s', 'sound',
@@ -406,10 +411,13 @@ async def watch_upower_and_hardware(arbiter: SpeechArbiter):
             except (OSError, TimeoutError, RuntimeError, UnicodeError) as e:
                 log.debug("udev monitor error: %s", e)
                 await asyncio.sleep(4.0)
+            finally:
+                await stop_process(proc)
 
     async def _network_loop():
         """Monitors network state changes via nmcli monitor."""
         while True:
+            proc = None
             try:
                 proc = await asyncio.create_subprocess_exec(
                     'nmcli', 'monitor',
@@ -430,10 +438,13 @@ async def watch_upower_and_hardware(arbiter: SpeechArbiter):
             except (OSError, TimeoutError, RuntimeError, UnicodeError) as e:
                 log.debug("network monitor error: %s", e)
                 await asyncio.sleep(5.0)
+            finally:
+                await stop_process(proc)
 
     async def _bluetooth_loop():
         """Monitors Bluetooth device connection states via dbus-monitor."""
         while True:
+            proc = None
             try:
                 proc = await asyncio.create_subprocess_exec(
                     'dbus-monitor', '--system',
@@ -459,6 +470,8 @@ async def watch_upower_and_hardware(arbiter: SpeechArbiter):
             except (OSError, TimeoutError, RuntimeError, UnicodeError) as e:
                 log.debug("bluetooth monitor error: %s", e)
                 await asyncio.sleep(5.0)
+            finally:
+                await stop_process(proc)
 
     await asyncio.gather(_battery_power_loop(), _udev_loop(), _network_loop(), _bluetooth_loop())
 
@@ -477,6 +490,7 @@ async def watch_systemd_health(arbiter: SpeechArbiter):
     }
 
     while True:
+        proc = None
         try:
             proc = await asyncio.create_subprocess_exec(
                 'journalctl', '--user', '-f', '-o', 'json',
@@ -507,6 +521,8 @@ async def watch_systemd_health(arbiter: SpeechArbiter):
         except (OSError, TimeoutError, RuntimeError, ValueError, TypeError) as e:
             log.debug("Systemd health monitor error: %s", e)
             await asyncio.sleep(3.0)
+        finally:
+            await stop_process(proc)
 
 
 # ============================================================================

@@ -295,21 +295,27 @@ async def duckduckgo_lite_search(query: str) -> dict:
     if "anomaly-modal" in html or "bots use DuckDuckGo too" in html:
         raise SearchProviderError("DuckDuckGo CAPTCHA challenge", retryable=False)
 
-    links = re.findall(r'<a[^>]*href=[\'"]([^\'"]+)[\'"][^>]*class=[\'"]result-link[\'"][^>]*>(.*?)</a>', html)
-    snippets = re.findall(r'<td[^>]*class=[\'"]result-snippet[\'"][^>]*>(.*?)</td>', html, re.DOTALL)
+    link_matches = list(re.finditer(
+        r'<a[^>]*href=[\'"]([^\'"]+)[\'"][^>]*class=[\'"]result-link[\'"][^>]*>(.*?)</a>',
+        html,
+        re.DOTALL,
+    ))
+    snippet_re = re.compile(r'<td[^>]*class=[\'"]result-snippet[\'"][^>]*>(.*?)</td>', re.DOTALL)
 
     results = []
     answers = []
     seen = set()
-    for i in range(min(len(links), len(snippets))):
-        u, t = links[i]
-        s = _clean(snippets[i], 500)
-        t = _clean(t, 200)
+    for idx, match in enumerate(link_matches):
+        u, raw_title = match.group(1), match.group(2)
+        block_end = link_matches[idx + 1].start() if idx + 1 < len(link_matches) else len(html)
+        snippet_match = snippet_re.search(html, match.end(), block_end)
+        s = _clean(snippet_match.group(1), 500) if snippet_match else ""
+        t = _clean(raw_title, 200)
         if not u or not _public_url(u) or u in seen:
             continue
         seen.add(u)
         results.append({"title": t, "url": u, "snippet": s})
-        answers.append(f"{t}: {s}")
+        answers.append(f"{t}: {s}" if s else t)
         if len(results) >= 5:
             break
 

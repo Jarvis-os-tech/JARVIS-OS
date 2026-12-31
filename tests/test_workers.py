@@ -94,16 +94,33 @@ async def test_worker_timeout_preserves_job_timeout_error_and_fast_completion():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("bad_timeout", [-0.1, -10, 10**400, float("nan"), float("inf"), float("-inf"), True, "1"])
+@pytest.mark.parametrize("bad_timeout", [
+    -0.1, -10, 10**400, float("nan"), float("inf"), float("-inf"), True, False, "1", "", [],
+])
 async def test_worker_rejects_invalid_timeout_in_run_and_close(bad_timeout):
     worker = BoundedWorker("invalid-timeout", capacity=1)
+    ran = threading.Event()
     with pytest.raises(ValueError, match="timeout"):
-        await worker.run(lambda: 1, timeout=bad_timeout)
+        await worker.run(ran.set, timeout=bad_timeout)
     with pytest.raises(ValueError, match="timeout"):
-        await worker.close(timeout=bad_timeout)
+        await worker.close(finalizer=ran.set, timeout=bad_timeout)
     # Invalid close timeout must not have poisoned/closed the worker.
     assert await worker.run(lambda: "still-open", timeout=1.0) == "still-open"
     await worker.close(timeout=2.0)
+    assert not ran.is_set()
+
+
+@pytest.mark.asyncio
+async def test_idle_worker_never_starts_a_zero_budget_action():
+    worker = BoundedWorker("expired")
+    ran = threading.Event()
+    with pytest.raises(TimeoutError):
+        await worker.run(ran.set, timeout=0)
+    with pytest.raises(ValueError, match="timeout"):
+        await worker.close(timeout=None)
+    assert await worker.run(lambda: 42, timeout=None) == 42
+    await worker.close()
+    assert not ran.is_set()
 
 
 @pytest.mark.asyncio
@@ -198,10 +215,14 @@ def test_worker_close_finish_join_tolerates_closed_loop():
                 started.set()
                 release.wait(timeout=5.0)
 
-            asyncio.create_task(worker.run(block))
+            waiter = asyncio.create_task(worker.run(block))
             await asyncio.to_thread(started.wait, 2.0)
             with pytest.raises(WorkerShutdownError):
                 await worker.close(timeout=0.05)
+            # Leave the thread running, not an abandoned task on the closed loop.
+            waiter.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await waiter
 
         loop.run_until_complete(scenario())
         loop.close()

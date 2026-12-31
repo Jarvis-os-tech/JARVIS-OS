@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import os
+import threading
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -193,6 +194,15 @@ class StandbyController:
         self._wake_event = asyncio.Event()
         self.generation = 0
         self._prepare_lock = asyncio.Lock()
+        self._detector_lock = threading.Lock()
+
+    def _reset_detector(self) -> None:
+        with self._detector_lock:
+            self.detector.reset()
+
+    def _process_detector_frame(self, frame: bytes) -> bool:
+        with self._detector_lock:
+            return bool(self.detector.process(frame))
 
     @property
     def engaged(self) -> bool:
@@ -299,7 +309,7 @@ class StandbyController:
             elif isinstance(stream, asyncio.Queue):
                 while not stream.empty():
                     stream.get_nowait()
-            self.detector.reset()
+            await asyncio.to_thread(self._reset_detector)
             windows = 0
             while not self._wake_event.is_set():
                 frame = await self._read_or_wake(stream)
@@ -307,7 +317,7 @@ class StandbyController:
                     return
                 if not frame:
                     raise WakeWordUnavailable('wake microphone stream ended before a wake request')
-                if await asyncio.to_thread(self.detector.process, frame):
+                if await asyncio.to_thread(self._process_detector_frame, frame):
                     if generation == self.generation:
                         self._requested.clear()
                     return

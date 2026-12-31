@@ -75,6 +75,7 @@ class Playback:
         self._epoch = 0
         self.process = None
         self._spawned_processes = []
+        self._cleanup_tasks = set()
         self.playback_until = 0.0
         self._speech_until = 0.0
         self._writing = False
@@ -177,7 +178,9 @@ class Playback:
             if hasattr(process, 'wait'):
                 try:
                     loop = asyncio.get_running_loop()
-                    loop.create_task(stop_process(process))
+                    task = loop.create_task(stop_process(process))
+                    self._cleanup_tasks.add(task)
+                    task.add_done_callback(self._cleanup_tasks.discard)
                 except RuntimeError:
                     pass
         return process

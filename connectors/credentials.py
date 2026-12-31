@@ -71,12 +71,19 @@ def read_env(path):
     return values
 
 
+def project_env_path():
+    return None if os.environ.get('JARVIS_TESTING') == '1' else PROJECT_ROOT / '.env'
+
+
 def get(name, default=''):
     """Prefer configured process credentials, then project .env, then connector store."""
     val = os.environ.get(name)
     if not is_placeholder(val):
         return val
-    for path in (PROJECT_ROOT / '.env', SECRET_DIR / 'credentials.env'):
+    paths = [SECRET_DIR / 'credentials.env']
+    if (project_env := project_env_path()) is not None:
+        paths.insert(0, project_env)
+    for path in paths:
         try:
             values = read_env(path)
         except (OSError, ValueError):
@@ -90,7 +97,7 @@ def get(name, default=''):
 def token_path():
     return SECRET_DIR / 'google_tokens.json'
 
-def secure_write(path, content):
+def secure_write(path, content, *, chmod_parent=True):
     """Atomically save owner-only connector state; reject symlink destinations."""
     path = Path(path)
     for component in (path, *path.parents):
@@ -100,7 +107,8 @@ def secure_write(path, content):
     info = path.parent.stat(follow_symlinks=False)
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
         raise PermissionError('credential directory must be owned by the current user')
-    path.parent.chmod(0o700)
+    if chmod_parent:
+        path.parent.chmod(0o700)
     descriptor, temporary = tempfile.mkstemp(prefix='.private-', dir=path.parent)
     try:
         with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
@@ -112,16 +120,12 @@ def secure_write(path, content):
     finally:
         Path(temporary).unlink(missing_ok=True)
 
-def save_tokens(tokens):
-    secure_write(token_path(), json.dumps(tokens, indent=2))
-
-
-def save_env_values(values):
-    """Merge connector credentials into owner-only storage under a directory lock."""
-    path = SECRET_DIR / 'credentials.env'
-    for component in (path.parent, *path.parent.parents):
+def _save_to_env_file(path, values, *, chmod_parent=True):
+    """Merge single-line key/value pairs into an owner-only env file under a directory lock."""
+    path = Path(path)
+    for component in (path, *path.parents):
         if component.is_symlink():
-            raise ValueError('credential directory must not contain symlinks')
+            raise ValueError('credential destination must not contain symlinks')
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     info = path.parent.stat(follow_symlinks=False)
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
@@ -140,6 +144,39 @@ def save_env_values(values):
             key + '=' + shlex.quote(value) + '\n'
             for key, value in sorted(existing.items())
         )
-        secure_write(path, content)
+        secure_write(path, content, chmod_parent=chmod_parent)
     finally:
         os.close(directory_fd)
+
+
+def load_tokens():
+    raw = os.environ.get('GOOGLE_TOKENS_JSON')
+    project_env = project_env_path()
+    if not raw and project_env is not None:
+        try:
+            raw = read_env(project_env).get('GOOGLE_TOKENS_JSON')
+        except (OSError, ValueError):
+            raw = None
+    if raw:
+        tokens = json.loads(raw)
+        if not isinstance(tokens, dict):
+            raise TypeError('GOOGLE_TOKENS_JSON must decode to an object')
+        return tokens
+    with open(token_path(), encoding='utf-8') as stream:
+        tokens = json.load(stream)
+    if not isinstance(tokens, dict):
+        raise TypeError('google_tokens.json must decode to an object')
+    return tokens
+
+
+def save_tokens(tokens):
+    env_file = project_env_path()
+    if env_file is not None and env_file.is_file() and not env_file.is_symlink():
+        _save_to_env_file(env_file, {'GOOGLE_TOKENS_JSON': json.dumps(tokens, separators=(',', ':'))}, chmod_parent=False)
+        return
+    secure_write(token_path(), json.dumps(tokens, indent=2))
+
+
+def save_env_values(values):
+    """Merge connector credentials into owner-only storage under a directory lock."""
+    _save_to_env_file(SECRET_DIR / 'credentials.env', values)

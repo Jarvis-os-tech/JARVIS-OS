@@ -1,11 +1,19 @@
 from pathlib import Path
 
 
+def _model_file(tmp_path, monkeypatch, *, create=True):
+    runtime = tmp_path / "runtime"
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime))
+    model = runtime / "jarvis/widgets/3d/model.glb"
+    model.parent.mkdir(parents=True, exist_ok=True)
+    if create:
+        model.write_bytes(b"glTFfakebinary")
+    return model
+
 def test_handle_export_glb_success(tmp_path, monkeypatch):
     from widgets.inspector_launcher import handle_widget_action
 
-    source_model = tmp_path / "model.glb"
-    source_model.write_bytes(b"glTFfakebinary")
+    source_model = _model_file(tmp_path, monkeypatch)
     dest_dir = tmp_path / "Downloads"
     dest_dir.mkdir()
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -22,7 +30,7 @@ def test_handle_export_glb_missing_file(tmp_path, monkeypatch):
     from widgets.inspector_launcher import handle_widget_action
 
     monkeypatch.setenv("HOME", str(tmp_path))
-    missing_file = tmp_path / "nonexistent.glb"
+    missing_file = _model_file(tmp_path, monkeypatch, create=False)
 
     result = handle_widget_action(f"export_glb:{missing_file}")
     assert result["ok"] is False
@@ -34,8 +42,7 @@ def test_handle_inspect_3d_success(tmp_path, monkeypatch):
 
     from widgets.inspector_launcher import handle_widget_action
 
-    source_model = tmp_path / "model.glb"
-    source_model.write_bytes(b"glTFfakebinary")
+    source_model = _model_file(tmp_path, monkeypatch)
 
     opened_urls = []
     monkeypatch.setattr(webbrowser, "open", lambda url: opened_urls.append(url) or True)
@@ -54,10 +61,10 @@ def test_handle_inspect_3d_success(tmp_path, monkeypatch):
     assert viewer_path.is_file()
 
 
-def test_handle_inspect_3d_missing_file(tmp_path):
+def test_handle_inspect_3d_missing_file(tmp_path, monkeypatch):
     from widgets.inspector_launcher import handle_widget_action
 
-    missing_file = tmp_path / "nonexistent.glb"
+    missing_file = _model_file(tmp_path, monkeypatch, create=False)
     result = handle_widget_action(f"inspect_3d:{missing_file}")
     assert result["ok"] is False
     assert result["error"] == "Model file not found"

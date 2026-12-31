@@ -834,6 +834,8 @@ def test_get_admin_tier_fails_closed_for_unknown_and_legacy_subactions():
     assert security.get_admin_tier("system_control_extension", {"category": "audio_output", "action": "delete"}) == security.TIER_FORBIDDEN
     assert security.get_admin_tier("system_control_extension", {"category": "audio_output", "action": "list"}) == security.TIER_SAFE
     assert security.get_admin_tier("system_control_extension", {"category": "media", "action": "status"}) == security.TIER_SAFE
+    assert security.get_admin_tier("system_control_extension", {"category": "media", "action": "stop"}) == security.TIER_SAFE
+    assert security.get_admin_tier("system_control_extension", {"category": "user_service", "action": "stop"}) == security.TIER_DANGEROUS
 
 
 @pytest.mark.parametrize("code", [1, 126])

@@ -16,7 +16,11 @@ PanelWindow {
   anchors { top: true; left: true; right: true; bottom: true }
   exclusionMode: ExclusionMode.Ignore
   mask: Region {
-    item: toggle
+    // The button stays centered locally while its parent moves across the layer.
+    x: orbit.x + toggle.x
+    y: orbit.y + toggle.y
+    width: toggle.width
+    height: toggle.height
     Region { item: briefing.visible ? briefing.controls : null }
   }
   visible: selection.loaded && selection.text().trim() === "jarvis"
@@ -24,7 +28,9 @@ PanelWindow {
   readonly property var monitor: Hyprland.monitors.values.find(m => m.name === screen?.name)
   property var placement: ({corner: "", x: 0, y: 0, size: 0})
   readonly property bool compact: placement.corner !== ""
+  property bool dragging: false
   property bool reducedMotion: false
+  property var dockedPosition: null
   onWidthChanged: updatePlacement()
   onHeightChanged: updatePlacement()
   onOccupiedChanged: updatePlacement()
@@ -33,13 +39,29 @@ PanelWindow {
   function updatePlacement() {
     if (!screen || !occupied) return
     const next = Assistant.orbPlacement(screen.width, screen.height, occupied, previousCorner)
-    if (next.corner && widgetRects.some(rect =>
-        next.x < rect.x + rect.width && next.x + next.size > rect.x &&
-        next.y < rect.y + rect.height && next.y + next.size > rect.y)) {
-      next.x = (screen.width - next.size) / 2
+    if (next.corner) {
+      if (dockedPosition) {
+        dockedPosition = Assistant.dockedOrbPosition(dockedPosition.x, dockedPosition.y, 0, 0,
+                                                     screen.width, screen.height, next.size)
+        next.x = dockedPosition.x
+        next.y = dockedPosition.y
+      } else if (widgetRects.some(rect =>
+          next.x < rect.x + rect.width && next.x + next.size > rect.x &&
+          next.y < rect.y + rect.height && next.y + next.size > rect.y)) {
+        next.x = (screen.width - next.size) / 2
+      }
+    } else {
+      dockedPosition = null
     }
     placement = next
     if (next.corner && previousCorner !== next.corner) previousCorner = next.corner
+  }
+  function moveDockedOrb(dx, dy) {
+    if (!compact || !screen) return
+    const current = dockedPosition || placement
+    dockedPosition = Assistant.dockedOrbPosition(current.x, current.y, dx, dy,
+                                                 screen.width, screen.height, placement.size)
+    placement = ({corner: placement.corner, x: dockedPosition.x, y: dockedPosition.y, size: placement.size})
   }
   property string previousCorner: ""
   required property var widgetRects
@@ -299,9 +321,29 @@ PanelWindow {
     highlighted: toggle.containsMouse
     listening: orb.voiceListening
     reducedMotion: orb.reducedMotion
-    Behavior on x { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
-    Behavior on y { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
+    Behavior on x { enabled: !orb.dragging; NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
+    Behavior on y { enabled: !orb.dragging; NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
     Behavior on width { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
+    DragHandler {
+      id: moveOrb
+      enabled: orb.compact
+      target: null
+      property point startPosition
+      onActiveChanged: {
+        orb.dragging = active
+        if (active) {
+          startPosition = Qt.point(orbit.x, orbit.y)
+          updatePosition()
+        }
+      }
+      onTranslationChanged: if (active) updatePosition()
+      function updatePosition() {
+        const press = centroid.scenePressPosition
+        const position = centroid.scenePosition
+        orb.moveDockedOrb(startPosition.x + position.x - press.x - orb.placement.x,
+                          startPosition.y + position.y - press.y - orb.placement.y)
+      }
+    }
     MouseArea {
       id: toggle
       anchors.centerIn: parent
@@ -309,7 +351,7 @@ PanelWindow {
       height: width
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
-      enabled: !voiceToggle.running
+      enabled: !moveOrb.active && !voiceToggle.running
       Accessible.role: Accessible.Button
       Accessible.name: "Toggle microphone, " + orb.voice
       Accessible.onPressAction: voiceToggle.running = true

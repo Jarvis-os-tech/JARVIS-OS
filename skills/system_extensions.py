@@ -157,13 +157,20 @@ async def _media(action: str, target: str | None) -> dict[str, Any]:
                    verified=verified, player=target, playback_status=state, action=action)
 
 
-async def system_control_extension(category: str, action: str, target: str | None = None,
+async def system_control_extension(category: str | None, action: str | None, target: str | None = None,
                                    value: Any = None) -> dict[str, Any]:
     """Control audio defaults, exact user services, or media with fresh evidence.
 
 `value` is reserved; callers must discover device/player IDs using list first.
 No arbitrary command, privileged unit, wildcard selection, or shell is accepted.
 """
+    if (not isinstance(category, str)
+            or category not in {"audio_output", "audio_input", "user_service", "media"}):
+        return _result("error", "native", message="categories: audio_output, audio_input, user_service, media")
+    if not isinstance(action, str):
+        return _result("error", "native", message="action must be text")
+    if target is not None and not isinstance(target, str):
+        return _result("error", "native", message="target must be text")
     if value is not None:
         return _result("error", "native", message="value is unsupported for these controls")
     try:
@@ -171,8 +178,6 @@ No arbitrary command, privileged unit, wildcard selection, or shell is accepted.
             return await _audio(category, action, target)
         if category == "user_service":
             return await _service(action, target)
-        if category == "media":
-            return await _media(action, target)
-        return _result("error", "native", message="categories: audio_output, audio_input, user_service, media")
+        return await _media(action, target)
     except OSError as exc:
         return _result("error", "native", message=str(exc))

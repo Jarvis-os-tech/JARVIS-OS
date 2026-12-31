@@ -2,6 +2,7 @@
 """Native Wayland transparent floating overlay client for JARVIS Input Bar."""
 import signal
 import sys
+from urllib.parse import urlparse
 
 try:
     import gi
@@ -13,12 +14,30 @@ except (ImportError, ValueError) as err:
     sys.exit(1)
 
 
+def _is_allowed_loopback_url(url: str) -> bool:
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    if parsed.scheme != "http" or parsed.hostname != "127.0.0.1":
+        return False
+    if parsed.username is not None or parsed.password is not None:
+        return False
+    try:
+        return parsed.port is not None and 1 <= parsed.port <= 65535
+    except ValueError:
+        return False
+
+
 def main():
     if len(sys.argv) < 2:
         print("Usage: overlay_client.py <url>", file=sys.stderr)
         sys.exit(1)
 
     url = sys.argv[1]
+    if not _is_allowed_loopback_url(url):
+        print(f"Refusing non-loopback overlay URL: {url!r}", file=sys.stderr)
+        sys.exit(1)
 
     # Application ID for Hyprland window rules
     GLib.set_prgname("JarvisInputBar")

@@ -57,6 +57,19 @@ jarvis_load_env() {
         export "$key=$val"
     done < "$env_file"
     return 0
+
+}
+jarvis_load_project_env() {
+    if [[ "${JARVIS_TESTING:-0}" == "1" ]]; then
+        jarvis_load_env "${XDG_CONFIG_HOME:-$HOME/.config}/jarvis-voice/.env"
+        return 0
+    fi
+    local project_env="${1:-}"
+    if [[ -f "$project_env" && ! -L "$project_env" ]]; then
+        jarvis_load_env "$project_env"
+    else
+        jarvis_load_env "${XDG_CONFIG_HOME:-$HOME/.config}/jarvis-voice/.env"
+    fi
 }
 
 jarvis_select_runtime() {

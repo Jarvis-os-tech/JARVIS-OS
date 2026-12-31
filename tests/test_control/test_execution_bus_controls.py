@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import subprocess
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -76,6 +76,54 @@ async def test_unified_skills_prefers_desktop_and_keeps_legacy_executable(monkey
                     mock_exec.assert_not_called()
             finally:
                 POWER_MANAGER.clear_pending()
+    finally:
+        await unified.close_agent_jobs()
+
+@pytest.mark.asyncio
+async def test_system_control_extension_unifies_both_routes_and_keeps_service_stop_gated():
+    control = ControlSkills(Config())
+    desktop = DesktopSkills()
+    unified = UnifiedSkills(control_skills=control, desktop_skills=desktop)
+    try:
+        declarations = [tool for tool in unified.declarations
+                        if tool["name"] == "system_control_extension"]
+        assert len(declarations) == 1
+        actions = declarations[0]["parameters"]["properties"]["action"]["enum"]
+        assert {"network_status", "wifi_scan", "set_default", "next"} <= set(actions)
+        assert "category" not in declarations[0]["parameters"]["required"]
+        live_names = {tool["name"] for tool in unified.live_declarations}
+        assert "execute_domain_tool" in live_names
+        assert "system_control_extension" not in live_names
+
+        with patch("control.system_control_extension.execute",
+                   return_value=Result(True, "legacy route")) as legacy:
+            assert await unified.execute("system_control_extension", {
+                "action": "network_status",
+            }) == "legacy route"
+        legacy.assert_called_once()
+        native_result = {"status": "success", "players": ["mpv"]}
+        with patch("skills.system_extensions.system_control_extension",
+                   new=AsyncMock(return_value=native_result)) as native:
+            call = {
+                "domain": "desktop",
+                "tool_name": "system_control_extension",
+                "arguments_json": json.dumps({"category": "media", "action": "list"}),
+            }
+            result = await unified.execute("execute_domain_tool", call)
+            assert json.loads(result) == native_result
+            native.assert_awaited_once_with("media", "list", None)
+
+            call["arguments_json"] = json.dumps({
+                "category": "user_service", "action": "stop", "target": "synthetic.service",
+            })
+            held = await unified.execute("execute_domain_tool", call)
+            assert "needs spoken confirmation" in held
+            assert native.await_count == 1
+            assert control.executor.pending_approval() is not None
+
+            confirmed = await control.confirm_local()
+            assert json.loads(confirmed) == native_result
+            native.assert_awaited_with("user_service", "stop", "synthetic.service")
     finally:
         await unified.close_agent_jobs()
 

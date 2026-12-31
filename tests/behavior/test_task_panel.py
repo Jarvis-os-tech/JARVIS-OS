@@ -89,3 +89,31 @@ process.stdout.write('passed');
                             capture_output=True, timeout=10, check=False)
     assert result.returncode == 0, result.stderr
     assert result.stdout == "passed"
+
+
+def test_snapshot_includes_unseen_task_even_when_its_sequence_is_older_than_cursor():
+    recent = event("agent:recent", 10)
+    older = event("agent:older", 5)
+    script = r'''
+const fs = require('fs'), vm = require('vm');
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+const context = {Contract:{contract:input.schema}};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(input.reducer,'utf8').split('\n').filter(s=>!s.startsWith('.')).join('\n'),context);
+const batch = {schema_version:1,stream_id:input.recent.stream_id,cursor:10,events:[input.older,input.recent]};
+const first = context.apply([],context.initial(),
+    {schema_version:1,stream_id:input.recent.stream_id,cursor:10,events:[input.recent]},0);
+const next = context.apply(first.items,first.state,batch,1);
+if (!next.items.some(item=>item.task && item.task.task_id===input.older.task_id))
+    throw Error("authoritative snapshot dropped a current task with an older event sequence");
+if (next.accepted !== 1) throw Error("older unseen task was not admitted exactly once");
+process.stdout.write("passed");
+'''
+    payload = {
+        "schema": CONTRACT, "recent": recent, "older": older,
+        "reducer": str(ROOT / "widgets/TaskEvents.js"),
+    }
+    result = subprocess.run(["node", "-e", script], input=json.dumps(payload), text=True,
+                            capture_output=True, timeout=10, check=False)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "passed"

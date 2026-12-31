@@ -180,12 +180,14 @@ async def test_service_saturation_is_rejected_before_dispatch(monkeypatch, tmp_p
 
 @pytest.mark.asyncio
 async def test_integration_status_reports_composio_mcp_google_and_github(monkeypatch, tmp_path):
-    from connectors import credentials, google_workspace, integration_status
+    from connectors import composio, credentials, google_workspace, integration_status
     from connectors.agent_reach import AgentReachClient
 
     secret_dir = tmp_path / 'connectors'
     secret_dir.mkdir(mode=0o700)
     monkeypatch.setattr(credentials, 'SECRET_DIR', secret_dir)
+    monkeypatch.setattr(composio, "_api_key", "")
+    monkeypatch.setattr(composio, "_mcp_key", "")
     monkeypatch.delenv('COMPOSIO_API_KEY', raising=False)
     monkeypatch.delenv('COMPOSIO_MCP_KEY', raising=False)
     monkeypatch.setattr(service, 'request', AsyncMock(return_value={'ok': True}))

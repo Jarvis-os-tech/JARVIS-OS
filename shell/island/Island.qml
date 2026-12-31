@@ -472,18 +472,12 @@ Item {
   }
 
   // ------------------------------------------------------------------
-  // Takeovers: the island replaces Omarchy's notification service and its
-  // on-screen display (the volume, brightness, microphone, keyboard light,
-  // power and download popups at the bottom of the screen).
-  //
-  // Only one program can own each, so on first run the island disables the
-  // Omarchy plugin (leaving a marker so it knows it did), and does the job
-  // itself once that plugin has let go. Setting "notifications": false or
-  // "osd": false, or disabling/removing this plugin, gives the job back.
+  // The island can replace Omarchy's notification service and on-screen
+  // display when explicitly enabled. Otherwise Omarchy keeps ownership.
   // ------------------------------------------------------------------
   readonly property string stateDir: Quickshell.env("HOME") + "/.local/state/omarchy/dynamic-island"
-  readonly property bool wantsNotifications: setting("notifications", true) !== false
-  readonly property bool wantsOsd: setting("osd", true) !== false
+  readonly property bool wantsNotifications: setting("notifications", false) === true
+  readonly property bool wantsOsd: setting("osd", false) === true
   readonly property bool omarchyNotificationsOff: disabledPlugins.indexOf("omarchy.notifications") !== -1
   readonly property bool omarchyOsdOff: disabledPlugins.indexOf("omarchy.osd") !== -1
   property bool notificationsReady: false
@@ -1507,9 +1501,9 @@ Item {
       property real h: root.s(root.viewSize.h)
       property real r: root.s(root.viewSize.r)
 
-      Behavior on w { enabled: !root.reducedMotion; SpringAnimation { spring: 4.2; damping: 0.38; mass: 0.85; epsilon: 0.25 } }
-      Behavior on h { enabled: !root.reducedMotion; SpringAnimation { spring: 4.2; damping: 0.38; mass: 0.85; epsilon: 0.25 } }
-      Behavior on r { enabled: !root.reducedMotion; SpringAnimation { spring: 4.2; damping: 0.38; mass: 0.85; epsilon: 0.25 } }
+      Behavior on w { enabled: !root.reducedMotion; SpringAnimation { spring: 6.5; damping: 0.58; mass: 0.65; epsilon: 0.75 } }
+      Behavior on h { enabled: !root.reducedMotion; SpringAnimation { spring: 6.5; damping: 0.58; mass: 0.65; epsilon: 0.75 } }
+      Behavior on r { enabled: !root.reducedMotion; SpringAnimation { spring: 6.5; damping: 0.58; mass: 0.65; epsilon: 0.75 } }
 
       readonly property real earSize: root.s(9)
 
@@ -1606,7 +1600,7 @@ Item {
         visible: opacity > 0.01
         property real breath: 0.5
 
-        Behavior on opacity { NumberAnimation { duration: 700; easing.type: Easing.InOutSine } }
+        Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.InOutSine } }
 
         SequentialAnimation on breath {
           running: glow.lit && !root.reducedMotion
@@ -1615,11 +1609,11 @@ Item {
           NumberAnimation { to: 0.55; duration: 1600; easing.type: Easing.InOutSine }
         }
 
-        layer.enabled: visible
+        layer.enabled: visible && !root.reducedMotion
         layer.effect: MultiEffect {
           blurEnabled: true
           blur: 1.0
-          blurMax: 40
+          blurMax: 18
           autoPaddingEnabled: true
         }
       }
@@ -1876,9 +1870,9 @@ Item {
         visible: opacity > 0.01
         clip: true
 
-        Behavior on x { SpringAnimation { spring: 4.2; damping: 0.38; mass: 0.85; epsilon: 0.25 } }
-        Behavior on opacity { NumberAnimation { duration: 200 } }
-        Behavior on scale { NumberAnimation { duration: 320; easing.type: Easing.OutBack } }
+        Behavior on x { SpringAnimation { spring: 6.5; damping: 0.58; mass: 0.65; epsilon: 0.75 } }
+        Behavior on opacity { NumberAnimation { duration: 140 } }
+        Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: 1.05 } }
 
         BubbleContent {
           anchors.fill: parent

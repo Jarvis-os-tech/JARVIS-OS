@@ -1343,6 +1343,34 @@ Limit: only the theme hook's start/stop requests were demonstrated with an isola
 
 Sources: live `pacman -Q`, `uname -r`, `systemctl --user show`, `/home/gopi/.config/omarchy/shell.json`, `/home/gopi/.config/omarchy/hooks/post-boot.d/99-jarvis-shell`, `/home/gopi/.config/omarchy/hooks/theme-set.d/99-jarvis-shell`, `python -m pytest -q`, `python scripts/behavior_gate.py`, `python scripts/evaluate_memory.py --report /tmp/jarvis-memory-eval.json`, and `git diff --check`.
 
+## 2026-12-31 — Phase 0: distinguish installed ownership from checkout and test state
+
+Baseline: `starting-phase` at `2d5fec16b867c404a0422fa172f07af6b4e6df21`, 37 pre-existing worktree entries. Kernel `7.3.7-3-jarvisos1.0`, Omarchy `4.6.0-1`, Hyprland `0.57.2-12` on Wayland, UWSM `0.27.2-1`, Quickshell `0.3.2.r7.g2b4501a-15`. One Hyprland, one Quickshell and one Omarchy healer were visible. Display: 1920×1080 at 60.056 Hz, scale 1.5. No nonempty Hyprland configuration errors.
+
+Ownership: `macshell` was selected. `jarvis.widgets` was installed but listed in `disabledPlugins`; the widgets daemon was running. Shell was inactive, voice disabled and inactive. The session oneshot was active/exited; bridge, status, awareness, followups, API and CLI agents were running. PipeWire `1:1.6.12-1` and WirePlumber `0.5.19-1` were running. Mic 38%, speaker muted at 0%. No recording stream appeared in either PipeWire or Pulse snapshots. This does not establish OMA ownership.
+
+Recovery: the installed session unit wants voice and shell. The checkout unit omits voice from `Wants` but `bin/jarvis-session check` requires it. `jarvis disable` covers voice and monitor only. Both release links resolve under `releases/` (`local-20261229T173305Z-dndfix`, `local-20261229T172910Z-dnd`), neither revision matches HEAD, and the runtime lacks `installed.json`. Do not infer a complete disable or invent an ownership receipt.
+
+Evidence: 49 isolated installation, release switching, stability and session checks passed using `.venv`; behavior gate 311 passed; strict fixture memory evaluation 4/4. The installed Omarchy hook dispatcher with copies of both user hooks and intercepted `systemctl` requested start, stop, restore and stop on missing selection. An isolated missing-receipt uninstall refused without changing the unit, panel receipt or runtime pointer. Live disable and rollback were not attempted. Phase 0 remains open for the deployed installation.
+
+Sources: `pacman -Q`, `hyprctl`, `systemctl --user show` and `cat`, `wpctl`, `pw-dump`, `pactl`, user Omarchy `shell.json`, `theme.name`, `post-boot.d` and `theme-set.d` hooks; `systemd/jarvis-session.service`, `bin/cli`, `scripts/installation.py`, `tests/test_installation.py`, `tests/test_release_switching.py`, `tests/test_release_stability.py`, `tests/test_cli_power.py`, `scripts/behavior_gate.py`, `scripts/evaluate_memory.py`. GPT-5.6 Luna reviewed service ownership and GPT-6 Luna reviewed rollback evidence via tool-free OMP calls.
+
+## 2026-12-31 — Separate offline voice readiness from acoustic acceptance
+
+Outcome: Phase 2 isolated voice checks passed 79 tests; `voice --check` passed without opening audio or network. The packaged OpenWakeWord Hey Jarvis model initializes on CPU. The Vosk model directory is absent, so alternate local phrases degrade gracefully; no live microphone or wake recording was tested. Offline TTS remains intentionally disabled.
+
+Lesson: a dependency/model readiness check proves neither acoustic quality nor physical mute, device-switch, lock, suspend, or network-loss behavior. Keep those acceptance tests on the target host and don't replace the disabled local voice without explicit voice-policy approval.
+
+Sources: `voice/standby.py`, `voice/offline_speech.py`, `voice/__main__.py`, `tests/test_audio/test_standby.py`, `tests/test_voice_reconnect.py`, `tests/test_voice_reconnect_continuity.py`, and the isolated Phase 2 voice-test run.
+
+## 2026-12-31 — Treat task batches as authoritative snapshots
+
+Phase 3 review found a native task panel gap: an unseen task included in a current snapshot could be dropped when its per-task sequence was older than the global cursor. The cursor orders batches; per-task revisions and generations fence stale state.
+
+Verification: 52 focused task/reconnect/UI tests and the 311-case behavior gate passed in isolated HOME. No live shell or service was used.
+
+Sources: `widgets/TaskEvents.js`, `widgets/Widgets.qml`, `harness/task_presentation.py`, `harness/task_events.py`, `tests/behavior/test_task_panel.py`, `tests/behavior/test_task_events.py`.
+
 ## 2026-12-31 — Use rings, not jitter, for listening feedback
 
 Listening now uses the blue state colour and animated concentric rings; thinking, speaking and alert/error use yellow, orange and red. Removed the listener-triggered force-feedback start and suppressed visual shake during listening while retaining thinking-state motion.
@@ -1358,3 +1386,63 @@ The orbit microphone toggle now gates capture without cancelling queued or activ
 Verification: 163 daemon, background-announcement, reconnect and physical-mute tests passed. No live microphone or speaker session was changed.
 
 Sources: `voice/daemon.py` (`set_muted`), `shell/VoiceOrb.qml`, `bin/jarvis-voice-toggle`, `tests/test_daemon.py`, `tests/test_background.py`, `tests/test_voice_reconnect.py`, `tests/test_microphone_mute_sync.py`.
+
+## 2026-12-31 — Distinguish agent transport from provider readiness
+
+The API Agent and CLI Agent sockets returned healthy transport-only responses, and their user services were active. This does not prove model-backed work can run: `jarvis task list` reported Responses, Codex and NIM unavailable and one worker task blocked for a missing API key. API tools are routed through `DesktopSkills`; CLI Agent planning is advisory and used by evolution jobs. The voice service was active but muted.
+
+Lesson: report service health separately from provider readiness and successful work. Do not run a provider-backed task merely to test health when it may incur cost or external effects.
+
+Sources: read-only `systemctl --user show`, API/CLI local health requests, `bin/jarvis task list`, `skills/skills.py`, `skills/domains/api_anything.py`, `department_agents/cli_agent/service.py`, and `harness/evolution.py`.
+
+## 2026-12-31 — Treat a project env symlink as the private config fallback
+
+When the repository `.env` is a symlink, the shell loader should not follow it. Treat it as absent and load the standard owner-private JARVIS config env path directly; keep rejecting symlinked config env files.
+
+Verification: focused shell-loader tests covered project-file precedence, the symlink fallback, and rejection of a symlinked user env file.
+
+Sources: `bin/_env.sh`, `bin/cli`, `bin/control`, `bin/memory`, `bin/monitor`, `bin/vision`, `bin/voice`, `tests/test_shell_env.py`.
+
+## 2026-12-31 — Verify streamed speech through the installed orbit
+
+Checking queued audio alone missed the provider chunks dropped during mute. The running daemon and Omarchy plugin also still used the older release. Check both release paths, then toggle the microphone while new audio arrives and verify that the same sink drains it through turn completion.
+
+Two isolated Quickshell clicks switched capture off and on without stopping synthetic playback. After activation, the daemon working directory and panel receipt matched the new release, one `jarvis.voice` layer was visible, and the microphone remained muted. Physical playback was not exercised.
+
+Sources: `voice/daemon.py`, `voice/__main__.py`, `tests/test_hie_playback_fence.py`, `tests/test_interruptions.py`, `tests/orbit/tst_orbit.qml`, `omarchy-shell jarvis-canvas status`, `hyprctl -j layers`, `jarvis-voice status --json`.
+
+## 2026-12-31 — Deployed typing/NLU/focus/clipboard fixes to live runtime release
+- **Source:** `journalctl --user -u jarvis-voice.service` (`19:55:42`, `19:56:35`, `19:58:20`, `19:58:34`, `19:58:48`), `readlink -f ~/.local/share/jarvis-runtime/current`, and release smoke test.
+- **Root cause:** The live service (`local-20261231T134929Z-orbit-mic`) still ran old Dec 11–29 versions of `control/nlu.py`, `control/tools.py`, `control/page_text.py`, `skills/system_control.py`, `skills/modal_healing.py`, `skills/ground_truth.py`, and `skills/action_verification.py`. Every `type_text` attempt was intercepted by the stale NLU gate requiring the literal word `"type"` (`status=conversational_intent_required`), while `ydotoold`, `/dev/uinput`, `wtype`, and clipboard tools were healthy.
+- **Fix:** Cloned `local-20261231T134929Z-orbit-mic` via `cp -al` to `local-20261231T142943Z-typing-fix` (preserving the newer live `voice/daemon.py` and `.venv`), installed those 7 updated files plus missing dependency `control/shell_terminal.py` via `install -D -m 0644`, smoke-tested imports and NLU assertions, atomically switched `current`, and restarted `jarvis-voice.service` (PID `215618`).
+- **Rollback:** Repoint `/home/gopi/.local/share/jarvis-runtime/current` back to `/home/gopi/.local/share/jarvis-runtime/releases/local-20261231T134929Z-orbit-mic` and restart `jarvis-voice.service`.
+
+## 2026-12-31 — Let Omarchy own desktop services unless opted out
+
+The island should integrate with Omarchy by default, not silently replace its notification and OSD services. Keep explicit takeover settings available and preserve saved opt-ins when filling missing settings.
+
+Sources: `shell/island/Island.qml`, `shell/island/IslandModel.js`.
+
+## 2026-12-31 — Route extension controls through one voice schema
+
+Keep the legacy network/control actions and category-based audio, user-service, and media actions under one `system_control_extension` schema. Route category actions through the existing executor so user-service stop still requires confirmation; do not add a second live voice command.
+
+Sources: `control/system_control_extension.py`, `control/security.py`, `control/tools.py`, `skills/system_extensions.py`, `skills/skills.py`, `skill_manifests/system-extensions.json`, `kernel/harness_config.py`, and the extension routing tests.
+
+## 2026-12-31 — Keep developer credentials out of tests and failure output
+
+Isolated `HOME`/XDG paths do not protect a test process if loaders still fall back to the checkout `.env`. In test mode, skip that fallback for voice and connector credentials/tokens, scrub ambient provider variables before tests load modules, and keep shell wrappers on private temporary config. Never print a full environment in assertion failures.
+
+The complete workspace candidate was staged with `.env` and connector secrets excluded. Do not activate it until the exposed provider credential is rotated; no production service or user unit was changed.
+
+Verification: 311 behavior-gate tests passed, memory quality passed, and Ruff/MyPy passed. The unfiltered suite had six failures outside the configured CI suites: three orchestration deadline tests, one shell PTY timeout, and two timeout-type assertions.
+
+Sources: `tests/conftest.py`, `tests/test_config.py`, `tests/test_connectors/test_credentials.py`, `tests/test_connectors/test_composio_connector.py`, `voice/config.py`, `connectors/credentials.py`, `control/security.py`, `bin/_env.sh`, `scripts/behavior_gate.py`, and the sanitized isolated test run.
+
+## 2026-12-31 — Exercise release boundaries from the extracted archive
+
+Use real async streams for deadline tests: a stale reader double failed before process wait and was mistaken for provider failure. Test Bash readiness with an actual prompt, not the echoed setup line. Reject zero-budget work before it reaches an idle executor. Pin the frozen asset inventory independently of Git.
+
+In isolated Quickshell, a drag moved the artwork but left the Wayland input region behind. Binding the region to the moving parent and button allowed a second drag, edge clamping and one microphone click at the new location. Headless testing does not sign off the laptop's acoustic or suspend behavior.
+
+Sources: `tests/test_orchestration/test_team_deadline.py`, `tests/test_shell_terminal.py`, `tests/test_workers.py`, `tests/test_voice_asset_lock.py`, `shell/VoiceOrb.qml`, and the headless Sway pointer run.

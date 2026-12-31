@@ -55,6 +55,13 @@ class NIMClient:
     ) -> NIMResponse:
         """Generate a chat completion using NVIDIA NIM with automatic model fallback."""
         target_model = model or self.cfg.model_primary
+        if not self.cfg.api_key:
+            return NIMResponse(
+                content="",
+                model=target_model,
+                success=False,
+                error="NVIDIA_NIM_API_KEY is not set. Please add it to .env or environment.",
+            )
         candidate_models = dict.fromkeys(
             (target_model, self.cfg.model_deep_reasoning, self.cfg.model_flagship)
         )
@@ -83,11 +90,13 @@ class NIMClient:
                         headers=self._get_headers(),
                         json=payload,
                         timeout=self.cfg.timeout_seconds,
+                        allow_redirects=False,
                     )
 
                     if resp.status_code == 200:
                         data = resp.json()
-                        choice = data.get("choices", [{}])[0]
+                        choices = data.get("choices") or [{}]
+                        choice = choices[0] if isinstance(choices[0], dict) else {}
                         message_obj = choice.get("message", {})
                         content = message_obj.get("content") or ""
                         reasoning = message_obj.get("reasoning_content")
@@ -113,8 +122,7 @@ class NIMClient:
                     if resp.status_code in (401, 403):
                         return NIMResponse(content="", model=current_model, success=False,
                                            error=f"NVIDIA NIM rejected access (HTTP {resp.status_code}).")
-                    err_text = resp.text
-                    last_error = f"HTTP {resp.status_code} ({current_model}): {err_text[:300]}"
+                    last_error = f"HTTP {resp.status_code} ({current_model}): request failed (response body redacted)"
                     logger.warning("NIM call attempt %d failed: %s", attempt, last_error)
 
                     if resp.status_code in (400, 404, 410):

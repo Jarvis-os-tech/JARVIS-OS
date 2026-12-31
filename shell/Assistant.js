@@ -84,3 +84,9 @@ function orbPlacement(width, height, occupied, previous) {
     candidate.y < rect.y + rect.height + 8 && candidate.y + size + 8 > rect.y))
   return free.find(candidate => candidate.corner === previous) || free[0] || corners[0]
 }
+function dockedOrbPosition(x, y, dx, dy, width, height, size) {
+  return {
+    x: Math.max(0, Math.min(Math.max(0, width - size), x + dx)),
+    y: Math.max(0, Math.min(Math.max(0, height - size), y + dy))
+  }
+}
