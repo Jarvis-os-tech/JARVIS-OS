@@ -1323,6 +1323,6 @@ Outcome: Starting Phase 0 read-only on the installed host. Source revision `4263
 
 Verification: full pytest collection was blocked by missing `google.genai`, `pyudev`, and `pytest_asyncio`; the behavior gate also failed because its configured `/usr/bin/python` lacks pytest. Memory evaluation passed all four quality checks. `git diff --check` reported trailing whitespace in `department_agents/api_agent/security/permissions.py` and extra EOF blank lines in two test files.
 
-Limit: the safe disable/revert path has not yet been demonstrated in an isolated runtime. Do not infer voice readiness from service state or prior PRD notes.
+Limit: only the theme hook's start/stop requests were demonstrated with an isolated stub; a full package install, unit rollback, and live host disable were not exercised.
 
 Sources: live `pacman -Q`, `uname -r`, `systemctl --user show`, `/home/gopi/.config/omarchy/shell.json`, `/home/gopi/.config/omarchy/hooks/post-boot.d/99-jarvis-shell`, `/home/gopi/.config/omarchy/hooks/theme-set.d/99-jarvis-shell`, `python -m pytest -q`, `python scripts/behavior_gate.py`, `python scripts/evaluate_memory.py --report /tmp/jarvis-memory-eval.json`, and `git diff --check`.
