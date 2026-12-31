@@ -85,8 +85,9 @@ async def test_always_background_tools_admitted_immediately():
     assert status is not None
     assert status["tool"] == "start_hermes_goal"
 
-    # Wait for background task to complete
-    await asyncio.sleep(0.05)
+    task = mgr._tasks[res["task_id"]]
+    assert task._asyncio_task is not None
+    await asyncio.wait_for(task._asyncio_task, 1)
     status_done = mgr.status(res["task_id"])
     assert status_done["status"] == "completed"
 
