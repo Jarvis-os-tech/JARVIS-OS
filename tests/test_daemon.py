@@ -1928,3 +1928,4 @@ async def test_confirmation_does_not_block_voice_loop_on_executor_lock():
         await worker
         await control.close()
 
+

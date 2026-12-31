@@ -70,7 +70,8 @@ async def gemini_search(query: str, keys: list[str], cooldowns: dict, deadline: 
         raise SearchProviderError('internet search timed out')
     await reserve_search('gemini-grounding', model)
     from google import genai
-    options = {'retry_options': {'attempts': 1}, 'base_url': 'https://generativelanguage.googleapis.com',
+    from google.genai.types import HttpOptionsDict
+    options: HttpOptionsDict = {'retry_options': {'attempts': 1}, 'base_url': 'https://generativelanguage.googleapis.com',
                'async_client_args': {'follow_redirects': False}}
     try:
         async with genai.Client(api_key=key, vertexai=False, http_options=options).aio as client:

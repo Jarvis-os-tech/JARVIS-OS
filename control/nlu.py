@@ -577,7 +577,7 @@ class NLUEngine:
                     and raw_text.casefold() in utterance.casefold()):
                 return False, ('Literal typing requires an explicit text-entry request in the current turn; '
                                'model may not substitute or translate the spoken text.')
-            if isinstance(arguments, dict) and arguments.get('press_enter'):
+            if isinstance(arguments, dict) and arguments.get('press_enter'):  # noqa: SIM102 - keep consent and request-intent checks distinct
                 if not re.search(
                         r'\b(?:press|hit|tap)\s+(?:the\s+)?(?:enter|return)\b|\b(?:submit|send|search)\b',
                         command_text):

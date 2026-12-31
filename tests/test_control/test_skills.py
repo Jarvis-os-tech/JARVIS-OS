@@ -199,6 +199,9 @@ def test_direct_task_worker_imports_without_compatibility_shim(tmp_path):
     if (root / 'connectors').exists():
         shutil.copytree(root / 'connectors', tmp_path / 'connectors',
                         ignore=shutil.ignore_patterns('__pycache__'))
+    if (root / 'kernel').exists():
+        shutil.copytree(root / 'kernel', tmp_path / 'kernel',
+                        ignore=shutil.ignore_patterns('__pycache__'))
     # Match systemd's direct-file launch; run_name avoids starting a real task.
     code = "import runpy; runpy.run_path('control/task_worker.py', run_name='worker_import_check')"
     env = dict(os.environ)
