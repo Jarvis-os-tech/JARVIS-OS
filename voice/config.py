@@ -67,6 +67,7 @@ def load_env(api_key_env="GEMINI_API_KEY"):
                 os.environ['GEMINI_API_KEY'] = os.environ[alt]
                 break
 
+    # GOOGLE_API_KEY defaults to GEMINI_API_KEY if not explicitly set
     if 'GEMINI_API_KEY' in os.environ and not os.environ.get('GOOGLE_API_KEY'):
         os.environ['GOOGLE_API_KEY'] = os.environ['GEMINI_API_KEY']
 
@@ -77,13 +78,25 @@ def load_env(api_key_env="GEMINI_API_KEY"):
                 os.environ['GROQ_API_KEY'] = os.environ[alt]
                 break
 
+    # NVIDIA_NIM_API_KEY fallbacks (including numbered keys _2.._5)
     nim_key = os.environ.get('NVIDIA_NIM_API_KEY', '')
-    nv_key = os.environ.get('NVIDIA_API_KEY', '')
-    if (not nim_key or nim_key.startswith('PASTE_')) and nv_key and not nv_key.startswith('PASTE_'):
-        os.environ['NVIDIA_NIM_API_KEY'] = nv_key
-    elif (not nv_key or nv_key.startswith('PASTE_')) and nim_key and not nim_key.startswith('PASTE_'):
-        os.environ['NVIDIA_API_KEY'] = nim_key
-
+    if not nim_key or nim_key.startswith('PASTE_'):
+        for suffix in ('', '_1', '_2', '_3', '_4', '_5'):
+            alt = f"NVIDIA_NIM_API_KEY{suffix}"
+            if alt in os.environ and os.environ[alt] and not os.environ[alt].startswith('PASTE_'):
+                os.environ['NVIDIA_NIM_API_KEY'] = os.environ[alt]
+                break
+    # Also check NVIDIA_API_KEY as fallback
+    if not os.environ.get('NVIDIA_NIM_API_KEY') or os.environ.get('NVIDIA_NIM_API_KEY', '').startswith('PASTE_'):
+        nv_key = os.environ.get('NVIDIA_API_KEY', '')
+        if nv_key and not nv_key.startswith('PASTE_'):
+            os.environ['NVIDIA_NIM_API_KEY'] = nv_key
+        else:
+            for suffix in ('_1', '_2', '_3', '_4', '_5'):
+                alt = f"NVIDIA_API_KEY{suffix}"
+                if alt in os.environ and os.environ[alt] and not os.environ[alt].startswith('PASTE_'):
+                    os.environ['NVIDIA_NIM_API_KEY'] = os.environ[alt]
+                    break
 
 @dataclass
 class StandbyConfig:
