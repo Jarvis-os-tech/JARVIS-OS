@@ -1316,3 +1316,13 @@ Use the same allowlist for API Anything service and CLI environments. Removing o
 Start the step deadline when work enters the queue. A timed-out worker keeps its resource locks until it exits. Kill and reap owned shell commands, but treat other in-flight effects as unknown and block dependent actions.
 
 Sources: `connectors/api_anything.py`, `department_agents/api_agent/tests/test_integration.py`, `control/dag_workflows.py`, `control/tools.py`, `tests/test_control/test_workflow_safety.py`. The 311-case behavior gate and all four strict memory checks passed.
+
+## 2026-12-31 — Record the live Omarchy baseline before integration changes
+
+Outcome: Starting Phase 0 read-only on the installed host. Source revision `4263ad1d6aa0d8ca0c77fb2de15e1ac12135ed4c` is on `starting-phase`; Omarchy 4.6.0-1, Hyprland 0.57.2-12, and Quickshell 0.3.2.r7.g2b4501a-15 are installed. The active Omarchy shell config contains the JARVIS widgets plugin; both user Omarchy post-boot and theme-set hooks start or stop `jarvis-shell.service` from the saved theme selection. `jarvis-shell`, widgets, OS bridge, and status services were active; `jarvis-voice.service` was loaded but inactive. No live desktop, audio, service, permission, or boot setting was changed.
+
+Verification: full pytest collection was blocked by missing `google.genai`, `pyudev`, and `pytest_asyncio`; the behavior gate also failed because its configured `/usr/bin/python` lacks pytest. Memory evaluation passed all four quality checks. `git diff --check` reported trailing whitespace in `department_agents/api_agent/security/permissions.py` and extra EOF blank lines in two test files.
+
+Limit: the safe disable/revert path has not yet been demonstrated in an isolated runtime. Do not infer voice readiness from service state or prior PRD notes.
+
+Sources: live `pacman -Q`, `uname -r`, `systemctl --user show`, `/home/gopi/.config/omarchy/shell.json`, `/home/gopi/.config/omarchy/hooks/post-boot.d/99-jarvis-shell`, `/home/gopi/.config/omarchy/hooks/theme-set.d/99-jarvis-shell`, `python -m pytest -q`, `python scripts/behavior_gate.py`, `python scripts/evaluate_memory.py --report /tmp/jarvis-memory-eval.json`, and `git diff --check`.
