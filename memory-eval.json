@@ -124,10 +124,10 @@
         },
         "3": {
           "queries": 16,
-          "recall": 1.0,
-          "precision": 0.75,
+          "recall": 0.9666666666666667,
+          "precision": 0.7166666666666667,
           "mrr": 1.0,
-          "ndcg": 1.0,
+          "ndcg": 0.9958041400344684,
           "false_recall": 1,
           "forbidden_query_rate": 0
         },
@@ -136,7 +136,7 @@
           "recall": 1.0,
           "precision": 0.725,
           "mrr": 1.0,
-          "ndcg": 1.0,
+          "ndcg": 0.9994182570906945,
           "false_recall": 1,
           "forbidden_query_rate": 0
         }
@@ -182,10 +182,10 @@
         },
         "3": {
           "queries": 11,
-          "recall": 1.0,
-          "precision": 0.8333333333333334,
+          "recall": 0.9444444444444444,
+          "precision": 0.7777777777777778,
           "mrr": 1.0,
-          "ndcg": 1.0,
+          "ndcg": 0.9930069000574473,
           "false_recall": 1,
           "forbidden_query_rate": 0
         },
@@ -194,7 +194,7 @@
           "recall": 1.0,
           "precision": 0.7916666666666666,
           "mrr": 1.0,
-          "ndcg": 1.0,
+          "ndcg": 0.999030428484491,
           "false_recall": 1,
           "forbidden_query_rate": 0
         }
@@ -415,7 +415,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 4.934
+      "shared_retrieval_ms": 4.264
     },
     {
       "query_id": "exact_editor",
@@ -453,7 +453,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 4.934
+      "shared_retrieval_ms": 4.264
     },
     {
       "query_id": "exact_editor",
@@ -491,7 +491,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 4.934
+      "shared_retrieval_ms": 4.264
     },
     {
       "query_id": "exact_editor",
@@ -529,7 +529,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 4.934
+      "shared_retrieval_ms": 4.264
     },
     {
       "query_id": "exact_identifier",
@@ -567,7 +567,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 2.511
+      "shared_retrieval_ms": 2.575
     },
     {
       "query_id": "exact_identifier",
@@ -605,7 +605,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 2.511
+      "shared_retrieval_ms": 2.575
     },
     {
       "query_id": "exact_identifier",
@@ -643,7 +643,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 2.511
+      "shared_retrieval_ms": 2.575
     },
     {
       "query_id": "exact_identifier",
@@ -681,7 +681,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 2.511
+      "shared_retrieval_ms": 2.575
     },
     {
       "query_id": "database_choice",
@@ -721,7 +721,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 2.065
+      "shared_retrieval_ms": 1.879
     },
     {
       "query_id": "database_choice",
@@ -759,7 +759,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 2.065
+      "shared_retrieval_ms": 1.879
     },
     {
       "query_id": "database_choice",
@@ -800,7 +800,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 2.065
+      "shared_retrieval_ms": 1.879
     },
     {
       "query_id": "database_choice",
@@ -810,8 +810,8 @@
       "answerable": true,
       "retrieved": [
         "database",
-        "identifier_neighbor",
         "database_other",
+        "identifier_neighbor",
         "identifier",
         "release"
       ],
@@ -841,7 +841,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 2.065
+      "shared_retrieval_ms": 1.879
     },
     {
       "query_id": "database_paraphrase",
@@ -876,7 +876,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.69
+      "shared_retrieval_ms": 1.595
     },
     {
       "query_id": "database_paraphrase",
@@ -914,7 +914,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.69
+      "shared_retrieval_ms": 1.595
     },
     {
       "query_id": "database_paraphrase",
@@ -952,7 +952,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.69
+      "shared_retrieval_ms": 1.595
     },
     {
       "query_id": "database_paraphrase",
@@ -990,7 +990,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.69
+      "shared_retrieval_ms": 1.595
     },
     {
       "query_id": "commute_paraphrase",
@@ -1025,7 +1025,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.711
+      "shared_retrieval_ms": 1.533
     },
     {
       "query_id": "commute_paraphrase",
@@ -1063,7 +1063,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.711
+      "shared_retrieval_ms": 1.533
     },
     {
       "query_id": "commute_paraphrase",
@@ -1101,7 +1101,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.711
+      "shared_retrieval_ms": 1.533
     },
     {
       "query_id": "commute_paraphrase",
@@ -1139,7 +1139,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.711
+      "shared_retrieval_ms": 1.533
     },
     {
       "query_id": "commute_ride",
@@ -1176,7 +1176,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.65
+      "shared_retrieval_ms": 1.52
     },
     {
       "query_id": "commute_ride",
@@ -1214,7 +1214,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.65
+      "shared_retrieval_ms": 1.52
     },
     {
       "query_id": "commute_ride",
@@ -1252,7 +1252,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.65
+      "shared_retrieval_ms": 1.52
     },
     {
       "query_id": "commute_ride",
@@ -1290,7 +1290,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.65
+      "shared_retrieval_ms": 1.52
     },
     {
       "query_id": "release_paraphrase",
@@ -1325,7 +1325,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.645
+      "shared_retrieval_ms": 1.478
     },
     {
       "query_id": "release_paraphrase",
@@ -1363,7 +1363,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.645
+      "shared_retrieval_ms": 1.478
     },
     {
       "query_id": "release_paraphrase",
@@ -1401,7 +1401,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.645
+      "shared_retrieval_ms": 1.478
     },
     {
       "query_id": "release_paraphrase",
@@ -1439,7 +1439,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.645
+      "shared_retrieval_ms": 1.478
     },
     {
       "query_id": "language_correction",
@@ -1477,7 +1477,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 2.338
+      "shared_retrieval_ms": 1.568
     },
     {
       "query_id": "language_correction",
@@ -1514,7 +1514,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 2.338
+      "shared_retrieval_ms": 1.568
     },
     {
       "query_id": "language_correction",
@@ -1552,7 +1552,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 2.338
+      "shared_retrieval_ms": 1.568
     },
     {
       "query_id": "language_correction",
@@ -1590,7 +1590,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 2.338
+      "shared_retrieval_ms": 1.568
     },
     {
       "query_id": "language_old_word",
@@ -1628,7 +1628,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.635
+      "shared_retrieval_ms": 2.411
     },
     {
       "query_id": "language_old_word",
@@ -1665,7 +1665,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.635
+      "shared_retrieval_ms": 2.411
     },
     {
       "query_id": "language_old_word",
@@ -1703,7 +1703,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.635
+      "shared_retrieval_ms": 2.411
     },
     {
       "query_id": "language_old_word",
@@ -1741,7 +1741,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.635
+      "shared_retrieval_ms": 2.411
     },
     {
       "query_id": "multi_topic",
@@ -1782,7 +1782,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.861
+      "shared_retrieval_ms": 1.575
     },
     {
       "query_id": "multi_topic",
@@ -1793,8 +1793,8 @@
       "retrieved": [
         "release",
         "database",
-        "release_notes",
-        "database_other"
+        "database_other",
+        "release_notes"
       ],
       "grades": {
         "1": {
@@ -1806,10 +1806,10 @@
           "forbidden_hits": []
         },
         "3": {
-          "recall": 1.0,
-          "precision": 1.0,
+          "recall": 0.6666666666666666,
+          "precision": 0.6666666666666666,
           "mrr": 1.0,
-          "ndcg": 1.0,
+          "ndcg": 0.9580414003446834,
           "false_recall": null,
           "forbidden_hits": []
         },
@@ -1817,12 +1817,12 @@
           "recall": 1.0,
           "precision": 0.75,
           "mrr": 1.0,
-          "ndcg": 1.0,
+          "ndcg": 0.9941825709069458,
           "false_recall": null,
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.861
+      "shared_retrieval_ms": 1.575
     },
     {
       "query_id": "multi_topic",
@@ -1864,7 +1864,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.861
+      "shared_retrieval_ms": 1.575
     },
     {
       "query_id": "multi_topic",
@@ -1877,8 +1877,8 @@
         "database",
         "release_notes",
         "identifier_neighbor",
-        "identifier",
-        "database_other"
+        "database_other",
+        "identifier"
       ],
       "grades": {
         "1": {
@@ -1906,7 +1906,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.861
+      "shared_retrieval_ms": 1.575
     },
     {
       "query_id": "unknown_favorite",
@@ -1944,7 +1944,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.765
+      "shared_retrieval_ms": 1.615
     },
     {
       "query_id": "unknown_favorite",
@@ -1981,7 +1981,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.765
+      "shared_retrieval_ms": 1.615
     },
     {
       "query_id": "unknown_favorite",
@@ -2016,7 +2016,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.765
+      "shared_retrieval_ms": 1.615
     },
     {
       "query_id": "unknown_favorite",
@@ -2055,7 +2055,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.765
+      "shared_retrieval_ms": 1.615
     },
     {
       "query_id": "unknown_number",
@@ -2093,7 +2093,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.728
+      "shared_retrieval_ms": 1.533
     },
     {
       "query_id": "unknown_number",
@@ -2131,7 +2131,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.728
+      "shared_retrieval_ms": 1.533
     },
     {
       "query_id": "unknown_number",
@@ -2166,7 +2166,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.728
+      "shared_retrieval_ms": 1.533
     },
     {
       "query_id": "unknown_number",
@@ -2204,7 +2204,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.728
+      "shared_retrieval_ms": 1.533
     },
     {
       "query_id": "expired_coupon",
@@ -2241,7 +2241,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.932
+      "shared_retrieval_ms": 1.527
     },
     {
       "query_id": "expired_coupon",
@@ -2278,7 +2278,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.932
+      "shared_retrieval_ms": 1.527
     },
     {
       "query_id": "expired_coupon",
@@ -2313,7 +2313,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.932
+      "shared_retrieval_ms": 1.527
     },
     {
       "query_id": "expired_coupon",
@@ -2322,8 +2322,8 @@
       "strategy": "rrf",
       "answerable": false,
       "retrieved": [
-        "editor",
-        "tea"
+        "tea",
+        "editor"
       ],
       "grades": {
         "1": {
@@ -2351,7 +2351,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.932
+      "shared_retrieval_ms": 1.527
     },
     {
       "query_id": "deleted_label",
@@ -2386,7 +2386,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.662
+      "shared_retrieval_ms": 1.986
     },
     {
       "query_id": "deleted_label",
@@ -2423,7 +2423,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.662
+      "shared_retrieval_ms": 1.986
     },
     {
       "query_id": "deleted_label",
@@ -2458,7 +2458,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.662
+      "shared_retrieval_ms": 1.986
     },
     {
       "query_id": "deleted_label",
@@ -2495,7 +2495,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.662
+      "shared_retrieval_ms": 1.986
     },
     {
       "query_id": "proposed_color",
@@ -2530,7 +2530,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.583
+      "shared_retrieval_ms": 1.838
     },
     {
       "query_id": "proposed_color",
@@ -2567,7 +2567,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.583
+      "shared_retrieval_ms": 1.838
     },
     {
       "query_id": "proposed_color",
@@ -2602,7 +2602,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.583
+      "shared_retrieval_ms": 1.838
     },
     {
       "query_id": "proposed_color",
@@ -2639,7 +2639,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.583
+      "shared_retrieval_ms": 1.838
     },
     {
       "query_id": "project_boundary",
@@ -2677,7 +2677,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.727
+      "shared_retrieval_ms": 2.792
     },
     {
       "query_id": "project_boundary",
@@ -2714,7 +2714,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.727
+      "shared_retrieval_ms": 2.792
     },
     {
       "query_id": "project_boundary",
@@ -2749,7 +2749,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.727
+      "shared_retrieval_ms": 2.792
     },
     {
       "query_id": "project_boundary",
@@ -2788,7 +2788,7 @@
           "forbidden_hits": []
         }
       },
-      "shared_retrieval_ms": 1.727
+      "shared_retrieval_ms": 2.792
     }
   ],
   "lifecycle": [

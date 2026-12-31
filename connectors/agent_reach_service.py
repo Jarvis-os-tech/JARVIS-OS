@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
@@ -46,7 +45,7 @@ async def _run(*args: str, timeout: float) -> dict[str, Any]:
         stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
     except FileNotFoundError as exc:
         raise HTTPException(503, detail="Agent-Reach CLI is not installed") from exc
-    except asyncio.TimeoutError as exc:
+    except TimeoutError as exc:
         process.kill()
         await process.wait()
         raise HTTPException(504, detail="Agent-Reach CLI timed out") from exc

@@ -1,6 +1,5 @@
 """Tests for Agent-Reach Daemon REST Service."""
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
