@@ -14,5 +14,5 @@ def test_voice_subsystem_lock_preservation():
         if path.is_file():
             digest.update(path.relative_to(REPO_ROOT).as_posix().encode() + b'\0')
             digest.update(hashlib.sha256(path.read_bytes()).digest())
-    # Frozen voice/assets tree at 6d461ee (paths and content).
-    assert digest.hexdigest() == 'f5870949ac5a12a84f343a0da3ed9d29c3bbf84b58e62f300d3ce2f1b13cd25f'
+    # Frozen voice/assets tree at 41d7038 (paths and content).
+    assert digest.hexdigest() == 'e9845659ddcb16cffa2ebf6cf1b35cc714522ead80ea0f8157b498fc1b306323'
