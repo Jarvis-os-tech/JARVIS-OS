@@ -61,8 +61,8 @@ _MUTATION = re.compile(
     r"\b(?:owner|user)(?:'s)? (?:name|prefers|likes|wants|is called)\b"
 )
 
-_REMEMBER = re.compile(r"^(?:please )?(?:remember|keep in mind|make a note of)(?: this)?(?: that)?(?:[,: -]+|$)", re.I)
-_CORRECTION = re.compile(r"^(?:(?:no[, :]+)?(?:actually|correction|to correct that|i meant|i was wrong)[,: -]+|no[:,] +)", re.I)
+_REMEMBER = re.compile(r"^(?:please )?(?:remember|keep in mind|make a note of)(?: this)?(?: that)?(?:[,: -]+|$)", re.IGNORECASE)
+_CORRECTION = re.compile(r"^(?:(?:no[, :]+)?(?:actually|correction|to correct that|i meant|i was wrong)[,: -]+|no[:,] +)", re.IGNORECASE)
 _SELF = re.compile(r"^(?:i\b|my (?:name|preferred|favorite|favourite|current|native|language|education)\b|call me\b|నా పేరు|నేను|నాకు)")
 _THIRD_PERSON = re.compile(
     r"^(?:(?:his|her|their|(?!user's\b|owner's\b).{1,50}'s) (?:name|preferred|favorite|education|language) (?:is|was)|"
@@ -136,7 +136,7 @@ def redact_secrets(text: str) -> str:
     if not isinstance(text, str):
         return REDACTED
     if screen_event({"text": text, "speaker_id": "owner"}) == "secret" or re.search(
-        r"<(?:think|analysis|reasoning)\b", text, re.I
+        r"<(?:think|analysis|reasoning)\b", text, re.IGNORECASE
     ):
         return REDACTED
     return text

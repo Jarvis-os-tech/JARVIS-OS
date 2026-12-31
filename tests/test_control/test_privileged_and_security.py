@@ -822,7 +822,7 @@ def test_security_redaction_and_destructive_google_gates():
             patch("control.privileged.get_voice_listening_muted", return_value=True), \
             patch("control.privileged.set_voice_listening_paused") as pause:
         run_privileged_action(["systemctl", "restart", "bluetooth"])
-        pause.assert_called_once_with(True)
+        pause.assert_not_called()
 
 
 def test_get_admin_tier_fails_closed_for_unknown_and_legacy_subactions():

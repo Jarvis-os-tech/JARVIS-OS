@@ -307,9 +307,7 @@ class SessionStore:
             return True
         if metadata.get("objective") and metadata.get("status") not in {"completed", "done", "cancelled"}:
             return True
-        if metadata.get("task_id") and metadata.get("status") in {"pending", "in_progress", "paused", "unfinished", None}:
-            return True
-        return False
+        return bool(metadata.get("task_id") and metadata.get("status") in {"pending", "in_progress", "paused", "unfinished", None})
 
     def consolidate(self, session_id: str) -> None:
         """Consolidate old messages: summarize oldest half, keep recent half and protected state."""
@@ -325,7 +323,7 @@ class SessionStore:
             split = len(rows) // 2
             old_rows = rows[:split]
 
-            summary_parts = []
+            summary_parts: list[str] = []
             delete_ids: list[int] = []
             for row_id, role, content, _channel, _ts, meta_raw in old_rows:
                 meta = json.loads(meta_raw) if meta_raw else {}

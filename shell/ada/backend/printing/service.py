@@ -3,12 +3,12 @@ import hashlib
 import json
 import logging
 import os
-import shutil
 import time
 from pathlib import Path
+
 from ..config import ROOT
-from .models import PrinterSettings, PrintRequest
 from . import plate
+from .models import PrinterSettings, PrintRequest
 from .printer import Printer, PrinterError
 from .slicer import Slicer, profile_revision, profile_text
 from .store import Store
@@ -141,7 +141,7 @@ class PrintService:
                 await self.db('update', job['id'], status='ready', summary=summary, fingerprint=fingerprint)
         except asyncio.CancelledError:
             await self.db('update', job['id'], status='failed', error='Slicing interrupted. Prepare again.'); raise
-        except Exception as exc:
+        except (OSError, PrinterError, RuntimeError, TimeoutError, TypeError, ValueError) as exc:
             await self.db('update', job['id'], status='failed', error=str(exc) if isinstance(exc,ValueError) else 'Slicing failed. Check the worker runtime.')
 
     def require_idle(self, status):
@@ -192,7 +192,7 @@ class PrintService:
                 if settings.source == 'cfs':
                     fresh = await printer.cfs_status()
                     if fresh != slot: raise ValueError('CFS status changed during upload. Review the print again.')
-            except Exception as exc:
+            except (OSError, PrinterError, RuntimeError, TimeoutError, TypeError, ValueError) as exc:
                 await self.db('update', job_id, status='ready', error=str(exc) if isinstance(exc,ValueError) else 'Upload verification failed; print was not started.')
                 raise ValueError('Upload or readiness check failed; print was not started.') from None
             # Persist before sending. A disconnect must never cause an automatic repeat.
@@ -200,7 +200,7 @@ class PrintService:
             try:
                 if slot: await printer.start_cfs(filename, slot)
                 else: await printer.start(filename)
-            except Exception:
+            except (OSError, PrinterError, RuntimeError, TimeoutError):
                 return await self.db('update', job_id, status='start_unknown', error='Start outcome is unknown. Check the printer; Jarvis will not resend it.')
             return await self.db('get', job_id)
 

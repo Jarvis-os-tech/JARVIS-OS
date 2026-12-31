@@ -70,8 +70,18 @@ def _valid_value(value: Any, schema: dict[str, Any]) -> bool:
 
 @cache
 def handlers():
-    from . import (cap_admin, cap_apps, cap_browser, cap_desktop, cap_files,
-                   cap_host, cap_media, cap_network, cap_session, cap_window)
+    from . import (
+        cap_admin,
+        cap_apps,
+        cap_browser,
+        cap_desktop,
+        cap_files,
+        cap_host,
+        cap_media,
+        cap_network,
+        cap_session,
+        cap_window,
+    )
     routes = {}
     for module in (cap_admin, cap_apps, cap_browser, cap_desktop, cap_files,
                    cap_host, cap_media, cap_network, cap_session, cap_window):

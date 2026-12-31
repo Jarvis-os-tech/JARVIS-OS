@@ -10,8 +10,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from kernel.proactive.control import AutonomyControl
-from kernel.proactive.followups import Followups, QuietHours
 from kernel.proactive.followup_cli import _default_root
+from kernel.proactive.followups import Followups, QuietHours
 
 DUE = datetime(2026, 12, 4, 12, 30, tzinfo=UTC)
 

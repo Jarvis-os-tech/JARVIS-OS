@@ -15,7 +15,7 @@ READ_ONLY = frozenset({'session.list', 'session.state'})
 def _sessions():
     data = json.loads(run(['loginctl', 'list-sessions', '--json=short', '--no-legend']))
     if isinstance(data, dict): data = data.get('sessions', [])
-    if not isinstance(data, list): raise ValueError('unexpected login session response')
+    if not isinstance(data, list): raise TypeError('unexpected login session response')
     sessions = []
     for row in data:
         sid = str(row.get('session', ''))

@@ -9,9 +9,9 @@ import unittest
 from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
-from skills.errors import SkillError
 
 from skills.domains.widgets import WidgetsDomain
+from skills.errors import SkillError
 from widgets import openui_bridge, store
 from widgets.openui_lang import Parser
 

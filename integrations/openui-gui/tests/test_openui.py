@@ -12,10 +12,16 @@ from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
 
 import backend
-from bridge import COMPONENT_TO_KIND, OpenUIWidgetBridge, compile_root, library_prompt, map_tree
-from openui_lang import Node, Parser
 import protocol
 import store
+from bridge import (
+    COMPONENT_TO_KIND,
+    OpenUIWidgetBridge,
+    compile_root,
+    library_prompt,
+    map_tree,
+)
+from openui_lang import Parser
 
 # Minimal valid 1x1 PNG bytes for image widget fixture tests.
 _TINY_PNG = (

@@ -7,17 +7,17 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 if __package__:
     from . import protocol, store
     from .environment import omarchy_environment
     from .store import FIELDS, KINDS, make_native_widget, make_widget
 else:
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import protocol
-    import store
-    from environment import omarchy_environment
-    from store import FIELDS, KINDS, make_native_widget, make_widget
+    import protocol  # type: ignore[no-redef]
+    import store  # type: ignore[no-redef]
+    from environment import omarchy_environment  # type: ignore[no-redef]
+    from store import FIELDS, KINDS, make_native_widget, make_widget  # type: ignore[no-redef]
 
 __all__ = ["FIELDS", "KINDS", "apply_event", "main", "make_native_widget", "make_widget", "shell_call"]
 
@@ -58,7 +58,7 @@ def shell_call(method, payload=None):
     if payload is None:
         payload = {}
     if not isinstance(payload, dict):
-        raise RuntimeError("Expected a widget request object")
+        raise TypeError("Expected a widget request object")
     if method in ("taskEvents", "desktop"):
         batch = store.compact(payload)
         if len(batch.encode()) > 128 * 1024 - 1:
@@ -121,7 +121,7 @@ def apply_event(event: dict, manager: store.WidgetStore) -> dict:
     protocol.validate_event(event)
     action, identifier, payload = event["action"], event["id"], event.get("payload", {})
     if action in ("spawn_widget", "update_widget", "restore_widget"):
-        current = {}
+        current: dict[str, Any] = {}
         if action == "update_widget":
             current = next((w for w in manager.state["widgets"] if w["id"] == identifier), {})
         kind = payload.get("kind", current.get("kind"))

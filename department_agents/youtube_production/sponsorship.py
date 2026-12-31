@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import re
 from datetime import date
+from typing import Any
 
 from memory.policy import screen_event
 
@@ -11,9 +12,9 @@ KINDS = ("deliverable", "asset", "approval", "publication")
 MAX_TEXT = 32_768
 
 _LABEL = re.compile(r"^(?:[-*]\s*)?(?:deliverables?\s*:|(?:please\s+)?(?:send|deliver|provide)\s+|"
-                    r"(?P<publish>publish|upload|go live|publication)\b[: ]*)\s*", re.I)
-_DUE = re.compile(r"\b(?:by|due(?: date)?|deadline)\s*:?\s*(\d{4}-\d{2}-\d{2})\b", re.I)
-_STATUS = re.compile(r"\bstatus\s*:\s*(not confirmed|unconfirmed|pending|proposed|confirmed|tentative)\b", re.I)
+                    r"(?P<publish>publish|upload|go live|publication)\b[: ]*)\s*", re.IGNORECASE)
+_DUE = re.compile(r"\b(?:by|due(?: date)?|deadline)\s*:?\s*(\d{4}-\d{2}-\d{2})\b", re.IGNORECASE)
+_STATUS = re.compile(r"\bstatus\s*:\s*(not confirmed|unconfirmed|pending|proposed|confirmed|tentative)\b", re.IGNORECASE)
 
 
 def field(value: str) -> str:
@@ -35,8 +36,8 @@ def extract(text: str, sponsor: str, source: str, now: str) -> dict[str, dict]:
         raise ValueError(f"Share 1–{MAX_TEXT} characters")
     sponsor, source = field(sponsor), field(source)
     digest = hashlib.sha256(text.strip().encode()).hexdigest()
-    items = {}
-    current = None
+    items: dict[str, dict[str, Any]] = {}
+    current: dict[str, Any] | None = None
     for number, line in enumerate(text.strip().splitlines(), 1):
         line = line.strip()
         label = _LABEL.match(line)
@@ -45,7 +46,7 @@ def extract(text: str, sponsor: str, source: str, now: str) -> dict[str, dict]:
                 raise ValueError("Share at most 50 deliverables at once")
             description = re.split(
                 r"[|;]|\b(?:due(?: date)?|deadline|status)\s*:|\b(?:by|due(?: date)?|deadline)\s*:?\s*\d{4}-\d{2}-\d{2}\b",
-                line[label.end():], maxsplit=1, flags=re.I,
+                line[label.end():], maxsplit=1, flags=re.IGNORECASE,
             )[0].strip(" .,-")
             if not description and not label['publish']:
                 current = None
@@ -57,7 +58,7 @@ def extract(text: str, sponsor: str, source: str, now: str) -> dict[str, dict]:
                 "kind": "publication" if label['publish'] else "deliverable",
                 "description": field(description or label['publish']), "due": None,
             }
-        elif not re.match(r"^(?:by\s*:|by\s+\d{4}-\d{2}-\d{2}\b|deadline\b|due\b|status\b)", line, re.I):
+        elif not re.match(r"^(?:by\s*:|by\s+\d{4}-\d{2}-\d{2}\b|deadline\b|due\b|status\b)", line, re.IGNORECASE):
             current = None
         if current is not None:
             for match in _DUE.finditer(line):
@@ -65,8 +66,8 @@ def extract(text: str, sponsor: str, source: str, now: str) -> dict[str, dict]:
                 if current["due"] not in (None, due):
                     raise ValueError("Conflicting deadlines; import each version separately")
                 current["due"] = due
-            if match := _STATUS.search(line):
-                current["source_status"] = match[1].lower()
+            if status_match := _STATUS.search(line):
+                current["source_status"] = status_match[1].lower()
     if not items:
         raise ValueError("No deliverable found. Share 'Deliverable: … | Due: YYYY-MM-DD | Status: …' or 'Publish … by YYYY-MM-DD'.")
     return items

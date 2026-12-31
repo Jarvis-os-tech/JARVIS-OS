@@ -8,8 +8,9 @@ import sqlite3
 import stat
 import tempfile
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from .security import redact_text
 
@@ -23,7 +24,7 @@ _UNAVAILABLE = 'Zero-INR usage ledger unavailable.'
 
 
 def _day() -> str:
-    return datetime.now(timezone.utc).date().isoformat()
+    return datetime.now(UTC).date().isoformat()
 
 
 def _directory(variable: str, default: str) -> Path:
@@ -112,6 +113,7 @@ def reserve(provider: str, model: str) -> None:
         raise PermissionError('Route not approved for zero-INR use.')
     try:
         path = _ledger(create=True)
+        assert path is not None
         with closing(sqlite3.connect(path.as_uri() + '?mode=rw', uri=True, timeout=1)) as db, db:
             db.execute('BEGIN IMMEDIATE')
             changed = db.execute(
@@ -129,8 +131,8 @@ def reserve(provider: str, model: str) -> None:
 def status() -> dict:
     """Read current UTC usage without initializing storage or exposing raw configuration."""
     day = _day()
-    report = {'day_utc': day, 'limit_inr': 0, 'estimated_cost_inr': 0,
-              'configured': False, 'error': '', 'routes': []}
+    report: dict[str, Any] = {'day_utc': day, 'limit_inr': 0, 'estimated_cost_inr': 0,
+                              'configured': False, 'error': '', 'routes': []}
     try:
         limits = _routes()
     except (OSError, ValueError, RuntimeError):

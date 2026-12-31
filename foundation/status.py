@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from kernel.ipc import user_socket
@@ -86,7 +86,7 @@ def snapshot() -> dict:
         tool_count = 0
         voice_error = ""
     return {
-        "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "at": datetime.now(UTC).isoformat(timespec="seconds"),
         "voice": voice,
         "memory": memory,
         "control": control,

@@ -2,18 +2,16 @@ import asyncio
 import base64
 import json
 import os
-import struct
-from pathlib import Path
 import shutil
+from pathlib import Path
 
 import pytest
-from skills.errors import SkillError
-from skills.skills import DesktopSkills
 
 from harness.tool_tiers import domain_for_tool, intent_domains
 from skills.domains.sculta import ScultaDomain
+from skills.errors import SkillError
+from skills.skills import DesktopSkills
 from widgets import openui_bridge, store
-
 
 PNG = base64.b64decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lD8AAAAASUVORK5CYII='

@@ -101,11 +101,12 @@ def _local_action(text: str):
     if parsed is not None:
         return parsed
     # Direct imperative PC controls (never intercept open questions like "What is the volume?")
-    if not request.endswith('?') and not re.match(r'(?i)^(?:what|why|how|when|where|who|explain)\b', request):
-        if re.fullmatch(r'(?i)(?:please\s+)?(?:(?:turn\s+(?:the\s+)?)?(?:volume|brightness)\s+(?:up|down)(?:\s+(?:by\s+)?\d{1,2}\s*%?)?|(?:increase|raise|decrease|lower|reduce)\s+(?:the\s+)?(?:volume|brightness)(?:\s+by\s+\d{1,2}\s*%?)?|(?:un)?mute\s+(?:the\s+)?(?:audio|sound|volume|speaker|output)|(?:center|float|fullscreen)\s+(?:the\s+)?(?:active\s+)?window|list\s+(?:windows|monitors|displays|workspaces|audio\s+(?:sinks|sources|devices)|processes)|(?:search|find)\s+(?:for\s+)?package\s+[a-z0-9@._+-]{1,64}|(?:read|ocr)\s+(?:the\s+)?screen|(?:battery|bluetooth|bt|wifi|network|memory|disk|uptime|os|temperature|audio|media|night\s*light|dnd)\s+status)[.!]?', request):
-            resolved = NLUEngine.resolve_local_command(request)
-            if resolved is not None:
-                return resolved
+    if (not request.endswith('?')
+            and not re.match(r'(?i)^(?:what|why|how|when|where|who|explain)\b', request)
+            and re.fullmatch(r'(?i)(?:please\s+)?(?:(?:turn\s+(?:the\s+)?)?(?:volume|brightness)\s+(?:up|down)(?:\s+(?:by\s+)?\d{1,2}\s*%?)?|(?:increase|raise|decrease|lower|reduce)\s+(?:the\s+)?(?:volume|brightness)(?:\s+by\s+\d{1,2}\s*%?)?|(?:un)?mute\s+(?:the\s+)?(?:audio|sound|volume|speaker|output)|(?:center|float|fullscreen)\s+(?:the\s+)?(?:active\s+)?window|list\s+(?:windows|monitors|displays|workspaces|audio\s+(?:sinks|sources|devices)|processes)|(?:search|find)\s+(?:for\s+)?package\s+[a-z0-9@._+-]{1,64}|(?:read|ocr)\s+(?:the\s+)?screen|(?:battery|bluetooth|bt|wifi|network|memory|disk|uptime|os|temperature|audio|media|night\s*light|dnd)\s+status)[.!]?', request)):
+        resolved = NLUEngine.resolve_local_command(request)
+        if resolved is not None:
+            return resolved
     return None
 
 

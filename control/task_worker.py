@@ -23,17 +23,15 @@ from pathlib import Path
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-if __package__ in (None, ""):
+    from control import budget, guardian
     from control.tasks import ACTIVE, TaskStore, read_text
     from control.trace import Trace
     from control.workspace_files import open_file, write_text
 else:
+    from . import budget, guardian
     from .tasks import ACTIVE, TaskStore, read_text
     from .trace import Trace
     from .workspace_files import open_file, write_text
-
-from control import budget, guardian
 
 PROMPT = """You are OMA's general-purpose coding and experiment worker.
 Complete the provided goal in the task workspace. Choose an appropriate plan,

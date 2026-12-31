@@ -257,7 +257,7 @@ def test_noop_filesystem_command_cannot_prove_success(tmp_path, monkeypatch, ope
 
 
 def test_noop_atomic_write_does_not_prove_content(tmp_path, monkeypatch):
-    monkeypatch.setattr(files.os, 'link', lambda *_args: None)
+    monkeypatch.setattr(files.os, 'link', lambda *_args, **_kwargs: None)
     result = files.write_text(str(tmp_path / 'missing'), 'expected')
     assert result['status'] == 'unverified' and not result['verified']
 
@@ -287,7 +287,8 @@ async def test_task_stops_after_unverified_file_effect(tmp_path):
         await asyncio.gather(*list(runner._workers.values()))
         status = runner.status(task['id'])
         assert status['status'] == 'failed' and status['completed_steps'] == 0
-        assert status['steps'][0]['result']['verified'] is False
+        assert status['steps'][0]['status'] == 'failed'
+        assert 'unverified' in status['steps'][0]['error']
         execute.assert_awaited_once()
     finally:
         await runner.close()

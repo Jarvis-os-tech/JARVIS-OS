@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import http.client
 import json
@@ -112,7 +113,7 @@ class Client:
         try:
             state = data["state"]
             if not isinstance(state, dict):
-                raise ValueError
+                raise TypeError
             state_id = state["header"]["state_id"]
             image = state["image"]
             if not isinstance(image, dict) or not isinstance(state_id, str) or not _STATE_ID.fullmatch(state_id):
@@ -135,7 +136,7 @@ class Client:
             if image.get("decoded_bytes") != len(png) or image.get("sha256") != hashlib.sha256(png).hexdigest():
                 raise ValueError
             return state_id, png
-        except (KeyError, TypeError, ValueError, base64.binascii.Error) as exc:
+        except (KeyError, TypeError, ValueError, binascii.Error) as exc:
             raise NocaError("NOCA returned invalid screenshot data") from exc
 
     def click(self, state_id: str, x: int, y: int, *, epoch=None) -> None:
@@ -159,7 +160,7 @@ class Client:
                 raise ValueError
             receipt = results[0]
             if not isinstance(receipt, dict):
-                raise ValueError
+                raise TypeError
             execution = receipt["execution"]
             if (receipt["action"] != "click" or receipt["admitted"] is not True
                     or receipt["grounded"] is not True or receipt["dispatched"] is not True

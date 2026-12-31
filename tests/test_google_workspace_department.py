@@ -77,6 +77,7 @@ async def test_unified_jarvis_catalog_lists_google_workspace_department():
 ])
 async def test_workspace_effect_requires_exact_control_receipt(monkeypatch, domain, name, arguments, method):
     from unittest.mock import Mock
+
     from control.config import Config
     from control.skills import ControlSkills, UnifiedSkills
 

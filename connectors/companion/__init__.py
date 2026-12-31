@@ -5,7 +5,6 @@ import fcntl
 import hashlib
 import json
 import os
-import secrets
 import stat
 import time
 from contextlib import contextmanager

@@ -52,7 +52,7 @@ def test_run_kills_process_after_timeout(monkeypatch):
 
     async def timeout(coro, timeout):
         coro.close()
-        raise asyncio.TimeoutError
+        raise TimeoutError
 
     monkeypatch.setattr(asyncio, "wait_for", timeout)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=proc))

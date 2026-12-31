@@ -1,5 +1,6 @@
 from ipaddress import IPv4Address
 from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 

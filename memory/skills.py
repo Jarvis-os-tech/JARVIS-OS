@@ -46,7 +46,7 @@ class SkillError(Exception):
 class MemorySkills:
     """Memory skill router and worker adapter."""
 
-    def __init__(self, config: Config | None = None, api_key: str | None = None):
+    def __init__(self, config: Config | object | None = None, api_key: str | None = None):
         self.config = config or Config()
         self._memory_config = getattr(self.config, "memory", MemoryConfig())
         self._memory_api_key = api_key
@@ -258,6 +258,7 @@ class MemorySkills:
         id: str = "",
     ) -> dict[str, Any]:
         from hashlib import sha256
+
         from .proactive import ProactiveRuntime, default_root
 
         def _run() -> dict[str, Any]:

@@ -1,8 +1,9 @@
 """Moonraker access to one explicitly configured local printer."""
 import asyncio
+import json
 import os
 import time
-import json
+
 import httpx
 import websockets
 

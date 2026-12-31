@@ -1,5 +1,5 @@
-import time
 import subprocess
+import time
 from unittest.mock import MagicMock
 
 import pytest

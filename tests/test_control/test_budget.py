@@ -12,7 +12,7 @@ import pytest
 
 from connectors import internet_search as search
 from control import Config, Result, budget, grounding, planner
-from harness.model_routes import ModelJobs, ROUTES
+from harness.model_routes import ROUTES, ModelJobs
 from tests.budget_fixtures import budget_scope
 
 PAIR = ('gemini', 'fixture-model')

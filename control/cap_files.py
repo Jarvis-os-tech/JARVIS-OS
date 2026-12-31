@@ -10,6 +10,7 @@ import stat
 import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from filesystem.filesystem import _rename_noreplace
 
@@ -175,7 +176,7 @@ def execute(executor, capability: str, target: str, params: dict) -> Result:
             query = params.get('query', '')
             if not isinstance(query, str) or len(query) > 128 or not re.fullmatch(r'[\w.-]*', query):
                 raise ValueError('invalid search query')
-            matches = []
+            matches: list[str] = []
             for current, dirs, _files in os.walk(root, followlinks=False):
                 current_path = Path(current)
                 dirs[:] = sorted(name for name in dirs if not (current_path / name).is_symlink())
@@ -202,12 +203,12 @@ def execute(executor, capability: str, target: str, params: dict) -> Result:
                 raise ValueError('stale_revision: SHA-256 mismatch')
             return _result(safe_trash.safe_trash(src, expected_sha256=digest))
         if capability == 'file.undo':
-            current, previous = params.get('sha256'), params.get('previous')
-            if not isinstance(current, str) or not _HASH.fullmatch(current) or not isinstance(previous, str) or not _HASH.fullmatch(previous):
+            current_hash, previous_hash = params.get('sha256'), params.get('previous')
+            if not isinstance(current_hash, str) or not _HASH.fullmatch(current_hash) or not isinstance(previous_hash, str) or not _HASH.fullmatch(previous_hash):
                 raise ValueError('current and previous SHA-256 values are required')
-            result = safe_trash.undo_file_snapshot(src, expected_current_sha256=current,
-                                                   expected_previous_sha256=previous)
-            if result.get('sha256') != previous or _digest(src) != previous:
+            result = safe_trash.undo_file_snapshot(src, expected_current_sha256=current_hash,
+                                                   expected_previous_sha256=previous_hash)
+            if result.get('sha256') != previous_hash or _digest(src) != previous_hash:
                 raise ValueError('previous snapshot SHA-256 mismatch')
             return _result(result)
         if capability == 'file.chmod':
@@ -223,7 +224,10 @@ def execute(executor, capability: str, target: str, params: dict) -> Result:
         if capability == 'folder.rename':
             if not src.is_dir():
                 raise ValueError('target is not a folder')
-            dest = _path(root, params.get('to'), exists=False)
+            dest_name = params.get('to')
+            if not isinstance(dest_name, str):
+                raise ValueError('destination is required')
+            dest = _path(root, dest_name, exists=False)
             _rename_noreplace(src, dest)
             return _result({'path': dest.name, 'verified': dest.is_dir() and not src.exists()})
         if capability == 'file.cut':
@@ -240,10 +244,12 @@ def execute(executor, capability: str, target: str, params: dict) -> Result:
             return _result({'source': target, 'sha256': digest, 'staged': True})
         if capability in ('file.copy', 'file.move', 'file.compress', 'file.extract'):
             dest_name = params.get('to')
+            if not isinstance(dest_name, str):
+                raise ValueError('destination is required')
             dest = _path(root, dest_name, exists=False)
             if capability == 'file.move':
                 cut = _cut_file()
-                staged = {}
+                staged: dict[str, Any] = {}
                 if cut.exists():
                     staged = json.loads(cut.read_text(encoding='utf-8'))
                     if staged.get('path') == str(src) and src.is_file() and _digest(src) != staged.get('sha256'):
@@ -277,9 +283,9 @@ def execute(executor, capability: str, target: str, params: dict) -> Result:
                     if not src.is_file():
                         raise ValueError('source must be a tar archive')
                     with tarfile.open(src, 'r:*') as archive:
-                        members = []
+                        members: list[tarfile.TarInfo] = []
                         total = 0
-                        seen = set()
+                        seen: set[str] = set()
                         for member in archive:
                             if len(members) >= _MAX_ARCHIVE_FILES:
                                 raise ValueError('archive member limit exceeded')

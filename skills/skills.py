@@ -546,10 +546,8 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         # Discover commands dynamically from active adapters
         self._dependency_excluded = {}
         self._commands = self._discover_commands()
-        if not self._commands.get('sculta'):
-            if spec := self._skills.pop('sculta_create_preview', None):
-                self._dependency_excluded['sculta_create_preview'] = spec
-
+        if not self._commands.get('sculta') and (spec := self._skills.pop('sculta_create_preview', None)):
+            self._dependency_excluded['sculta_create_preview'] = spec
         # Graceful degradation: exclude skills with missing commands
         if exclude_unavailable:
             self._exclude_unavailable_skills()
@@ -1197,7 +1195,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         
         return await self._execute_validated(name, arguments)
 
-    _NAMED_SYSTEM_INFO_HANDLERS = {
+    _NAMED_SYSTEM_INFO_HANDLERS: ClassVar[dict[str, str]] = {
         'manage_packages_install': '_adapter_manage_packages_install',
         'manage_packages_remove': '_adapter_manage_packages_remove',
         'manage_appimage_extract': '_adapter_manage_appimage_extract',
@@ -1898,10 +1896,11 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             xdg_mime = shutil.which('xdg-mime')
             if xdg_mime:
                 try:
-                    default_fm = subprocess.check_output(
+                    default_fm = (await asyncio.to_thread(
+                        subprocess.check_output,
                         [xdg_mime, 'query', 'default', 'inode/directory'],
                         text=True, stderr=subprocess.DEVNULL, timeout=2.0,
-                    ).strip()
+                    )).strip()
                     if default_fm in apps:
                         exact = [(default_fm, apps[default_fm])]
                 except (OSError, subprocess.SubprocessError):

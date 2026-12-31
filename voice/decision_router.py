@@ -92,12 +92,12 @@ class DecisionRouter:
         loop = asyncio.get_running_loop()
         if self._client is not None and getattr(self, '_loop', None) is loop:
             return self._client
-        from google import genai
+        from google.genai.client import Client
         key = self.api_key or os.environ.get('GEMINI_API_KEY', '')
         if not key:
             raise ValueError('GEMINI_API_KEY is not configured for DecisionRouter')
         self._loop = loop
-        self._client = genai.Client(api_key=key, http_options={'api_version': 'v1beta', 'retry_options': {'attempts': 1}})
+        self._client = Client(api_key=key, http_options={'api_version': 'v1beta', 'retry_options': {'attempts': 1}})
         return self._client
 
     def _build_questions(self) -> dict[str, dict[str, Any]]:

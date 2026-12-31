@@ -1,20 +1,21 @@
 """Durable, revision-linked design → review → build → inspect → review jobs."""
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import threading
-from uuid import uuid4
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 
+from google.genai import errors
+
+from .cad_model import request_context, request_error, request_model, timeout_seconds
 from .cad_runtime import availability, run_worker
 from .cad_schema import Design, Program, Review
-from .cad_model import request_model, request_context, request_error, timeout_seconds
 from .cad_trace import Trace, stop_calls
 from .config import api_key
 from .image_generation import find_plan
@@ -119,7 +120,7 @@ def source_snapshot(project_id):
     if not plan.get('content', '').strip() or plan.get('truncated'):
         raise WorkspaceError('CAD needs a complete saved plan of at most 60,000 characters.')
     parts_file = next((f['path'] for f in store.files(project_id)
-                       if not f['folder'] and re.fullmatch(r'parts[ _-]+list\.md', f['path'], re.I)), '')
+                       if not f['folder'] and re.fullmatch(r'parts[ _-]+list\.md', f['path'], re.IGNORECASE)), '')
     parts = store.read_file(project_id, parts_file, limit=30000) if parts_file else None
     if parts and parts.get('truncated'):
         raise WorkspaceError('Shorten the parts list to 30,000 characters before generating CAD.')
@@ -445,7 +446,7 @@ def run(project_id, job_id, directory, reference, selected_model):
         if cancelled():
             return
         publish(project_id, job_id, output, design, program, review, final, geometry, reference, selected_model)
-    except Exception as error:
+    except (errors.APIError, OSError, RuntimeError, TimeoutError, TypeError, ValueError) as error:
         message = request_error(error)
         if not cancelled():
             with store.lock:

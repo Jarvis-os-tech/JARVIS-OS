@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import mimetypes
 import os
 import secrets
@@ -17,6 +18,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import uuid4
 
+_LOG = logging.getLogger(__name__)
+
 ROOT = Path(__file__).resolve().parent
 ASSETS = ROOT / "frontend"
 os.umask(0o077)
@@ -28,12 +31,12 @@ os.environ.setdefault("JARVIS_PRINT_DATA", str(_DATA_HOME / "ada-printing"))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from pydantic import ValidationError  # noqa: E402
-
-from backend import cad  # noqa: E402
-from backend import inventory_camera as camera  # noqa: E402
-from backend import inventory_parts  # noqa: E402
-from backend.config import (  # noqa: E402
+from backend import (
+    cad,
+    inventory_parts,
+)
+from backend import inventory_camera as camera
+from backend.config import (
     VOICES,
     AudioPreferencesUpdate,
     InstructionsUpdate,
@@ -49,22 +52,23 @@ from backend.config import (  # noqa: E402
     save_settings,
     save_voice,
 )
-from backend.image_generation import generation_status, start_initial_demo  # noqa: E402
-from backend.inventory import get_inventory  # noqa: E402
-from backend.inventory_actions import change as inventory_change  # noqa: E402
-from backend.inventory_backup import restore_archive  # noqa: E402
-from backend.inventory_vision import refine_scan, start_scan  # noqa: E402
-from backend.printing import plate  # noqa: E402
-from backend.printing.models import (  # noqa: E402
+from backend.image_generation import generation_status, start_initial_demo
+from backend.inventory import get_inventory
+from backend.inventory_actions import change as inventory_change
+from backend.inventory_backup import restore_archive
+from backend.inventory_vision import refine_scan, start_scan
+from backend.printing import plate
+from backend.printing.models import (
     ControlRequest,
     PrinterSettings,
     PrintRequest,
     ReviewRequest,
     StartRequest,
 )
-from backend.printing.service import get_service as get_printing_service  # noqa: E402
+from backend.printing.service import get_service as get_printing_service
 from backend.project_tools import run_action
 from backend.projects import IMAGE_EXTENSIONS, MAX_FILE, WorkspaceError, now, store
+from pydantic import ValidationError
 
 TOKEN = secrets.token_urlsafe(32)
 PENDING_VOICE_ACTIONS: list[dict] = []
@@ -104,16 +108,16 @@ def _run_print_coro(coro, *, timeout: float = 30.0):
 def _recover_services() -> None:
     try:
         get_inventory().recover_scans()
-    except Exception:  # noqa: BLE001 - Recovery must not prevent the UI server from starting.
-        pass
+    except (OSError, RuntimeError, TypeError, ValueError):
+        _LOG.warning('Could not recover inventory scans', exc_info=True)
     try:
         cad.recover()
-    except Exception:  # noqa: BLE001
-        pass
+    except (OSError, RuntimeError, TypeError, ValueError):
+        _LOG.warning('Could not recover CAD jobs', exc_info=True)
     try:
         _run_print_coro(get_printing_service().recover(), timeout=10.0)
-    except Exception:  # noqa: BLE001
-        pass
+    except (OSError, RuntimeError, TypeError, ValueError):
+        _LOG.warning('Could not recover print jobs', exc_info=True)
 
 
 def _inventory_backup_bytes() -> bytes:

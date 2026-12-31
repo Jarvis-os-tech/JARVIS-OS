@@ -103,7 +103,7 @@ def _run_file_inspector(command, **kwargs):
     }
     if fds:
         kwargs['pass_fds'] = tuple(sorted(fds))
-    return subprocess.run(command, **kwargs)
+    return subprocess.run(command, check=kwargs.pop('check', False), **kwargs)
 
 
 def _with_pinned_file(path: Path, reader):
@@ -312,7 +312,7 @@ def _copy_entry(source: Path, destination: Path) -> None:
 
 def _replace_path(source: Path, destination: Path, *, expected: bytes | None = None) -> dict | None:
     """Install source at destination and keep an overwritten entry recoverable on failure."""
-    source_fd, source_name = _open_parent(source)
+    source_fd, _source_name = _open_parent(source)
     destination_fd, destination_name = _open_parent(destination)
     backup = '.' + destination_name + '.' + uuid.uuid4().hex + '.bak'
     had_destination = _entry_exists(destination_fd, destination_name)

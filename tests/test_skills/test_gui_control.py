@@ -75,21 +75,20 @@ class GuiControlTests(unittest.IsolatedAsyncioTestCase):
     async def test_shared_input_requires_indicator_and_no_stop_during_preview(self):
         import os
         import tempfile
+
         from control.dag_workflows import WorkflowStore
         control = GuiControl('/usr/bin/cua-driver')
         control._call = AsyncMock()
         control._desktop = (time.monotonic(), 1920, 1080)
         with tempfile.TemporaryDirectory() as state, patch.dict(os.environ, {
                 'XDG_STATE_HOME': state, 'HYPRLAND_INSTANCE_SIGNATURE': 'test-session'}):
-            with patch('widgets.backend._canvas', side_effect=RuntimeError('offline')):
-                with self.assertRaises(GuiControlError):
-                    await control.click_desktop(10, 10)
+            with patch('widgets.backend._canvas', side_effect=RuntimeError('offline')), self.assertRaises(GuiControlError):
+                await control.click_desktop(10, 10)
             def stop(*args):
                 WorkflowStore().emergency_stop()
                 WorkflowStore().emergency_stop(False)
-            with patch('widgets.backend._canvas', side_effect=stop):
-                with self.assertRaises(PermissionError):
-                    await control.click_desktop(10, 10)
+            with patch('widgets.backend._canvas', side_effect=stop), self.assertRaises(PermissionError):
+                await control.click_desktop(10, 10)
         control._call.assert_not_awaited()
 
     async def test_type_and_key_use_recent_visual_target(self):

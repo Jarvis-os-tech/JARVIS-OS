@@ -77,12 +77,12 @@ def execute(executor, capability: str, target: str, params: dict) -> Result:
             return Result(True, output)
         if capability == 'desktop.bind':
             action = p.get('action')
-            commands = {'menu': 'omarchy menu', 'terminal': 'omarchy launch terminal', 'browser': 'omarchy launch browser', 'files': 'omarchy launch file-manager'}
-            if not re.fullmatch('[A-Z0-9]', target) or action not in commands: raise ValueError('Use one uppercase key and a supported action')
+            command_map = {'menu': 'omarchy menu', 'terminal': 'omarchy launch terminal', 'browser': 'omarchy launch browser', 'files': 'omarchy launch file-manager'}
+            if not re.fullmatch('[A-Z0-9]', target) or action not in command_map: raise ValueError('Use one uppercase key and a supported action')
             binds = json.loads(_run(executor, ['hyprctl', '-j', 'binds']))
             if any(str(b.get('key', '')).upper() == target and 'SUPER' in str(b.get('mod', '')).upper() for b in binds if isinstance(b, dict)):
                 raise ValueError(f'SUPER+{target} is already bound')
-            _run(executor, ['hyprctl', 'keyword', 'bind', f'SUPER,{target},exec,{commands[action]}'])
+            _run(executor, ['hyprctl', 'keyword', 'bind', f'SUPER,{target},exec,{command_map[action]}'])
             return Result(True, json.dumps({'status': 'dispatched', 'verified': False, 'binding': f'SUPER+{target}'}))
         if capability == 'desktop.reload':
             _run(executor, ['hyprctl', 'reload'])

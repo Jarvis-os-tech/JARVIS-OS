@@ -53,12 +53,12 @@ def calendar_records(payload, scope: dict | None = None) -> list[dict]:
     if isinstance(payload, dict):
         payload = payload.get("events")
     if not isinstance(payload, list):
-        raise ValueError("calendar feed must contain an events list")
+        raise TypeError("calendar feed must contain an events list")
     wanted = (scope or {}).get("calendar_id")
     records = []
     for event in payload:
         if not isinstance(event, dict):
-            raise ValueError("calendar event must be an object")
+            raise TypeError("calendar event must be an object")
         if wanted and str(event.get("calendar_id", "primary")) != wanted:
             continue
         records.append(event)
@@ -70,7 +70,7 @@ def checkpoint_records(payload, scope: dict | None = None) -> list[dict]:
     if isinstance(payload, dict):
         payload = payload.get("checkpoints", payload.get("events"))
     if not isinstance(payload, list):
-        raise ValueError("checkpoint feed must contain a checkpoints list")
+        raise TypeError("checkpoint feed must contain a checkpoints list")
     wanted = (scope or {}).get("goal_id")
     records = []
     for record in payload:

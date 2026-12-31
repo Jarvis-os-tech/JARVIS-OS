@@ -23,10 +23,11 @@ import subprocess
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from . import hypr_native
 from .outcomes import classify_result
@@ -111,7 +112,7 @@ class DAGAction:
     when: dict[str, Any] | None = None
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any], index: int) -> "DAGAction":
+    def from_dict(cls, raw: dict[str, Any], index: int) -> DAGAction:
         if not isinstance(raw, dict):
             raise WorkflowError(f"action[{index}] must be an object")
         aid = str(raw.get("action_id") or raw.get("id") or f"a{index + 1}")
@@ -123,7 +124,8 @@ class DAGAction:
         args = raw.get("args") if "args" in raw else raw.get("parameters", {})
         if not isinstance(args, dict):
             raise WorkflowError(f"args on action {aid} must be an object")
-        exec_cfg = raw.get("execution") if isinstance(raw.get("execution"), dict) else {}
+        execution = raw.get("execution")
+        exec_cfg: dict[str, Any] = execution if isinstance(execution, dict) else {}
         depends_on = exec_cfg.get("depends_on", raw.get("depends_on", []))
         resource_keys = exec_cfg.get("resource_keys", raw.get("resource_keys", []))
         timeout_ms = exec_cfg.get("timeout_ms", raw.get("timeout_ms", 15000))
@@ -134,15 +136,14 @@ class DAGAction:
             raise WorkflowError(f"invalid resource_keys on action {aid}")
         if type(timeout_ms) is not int or not 1 <= timeout_ms <= 300_000:
             raise WorkflowError(f"timeout_ms out of bounds on action {aid}")
-        if when is not None:
-            if (
-                not isinstance(when, dict)
-                or set(when.keys()) != {"action_id", "field", "equals"}
-                or when["action_id"] not in depends_on
-                or not isinstance(when["field"], str)
-                or not _ID_RE.fullmatch(when["field"])
-            ):
-                raise WorkflowError(f"invalid when condition on action {aid}")
+        if when is not None and (
+            not isinstance(when, dict)
+            or set(when.keys()) != {"action_id", "field", "equals"}
+            or when["action_id"] not in depends_on
+            or not isinstance(when["field"], str)
+            or not _ID_RE.fullmatch(when["field"])
+        ):
+            raise WorkflowError(f"invalid when condition on action {aid}")
         return cls(
             action_id=aid,
             tool=tool,
@@ -498,6 +499,7 @@ class DAGEngine:
 
     def _execute_reviewed(self, plan, executor, approval_digest, task):
         from contextvars import copy_context
+
         from .lifecycle import State, workflow_deadline
         stopped, epoch = self.store.policy()
         if stopped:
@@ -852,14 +854,14 @@ class EventScheduler:
                 self._processes.add(proc)
             try:
                 assert proc.stdout is not None
-                for line in proc.stdout:
+                for event_line in proc.stdout:
                     if self._stop.is_set():
                         return
-                    if kind == "usb" and " add " not in line:
+                    if kind == "usb" and " add " not in event_line:
                         continue
-                    if kind == "network" and not line.strip():
+                    if kind == "network" and not event_line.strip():
                         continue
-                    if kind == "service_failure" and "failed" not in line.lower():
+                    if kind == "service_failure" and "failed" not in event_line.lower():
                         continue
                     self._dispatch(name, plan, digest)
                     return

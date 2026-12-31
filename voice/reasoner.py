@@ -38,7 +38,7 @@ def groq_api_keys(primary: str | None = None, environ=None) -> tuple[str, ...]:
         key=lambda name: int(name.rsplit('_', 1)[1]),
     )
     candidates = [primary, env.get('GROQ_API_KEY'), *(env[name] for name in numbered)]
-    return tuple(dict.fromkeys(key.strip() for key in candidates if not is_placeholder(key)))
+    return tuple(dict.fromkeys(key.strip() for key in candidates if key is not None and not is_placeholder(key)))
 
 
 def retry_delay(header: str | None) -> float:

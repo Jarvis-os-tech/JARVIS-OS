@@ -11,15 +11,15 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from typing import Any, Optional
+from typing import Any
 
 if __package__:
     from . import store, view_schema
-    from .openui_lang import Node, ParseResult, Parser
+    from .openui_lang import Node, Parser, ParseResult
 else:
-    from openui_lang import Node, ParseResult, Parser
-    import store
-    import view_schema
+    import store  # type: ignore[no-redef]
+    import view_schema  # type: ignore[no-redef]
+    from openui_lang import Node, Parser, ParseResult  # type: ignore[no-redef]
 
 
 COMPONENT_TO_KIND = {
@@ -91,8 +91,8 @@ def _unique_key(raw: str, state: dict, prefix: str = "field") -> str:
     return key
 
 
-def _resolve_ref(node: Optional[Node], elements: dict[str, Node], visiting: frozenset[str],
-                 budget: list[int]) -> Optional[Node]:
+def _resolve_ref(node: Node | None, elements: dict[str, Node], visiting: frozenset[str],
+                 budget: list[int]) -> Node | None:
     if node is None:
         return None
     if node.type != "ref":
@@ -108,8 +108,8 @@ def _resolve_ref(node: Optional[Node], elements: dict[str, Node], visiting: froz
     return _resolve_ref(elements[target], elements, visiting | {target}, budget)
 
 
-def _eval_value(node: Optional[Node], elements: dict[str, Node], visiting: frozenset[str] = frozenset(),
-                budget: Optional[list[int]] = None) -> Any:
+def _eval_value(node: Node | None, elements: dict[str, Node], visiting: frozenset[str] = frozenset(),
+                budget: list[int] | None = None) -> Any:
     budget = budget if budget is not None else [0]
     budget[0] += 1
     if budget[0] > 4096:
@@ -130,7 +130,7 @@ def _eval_value(node: Optional[Node], elements: dict[str, Node], visiting: froze
 
 
 def _extract_text(node: Node, elements: dict[str, Node], visiting: frozenset[str] = frozenset(),
-                  budget: Optional[list[int]] = None) -> str:
+                  budget: list[int] | None = None) -> str:
     budget = budget if budget is not None else [0]
     budget[0] += 1
     if budget[0] > 4096:
@@ -228,7 +228,7 @@ def _parse_chart_args(node: Node, elements: dict[str, Node], visiting: frozenset
     return labels[:n], values[:n], unit[:40]
 
 
-def _compile_view_node(node: Optional[Node], elements: dict[str, Node], state: dict, ctx: dict,
+def _compile_view_node(node: Node | None, elements: dict[str, Node], state: dict, ctx: dict,
                        errors: list[str], visiting: frozenset[str], depth: int = 0) -> list[dict]:
     if node is None:
         return []
@@ -246,10 +246,10 @@ def _compile_view_node(node: Optional[Node], elements: dict[str, Node], state: d
     if node.type == "literal":
         return [{"type": "text", "text": str(_eval_value(node, elements, visiting))}]
     if node.type == "array":
-        out: list[dict] = []
+        array_out: list[dict] = []
         for c in node.children:
-            out.extend(_compile_view_node(c, elements, state, ctx, errors, visiting, depth + 1))
-        return out
+            array_out.extend(_compile_view_node(c, elements, state, ctx, errors, visiting, depth + 1))
+        return array_out
 
     ctype = node.type
     if ctype not in COMPONENT_TO_KIND:
@@ -424,7 +424,11 @@ def _compile_view_node(node: Optional[Node], elements: dict[str, Node], state: d
         except (ValueError, OSError) as exc:
             errors.append(str(exc))
             return []
-        data = image['data']
+        if image is None:
+            return []
+        data = image.get('data')
+        if not isinstance(data, dict):
+            return []
         return [{'type': 'image', 'source': view_schema.runtime_image(data['path']).as_uri(),
                  'caption': data['caption']}]
     errors.append(f"Unsupported component {ctype!r}")
@@ -432,7 +436,7 @@ def _compile_view_node(node: Optional[Node], elements: dict[str, Node], state: d
 
 
 def _compile_standalone(node: Node, elements: dict[str, Node], widget_id: str,
-                        title_override: str, errors: list[str]) -> Optional[dict]:
+                        title_override: str, errors: list[str]) -> dict | None:
     ctype = node.type
     if ctype not in COMPONENT_TO_KIND:
         errors.append(f"Unknown OpenUI component {ctype!r}")
@@ -475,7 +479,7 @@ def _compile_standalone(node: Node, elements: dict[str, Node], widget_id: str,
 
 
 def compile_openui(text: str, *, root_name: str = "root", widget_id: str = "",
-                   title: str = "JARVIS") -> tuple[Optional[dict], list[str], bool]:
+                   title: str = "JARVIS") -> tuple[dict | None, list[str], bool]:
     """Parse and compile OpenUI Lang text into one validated widget payload."""
     result = Parser(root_name=root_name).parse(text)
     action, errors = compile_root(result, root_name=root_name, widget_id=widget_id or None, title=title)
@@ -483,7 +487,7 @@ def compile_openui(text: str, *, root_name: str = "root", widget_id: str = "",
 
 
 def compile_root(result: ParseResult, root_name: str = "root",
-                 widget_id: Optional[str] = None, title: str = "JARVIS") -> tuple[Optional[dict], list[str]]:
+                 widget_id: str | None = None, title: str = "JARVIS") -> tuple[dict | None, list[str]]:
     """Compile a ParseResult into ONE cohesive JARVIS widget dict (plus errors)."""
     errors = list(result.errors)
     if not result.elements:
@@ -523,7 +527,7 @@ def compile_root(result: ParseResult, root_name: str = "root",
 class OpenUIWidgetBridge:
     """Stateful OpenUI Lang streamer targeting JARVIS-OS's WidgetStore."""
 
-    def __init__(self, root_name: str = "root", widget_store: Optional[store.WidgetStore] = None,
+    def __init__(self, root_name: str = "root", widget_store: store.WidgetStore | None = None,
                  title: str = "JARVIS"):
         self.parser = Parser(root_name=root_name)
         self.store = widget_store
@@ -543,7 +547,7 @@ class OpenUIWidgetBridge:
         self._revisions[widget_id] = nxt
         return nxt
 
-    def feed(self, chunk: str, *, complete: bool = False, widget_id: Optional[str] = None,
+    def feed(self, chunk: str, *, complete: bool = False, widget_id: str | None = None,
              presentation: str = "floating", expires_seconds: int = 0,
              reopen: bool = False, revision: int = 0) -> dict:
         if type(revision) is not int or not 0 <= revision <= 2**53 - 1:

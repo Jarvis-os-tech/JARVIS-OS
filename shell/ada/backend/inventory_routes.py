@@ -1,24 +1,23 @@
 """Inventory HTTP endpoints and the shared voice/UI action dispatcher."""
 import asyncio
 import io
-import json
 import sqlite3
 import tempfile
-from pathlib import Path
 import zipfile
 from contextlib import closing
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import Field, ValidationError
 from starlette.background import BackgroundTask
 
-from .inventory import Input, get_inventory
 from . import inventory_camera as camera
 from . import inventory_camera_live as camera_live
+from .inventory import Input, get_inventory
 from .inventory_actions import OPERATIONS, change, show_inventory, voice_action  # noqa: F401
 from .inventory_parts import report
-from .inventory_vision import start_scan, refine_scan
+from .inventory_vision import refine_scan, start_scan
 from .project_routes import origin
 from .projects import WorkspaceError, now
 

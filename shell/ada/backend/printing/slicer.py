@@ -4,9 +4,10 @@ import hashlib
 import json
 import math
 import os
-import re
 import random
+import re
 from pathlib import Path
+
 
 async def command(*args, timeout=30):
     process = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
@@ -36,13 +37,13 @@ def profile_text(request):
                       first_layer_bed_temperature=80, filament_density=1.27, filament_type='PETG',
                       min_fan_speed=30, max_fan_speed=50, filament_max_volumetric_speed=8)
     for key, value in values.items():
-        text = re.sub(r'^' + re.escape(key) + r' = .*$', f'{key} = {value}', text, flags=re.M)
+        text = re.sub(r'^' + re.escape(key) + r' = .*$', f'{key} = {value}', text, flags=re.MULTILINE)
     text += '\nsupport_material_buildplate_only = ' + str(int(request['supports'] == 'buildplate'))
     text += '\nsupport_material_style = snug\n'
     if request.get('source') == 'cfs':
         start = (PROFILE.parent / 'k2-cfs-start.gcode').read_text()
         start = '\\n'.join(line for line in start.splitlines() if not line.startswith(';'))
-        text = re.sub(r'^start_gcode = .*$', lambda _: 'start_gcode = ' + start, text, flags=re.M)
+        text = re.sub(r'^start_gcode = .*$', lambda _: 'start_gcode = ' + start, text, flags=re.MULTILINE)
     return text
 
 

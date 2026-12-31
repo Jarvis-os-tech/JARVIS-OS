@@ -20,9 +20,9 @@ import uuid
 from pathlib import Path
 
 from . import config as cfg
-from .workspace_files import open_file
 from . import guardian, lifecycle
 from .lifecycle import State, TaskEnvelope
+from .workspace_files import open_file
 
 TERMINAL = {"completed", "failed", "blocked", "cancelled", "interrupted"}
 ACTIVE = {"queued", "running", "validating"}

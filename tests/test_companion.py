@@ -1,13 +1,12 @@
 """AT-13/15/16: local simulation only, real proactive Store, HTTP and optional Chromium."""
-from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import threading
 import time
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest

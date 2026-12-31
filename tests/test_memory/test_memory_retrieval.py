@@ -1,6 +1,11 @@
 import unittest
 
-from memory.retrieval import build_context_package, estimate_tokens, rank_candidates, recall_with_evidence
+from memory.retrieval import (
+    build_context_package,
+    estimate_tokens,
+    rank_candidates,
+    recall_with_evidence,
+)
 
 
 class RetrievalTests(unittest.TestCase):

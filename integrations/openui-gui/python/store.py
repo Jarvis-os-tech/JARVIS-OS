@@ -21,12 +21,14 @@ from urllib.parse import unquote, urlparse
 from urllib.request import url2pathname
 
 try:
-    from .native_cards import line_chart, objects, view as native_view
-    from .view_schema import KEY, string, validate_view
+    from .native_cards import line_chart, objects
+    from .native_cards import view as native_view
+    from .view_schema import string, validate_view
     from .workspace import SECTIONS, compile_workspace
 except ImportError:
-    from native_cards import line_chart, objects, view as native_view
-    from view_schema import KEY, string, validate_view
+    from native_cards import line_chart, objects
+    from native_cards import view as native_view
+    from view_schema import string, validate_view
     from workspace import SECTIONS, compile_workspace
 
 VERSION = 1
@@ -180,7 +182,7 @@ def _actions(data):
     result = []
     for item in data["actions"]:
         if not isinstance(item, dict):
-            raise ValueError("Invalid action")
+            raise TypeError("Invalid action")
         result.append({
             "label": string(item.get("label", ""), 40),
             "action": string(item.get("action", ""), 40),
@@ -347,9 +349,9 @@ def _validate_state(state, *, allowed_dirs=None):
     for field in ("dismissed", "versions", "workspaces", "drafts"):
         value = state.get(field)
         if not isinstance(value, dict) or isinstance(value, list):
-            raise ValueError("Invalid saved widget session")
+            raise TypeError("Invalid saved widget session")
     if not isinstance(state.get("lastActive", ""), str):
-        raise ValueError("Invalid saved widget session")
+        raise TypeError("Invalid saved widget session")
     ids = set()
     for item in state["widgets"]:
         if not isinstance(item, dict) or not WIDGET_ID.fullmatch(str(item.get("id", ""))) or item["id"] in ids:

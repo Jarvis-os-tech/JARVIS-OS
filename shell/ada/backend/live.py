@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from contextlib import suppress
 import json
 import logging
 import random
 import struct
 import time
+from contextlib import suppress
 from typing import Any
 from uuid import uuid4
 
@@ -20,14 +20,21 @@ except ImportError:  # pragma: no cover - standalone HTTP mode without FastAPI
     class WebSocketDisconnect(Exception):  # type: ignore[no-redef]
         pass
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
 from .config import Settings, api_key
-from .vad import SpeechDetector
 from .diagnostics import AudioTrace
-from .projects import WorkspaceError, store
-from .project_tools import DECLARATIONS, INSTRUCTIONS, READ_ACTIONS, UI_ACTIONS, run_action, validate
 from .project_deletion import DELETION_ACTIONS, ProjectDeletion
+from .project_tools import (
+    DECLARATIONS,
+    INSTRUCTIONS,
+    READ_ACTIONS,
+    UI_ACTIONS,
+    run_action,
+    validate,
+)
+from .projects import WorkspaceError, store
+from .vad import SpeechDetector
 
 logger = logging.getLogger("jarvis.live")
 
@@ -459,7 +466,7 @@ class LiveBridge:
                     continue
                 except asyncio.CancelledError:
                     raise
-                except Exception as exc:
+                except (errors.APIError, OSError, RuntimeError, TimeoutError, TypeError, ValueError) as exc:
                     # Never put SDK exception text (which can contain URLs/keys) in the UI/log.
                     code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
                     safe_code = str(code) if str(code).isdigit() else "unknown"

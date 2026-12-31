@@ -12,8 +12,8 @@ import sqlite3
 import stat
 import sys
 import threading
-import time
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfoNotFoundError
 
 from .attention import QuietHours
@@ -82,7 +82,7 @@ def _serve(runtime: ProactiveRuntime, args) -> int:
     stopping = False
     stop_r: int | None = None
     stop_w: int | None = None
-    previous_handlers: dict[int, object] = {}
+    previous_handlers: dict[signal.Signals, Any] = {}
 
     def _request_stop(_signum, _frame) -> None:
         nonlocal stopping
@@ -255,6 +255,7 @@ def main(argv=None) -> int:
         root = args.root if args.root is not None else default_root()
         runtime = ProactiveRuntime(root, runtime_dir=args.runtime_dir)
         command = args.command
+        value: Any = None
         if command == "add":
             title = args.goal
             goal_id = args.goal_id or "goal-" + hashlib.sha256(title.encode()).hexdigest()[:8]

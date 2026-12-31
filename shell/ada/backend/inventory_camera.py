@@ -6,22 +6,22 @@ No camera command is composed by a model and no shell is invoked.
 from __future__ import annotations
 
 import io
-from contextlib import nullcontext
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import tempfile
 import threading
+from contextlib import nullcontext
+from pathlib import Path
 
 from PIL import Image, ImageOps
+from pydantic import Field, field_validator
 
+from .camera_csi import csi_lease
 from .inventory import Input, get_inventory
 from .projects import WorkspaceError, atomic_json
-from .camera_csi import csi_lease
-from pydantic import Field, field_validator
 
 _capture_lock = threading.Lock()
 _preview_stop = threading.Event()

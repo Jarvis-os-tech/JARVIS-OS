@@ -156,7 +156,8 @@ model = "synthetic-vision"
 
 
 def test_control_planner_follows_gemini_voice_by_default():
-    from voice.config import Config as VoiceConfig, control_config
+    from voice.config import Config as VoiceConfig
+    from voice.config import control_config
 
     voice = VoiceConfig(tasks_enabled=False, vision_enabled=False)
     control = control_config(voice)

@@ -55,7 +55,7 @@ def _iso(value: float | None) -> str | None:
 
 def _text(value, name: str, maximum: int, *, required: bool = False) -> str:
     if not isinstance(value, str):
-        raise ValueError(f"{name} must be a string")
+        raise TypeError(f"{name} must be a string")
     value = " ".join("".join(ch for ch in value if ch == "\n" or ch == "\t" or ord(ch) >= 32).split())
     if len(value) > maximum or (required and not value):
         raise ValueError(f"{name} must be {'1' if required else '0'}–{maximum} characters")
@@ -495,7 +495,7 @@ class ProactiveRuntime:
         path = str(Path(path).expanduser().absolute())
         scope = {} if scope is None else scope
         if not isinstance(scope, dict):
-            raise ValueError("scope must be a JSON object")
+            raise TypeError("scope must be a JSON object")
         allowed_scope = {"calendar_id"} if kind == "calendar" else {"goal_id"}
         if set(scope) - allowed_scope:
             raise ValueError(f"scope may only contain {sorted(allowed_scope)}")
@@ -873,9 +873,14 @@ class ProactiveRuntime:
                     if not personal:
                         if (self.root / 'followups.db').is_file():
                             from kernel.proactive.followups import Followups
+                            from kernel.proactive.followups import (
+                                QuietHours as FollowupQuietHours,
+                            )
                             if (self.root / 'followups.db').is_symlink():
                                 raise PermissionError('Refusing linked follow-up store')
-                            Followups(self.root).tick(now_dt, quiet=quiet)
+                            followup_quiet = (FollowupQuietHours(quiet.start, quiet.end, quiet.zone)
+                                              if quiet is not None else None)
+                            Followups(self.root).tick(now_dt, quiet=followup_quiet)
                             self._sync_followups(db, instant, ready)
                         notify_count = len(ready)
                     self._tick_routine(db, schedule, activity, local, personal, ready)

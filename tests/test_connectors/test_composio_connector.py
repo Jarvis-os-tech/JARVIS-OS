@@ -101,8 +101,8 @@ class ComposioConnectorTests(unittest.IsolatedAsyncioTestCase):
         result = subprocess.run(
             [
                 os.sys.executable, '-c',
-                'import os; import connectors.composio; '
-                'print(os.environ.get("COMPOSIO_API_KEY", "") + os.environ.get("COMPOSIO_MCP_KEY", ""))',
+                ('import os; import connectors.composio; '
+                'print(os.environ.get("COMPOSIO_API_KEY", "") + os.environ.get("COMPOSIO_MCP_KEY", ""))'),
             ],
             env=env, capture_output=True, text=True, check=True,
         )

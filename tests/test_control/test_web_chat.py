@@ -1,10 +1,7 @@
 """Focused unit tests for control.web_chat (isolated HOME/XDG_STATE_HOME, no live browser needed)."""
 from __future__ import annotations
 
-import json
-import os
 import stat
-from types import SimpleNamespace
 
 import pytest
 

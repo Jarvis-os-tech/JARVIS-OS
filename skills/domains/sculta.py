@@ -108,7 +108,7 @@ class ScultaDomain:
                 'preview_width': struct.unpack_from('>I', png, 16)[0],
                 'preview_height': struct.unpack_from('>I', png, 20)[0],
             }
-        except asyncio.TimeoutError as error:
+        except TimeoutError as error:
             if process and process.returncode is None:
                 process.kill()
                 await process.wait()

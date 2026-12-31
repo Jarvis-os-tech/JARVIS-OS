@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import pytest
+
 from connectors import credentials
 
 
@@ -14,8 +15,8 @@ def test_secret_store_defaults_to_xdg_and_honors_override(tmp_path):
     env.pop('JARVIS_CONNECTOR_SECRET_DIR', None)
     result = subprocess.run(
         [sys.executable, '-I', '-c',
-         'import sys; sys.path.insert(0, sys.argv[1]); '
-         'from connectors.credentials import SECRET_DIR; print(SECRET_DIR)', str(root)],
+         ('import sys; sys.path.insert(0, sys.argv[1]); '
+         'from connectors.credentials import SECRET_DIR; print(SECRET_DIR)'), str(root)],
         env=env, capture_output=True, text=True, check=True,
     )
     assert Path(result.stdout.strip()) == tmp_path / 'xdg/jarvis/connectors'
@@ -23,8 +24,8 @@ def test_secret_store_defaults_to_xdg_and_honors_override(tmp_path):
     env['JARVIS_CONNECTOR_SECRET_DIR'] = str(tmp_path / 'custom')
     result = subprocess.run(
         [sys.executable, '-I', '-c',
-         'import sys; sys.path.insert(0, sys.argv[1]); '
-         'from connectors.credentials import SECRET_DIR; print(SECRET_DIR)', str(root)],
+         ('import sys; sys.path.insert(0, sys.argv[1]); '
+         'from connectors.credentials import SECRET_DIR; print(SECRET_DIR)'), str(root)],
         env=env, capture_output=True, text=True, check=True,
     )
     assert Path(result.stdout.strip()) == tmp_path / 'custom'

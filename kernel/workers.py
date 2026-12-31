@@ -14,7 +14,7 @@ def _validate_timeout(timeout: float | None, *, allow_none: bool = True) -> floa
             return None
         raise ValueError('timeout must be a non-negative finite number')
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
-        raise ValueError('timeout must be a non-negative finite number')
+        raise TypeError('timeout must be a non-negative finite number')
     try:
         value = float(timeout)
     except OverflowError as error:

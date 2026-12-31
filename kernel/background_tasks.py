@@ -37,7 +37,7 @@ def _validate_timeout(timeout: float | None, *, allow_none: bool = True) -> floa
             return None
         raise ValueError("timeout must be a non-negative finite number")
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
-        raise ValueError("timeout must be a non-negative finite number")
+        raise TypeError("timeout must be a non-negative finite number")
     try:
         value = float(timeout)
     except OverflowError as error:
@@ -179,7 +179,9 @@ class BackgroundTaskManager:
 
         Returns task IDs that did not finish before the deadline.
         """
-        timeout = _validate_timeout(timeout, allow_none=False)
+        timeout_value = _validate_timeout(timeout, allow_none=False)
+        assert timeout_value is not None
+        timeout = timeout_value
         self._shutting_down = True
         deadline = time.monotonic() + timeout
         pending_map = {

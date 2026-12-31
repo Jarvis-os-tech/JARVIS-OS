@@ -132,6 +132,5 @@ class VisionSkillsTests(unittest.IsolatedAsyncioTestCase):
         skills = self.make_desktop_skills()
         with tempfile.TemporaryDirectory() as runtime, tempfile.TemporaryDirectory() as outside:
             (Path(runtime) / 'jarvis_webcam').symlink_to(outside)
-            with patch.dict(os.environ, {'XDG_RUNTIME_DIR': runtime}):
-                with self.assertRaises(SkillError):
-                    skills._private_runtime_dir('jarvis_webcam')
+            with patch.dict(os.environ, {'XDG_RUNTIME_DIR': runtime}), self.assertRaises(SkillError):
+                skills._private_runtime_dir('jarvis_webcam')

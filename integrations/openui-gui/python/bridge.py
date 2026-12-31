@@ -11,15 +11,15 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from typing import Any, Optional
+from typing import Any
 
 try:
-    from .openui_lang import Node, ParseResult, Parser
     from . import store, view_schema
+    from .openui_lang import Node, Parser, ParseResult
 except ImportError:
-    from openui_lang import Node, ParseResult, Parser
     import store
     import view_schema
+    from openui_lang import Node, Parser, ParseResult
 
 
 # OpenUI component name -> canonical widget kind or container role
@@ -88,7 +88,7 @@ def _unique_key(raw: str, state: dict, prefix: str = "field") -> str:
     return key
 
 
-def _resolve_ref(node: Optional[Node], elements: dict[str, Node], visiting: frozenset[str]) -> Optional[Node]:
+def _resolve_ref(node: Node | None, elements: dict[str, Node], visiting: frozenset[str]) -> Node | None:
     if node is None:
         return None
     if node.type != "ref":
@@ -101,7 +101,7 @@ def _resolve_ref(node: Optional[Node], elements: dict[str, Node], visiting: froz
     return _resolve_ref(elements[target], elements, visiting | {target})
 
 
-def _eval_value(node: Optional[Node], elements: dict[str, Node], visiting: frozenset[str] = frozenset()) -> Any:
+def _eval_value(node: Node | None, elements: dict[str, Node], visiting: frozenset[str] = frozenset()) -> Any:
     resolved = _resolve_ref(node, elements, visiting)
     if resolved is None:
         return ""
@@ -171,7 +171,7 @@ def _ensure_choice_state(state: dict, count: int) -> None:
     state.setdefault("selected_label", "")
 
 
-def _compile_view_node(node: Optional[Node], elements: dict[str, Node], state: dict, ctx: dict,
+def _compile_view_node(node: Node | None, elements: dict[str, Node], state: dict, ctx: dict,
                        errors: list[str], visiting: frozenset[str], depth: int = 0) -> list[dict]:
     if node is None:
         return []
@@ -451,7 +451,7 @@ def _parse_chart_args(node: Node, elements: dict[str, Node], visiting: frozenset
 
 
 def _compile_standalone(node: Node, elements: dict[str, Node], widget_id: str,
-                        errors: list[str]) -> Optional[dict]:
+                        errors: list[str]) -> dict | None:
     ctype = node.type
     if ctype not in COMPONENT_TO_KIND:
         errors.append(f"Unknown OpenUI component {ctype!r}")
@@ -502,7 +502,7 @@ def _compile_standalone(node: Node, elements: dict[str, Node], widget_id: str,
 
 
 def compile_root(result: ParseResult, root_name: str = "root",
-                 widget_id: Optional[str] = None) -> tuple[Optional[dict], list[str]]:
+                 widget_id: str | None = None) -> tuple[dict | None, list[str]]:
     """Compile a ParseResult into ONE cohesive widget action (plus errors)."""
     errors = list(result.errors)
     if not result.elements:
@@ -548,12 +548,12 @@ def map_tree(result: ParseResult, now: float = 0.0, root_name: str = "root") -> 
 class OpenUIWidgetBridge:
     """Bridge: OpenUI Lang stream -> ONE cohesive native widget in WidgetStore."""
 
-    def __init__(self, root_name: str = "root", widget_store: Optional[store.WidgetStore] = None):
+    def __init__(self, root_name: str = "root", widget_store: store.WidgetStore | None = None):
         self.parser = Parser(root_name=root_name)
         self.store = widget_store if widget_store is not None else store.WidgetStore()
         self._revisions: dict[str, int] = {}
         self._digests: dict[str, str] = {}
-        self._last_root_id: Optional[str] = None
+        self._last_root_id: str | None = None
 
     def reset(self) -> None:
         """Abort current in-flight stream (e.g. barge-in) without dismissing widgets."""
@@ -569,14 +569,14 @@ class OpenUIWidgetBridge:
         self._revisions[widget_id] = nxt
         return nxt
 
-    def feed(self, chunk: str, complete: bool = False, widget_id: Optional[str] = None) -> dict:
+    def feed(self, chunk: str, complete: bool = False, widget_id: str | None = None) -> dict:
         """Append an OpenUI Lang chunk, compile cohesively, and publish to WidgetStore."""
         result = self.parser.feed(chunk)
         actions: list[dict] = []
         errors: list[str] = []
         action, errors = compile_root(result, root_name=self.parser.root_name, widget_id=widget_id)
 
-        wid: Optional[str] = action["id"] if action else None
+        wid: str | None = action["id"] if action else None
         if action is not None:
             digest = hashlib.sha256(
                 json.dumps([action["kind"], action["title"], action["data"]],

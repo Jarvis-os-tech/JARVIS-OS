@@ -276,6 +276,8 @@ class YouTubeProductionDepartment:
         # Only already-confirmed prerequisites can be linked, so cycles cannot be introduced.
         if any(key not in confirmed or confirmed[key]["kind"] == "publication" for key in depends_on):
             raise YouTubeProductionError("Dependencies must be existing pre-publication commitments")
+        if due is None:
+            raise YouTubeProductionError("A due date is required")
         item.update(status="confirmed", confirmed_at=self._now(), due=sponsorship.day(due),
                     depends_on=list(dict.fromkeys(depends_on)))
         confirmed[item["id"]] = item

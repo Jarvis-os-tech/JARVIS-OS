@@ -13,4 +13,4 @@ fi
 python="$root/.venv/bin/python"
 if [[ ! -x "$python" ]]; then python="${XDG_DATA_HOME:-$HOME/.local/share}/jarvis-runtime/venv/bin/python"; fi
 if [[ ! -x "$python" ]]; then python=python3; fi
-exec "$python" -I "$root/widgets/backend.py" "$@"
+exec "$python" -I -c 'import sys; from pathlib import Path; sys.path.insert(0, str(Path(sys.argv.pop(1)).resolve().parent.parent)); from widgets.backend import main; raise SystemExit(main())' "$root/widgets/backend.py" "$@"

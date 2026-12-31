@@ -47,7 +47,7 @@ class PackageManager:
         )
         try:
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=600)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             proc.kill()
             await proc.communicate()
             raise
@@ -115,6 +115,8 @@ class PackageManager:
         return packages
 
     async def _search_aur(self, query: str) -> list[Package]:
+        if self.aur_helper is None:
+            return []
         output = await self._run(self.aur_helper, "-Ss", "--", query)
         packages = []
         for line in output.splitlines():

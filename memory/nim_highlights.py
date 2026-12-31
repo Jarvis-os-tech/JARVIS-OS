@@ -27,15 +27,12 @@ _EXCLUDE = re.compile(
     r"\b(?:my name|call me|i live|i am from|my family|my friend|my address|location|contact|"
     r"address|account|keys?|tokens?|email|phone|login|codeword|confidential|secret|private)\b|"
     r"\d{5}|[\w-]{32}|://|@|/home/|[\x00-\x08\x0b-\x1f]",
-    re.I,
+    re.IGNORECASE,
 )
 _WORD = re.compile(r"[\w\u0c00-\u0c7f]{3,}")
-_SKIP = set(
-    "the and you your was were for from with this that have has had how about what would could "
-    "should please user asked request wants want can are into make not".split()
-)
-_DECISION = re.compile(r"\b(?:decided|decision|chose|chosen|agreed|settled on|go with)\b", re.I)
-_OUTCOME = re.compile(r"\b(?:completed|finished|resolved|fixed|successfully|done|decided)\b", re.I)
+_SKIP = {"the", "and", "you", "your", "was", "were", "for", "from", "with", "this", "that", "have", "has", "had", "how", "about", "what", "would", "could", "should", "please", "user", "asked", "request", "wants", "want", "can", "are", "into", "make", "not"}
+_DECISION = re.compile(r"\b(?:decided|decision|chose|chosen|agreed|settled on|go with)\b", re.IGNORECASE)
+_OUTCOME = re.compile(r"\b(?:completed|finished|resolved|fixed|successfully|done|decided)\b", re.IGNORECASE)
 _DIRECTIONS = (("mute", "unmute"), ("enable", "disable"), ("start", "stop"), ("open", "close"))
 
 PROMPT = (
@@ -114,7 +111,7 @@ def validate_highlights(result: dict, rows: list[dict], *, model: str = MODEL) -
             or screen_event({"source_type": "assistant", "text": text}) != "ordinary"
         ):
             raise ValueError("unsafe summary")
-        suffix = re.search(r", citing sources? \d+(?:(?:, | and )\d+)*\.?$", text, re.I)
+        suffix = re.search(r", citing sources? \d+(?:(?:, | and )\d+)*\.?$", text, re.IGNORECASE)
         if suffix:
             if set(map(int, re.findall(r"\d+", suffix[0]))) != set(refs):
                 raise ValueError("inconsistent citation")
@@ -276,11 +273,11 @@ def _extractive_fallback(rows: list[dict]) -> dict:
         text = row["text"]
         if len(text) > 300:
             text = text[:297].rstrip() + "..."
-        if re.search(r"\b(prefer|prefers|favorite|favourite)\b", text, re.I):
+        if re.search(r"\b(prefer|prefers|favorite|favourite)\b", text, re.IGNORECASE):
             kind = "Preference"
-        elif re.search(r"\b(decided|decision|chose|chosen|go with)\b", text, re.I):
+        elif re.search(r"\b(decided|decision|chose|chosen|go with)\b", text, re.IGNORECASE):
             kind = "Decision"
-        elif re.search(r"\b(please|can you|could you|need|want|fix|build|add)\b", text, re.I):
+        elif re.search(r"\b(please|can you|could you|need|want|fix|build|add)\b", text, re.IGNORECASE):
             kind = "Request"
         else:
             kind = "Topic"

@@ -1,13 +1,13 @@
 """Normalize read-only calendar snapshots for bounded proactive cards."""
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 
 def parse_instant(raw) -> datetime:
     if not isinstance(raw, str):
-        raise ValueError("timestamp must be a string")
-    value = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        raise TypeError("timestamp must be a string")
+    value = datetime.fromisoformat(raw)
     if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError("timestamp must include a UTC offset")
     return value
@@ -20,13 +20,13 @@ def normalize_events(raw_events) -> list[dict]:
     result = []
     for event in raw_events:
         if not isinstance(event, dict):
-            raise ValueError("calendar event must be an object")
+            raise TypeError("calendar event must be an object")
         identity = event.get("id")
         start = event.get("start")
         if not isinstance(identity, str) or not identity.strip() or len(identity) > 128:
             raise ValueError("calendar event id is invalid")
         if not isinstance(start, str):
-            raise ValueError("calendar event start is invalid")
+            raise TypeError("calendar event start is invalid")
         try:
             if len(start) == 10:
                 date.fromisoformat(start)
@@ -59,4 +59,4 @@ def normalize_events(raw_events) -> list[dict]:
 
 
 def utc_iso(value: datetime) -> str:
-    return value.astimezone(timezone.utc).isoformat(timespec="seconds")
+    return value.astimezone(UTC).isoformat(timespec="seconds")

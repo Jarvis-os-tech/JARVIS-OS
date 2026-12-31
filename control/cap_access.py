@@ -187,7 +187,7 @@ def _validate(capability: str, target: str, params: dict) -> None:
         raise ValueError('Invalid accessibility capability arguments')
     if not isinstance(target, str) or not _ADDRESS.fullmatch(target):
         raise ValueError('Window target must be an exact compositor address')
-    shapes = {
+    shapes: dict[str, dict[str, type]] = {
         'window.ui': {}, 'window.controls': {},
         'window.activate': {'control': str, 'action': str},
         'window.caret': {'offset': int}, 'window.control_focus': {'index': str},
@@ -229,7 +229,7 @@ def execute(executor, capability: str, target: str, params: dict) -> Result:
         raw = cap_native.run(['/usr/bin/python3', '-I', '-c', _SCRIPT, payload],
                              timeout=65 if capability == 'window.wait_event' else 6, limit=32000)
         response = json.loads(raw)
-        if not isinstance(response, dict): raise ValueError('Accessibility adapter returned invalid data')
+        if not isinstance(response, dict): raise TypeError('Accessibility adapter returned invalid data')
         if 'error' in response: raise ValueError(str(response['error']))
         return Result(True, json.dumps(response, separators=(',', ':')))
     except (OSError, ValueError, TimeoutError, json.JSONDecodeError, TypeError, KeyError) as exc:

@@ -23,9 +23,8 @@ def memory(tmp_path):
 def test_failed_fact_read_cannot_replace_existing_file(memory):
     memory.store.add('Keep this fact')
     original = memory.store.path.read_bytes()
-    with patch.object(Path, 'read_text', side_effect=PermissionError('unreadable facts')):
-        with pytest.raises(PermissionError):
-            memory.store.add('Must not replace the unreadable file')
+    with patch.object(Path, 'read_text', side_effect=PermissionError('unreadable facts')), pytest.raises(PermissionError):
+        memory.store.add('Must not replace the unreadable file')
     assert memory.store.path.read_bytes() == original
 
 

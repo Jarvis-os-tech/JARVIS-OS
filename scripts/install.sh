@@ -68,6 +68,9 @@ else
     if [[ -f "$REPO_DIR/sitecustomize.py" ]]; then cp "$REPO_DIR/sitecustomize.py" "$INSTALL_DIR/"; fi
     cp "$REPO_DIR/LICENSE" "$REPO_DIR/PROVENANCE.json" "$INSTALL_DIR/"
 fi
+if [[ ! -e "$INSTALL_DIR/kernel" && ! -L "$INSTALL_DIR/kernel" && -d "$INSTALL_DIR/core" ]]; then
+    ln -s core "$INSTALL_DIR/kernel"
+fi
 
 # Select the interpreter without changing an existing release.
 if [[ -x "$INSTALL_DIR/.venv/bin/python" ]]; then

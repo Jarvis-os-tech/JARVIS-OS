@@ -46,8 +46,8 @@ def _cpu():
 
 def _memory():
     info = (_PROC / 'meminfo').read_bytes()
-    total = re.search(rb'^MemTotal:\s+(\d+) kB$', info, re.M)
-    available = re.search(rb'^MemAvailable:\s+(\d+) kB$', info, re.M)
+    total = re.search(rb'^MemTotal:\s+(\d+) kB$', info, re.MULTILINE)
+    available = re.search(rb'^MemAvailable:\s+(\d+) kB$', info, re.MULTILINE)
     if total and available:
         size, free = int(total[1]), int(available[1])
         if size > 0 and free <= size:

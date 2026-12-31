@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 
 from pydantic import BaseModel, Field, field_validator
@@ -139,7 +140,7 @@ def read_overrides() -> dict:
     except (OSError, ValueError) as exc:
         raise ValueError("Invalid local configuration.") from exc
     if not isinstance(values, dict):
-        raise ValueError("Local configuration must be an object.")
+        raise TypeError("Local configuration must be an object.")
     default = InstructionsUpdate(instructions=values.get("default_instructions", DEFAULT_PROMPT)).instructions
     instructions = values.get("instructions")
     if isinstance(instructions, str) and hashlib.sha256(instructions.encode()).hexdigest() in _LEGACY_PROMPT_HASHES:

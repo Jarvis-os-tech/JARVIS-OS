@@ -20,9 +20,8 @@ import uuid
 from pathlib import Path
 
 from control.config import load as load_control_config
-from control.tasks import ACTIVE
+from control.tasks import ACTIVE, TaskManager, active_parent
 from control.tasks import SCHEMAS as TASK_SCHEMAS
-from control.tasks import TaskManager, active_parent
 from harness.agent_orchestrator import AGENTS, TERMINAL, AgentOrchestrator
 from harness.executables import installed_executables, installed_path
 from harness.task_names import task_name

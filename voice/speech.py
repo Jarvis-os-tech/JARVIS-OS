@@ -5,7 +5,6 @@ Fixes from 30 Oct 2026 audit:
 - Fix 5: Quiet frames update the interruption microphone buffer.
 """
 import math
-import struct
 import time
 from collections import deque
 from dataclasses import dataclass

@@ -10,7 +10,7 @@ import os
 import sqlite3
 import time
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from itertools import chain
 from pathlib import Path
 from uuid import uuid4
@@ -598,9 +598,7 @@ class MemoryLifecycle:
         if item.get("unfinished") is True or item.get("resume_checkpoint"):
             return True
         kind = str(item.get("type", "")).lower()
-        if kind in {"objective", "checkpoint", "task_checkpoint"} and status not in {"completed", "done", "cancelled"}:
-            return True
-        return False
+        return bool(kind in {"objective", "checkpoint", "task_checkpoint"} and status not in {"completed", "done", "cancelled"})
 
     def save_highlights(
         self,
@@ -679,6 +677,6 @@ class MemoryLifecycle:
 __all__ = [
     "CONSENT_TTL_SECONDS",
     "MAX_PENDING_CONSENT",
-    "MemoryLifecycle",
     "TRASH_RETENTION_DAYS",
+    "MemoryLifecycle",
 ]

@@ -113,6 +113,12 @@ def test_installer_preserves_existing_runtime_pointer_and_release(tmp_path):
     assert result.returncode == 0, result.stderr + result.stdout
     assert current.resolve() == release
     assert (release / 'user-state').read_text() == 'keep'
+    assert (release / 'kernel').is_symlink()
+    result = subprocess.run(
+        [str(release / '.venv/bin/python'), '-c',
+         'import sys; sys.path.insert(0, ' + repr(str(release)) + '); import memory.skills'],
+        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30, check=False)
+    assert result.returncode == 0, result.stderr + result.stdout
 
 
 def test_reinstall_preserves_checkout_launchers_and_service(tmp_path):
@@ -145,8 +151,8 @@ def test_reinstall_preserves_checkout_launchers_and_service(tmp_path):
     config.write_text('{"version":1,"plugins":[{"id":"host.clock"}]}')
     current = home / '.local/share/jarvis-runtime/current'
     subprocess.run([sys.executable, '-I', '-c',
-                    'import sys; sys.path.insert(0, sys.argv[1]); '
-                    'from scripts.install_widget_plugin import install; install()', str(current)],
+                    ('import sys; sys.path.insert(0, sys.argv[1]); '
+                     'from scripts.install_widget_plugin import install; install()'), str(current)],
                    env=dict(env, HOME=str(home), XDG_CONFIG_HOME=str(home / '.config'),
                             XDG_DATA_HOME=str(home / '.local/share')), check=True)
     assert (config.parent / 'plugins/jarvis.widgets/widgets/Widgets.qml').is_file()

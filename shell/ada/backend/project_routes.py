@@ -6,9 +6,9 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from .projects import IMAGE_EXTENSIONS, MAX_FILE, WorkspaceError, store
-from .project_tools import run_action
 from .image_generation import generation_status, start_initial_demo
+from .project_tools import run_action
+from .projects import IMAGE_EXTENSIONS, MAX_FILE, WorkspaceError, store
 
 router = APIRouter()
 

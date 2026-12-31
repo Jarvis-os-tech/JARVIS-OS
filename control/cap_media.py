@@ -49,10 +49,10 @@ def execute(executor, capability: str, target: str, params: dict) -> Result:
             _run(["busctl", "--user", "call", target, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", method])
             return _effect(capability, _prop(target, 'Metadata') != before)
         if capability == "media.set":
-            method = {"Playing": "Play", "Paused": "Pause", "Stopped": "Stop"}.get(params["state"])
-            if method is None:
+            method_name = {"Playing": "Play", "Paused": "Pause", "Stopped": "Stop"}.get(params["state"])
+            if method_name is None:
                 return Result(False, "state must be Playing, Paused, or Stopped")
-            _run(["busctl", "--user", "call", target, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", method])
+            _run(["busctl", "--user", "call", target, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", method_name])
             return _effect(capability, _prop(target, 'PlaybackStatus') == f's "{params["state"]}"')
         if capability == "media.seek":
             position = int(params["seconds"]) * 1_000_000

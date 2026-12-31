@@ -5,6 +5,7 @@ import sys
 import types
 
 import pytest
+
 from control.config import Config
 from control.skills import ControlSkills, UnifiedSkills
 from skills.skills import DesktopSkills

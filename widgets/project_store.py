@@ -5,11 +5,11 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path, PurePosixPath
 import re
 import shutil
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
 MAX_FILE = 20 * 1024 * 1024
@@ -31,7 +31,7 @@ class WorkspaceError(ValueError):
 
 
 def now():
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def identifier(value):
@@ -173,6 +173,7 @@ class ProjectStore:
         result = {'path': path, 'revision': hashlib.sha256(data).hexdigest(), 'size': len(data), 'editable': False}
         if target.suffix.lower() == '.pdf':
             from pypdf import PdfReader
+            from pypdf.errors import PdfReadError
             try:
                 reader = PdfReader(io.BytesIO(data))
                 if reader.is_encrypted:
@@ -186,7 +187,7 @@ class ProjectStore:
                 result['notice'] = 'Text from up to 50 pages; scanned pages need a text-based PDF.'
             except WorkspaceError:
                 raise
-            except Exception:
+            except (EOFError, OSError, PdfReadError, TypeError, ValueError):
                 raise WorkspaceError('Could not extract text from this PDF. You can still download it.') from None
         elif target.suffix.lower() in IMAGE_EXTENSIONS:
             return {**result, 'image': True, 'notice': 'Image preview is on the board. Use inspect_image to see its contents.'}
@@ -238,13 +239,13 @@ class ProjectStore:
         with self.lock:
             suffix = PurePosixPath(path).suffix.lower()
             if suffix in IMAGE_EXTENSIONS:
-                from PIL import Image
+                from PIL import Image, UnidentifiedImageError
                 try:
                     with Image.open(io.BytesIO(data)) as im:
                         if im.width * im.height > 25_000_000 or im.format not in {'PNG', 'JPEG', 'WEBP'}:
                             raise ValueError()
                         im.verify()
-                except Exception:
+                except (OSError, UnidentifiedImageError, ValueError):
                     raise WorkspaceError('Choose a valid PNG, JPEG or WebP image under 25 megapixels.') from None
             result = self.put(project_id, path, data)
             if suffix in IMAGE_EXTENSIONS:

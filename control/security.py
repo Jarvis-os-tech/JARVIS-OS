@@ -238,6 +238,7 @@ SENSITIVE_ADMIN_ACTIONS: dict[str, int] = {
     "packages.upgrade_aur": 2,
     "packages.clean_cache": 1,
     "manage_packages": 1,
+    "manage_packages:remove": 2,
     "manage_packages:update_system": 2,
     
     # Filesystem
@@ -346,8 +347,10 @@ def _known_actions() -> frozenset[str]:
         try:
             from .tools import FRAMEWORK_TOOL_SCHEMAS, TOOL_SCHEMAS
             for schema in (*TOOL_SCHEMAS, *FRAMEWORK_TOOL_SCHEMAS):
-                if isinstance(schema, dict) and isinstance(schema.get('name'), str):
-                    names.add(schema['name'])
+                if isinstance(schema, dict):
+                    name = schema.get('name')
+                    if isinstance(name, str):
+                        names.add(name)
         except (ImportError, OSError, ValueError):
             pass
         manifests = Path(__file__).resolve().parent.parent / 'skill_manifests'

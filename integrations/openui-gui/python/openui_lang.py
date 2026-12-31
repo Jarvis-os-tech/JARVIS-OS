@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 _ESCAPE_RE = re.compile(r'\\(["\'ntr\\])')
 _ESCAPE_MAP = {'"': '"', "'": "'", "n": "\n", "t": "\t", "r": "\r", "\\": "\\"}
@@ -37,7 +37,7 @@ _ESCAPE_MAP = {'"': '"', "'": "'", "n": "\n", "t": "\t", "r": "\r", "\\": "\\"}
 class Node:
     """A parsed OpenUI Lang element."""
     type: str                       # component name, 'ref', 'literal', or 'array'
-    name: Optional[str] = None      # for refs: identifier; for literals: string form
+    name: str | None = None      # for refs: identifier; for literals: string form
     props: dict = field(default_factory=dict)
     children: list = field(default_factory=list)
     line: int = 0
@@ -47,7 +47,7 @@ class Node:
 
 @dataclass
 class ParseResult:
-    root: Optional[Node] = None
+    root: Node | None = None
     elements: dict = field(default_factory=dict)   # statement name -> Node
     statements: list = field(default_factory=list)  # ordered unique statement names
     incomplete: bool = False
@@ -55,7 +55,7 @@ class ParseResult:
 
 
 class _Tok:
-    __slots__ = ("kind", "value", "line", "col")
+    __slots__ = ("col", "kind", "line", "value")
 
     def __init__(self, kind: str, value: str, line: int, col: int):
         self.kind = kind
@@ -238,7 +238,7 @@ class Parser:
     def _is_last_line(toks: list[_Tok], i: int) -> bool:
         return all(t.kind != "NEWLINE" for t in toks[i:])
 
-    def _parse_expr(self, toks: list[_Tok], i: int) -> tuple[Optional[Node], int, bool, bool]:
+    def _parse_expr(self, toks: list[_Tok], i: int) -> tuple[Node | None, int, bool, bool]:
         if i >= len(toks):
             return None, i, False, True
         tok = toks[i]

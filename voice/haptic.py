@@ -11,7 +11,6 @@ import logging
 import threading
 import time
 from contextlib import contextmanager
-from typing import Optional
 
 try:  # evdev is optional; haptics degrade to a no-op without it.
     from evdev import InputDevice, ecodes, ff
@@ -30,8 +29,8 @@ class Haptic:
 
     def __init__(self, enabled: bool = False) -> None:
         self.enabled = bool(enabled and _HAVE_EVDEV)
-        self._device = None
-        self._effect_id = None
+        self._device: InputDevice | None = None
+        self._effect_id: int | None = None
         self._playing = False
         self._lock = threading.Lock()
         if self.enabled:
@@ -87,10 +86,11 @@ class Haptic:
         self.stop()
         with self._lock:
             if self._device is not None:
-                try:
-                    self._device.erase_effect(self._effect_id)
-                except OSError:
-                    pass
+                if self._effect_id is not None:
+                    try:
+                        self._device.erase_effect(self._effect_id)
+                    except OSError:
+                        pass
                 try:
                     self._device.close()
                 except OSError:
@@ -109,13 +109,13 @@ class Haptic:
     def __del__(self) -> None:  # pragma: no cover - best-effort cleanup
         try:
             self.close()
-        except Exception:
-            pass
+        except (OSError, RuntimeError, AttributeError):
+            return
 
 
 
 # Module-level singleton so the daemon and skills share one device.
-_haptic: Optional[Haptic] = None
+_haptic: Haptic | None = None
 
 
 def get_haptic() -> Haptic:

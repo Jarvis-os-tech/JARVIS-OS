@@ -126,7 +126,7 @@ def _fill_bytes(buf: ctypes.Array[ctypes.c_ubyte], text: str) -> None:
 
 
 def _parse_signed_int(value: str) -> int | None:
-    digits = value[1:] if value.startswith("-") else value
+    digits = value.removeprefix("-")
     if not digits.isdigit():
         return None
     try:

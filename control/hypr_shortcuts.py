@@ -6,8 +6,8 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
 
 from . import cap_access, wayland_pointer
 from .execution_policy import OBSERVATION_STATE, STOP_CONTROLLER

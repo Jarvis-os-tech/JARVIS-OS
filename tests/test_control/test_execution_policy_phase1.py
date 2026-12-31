@@ -111,6 +111,7 @@ def test_existing_requires_confirmation_unchanged():
 def test_ipc_emergency_stop_cancels_and_invalidates_globally():
     import asyncio
     import json
+
     from control.execution_policy import OBSERVATION_STATE, STOP_CONTROLLER
     from voice.ipc import ControlServer
 
@@ -147,8 +148,10 @@ def test_ipc_emergency_stop_cancels_and_invalidates_globally():
 
 
 def test_cap_pointer_aborts_on_stop_and_occlusion(monkeypatch):
-    import pytest
     from unittest.mock import Mock
+
+    import pytest
+
     from control import cap_pointer
     from control.execution_policy import STOP_CONTROLLER
 
@@ -181,6 +184,7 @@ def test_cap_pointer_aborts_on_stop_and_occlusion(monkeypatch):
 def test_ipc_control_mode_and_background_receipt_non_replay():
     import asyncio
     import json
+
     from kernel.background_tasks import BackgroundTaskManager
     from voice.ipc import ControlServer
 

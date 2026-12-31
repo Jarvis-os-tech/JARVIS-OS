@@ -1,6 +1,6 @@
 """Direct shell execution must retain authorization and never launch another terminal."""
-import json
 import asyncio
+import json
 from unittest.mock import Mock
 
 import pytest

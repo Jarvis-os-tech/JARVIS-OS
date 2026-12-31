@@ -1,12 +1,12 @@
 """Local key entry only. Never start a service or contact a provider."""
 import getpass
 import os
-from pathlib import Path
 import re
 import stat
 import sys
 import tempfile
 import warnings
+from pathlib import Path
 
 PROVIDERS = {'GEMINI_API_KEY': 'Gemini Live', 'GROQ_API_KEY': 'Groq (optional)'}
 

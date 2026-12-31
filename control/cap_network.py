@@ -153,8 +153,8 @@ def execute(executor, capability: str, target: str, params: dict) -> Result:
             _call(['nmcli', 'radio', 'wifi', state])
             return _verified(_call(radio) == ('enabled' if state == 'on' else 'disabled'), capability)
         if capability == "network.signal":
-            values = _call(['nmcli', '-t', '-f', 'IN-USE,SIGNAL', 'device', 'wifi', 'list', '--rescan', 'no'])
-            return Result(True, json.dumps({'active_signal_percent': [int(x[2:]) for x in values.splitlines() if x.startswith('*:')]}))
+            wifi_output = _call(['nmcli', '-t', '-f', 'IN-USE,SIGNAL', 'device', 'wifi', 'list', '--rescan', 'no'])
+            return Result(True, json.dumps({'active_signal_percent': [int(x[2:]) for x in wifi_output.splitlines() if x.startswith('*:')]}))
         if capability == "network.scan":
             return Result(True, _call(["nmcli", "-t", "-f", "SSID,BSSID,CHAN,FREQ,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "yes"]))
         if capability == "network.ip":
@@ -211,12 +211,12 @@ def execute(executor, capability: str, target: str, params: dict) -> Result:
                   volume and all(v.get('value_percent') == value for v in volume.values()))
             return _verified(ok, capability)
         if capability in _MIC:
-            source = '@DEFAULT_AUDIO_SOURCE@'
+            source_name = '@DEFAULT_AUDIO_SOURCE@'
             if capability == 'microphone.mute':
-                _call(['wpctl', 'set-mute', source, '1' if params['state'] == 'on' else '0'])
+                _call(['wpctl', 'set-mute', source_name, '1' if params['state'] == 'on' else '0'])
             else:
-                _call(['wpctl', 'set-volume', source, f"{params['percent']}%"])
-            match = re.fullmatch(r'Volume:\s*(\d+(?:\.\d+)?)(\s+\[MUTED\])?', _call(['wpctl', 'get-volume', source]))
+                _call(['wpctl', 'set-volume', source_name, f"{params['percent']}%"])
+            match = re.fullmatch(r'Volume:\s*(\d+(?:\.\d+)?)(\s+\[MUTED\])?', _call(['wpctl', 'get-volume', source_name]))
             return _verified(match and (bool(match[2]) == (params['state'] == 'on') if 'state' in params
                                         else round(float(match[1]) * 100) == params['percent']), capability)
         return Result(False, f"unsupported capability: {capability}")

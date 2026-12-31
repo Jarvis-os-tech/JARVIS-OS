@@ -1,5 +1,4 @@
 """Unit tests for widget tool dispatch via Executor."""
-import json
 from unittest.mock import patch
 
 from control import Config, tools_for
@@ -22,15 +21,13 @@ def test_widget_tool_schemas_present():
 def test_executor_show_tasks_uses_native_panel():
     """Verify that show_tasks uses the native panel via make_native_widget."""
     from widgets.store import make_native_widget
-    from widgets import backend
     config = Config()
     executor = Executor(config)
     # Use make_native_widget with text kind (native)
-    widget = make_native_widget("text", "Notes", {"text": "Hello"})
+    make_native_widget("text", "Notes", {"text": "Hello"})
     with patch("widgets.backend.shell_call") as mock_shell:
         mock_shell.return_value = {"ok": True, "id": "jarvis_tasks", "mounted": True}
         result = executor.call("manage_widget", {"action": "show_tasks"})
     assert result.ok
     # Verify the action was processed through the widget system
-    call_kwargs = mock_shell.call_args
     assert mock_shell.called

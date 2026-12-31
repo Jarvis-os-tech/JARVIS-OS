@@ -412,7 +412,7 @@ class LiveVoice:
         self._quiet_turn = False
         self._input_finished = False
         self._transcript_at = 0.0
-        self._early_output = deque()
+        self._early_output: deque[Any] = deque()
         self._early_bytes = 0
         self._early_token = None
         self._cancelled_calls: set[str] = set()
@@ -456,7 +456,7 @@ class LiveVoice:
         self._waiting_notice_played = False   # Set once 'reply_waiting' has played for this turn
         self._filler_played = False           # Limits to at most one conversational filler per speech turn
         self._pending_task_ack = None
-        self._reply_wait_started_at = None    # Monotonic timestamp when user input upload/dispatch completed
+        self._reply_wait_started_at: float | None = None
         self._last_reply_sound_at = None      # Monotonic timestamp when local audio (filler/notice/chunk) last played
         self.interaction = InteractionPolicy()
         self._listening_backchannel = False
@@ -957,6 +957,7 @@ class LiveVoice:
             try:
                 from google import genai
                 from google.genai import types
+
                 from control.budget import reserve
                 reserve('gemini', 'gemini-2.5-flash')
                 client = genai.Client(api_key=gemini_key, http_options={'retry_options': {'attempts': 1}})
@@ -1116,9 +1117,10 @@ class LiveVoice:
         self._reason_call_id = None
         self._reason_serial = None
 
-    async def _run_reason_job(self, call_id: str | None, question: str, session) -> None:
+    async def _run_reason_job(self, call_id: str | None, question: str, session: Any) -> None:
         from google.genai import types
-
+        if session is None or self.reasoner is None:
+            return
         if call_id in self._cancelled_calls or self._reason_call_id != call_id:
             return
         try:
@@ -1163,6 +1165,7 @@ class LiveVoice:
                         self._tool_answer_pending = True
                         self._reply_generation_done = False
                         self._last_progress = self._reply_wait_started_at = time.monotonic()
+                        assert session is not None
                         await asyncio.wait_for(session.send_tool_response(
                             function_responses=types.FunctionResponse(
                                 id=call_id, name='reason', response=result, scheduling='WHEN_IDLE')), 3)
@@ -1282,14 +1285,14 @@ class LiveVoice:
         """Flush pending turn buffers and snapshot Dialogue state before reset."""
         if (self._memory_user.strip() or self._memory_assistant.strip()) and self.skills is not None:
             memory_config = getattr(self.config, 'memory', None)
-            if memory_config is None or getattr(memory_config, 'enabled', True):
-                if hasattr(self.skills, 'queue_memory_exchange'):
-                    try:
-                        self.skills.queue_memory_exchange(self._memory_user, self._memory_assistant, device='pc')
-                    except TypeError:
-                        self.skills.queue_memory_exchange(self._memory_user, self._memory_assistant)
-                    except Exception as err:  # noqa: BLE001
-                        log.debug('Session continuity flush error (%s): %s', reason, err)
+            if ((memory_config is None or getattr(memory_config, 'enabled', True))
+                    and hasattr(self.skills, 'queue_memory_exchange')):
+                try:
+                    self.skills.queue_memory_exchange(self._memory_user, self._memory_assistant, device='pc')
+                except TypeError:
+                    self.skills.queue_memory_exchange(self._memory_user, self._memory_assistant)
+                except Exception as err:  # noqa: BLE001
+                    log.debug('Session continuity flush error (%s): %s', reason, err)
         if hasattr(self.dialogue, 'snapshot'):
             snap = self.dialogue.snapshot()
             if any(snap.get(k) for k in ('topic', 'target', 'language', 'depth', 'directive', 'question_at', 'held_until', 'listening', 'needs_pr')):
@@ -1725,7 +1728,7 @@ class LiveVoice:
                 and self._confirmation_gate_turn != self.gate.accepted_turns
                 and (text == self._user_text or not self._reply_authorized)
                 and re.search(r'^(?:(?:no|wait|actually)[, ]+)?(?:i meant? |not that[, ]|actually no[, ])'
-                              r'|\binstead[.! ]*$|\b(?:kaadu|kadu)\b|కాదు|మార్చు', text.strip(), re.I)):
+                              r'|\binstead[.! ]*$|\b(?:kaadu|kadu)\b|కాదు|మార్చు', text.strip(), re.IGNORECASE)):
             self._correction_task = asyncio.create_task(self._retire_approval(
                 self._confirmation_approval_id, self._output_token(), self._user_text))
             self._decision_confirmation_text = ''
@@ -2628,7 +2631,7 @@ class LiveVoice:
                             if isinstance(response, dict) else 'invalid receipt')
                 return False
             return True
-        except Exception as error:  # UI output is supplementary; never fail the user's action.
+        except (OSError, RuntimeError, TimeoutError, TypeError, ValueError) as error:
             log.warning('Automatic OpenUI result failed: %s', type(error).__name__)
             return False
 
@@ -3458,9 +3461,9 @@ class LiveVoice:
                         self._clear_early_output()
                     self._last_voiced_at = now
                     self._turn_voiced_frames += 1
-                if self.speaker_focus is not None and not self.guest_mode:
-                    if len(self._turn_pcm_buffer) < 150 * INPUT_BYTES:
-                        self._turn_pcm_buffer.extend(frame.pcm[:150 * INPUT_BYTES - len(self._turn_pcm_buffer)])
+                if (self.speaker_focus is not None and not self.guest_mode
+                        and len(self._turn_pcm_buffer) < 150 * INPUT_BYTES):
+                    self._turn_pcm_buffer.extend(frame.pcm[:150 * INPUT_BYTES - len(self._turn_pcm_buffer)])
             if frame.closed:
                 self._speech_closed_at = now
                 self._trace('speech', 'closed')
@@ -4321,7 +4324,6 @@ async def _run_voice(args, key: str, config, skills):
     live_key_index = 0
     failed_key_indices = set()
     from .background import monitor as monitor_background
-    from .pronunciation import speech_text
     background_worker = asyncio.create_task(monitor_background(voice, skills))
     local_speech_worker = asyncio.create_task(voice.local_speech.maintain())
     needle_worker = asyncio.create_task(voice.local_router.maintain())
@@ -4371,9 +4373,9 @@ async def _run_voice(args, key: str, config, skills):
                 if voice.standby.engaged:
                     raise EnterStandby()
                 declarations = list(getattr(skills, 'live_declarations', skills.declarations) or ())
-                if voice.reasoner is not None and voice.reasoner.available:
-                    if not any(d.get('name') == 'reason' for d in declarations):
-                        declarations.append(REASON_TOOL_DECLARATION)
+                if (voice.reasoner is not None and voice.reasoner.available
+                        and not any(d.get('name') == 'reason' for d in declarations)):
+                    declarations.append(REASON_TOOL_DECLARATION)
                 tools = [{'function_declarations': declarations}] if declarations else None
                 session_cfg = live_config(voice=voice_name, resume_handle=voice.resume_handle,
                                           barge_in=voice.barge_in_enabled, tools=tools,

@@ -3,14 +3,19 @@ from __future__ import annotations
 
 import io
 import json
-import os
 import time
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-from control import appimage, capability_registry, dag_workflows, hypr_native, package_mgr, safe_trash
+from control import (
+    appimage,
+    capability_registry,
+    dag_workflows,
+    hypr_native,
+    package_mgr,
+    safe_trash,
+)
 from control.config import Config
 from control.framework_bridge import _parse_wpctl_audio
 from control.nlu import NLUEngine

@@ -56,7 +56,7 @@ async def _command(argv: list[str]) -> str:
     readers = [asyncio.create_task(read(process.stdout)), asyncio.create_task(read(process.stderr))]
     try:
         async with asyncio.timeout(4):
-            stdout, stderr = await asyncio.gather(*readers)
+            stdout, _stderr = await asyncio.gather(*readers)
             await process.wait()
     except BaseException:
         if process.returncode is None:
@@ -257,7 +257,7 @@ class SystemInformation:
         output = await self._run('ip', '-j', 'address', 'show')
         raw = json.loads(output)
         if not isinstance(raw, list):
-            raise ValueError('Invalid network response')
+            raise TypeError('Invalid network response')
         interfaces = []
         for item in raw:
             name = item.get('ifname')
@@ -274,7 +274,7 @@ class SystemInformation:
         output = await self._run('hyprctl', '-j', 'monitors')
         raw = json.loads(output)
         if not isinstance(raw, list):
-            raise ValueError('Invalid display response')
+            raise TypeError('Invalid display response')
         fields = ('name', 'description', 'width', 'height', 'refreshRate', 'x', 'y', 'scale', 'focused')
         displays = [{key: monitor[key] for key in fields if key in monitor} for monitor in raw]
         return {'displays': displays[:limit]}, 'hyprctl -j monitors'

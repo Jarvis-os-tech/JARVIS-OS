@@ -7,6 +7,7 @@ from pathlib import Path
 
 from memory.config import MemoryConfig
 from memory.config import load_config as load_memory_config
+
 from .local_speech import LocalSpeechConfig
 
 CONFIG_HOME = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config'))

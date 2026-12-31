@@ -22,7 +22,7 @@ class QuietHours:
     zone: ZoneInfo
 
     @classmethod
-    def parse(cls, value: str, zone: str) -> "QuietHours":
+    def parse(cls, value: str, zone: str) -> QuietHours:
         if not isinstance(value, str) or not re.fullmatch(r"\d{2}:\d{2}-\d{2}:\d{2}", value):
             raise ValueError("quiet hours must be HH:MM-HH:MM")
         start, end = map(time.fromisoformat, value.split("-"))
@@ -60,9 +60,7 @@ class AttentionPolicy:
         now = _seconds(now, "now")
         if busy or muted or standby:
             return False
-        if self._last_delivery is not None and now - self._last_delivery < self.cooldown_seconds:
-            return False
-        return True
+        return not (self._last_delivery is not None and now - self._last_delivery < self.cooldown_seconds)
 
     def delivered(self, now) -> None:
         now = _seconds(now, "now")

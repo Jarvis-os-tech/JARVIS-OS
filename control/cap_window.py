@@ -29,7 +29,7 @@ def _window(executor, address):
     result = executor._tool_hypr_query('clients')
     if not result.ok: raise ValueError(result.output or 'Could not inspect compositor windows')
     rows = json.loads(result.output)
-    if not isinstance(rows, list): raise ValueError('Compositor returned invalid windows')
+    if not isinstance(rows, list): raise TypeError('Compositor returned invalid windows')
     match = next((row for row in rows if isinstance(row, dict) and str(row.get('address', '')).lower() == address.lower()), None)
     if match is None: raise ValueError('Target window is no longer open')
     return match
@@ -68,7 +68,7 @@ def _geometry(executor, window, action, params):
         if window.get('floating') is False:
             _dispatch(executor, f'hl.dsp.window.float({{ action = "enable", {selector} }})')
             window = _window(executor, address)
-        params = dict(x=x, y=y, width=width, height=height)
+        params = {'x': x, 'y': y, 'width': width, 'height': height}
     if window.get('floating') is not True:
         raise ValueError('Positioning requires a floating window')
     if action in ('resize', 'snap'):
@@ -142,7 +142,8 @@ def execute(executor, capability: str, target: str, params: dict) -> Result:
                 verified = bool(after - before - {target})
             return Result(True, json.dumps({'verified': verified}))
         if capability == 'window.restart':
-            from .cap_apps import _desktop, execute as app_action
+            from .cap_apps import _desktop
+            from .cap_apps import execute as app_action
             app = params['application']
             entry = _desktop(app)
             identity = window.get('class', '')

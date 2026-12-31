@@ -50,12 +50,9 @@ def snapshot_root() -> Path:
 def _sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-    try:
-        with os.fdopen(fd, "rb", closefd=True) as stream:
-            while chunk := stream.read(65536):
-                digest.update(chunk)
-    except Exception:
-        raise
+    with os.fdopen(fd, "rb", closefd=True) as stream:
+        while chunk := stream.read(65536):
+            digest.update(chunk)
     return digest.hexdigest()
 
 
@@ -207,10 +204,9 @@ def trash_restore(identifier: str, destination: str | Path | None = None) -> dic
     if not os.path.lexists(payload):
         raise SafeTrashError("trashed payload is missing")
 
-    if not entry.get("is_dir") and entry.get("sha256"):
-        if _sha256_file(payload) != entry["sha256"]:
-            raise SafeTrashError("trashed payload SHA-256 verification failed")
-
+    if (not entry.get("is_dir") and entry.get("sha256")
+            and _sha256_file(payload) != entry["sha256"]):
+        raise SafeTrashError("trashed payload SHA-256 verification failed")
     dest = Path(destination).expanduser().resolve() if destination else Path(entry["original_path"])
     if os.path.lexists(dest):
         raise SafeTrashError(f"refusing to overwrite existing path: {dest}")
@@ -299,9 +295,9 @@ def undo_file_snapshot(path: str | Path, expected_current_sha256: str | None = N
         raise SafeTrashError("snapshot path mismatch")
     if expected_previous_sha256 is not None and meta.get('sha256') != expected_previous_sha256:
         raise SafeTrashError('stale_revision: previous snapshot does not match expected SHA-256')
-    if expected_current_sha256 is not None:
-        if not target.is_file() or _sha256_file(target) != expected_current_sha256.lower():
-            raise SafeTrashError("stale_revision: current file does not match expected SHA-256")
+    if (expected_current_sha256 is not None
+            and (not target.is_file() or _sha256_file(target) != expected_current_sha256.lower())):
+        raise SafeTrashError("stale_revision: current file does not match expected SHA-256")
     raw = snap_file.read_bytes()
     if hashlib.sha256(raw).hexdigest() != meta.get("sha256"):
         raise SafeTrashError("snapshot integrity check failed")

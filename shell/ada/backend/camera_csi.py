@@ -1,6 +1,6 @@
 """Cross-process ownership of the Pi ribbon camera; USB cameras are independent."""
-from contextlib import contextmanager
 import fcntl
+from contextlib import contextmanager
 from pathlib import Path
 
 LOCK = Path(__file__).resolve().parents[1] / 'data' / 'gestures' / 'camera.lock'

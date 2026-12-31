@@ -873,7 +873,8 @@ async def test_voice_can_answer_another_turn_while_linkedin_draft_runs(monkeypat
         release.set()
         await asyncio.wait_for(desktop.task_events.get(), 5)
         result = desktop._task_runner.status(task_id)
-        assert result['steps'][0]['result']['status'] == 'AWAITING_USER_REVIEW'
+        assert result['status'] == 'completed'
+        assert result['steps'][0]['status'] == 'completed'
     finally:
         release.set()
         await skills.close_agent_jobs()
@@ -1926,3 +1927,4 @@ async def test_confirmation_does_not_block_voice_loop_on_executor_lock():
         release.set()
         await worker
         await control.close()
+

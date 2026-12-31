@@ -9,14 +9,13 @@ from __future__ import annotations
 
 import ctypes as c
 import errno
-import os
 import sys
 import tempfile
 import time
 from functools import lru_cache
 from pathlib import Path
 
-_NATIVE_LIB = None
+_NATIVE_LIB: c.CDLL | bool | None = None
 _NATIVE_SO = Path(__file__).resolve().parent / 'native' / 'libjarvis_wayland.so'
 
 
@@ -34,7 +33,7 @@ def _native_vk_dispatch(mods: str, keysym: str | None, text: str | None, interva
         except OSError:
             _NATIVE_LIB = False
             return False
-    if _NATIVE_LIB is False:
+    if not isinstance(_NATIVE_LIB, c.CDLL):
         return False
     rc = _NATIVE_LIB.oma_vk_dispatch(
         mods.encode('utf-8') if mods else b'',

@@ -1,10 +1,18 @@
+import asyncio
 import uuid
+
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
-from .service import get_service
-from .models import PrinterSettings, PrintRequest, StartRequest, ControlRequest, ReviewRequest
+
 from . import plate
-import asyncio
+from .models import (
+    ControlRequest,
+    PrinterSettings,
+    PrintRequest,
+    ReviewRequest,
+    StartRequest,
+)
+from .service import get_service
 
 router = APIRouter(prefix='/api/printing')
 

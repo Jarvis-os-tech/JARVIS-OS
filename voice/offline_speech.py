@@ -45,7 +45,7 @@ def result_text(name, arguments, outcome, *, result=None):
                 values = data['active_signal_percent']
                 return f'Wi-Fi signal is {values[0]} percent.' if values else 'No active Wi-Fi link.'
             if kind == 'package.state':
-                version = re.search(r'^Version\s*:\s*(\S+)', data['details'], re.M)
+                version = re.search(r'^Version\s*:\s*(\S+)', data['details'], re.MULTILINE)
                 return f"{data['package']} version {version[1]} is installed." if version else 'Package version not available.'
             if kind == 'system.health':
                 return f"Available memory: {data['memory']['MemAvailable']}. Free disk space: {data['root_disk']['free_bytes'] // 2**30} gigabytes."

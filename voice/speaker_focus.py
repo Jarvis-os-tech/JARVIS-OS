@@ -8,6 +8,7 @@ import os
 import re
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -96,7 +97,7 @@ class SpeakerFocus:
         self.mfcc_ref: np.ndarray | None = None
         self.pitch_ref: float | None = None
         self._voiced_pcm = bytearray()
-        self._features = None
+        self._features: tuple[Any, Any, Any, Any] | None = None
         self.last_detail: dict | None = None
 
     def reset_reference(self) -> None:
@@ -181,9 +182,7 @@ class SpeakerFocus:
             return True
         if mode == 'standby' and sim_mfcc is not None and sim_mfcc < 0.55 and normal_energy > 0 and peak < normal_energy * 0.5:
             return True
-        if normal_energy > 0 and peak < normal_energy * 0.35 and sim_mfcc is not None and sim_mfcc < 0.72:
-            return True
-        return False
+        return bool(normal_energy > 0 and peak < normal_energy * 0.35 and sim_mfcc is not None and sim_mfcc < 0.72)
 
     def process(self, pcm: bytes, first: bool, finish: bool):
         """Return (partial_hint, similarity_or_None) for an ongoing or finished utterance."""

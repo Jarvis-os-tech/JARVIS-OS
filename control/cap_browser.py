@@ -58,8 +58,7 @@ def _public_address(host):
 def _copy_bytes(argv, payload):
     env = child_env()
     try:
-        result = subprocess.run(argv, input=payload, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                env=env, timeout=6, check=False)
+        result = subprocess.run(argv, input=payload, capture_output=True, env=env, timeout=6, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ValueError(f'{argv[0]} failed: {exc}') from None
     if result.returncode:
@@ -191,7 +190,7 @@ def _browser(executor, capability, target, params):
                                 'goog:chromeOptions': options}}}, timeout=12)
         sid = session.get('sessionId')
         if not isinstance(sid, str):
-            raise ValueError('chromedriver did not create an isolated session')
+            raise TypeError('chromedriver did not create an isolated session')
         base = f'/session/{sid}'
         try:
             _driver_call(port, 'POST', base + '/timeouts', {'pageLoad': 10000, 'implicit': 0})

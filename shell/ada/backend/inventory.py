@@ -5,15 +5,15 @@ process restarts; optimistic revisions protect reviewed quantities from stale UI
 """
 from __future__ import annotations
 
-from contextlib import contextmanager, closing
-from functools import lru_cache
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import sqlite3
 import threading
+from contextlib import closing, contextmanager
+from functools import lru_cache
+from pathlib import Path
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator

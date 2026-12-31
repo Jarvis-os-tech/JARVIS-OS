@@ -8,7 +8,6 @@ from unittest.mock import Mock, patch
 
 from control import noca_client
 
-
 PNG = b"\x89PNG\r\n\x1a\nfixture"
 STATE = "state_abcd"
 
@@ -135,9 +134,8 @@ class NocaClientTests(unittest.TestCase):
             noca_client.Client()
         os.chmod(config, 0o600)
         client = self.client()
-        with patch.object(noca_client.guardian, "check_action", side_effect=PermissionError("denied")):
-            with self.assertRaises(PermissionError):
-                client.click(STATE, 1, 2)
+        with patch.object(noca_client.guardian, "check_action", side_effect=PermissionError("denied")), self.assertRaises(PermissionError):
+            client.click(STATE, 1, 2)
         client._opener = Mock()
         self.assertFalse(client._opener.open.called)
 

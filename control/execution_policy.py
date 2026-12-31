@@ -1,10 +1,11 @@
 """Use the same deadline for direct, voice and domain-routed tool calls."""
-from dataclasses import dataclass
+import logging
 import re
 import secrets
 import threading
 import time
-from typing import Callable
+from collections.abc import Callable
+from dataclasses import dataclass
 
 CONTROL_MODE_GUIDE = 'guide'
 CONTROL_MODE_DRY_RUN = 'dry_run'
@@ -120,8 +121,8 @@ class StopController:
         for callback in callbacks:
             try:
                 callback(self._reason)
-            except Exception:
-                continue
+            except (OSError, RuntimeError, TypeError, ValueError):
+                logging.getLogger(__name__).warning('Execution-stop callback failed', exc_info=True)
         return epoch
 
     def clear_stop(self) -> int:

@@ -276,9 +276,7 @@ def _arguments(action, value, enabled, workspace, target='', direction=''):
             direction = _window_direction(direction)[1]
         elif value is None:
             raise SystemControlError('direction or value is required for window_resize')
-    elif action in ('window_fullscreen', 'window_toggle_float', 'window_pin') and enabled is not None and type(enabled) is not bool:
-        raise SystemControlError(f'enabled must be true or false for {action}')
-    elif action in SET_REQUIRING_ENABLED and type(enabled) is not bool:
+    elif action in ('window_fullscreen', 'window_toggle_float', 'window_pin') and enabled is not None and type(enabled) is not bool or action in SET_REQUIRING_ENABLED and type(enabled) is not bool:
         raise SystemControlError(f'enabled must be true or false for {action}')
     elif action == 'workspace_switch':
         workspace = _numbered_workspace(workspace)
@@ -589,6 +587,8 @@ def execute(executor, action: str, value=None, enabled=None, workspace: str = ''
                 if not before:
                     raise SystemControlError('No active window to move across monitors')
                 addr = before.get('address')
+                if not isinstance(addr, str):
+                    raise SystemControlError('Window address unavailable')
                 mon_res = executor._tool_hypr_query('monitors')
                 if not mon_res.ok:
                     raise SystemControlError('Could not query monitors')
@@ -640,6 +640,8 @@ def execute(executor, action: str, value=None, enabled=None, workspace: str = ''
                 if not before:
                     raise SystemControlError(f'No active window for {action}')
                 addr = before.get('address')
+                if not isinstance(addr, str):
+                    raise SystemControlError('Window address unavailable')
                 dshort, dlong = _window_direction(direction or target)
                 fn_name = 'move' if action == 'window_move_direction' else 'swap'
                 _dispatch_window(executor, f'hl.dsp.window.{fn_name}({{ direction = "{dshort}", window = "address:{addr}" }})')
@@ -662,6 +664,8 @@ def execute(executor, action: str, value=None, enabled=None, workspace: str = ''
                 if not before:
                     raise SystemControlError('No active window to resize')
                 addr = before.get('address')
+                if not isinstance(addr, str):
+                    raise SystemControlError('Window address unavailable')
                 amt = round(value) if value is not None else 60
                 if direction:
                     dshort, dlong = _window_direction(direction)

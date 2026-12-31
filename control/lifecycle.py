@@ -66,7 +66,7 @@ class TaskEnvelope:
             return
         if self.state in (State.SUCCEEDED, State.FAILED, State.BLOCKED, State.CANCELLED):
             raise ValueError('Cannot advance a finished action')
-        previous = self.state
+        previous: State | None = self.state
         for state in states:
             if state == State.SUCCEEDED and previous != State.VERIFYING:
                 raise ValueError('Verification required before success')

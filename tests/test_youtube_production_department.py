@@ -139,7 +139,7 @@ def test_at09_authorized_sponsor_cli_persists_suggestions_and_drafts_only(produc
     def cli(*args, text="", success=True):
         proc = subprocess.run(
             [sys.executable, "-B", "-m", "department_agents.youtube_production", *args],
-            text=True, input=text, capture_output=True, timeout=10,
+            text=True, input=text, capture_output=True, timeout=10, check=False,
         )
         assert (proc.returncode == 0) == success, proc.stderr
         return json.loads(proc.stdout) if success else proc.stderr

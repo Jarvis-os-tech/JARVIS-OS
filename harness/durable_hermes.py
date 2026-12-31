@@ -12,6 +12,7 @@ import errno
 import fcntl
 import hashlib
 import json
+import logging
 import os
 import sqlite3
 import stat
@@ -786,8 +787,8 @@ class GoalWorker:
                         remaining = self._remaining_deadline(self.client._get(self.job_id))
                         if remaining < backoff:
                             backoff = max(0.0, remaining)
-                    except Exception:  # noqa: BLE001 - keep bounded backoff if local read fails.
-                        pass
+                    except (OSError, RuntimeError, TypeError, ValueError):
+                        logging.getLogger(__name__).debug('Unable to refresh worker backoff deadline', exc_info=True)
                     await asyncio.sleep(backoff)
                     continue
                 await asyncio.sleep(2)

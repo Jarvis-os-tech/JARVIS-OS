@@ -96,7 +96,7 @@ def classify_pose(points):
         return 'unknown'
     curled = extended = 0
     for base in (5, 9, 13, 17):
-        mcp, pip, dip, tip = p[base:base + 4]
+        mcp, pip, _dip, tip = p[base:base + 4]
         a, b = mcp - pip, tip - pip
         cosine = np.dot(a, b) / max(np.linalg.norm(a) * np.linalg.norm(b), 1e-6)
         angle = math.degrees(math.acos(float(np.clip(cosine, -1, 1))))
@@ -128,7 +128,7 @@ class HandTracker:
             candidates.sort(key=lambda item: np.linalg.norm(item[0][:2].mean(axis=0) / [w, h] - self.previous))
         for palm, score in candidates:
             try:
-                crop, inverse, size = hand_crop(image, palm)
+                crop, inverse, _size = hand_crop(image, palm)
             except ValueError:
                 continue
             output = self.landmark_model.run_async(crop).result(timeout=3)

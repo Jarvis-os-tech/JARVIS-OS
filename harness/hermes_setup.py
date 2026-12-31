@@ -22,7 +22,6 @@ from harness.integration_paths import locations
 from memory.config import load_config
 from memory.paths import get_config_dir
 
-
 HISTORY = (
     'memories', 'sessions', '.hermes_history', 'MEMORY.md', 'USER.md',
     'state.db', 'state.db-wal', 'state.db-shm',

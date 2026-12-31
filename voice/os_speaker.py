@@ -188,7 +188,9 @@ class SpeechArbiter:
                     'temperature': 0.2
                 }
                 from control.budget import reserve
-                await asyncio.to_thread(reserve, 'groq', body['model'])
+                model = body['model']
+                assert isinstance(model, str)
+                await asyncio.to_thread(reserve, 'groq', model)
                 async with httpx.AsyncClient(timeout=1.0) as http_client:
                     res = await http_client.post('https://api.groq.com/openai/v1/chat/completions', json=body, headers=headers)
                     if res.status_code == 200:

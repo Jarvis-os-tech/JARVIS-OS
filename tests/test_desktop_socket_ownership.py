@@ -33,9 +33,8 @@ def test_widget_publisher_recovers_dead_socket(tmp_path):
     path = tmp_path / 'widgets.sock'
     with socket.socket(socket.AF_UNIX) as stale:
         stale.bind(str(path))
-    with _publisher_socket(path):
-        with socket.socket(socket.AF_UNIX) as client:
-            client.connect(str(path))
+    with _publisher_socket(path), socket.socket(socket.AF_UNIX) as client:
+        client.connect(str(path))
     assert not path.exists()
 
 

@@ -1,6 +1,7 @@
 """Owner-local dates and evidence-based recommendations; no channel operations."""
 from __future__ import annotations
 
+import itertools
 from datetime import date, timedelta
 
 STAGES = ("idea", "research", "script", "recording", "editing", "thumbnail", "seo", "approval",
@@ -26,19 +27,20 @@ def blockers(episode: dict, approved: bool) -> list[str]:
 def forecast(episodes: list[dict], today: date, cadence: int) -> dict:
     now = today.isoformat()
     recommendations = []
-    timeline = []
-    last_upload = None
+    timeline: list[tuple[str, str, bool]] = []
+    last_upload: str | None = None
     for episode in episodes:
         eid, stage = episode["episode_id"], episode["stage"]
-        target = episode.get("target_date")
-        published = episode.get("published_on")
+        target: str | None = episode.get("target_date")
+        published: str | None = episode.get("published_on")
         if published:
             last_upload = max(last_upload or published, published)
-        if published or target:
-            timeline.append((published or target, eid, bool(published)))
+        event_date = published if isinstance(published, str) else target if isinstance(target, str) else None
+        if event_date:
+            timeline.append((event_date, eid, bool(published)))
 
-        def recommend(code, deadline, evidence, action, item=None):
-            recommendations.append({"episode_id": eid, "code": code, "by": deadline,
+        def recommend(code, deadline, evidence, action, item=None, episode_id=eid):
+            recommendations.append({"episode_id": episode_id, "code": code, "by": deadline,
                                     "evidence": evidence, "action": action,
                                     "item_id": item["id"] if item else None})
 
@@ -102,7 +104,7 @@ def forecast(episodes: list[dict], today: date, cadence: int) -> dict:
                           confirmed[invoice["item_id"]])
 
     timeline.sort()
-    for (before, first, past), (after, second, done) in zip(timeline, timeline[1:]):
+    for (before, first, past), (after, second, done) in itertools.pairwise(timeline):
         gap = (date.fromisoformat(after) - date.fromisoformat(before)).days
         if gap < cadence and not (past and done):
             recommendations.append({"episode_id": first if done else second, "code": "cadence_conflict",

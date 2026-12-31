@@ -31,13 +31,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote_plus, urlparse
 
-from . import page_text, shell_terminal
+from . import guardian, lifecycle, page_text, shell_terminal
 from .config import Config
-from . import guardian, lifecycle
-from .lifecycle import State, TaskEnvelope
 from .keys import normalise_key, normalise_mods
+from .lifecycle import State, TaskEnvelope
 from .security import child_env, dispatch_literal_error
-from .system_control import ACTIONS as SYSTEM_ACTIONS, SCHEMA as SYSTEM_CONTROL_SCHEMA
+from .system_control import ACTIONS as SYSTEM_ACTIONS
+from .system_control import SCHEMA as SYSTEM_CONTROL_SCHEMA
 from .system_control_extension import SCHEMA as SYSTEM_CONTROL_EXTENSION_SCHEMA
 
 QUERY_KINDS = {
@@ -2344,7 +2344,11 @@ class Executor:
     ) -> tuple[Result, str | None]:
         """Run a call and return the identity only if this call created an approval."""
         if name == 'capability_run':
-            from .capability_registry import checked_request, map_to_executor_call, needs_review
+            from .capability_registry import (
+                checked_request,
+                map_to_executor_call,
+                needs_review,
+            )
             try:
                 spec = checked_request(**args)
                 mapped = map_to_executor_call(spec.name, args.get('target', 'local'), args.get('params'))
@@ -2357,6 +2361,8 @@ class Executor:
                 if needs_review(spec.name):
                     return self.hold_for_confirmation_with_id(name, args)
         operation = args.get('capability') if name == 'capability_run' else name
+        if not isinstance(operation, str):
+            operation = name
         task = TaskEnvelope('control', operation)
         with task.bind():
             task.record(State.QUEUED, State.PLANNED)
@@ -2477,6 +2483,8 @@ class Executor:
                     args['target'] = identity[2]
                 elif why == 'The focused terminal is not attached to tmux.':
                     window, why = self._window_geometry('activewindow')
+                    if window is None:
+                        return Result(False, why)
                     try:
                         args['target'] = shell_terminal.select(window)
                     except (OSError, ValueError) as error:
@@ -2495,11 +2503,11 @@ class Executor:
             validator = getattr(self, f"_validate_{name}", None)
             if validator is not None:
                 try:
-                    error = validator(**args)
+                    validation_error = validator(**args)
                 except TypeError as exc:
                     return Result(False, f"bad arguments: {exc}")
-                if error:
-                    return Result(False, error)
+                if validation_error:
+                    return Result(False, validation_error)
             return Result(True, f"[dry-run] would run: {description}")
         if task:
             task.record(State.RUNNING)
@@ -2532,7 +2540,7 @@ class Executor:
             self._pending_time = time.monotonic() if val is not None else None
             self._pending_id = uuid.uuid4().hex if val is not None else None
             if val is not None:
-                self._pending_task = lifecycle.current() or TaskEnvelope('control', val[0])
+                self._pending_task: TaskEnvelope = lifecycle.current() or TaskEnvelope('control', val[0])
                 if self._pending_task.guardian_epoch is None:
                     self._pending_task.guardian_epoch = guardian.check_action(*val)
                 self._pending_task.deadline = time.time() + 60
@@ -4309,7 +4317,7 @@ class Executor:
                 if age <= WATCH_MAX_SECONDS:
                     continue
                 reason = "timed_out"
-            elif not watch["seen_busy"] and age <= TERMINAL_START_GRACE:
+            elif not watch["seen_busy"] and age <= LAUNCH_GRACE:
                 continue  # keys are sent but the shell has not forked yet
             else:
                 reason = "finished"
@@ -5319,6 +5327,7 @@ class Executor:
                              recursive: bool = False, extension: str = "", limit: int = 10,
                              expected_sha256: str = "") -> Result:
         import filesystem.filesystem as fs
+
         from . import safe_trash
         logging.getLogger(__name__).info('File operation action=%s',
             action if action in {'read', 'write', 'append', 'list', 'make_dir', 'copy', 'move', 'delete', 'search', 'grep', 'inspect', 'navigate', 'recent', 'trash', 'trash_list', 'restore', 'trash_empty', 'snapshot', 'undo'} else 'invalid')

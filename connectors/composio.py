@@ -13,14 +13,12 @@ import os
 import re
 import webbrowser
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
-from urllib.parse import urlsplit
-
 from connectors import credentials
 from kernel.env import is_placeholder
-
 
 open_url = webbrowser.open
 

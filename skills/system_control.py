@@ -363,6 +363,9 @@ async def type_text(text: str, target_window: str | None = None, press_enter: bo
             return {"status": "error", "message": reason}
     else:
         target = context["window"] if context else await _query_active_window()
+    if not isinstance(target, dict):
+        return {"status": "blocked", "verified": False, "dispatched": False,
+                "message": "foreground window identity unavailable"}
     if ground_truth.window_identity(target) is None:
         return {"status": "blocked", "verified": False, "dispatched": False,
                 "message": "foreground window identity unavailable"}
@@ -411,15 +414,12 @@ async def type_text(text: str, target_window: str | None = None, press_enter: bo
         """Type text directly via Wayland virtual keyboard, falling back to ydotool (uinput)."""
         is_xwayland = bool(target.get("xwayland"))
         ydotool = shutil.which("ydotool")
-        if is_xwayland and ydotool:
-            if await dispatch(ydotool, "type", "--key-delay", "2", "--", text):
-                return True
+        if is_xwayland and ydotool and await dispatch(ydotool, "type", "--key-delay", "2", "--", text):
+            return True
         if await dispatch(sys.executable, keyboard, "--text", input_bytes=payload):
             return True
-        if not is_xwayland and ydotool:
-            if await dispatch(ydotool, "type", "--key-delay", "2", "--", text):
-                return True
-        return False
+        return bool(not is_xwayland and ydotool
+                    and await dispatch(ydotool, "type", "--key-delay", "2", "--", text))
 
     if use_paste:
         is_direct_ascii = all(char.isascii() and char.isprintable() for char in text)
@@ -430,6 +430,7 @@ async def type_text(text: str, target_window: str | None = None, press_enter: bo
             fallback_to_direct = True
         else:
             fallback_to_direct = False
+        assert wl_copy is not None and wl_paste is not None
         if not fallback_to_direct:
             paste_started = False
             try:
@@ -515,10 +516,9 @@ async def type_text(text: str, target_window: str | None = None, press_enter: bo
     if not focused:
         return {"status": "unverified_effect", "verified": False, "dispatched": True,
                 "partial": True, "message": reason, "fallback": "use_accessibility_or_cli"}
-    if press_enter:
-        if not await dispatch(sys.executable, keyboard, "", "Return"):
-            return {"status": "error", "verified": False, "dispatched": True, "partial": True,
-                    "message": "Text input completed, but pressing Return failed; check the application before retrying."}
+    if press_enter and not await dispatch(sys.executable, keyboard, "", "Return"):
+        return {"status": "error", "verified": False, "dispatched": True, "partial": True,
+                "message": "Text input completed, but pressing Return failed; check the application before retrying."}
 
     return {"status": "unverified_effect", "verified": False, "dispatched": True,
             "message": "Input was dispatched, but the application effect was not verified.",

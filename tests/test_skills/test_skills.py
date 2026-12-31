@@ -8,9 +8,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from connectors import internet_search as web_search
+from harness.tool_tiers import domain_for_tool, intent_domains
 from skills import DesktopSkills, SkillError, system_control
 from tests.budget_fixtures import budget_scope
-from harness.tool_tiers import domain_for_tool, intent_domains
 
 
 def manifest(skills):
@@ -298,9 +298,8 @@ class DynamicManifestTests(unittest.IsolatedAsyncioTestCase):
                 json.dumps(manifest([spec('skill_symlinked')])), encoding='utf-8')
             config.mkdir()
             (config / 'jarvis-voice').symlink_to(target)
-            with patch.dict(os.environ, {'XDG_CONFIG_HOME': str(config)}):
-                with self.assertRaisesRegex(SkillError, 'cannot be a symlink'):
-                    DesktopSkills()
+            with patch.dict(os.environ, {'XDG_CONFIG_HOME': str(config)}), self.assertRaisesRegex(SkillError, 'cannot be a symlink'):
+                DesktopSkills()
 
     async def test_native_todo_lifecycle_and_duplicate_title(self):
         skills = self.make_desktop_skills()

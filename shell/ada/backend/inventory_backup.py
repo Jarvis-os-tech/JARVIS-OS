@@ -1,13 +1,12 @@
 """Validate a backup and restore into a new directory, preserving existing stock."""
-from contextlib import closing
 import io
 import json
-from pathlib import Path
 import re
-import shutil
 import sqlite3
 import tempfile
 import zipfile
+from contextlib import closing
+from pathlib import Path
 
 from .inventory import Inventory
 from .inventory_camera import CameraSettings
@@ -52,6 +51,6 @@ def restore_archive(data,destination):
             # Checkpoint so the database is self-contained before moving the directory.
             with closing(inventory.connect()) as db:db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
             folder.rename(destination)
-    except (zipfile.BadZipFile,sqlite3.Error,ValueError,KeyError,TypeError) as error:
+    except (zipfile.BadZipFile,sqlite3.Error,ValueError,KeyError,TypeError):
         raise WorkspaceError('The backup could not be validated. Existing stock was not changed.') from None
     return {'directory':str(destination),'restored':True}

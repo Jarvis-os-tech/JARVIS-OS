@@ -1,5 +1,4 @@
 """Focused tests for Groq reasoner, SpeakerFocus, residual echo gate, and Gemini 4 Live."""
-import asyncio
 import json
 import math
 import struct

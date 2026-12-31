@@ -40,6 +40,7 @@ class Overlap:
         self._parts = []
         self._probe = None
         self._whistle = None
+        self._sampled: int = 0
 
     @property
     def ready(self) -> bool:
@@ -49,8 +50,8 @@ class Overlap:
         if self._model is None:
             try:
                 self._model = await asyncio.to_thread(_load_model)
-            except Exception:
-                # The optional Vosk binding raises plain Exception for invalid models.
+            except (ImportError, OSError, RuntimeError, TypeError, ValueError):
+                # Vosk is optional; missing or invalid models disable overlap recognition.
                 self._model = None
 
     @property
@@ -76,7 +77,7 @@ class Overlap:
                 return await self._local.transcribe(pcm) or ''
             finally:
                 self._whistle = None
-        except Exception:
+        except (OSError, RuntimeError, TypeError, ValueError):
             # A failed local recognizer must not take down capture or discard speech.
             return ''
 

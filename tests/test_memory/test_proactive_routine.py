@@ -1,7 +1,7 @@
 """AT-10: simulated clock and owner activity, real scheduler, SQLite and inbox."""
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
-import json
 
 import pytest
 

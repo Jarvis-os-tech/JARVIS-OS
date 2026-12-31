@@ -233,7 +233,7 @@ def hybrid_search(lexical_fn, semantic_fn=None, *, limit=20, semantic_min_score=
     if semantic_fn is not None:
         try:
             semantic = semantic_fn() or []
-        except Exception:
+        except (OSError, RuntimeError, TypeError, ValueError):
             semantic = []
             fallback_used = True
     results = fuse_results(

@@ -11,7 +11,6 @@ import pytest
 from memory.bridge import MemoryBridge, MemoryError
 from memory.config import MemoryConfig
 
-
 SCOPE = 'project:cedar'
 OTHER = 'project:birch'
 
@@ -31,7 +30,7 @@ def test_project_decision_across_cli_restarts(tmp_path):
     def cli(*args, scope=SCOPE, code=0):
         result = subprocess.run(
             [sys.executable, '-B', '-m', 'memory', '--config', config, '--json', *args, '--scope', scope],
-            cwd=Path(__file__).resolve().parents[2], env=env, capture_output=True, text=True, timeout=5)
+            cwd=Path(__file__).resolve().parents[2], env=env, capture_output=True, text=True, timeout=5, check=False)
         assert result.returncode == code, (result.stdout, result.stderr)
         return json.loads(result.stdout)
 
@@ -69,8 +68,8 @@ def test_project_decision_across_cli_restarts(tmp_path):
 
 def test_only_corroborated_current_project_decisions_are_exported(memory, tmp_path):
     def insert(text, **changes):
-        attrs = dict(scope=SCOPE, kind='decision', source='explicit-user-memory', authority='user',
-                     evidence={'role': 'user', 'quote': text})
+        attrs = {'scope': SCOPE, 'kind': 'decision', 'source': 'explicit-user-memory', 'authority': 'user',
+                     'evidence': {'role': 'user', 'quote': text}}
         return memory.knowledge.upsert(text, **(attrs | changes))
 
     saved = memory.remember('We chose to ship on Friday.', scope=SCOPE, category='decisions')

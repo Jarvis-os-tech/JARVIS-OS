@@ -63,7 +63,7 @@ class ReleaseManager:
         self.venv_dir = self.root_dir / "venv"
         self.data_dir = self.root_dir / "data"
         self.logs_dir = self.root_dir / "logs"
-        self._services = ("jarvis-voice.service",)
+        self._services: tuple[str, ...] = ("jarvis-voice.service",)
         self.last_health_report: dict[str, Any] = {}
         self._last_voice_probe: dict[str, Any] | None = None
 
@@ -793,7 +793,10 @@ class ReleaseManager:
                 return None
             if Path(f"/proc/{pid}/cwd").resolve(strict=True) != root:
                 return None
-            pids[unit.get("Id")] = pid
+            service_id = unit.get("Id")
+            if service_id is None:
+                return None
+            pids[service_id] = pid
         if set(pids) != set(services):
             return None
         return tuple(pids[name] for name in services)

@@ -1,8 +1,9 @@
 """Checks for the linux-jarvisos kernel driver interface (kernel/jarvis_dev.py)."""
 import ctypes
 import os
-import pytest
 from unittest.mock import patch
+
+import pytest
 
 from kernel import jarvis_dev
 
@@ -263,8 +264,7 @@ def test_missing_or_unprivileged_device_fails_gracefully(tmp_path):
 
 def test_set_daemon_state_rejects_model_overflow_before_any_ioctl(tmp_path):
     fake_dev = tmp_path / "jarvis"
-    with patch("os.open") as mock_open, patch("fcntl.ioctl") as mock_ioctl:
-        with pytest.raises(ValueError):
-            jarvis_dev.set_daemon_state(1, model="a" * 62 + "€", dev_path=fake_dev)
+    with patch("os.open") as mock_open, patch("fcntl.ioctl") as mock_ioctl, pytest.raises(ValueError):
+        jarvis_dev.set_daemon_state(1, model="a" * 62 + "€", dev_path=fake_dev)
     mock_open.assert_not_called()
     mock_ioctl.assert_not_called()

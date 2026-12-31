@@ -519,10 +519,10 @@ class MemoryBridge:
             temporal_day = None
             if re.search(r'\byesterday\b', q_low):
                 temporal_day = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
-                clean_q = re.sub(r'\byesterday\b', ' ', clean_q, flags=re.I)
+                clean_q = re.sub(r'\byesterday\b', ' ', clean_q, flags=re.IGNORECASE)
             elif re.search(r'\btoday\b', q_low):
                 temporal_day = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
-                clean_q = re.sub(r'\btoday\b', ' ', clean_q, flags=re.I)
+                clean_q = re.sub(r'\btoday\b', ' ', clean_q, flags=re.IGNORECASE)
             if temporal_day is not None:
                 day_start = temporal_day.timestamp()
                 day_end = (temporal_day + timedelta(days=1)).timestamp()

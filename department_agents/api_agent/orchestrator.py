@@ -147,7 +147,7 @@ class APIAnythingOrchestrator:
             dept_task.result = final_result
             dept_task.status = final_result.status
             
-        except Exception:
+        except (OSError, RuntimeError, TypeError, ValueError):
             dept_task.status = TaskStatus.FAILED
             dept_task.result = TaskResult(
                 task_id=dept_task.id,
@@ -316,7 +316,7 @@ class APIAnythingOrchestrator:
                         return await asyncio.wait_for(agent.execute_task(task), timeout=30)
                 except TimeoutError:
                     return TaskResult(task_id=task.id, status=TaskStatus.FAILED, error="Task timed out")
-                except Exception:
+                except (OSError, RuntimeError, TypeError, ValueError):
                     return TaskResult(task_id=task.id, status=TaskStatus.FAILED, error="Task execution failed")
 
             task_results = await asyncio.gather(*(execute_task(t) for t in ready))
@@ -433,7 +433,7 @@ class APIAnythingOrchestrator:
 
         try:
             return await handler()
-        except Exception:
+        except (OSError, RuntimeError, TypeError, ValueError):
             return {"ok": False, "error": "Tool execution failed"}
     
     # --- Direct tool access for JARVIS integration ---

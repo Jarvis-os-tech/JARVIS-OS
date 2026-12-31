@@ -88,7 +88,7 @@ def execute(executor, capability: str, target: str, params: dict) -> Result:
             _run(['flatpak', '--user', 'override', f'--{option}={params["permission"]}', target])
             permissions = _run(['flatpak', '--user', 'info', '--show-permissions', target])
             key = 'shared=' if network else 'sockets='
-            values = next((line[len(key):].split(';') for line in permissions.splitlines() if line.startswith(key)), [])
+            values: list[str] = next((line[len(key):].split(';') for line in permissions.splitlines() if line.startswith(key)), [])
             return _result({'application':target, 'verified': bool(permissions) and (params['permission'] in values) == enable})
         if capability == "app.autostart_remove":
             if not _APP_ID.fullmatch(target):

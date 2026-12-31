@@ -1,13 +1,13 @@
 """Delivery and authorization boundaries for background task/terminal results."""
 import asyncio
 import json
+from datetime import UTC
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from control.config import Config as ControlConfig
-from control.outcomes import classify_result
 from control.skills import ControlSkills
 from voice.background import deliver_once
 from voice.config import Config, StandbyConfig
@@ -40,7 +40,7 @@ def voice():
 ])
 def test_proactive_admission_respects_owner_activity_and_controls(
         tmp_path, monkeypatch, state, control, expected):
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from memory.proactive.runtime import ProactiveRuntime
     from voice import background
@@ -55,7 +55,7 @@ def test_proactive_admission_respects_owner_activity_and_controls(
         getattr(runtime, control)()
     if control == 'personal_time':
         runtime.routine(personal_time='10:00-12:00', owner_timezone='UTC')
-    assert background._can_interrupt(datetime(2026, 1, 1, 11, tzinfo=timezone.utc)) is expected
+    assert background._can_interrupt(datetime(2026, 1, 1, 11, tzinfo=UTC)) is expected
 
 
 @pytest.mark.asyncio
@@ -353,6 +353,7 @@ def test_owned_terminal_executes_in_isolated_tmux_without_touching_draft(tmp_pat
     import shutil
     import subprocess
     import time
+
     from control.tools import Executor, Result
 
     if not shutil.which('tmux'):

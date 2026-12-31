@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 _NATIVE_SO = Path(__file__).resolve().parent / 'native' / 'libjarvis_wayland.so'
-_NATIVE_PTR = None
+_NATIVE_PTR: c.CDLL | bool | None = None
 
 
 def _native_click(button: str, count: int) -> bool:
@@ -32,7 +32,7 @@ def _native_click(button: str, count: int) -> bool:
         except OSError:
             _NATIVE_PTR = False
             return False
-    if _NATIVE_PTR is False:
+    if not isinstance(_NATIVE_PTR, c.CDLL):
         return False
     rc = _NATIVE_PTR.oma_vp_click(button.encode('utf-8'), int(count))
     if rc == 0:
@@ -157,7 +157,7 @@ def scroll(vertical_steps: int = 0, horizontal_steps: int = 0) -> None:
             if rc == 0:
                 return
             raise RuntimeError(f'Virtual pointer scroll failed (errno={-rc})')
-    elif _NATIVE_PTR is not False:
+    elif isinstance(_NATIVE_PTR, c.CDLL):
         rc = _NATIVE_PTR.oma_vp_scroll(int(vertical_steps), int(horizontal_steps))
         if rc == 0:
             return

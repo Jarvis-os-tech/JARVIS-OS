@@ -23,6 +23,7 @@ def run(argv, *, timeout=6, limit=16000, empty_codes=()) -> str:
     deadline = time.monotonic() + timeout
     output, errors = bytearray(), bytearray()
     with process, selectors.DefaultSelector() as streams:
+        assert process.stdout is not None and process.stderr is not None
         streams.register(process.stdout, selectors.EVENT_READ, output)
         streams.register(process.stderr, selectors.EVENT_READ, errors)
         try:

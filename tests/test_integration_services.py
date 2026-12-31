@@ -14,7 +14,6 @@ from control.outcomes import classify_result
 from harness.tool_tiers import DOMAINS, domain_for_tool, intent_domains
 
 
-
 def test_api_write_request_key_cannot_inject_option(monkeypatch):
     execute = AsyncMock()
     monkeypatch.setattr(api, '_exec_bun_cmd', execute)

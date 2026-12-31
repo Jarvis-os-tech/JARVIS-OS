@@ -1,9 +1,8 @@
 import json
 import signal
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from control.cap_host import CAPABILITIES, READ_ONLY, execute
-from control.tools import Result
 
 
 def test_state_reports_release_uptime_and_package_count():

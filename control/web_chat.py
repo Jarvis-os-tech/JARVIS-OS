@@ -67,9 +67,9 @@ _BROWSER_CLASSES = frozenset({
 })
 
 _WALL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("captcha", re.compile(r"\b(verify you are human|i am not a robot|recaptcha|hcaptcha|turnstile|security check)\b", re.I)),
-    ("login", re.compile(r"\b(sign in to continue|log in to continue|create an account to continue|enter your password|two-factor|2fa code)\b", re.I)),
-    ("payment", re.compile(r"\b(add a payment method|billing information|enter card number|complete your purchase)\b", re.I)),
+    ("captcha", re.compile(r"\b(verify you are human|i am not a robot|recaptcha|hcaptcha|turnstile|security check)\b", re.IGNORECASE)),
+    ("login", re.compile(r"\b(sign in to continue|log in to continue|create an account to continue|enter your password|two-factor|2fa code)\b", re.IGNORECASE)),
+    ("payment", re.compile(r"\b(add a payment method|billing information|enter card number|complete your purchase)\b", re.IGNORECASE)),
 )
 
 _PAGE_HEADER_RE = re.compile(r"^Selected page text from address:0x[0-9a-fA-F]+[^:\n]*:\n")
@@ -174,7 +174,7 @@ def _diff_new_text(before: str, after: str) -> str:
             break
     if prefix > 0 and prefix < len(after_lines):
         return "\n".join(after_lines[prefix:]).strip()[-_MAX_REPLY_CHARS:]
-    seen = set(line.strip() for line in before_lines if line.strip())
+    seen = {line.strip() for line in before_lines if line.strip()}
     novel = [line for line in after_lines if line.strip() and line.strip() not in seen]
     return "\n".join(novel).strip()[-_MAX_REPLY_CHARS:] if novel else after_s[-_MAX_REPLY_CHARS:]
 
@@ -195,8 +195,11 @@ def _cdp_find_tab(platform: str, url: str = "") -> dict[str, Any] | None:
     if not base:
         return None
     parsed = urllib.parse.urlparse(base)
+    host = parsed.hostname
+    if not host:
+        return None
     conn_cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
-    conn = conn_cls(parsed.hostname, parsed.port, timeout=1.0)
+    conn = conn_cls(host, parsed.port, timeout=1.0)
     try:
         conn.request("GET", "/json/list")
         resp = conn.getresponse()
@@ -229,6 +232,7 @@ def _cdp_eval(ws_url: str, expression: str, timeout: float = 5.0) -> str:
     if (parsed.hostname or "").lower() not in _LOCAL_HOSTS:
         raise ValueError("Refusing non-localhost CDP WebSocket")
     import asyncio
+
     import websockets
     from websockets.exceptions import WebSocketException
 

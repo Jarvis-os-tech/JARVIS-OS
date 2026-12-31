@@ -20,10 +20,9 @@ import queue
 import threading
 from typing import Any
 
-from .policy import screen_event
-
 from .events import Event, EventBus, EventType
 from .extractor import FactExtractor
+from .policy import screen_event
 from .store import (
     TRUST_AUTO,
     TRUST_UNTRUSTED,

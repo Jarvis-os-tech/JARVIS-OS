@@ -5,6 +5,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 from voice.config import control_config, load, load_env
 
@@ -442,8 +443,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if args.wf_action == 'plan':
                 raw = json.loads(args.spec.read_text(encoding='utf-8'))
-                actions = (raw.get('actions') if 'actions' in raw else raw.get('steps')) if isinstance(raw, dict) else raw
-                plan = dag_workflows.create_plan(actions, ttl_seconds=args.ttl)
+                workflow_actions: Any = (raw.get('actions') if 'actions' in raw else raw.get('steps')) if isinstance(raw, dict) else raw
+                plan = dag_workflows.create_plan(workflow_actions, ttl_seconds=args.ttl)
                 reviewed = store.review_plan(plan)
                 print(json.dumps({'plan': plan, **reviewed}, indent=2))
                 return 0
@@ -454,32 +455,32 @@ def main(argv: list[str] | None = None) -> int:
                 raw = json.loads(args.plan.read_text(encoding='utf-8'))
                 plan = raw['plan'] if isinstance(raw, dict) and 'plan' in raw else raw
                 scheduler = dag_workflows.EventScheduler(store, engine, lambda: Executor(config))
-                result = scheduler.watch(args.name, plan, args.digest)
-                print(json.dumps(result, indent=2))
-                return 0 if result.get('ok') else 1
+                watched = scheduler.watch(args.name, plan, args.digest)
+                print(json.dumps(watched, indent=2))
+                return 0 if watched.get('ok') else 1
             if args.wf_action in ('execute', 'run'):
                 raw = json.loads(args.plan.read_text(encoding='utf-8'))
                 plan = raw['plan'] if isinstance(raw, dict) and 'plan' in raw else raw
                 if args.wf_action == 'run':
                     sched = dag_workflows.EventScheduler(store, engine, lambda: Executor(config))
-                    res = sched.fire(args.name, args.digest, plan=plan)
+                    workflow_result = sched.fire(args.name, args.digest, plan=plan)
                 else:
-                    res = engine.execute_plan(plan, Executor(config), approval_digest=args.digest)
-                print(json.dumps(res, indent=2))
-                return 0 if res.get('ok') else 1
+                    workflow_result = engine.execute_plan(plan, Executor(config), approval_digest=args.digest)
+                print(json.dumps(workflow_result, indent=2))
+                return 0 if workflow_result.get('ok') else 1
             if args.wf_action == 'register':
                 raw = json.loads(args.spec.read_text(encoding='utf-8'))
-                actions = (raw.get('actions') if 'actions' in raw else raw.get('steps')) if isinstance(raw, dict) else raw
+                registered_actions: Any = (raw.get('actions') if 'actions' in raw else raw.get('steps')) if isinstance(raw, dict) else raw
                 trigger = json.loads(args.trigger)
-                print(json.dumps(store.register_workflow(args.name, actions, trigger), indent=2))
+                print(json.dumps(store.register_workflow(args.name, registered_actions, trigger), indent=2))
                 return 0
             if args.wf_action == 'list':
                 print(json.dumps({'workflows': store.list_workflows()}, indent=2))
                 return 0
             if args.wf_action == 'unschedule':
-                res = store.unschedule_workflow(args.name)
-                print(json.dumps(res, indent=2))
-                return 0 if res.get('ok') else 1
+                unscheduled = store.unschedule_workflow(args.name)
+                print(json.dumps(unscheduled, indent=2))
+                return 0 if unscheduled.get('ok') else 1
             if args.wf_action == 'history':
                 print(json.dumps({'history': store.history(task_id=args.task_id or None, limit=args.limit)}, indent=2))
                 return 0
@@ -492,22 +493,22 @@ def main(argv: list[str] | None = None) -> int:
         from . import safe_trash
         try:
             if args.trash_action == 'put':
-                res = safe_trash.safe_trash(args.path, expected_sha256=args.sha256 or None)
+                trash_result = safe_trash.safe_trash(args.path, expected_sha256=args.sha256 or None)
             elif args.trash_action == 'list':
                 entries = safe_trash.trash_list()
-                res = {'ok': True, 'count': len(entries), 'entries': entries}
+                trash_result = {'ok': True, 'count': len(entries), 'entries': entries}
             elif args.trash_action == 'restore':
-                res = safe_trash.trash_restore(args.identifier, destination=args.dest or None)
+                trash_result = safe_trash.trash_restore(args.identifier, destination=args.dest or None)
             elif args.trash_action == 'empty':
-                res = safe_trash.trash_empty()
+                trash_result = safe_trash.trash_empty()
             elif args.trash_action == 'snapshot':
-                res = safe_trash.create_file_snapshot(args.path)
+                trash_result = safe_trash.create_file_snapshot(args.path)
             elif args.trash_action == 'undo':
-                res = safe_trash.undo_file_snapshot(args.path)
+                trash_result = safe_trash.undo_file_snapshot(args.path)
             else:
                 return 1
-            print(json.dumps(res, indent=2))
-            return 0 if res.get('ok') else 1
+            print(json.dumps(trash_result, indent=2))
+            return 0 if trash_result.get('ok') else 1
         except (safe_trash.SafeTrashError, OSError, ValueError) as exc:
             print(f'Trash error: {exc}', file=sys.stderr)
             return 1
@@ -518,33 +519,33 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(package_mgr.grant_status(), indent=2))
             return 0
         if args.pkg_action == 'search':
-            res = package_mgr.search_packages(args.query)
-            print(json.dumps(res, indent=2))
-            return 0 if res.get('ok') else 1
+            package_result = package_mgr.search_packages(args.query)
+            print(json.dumps(package_result, indent=2))
+            return 0 if package_result.get('ok') else 1
         if args.pkg_action == 'info':
-            res = package_mgr.package_info(args.name)
-            print(json.dumps(res, indent=2))
-            return 0 if res.get('ok') else 1
+            package_result = package_mgr.package_info(args.name)
+            print(json.dumps(package_result, indent=2))
+            return 0 if package_result.get('ok') else 1
         if args.pkg_action == 'list':
-            res = package_mgr.list_installed_packages(args.query)
-            print(json.dumps(res, indent=2))
-            return 0 if res.get('ok') else 1
+            package_result = package_mgr.list_installed_packages(args.query)
+            print(json.dumps(package_result, indent=2))
+            return 0 if package_result.get('ok') else 1
         return 1
 
     elif args.command == 'appimage':
         from . import appimage
         if args.ai_action == 'info':
-            res = appimage.appimage_info(args.path)
-            print(json.dumps(res, indent=2))
-            return 0 if res.get('ok') else 1
+            image_result = appimage.appimage_info(args.path)
+            print(json.dumps(image_result, indent=2))
+            return 0 if image_result.get('ok') else 1
         if args.ai_action == 'extract':
-            res = appimage.appimage_extract(
+            image_result = appimage.appimage_extract(
                 args.path,
                 target_dir=args.target_dir or None,
                 create_desktop_entry=not args.no_desktop,
             )
-            print(json.dumps(res, indent=2))
-            return 0 if res.get('ok') else 1
+            print(json.dumps(image_result, indent=2))
+            return 0 if image_result.get('ok') else 1
         return 1
 
     elif args.command == 'intent':

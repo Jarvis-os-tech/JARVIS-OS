@@ -116,6 +116,7 @@ def analyse(s, image, question, previous=""):
             return None
     request = urllib.request.Request(s["base_url"].rstrip("/") + endpoint, json.dumps(body).encode(), headers)
     from urllib.parse import urlsplit
+
     from .budget import reserve
     from .guardian import check_action
     check_action('vision', {})

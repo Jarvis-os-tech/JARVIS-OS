@@ -30,6 +30,7 @@ from threading import Lock
 from urllib.parse import urlsplit
 
 from control import guardian
+
 from . import Ack, Conflict, Cursor, Mailbox, Update, desktop_update, private
 
 ASSETS = {'/': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'text/javascript'),

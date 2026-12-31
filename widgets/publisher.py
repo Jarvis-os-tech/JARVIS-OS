@@ -16,9 +16,20 @@ from uuid import uuid4
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from kernel.ipc import same_user_socket, unlink_owned_socket, user_socket
 from widgets import protocol
-from widgets.store import VISIBLE_SLOTS
-from widgets.projects import PREFIX, activation, active_project, locked_projects, project_data
-from widgets.store import _atomic_write, compact, locked_store, runtime_dir
+from widgets.projects import (
+    PREFIX,
+    activation,
+    active_project,
+    locked_projects,
+    project_data,
+)
+from widgets.store import (
+    VISIBLE_SLOTS,
+    _atomic_write,
+    compact,
+    locked_store,
+    runtime_dir,
+)
 from widgets.workspace import SECTIONS, compile_workspace
 
 
@@ -78,9 +89,9 @@ def update(manager, item):
             raise ValueError("Project panel ID already belongs to another widget")
         _retire(state, workspace)
         switched = old and old["activation"] != opened
-        if old and not switched and revision == old["project_revision"]:
-            if old["digest"] == compact([title, compile_workspace(data)["panels"]]):
-                return
+        if (old and not switched and revision == old["project_revision"]
+                and old["digest"] == compact([title, compile_workspace(data)["panels"]])):
+            return
         if old:
             # A project switch can reopen a retired group. Keep individual dismissals across edits.
             old["closed"] = False
@@ -103,7 +114,7 @@ def update(manager, item):
 def _voice_card(args):
     """Build data only. A voice request cannot supply paths, actions, IDs or QML."""
     if not isinstance(args, dict):
-        raise ValueError("Invalid widget")
+        raise TypeError("Invalid widget")
     kind, title = args["kind"], args["title"]
     if not isinstance(title, str) or not title.strip() or len(title) > 160:
         raise ValueError("Invalid title")

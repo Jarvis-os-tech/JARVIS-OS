@@ -70,20 +70,15 @@ def _result(status, message, target='', text='', exit_code=None):
 
 
 def _observe(window, shell, window_identity=None):
-    from kernel import awareness, workspace_observer as observer
+    from kernel import awareness
+    from kernel import workspace_observer as observer
     if observer.paused_marker(awareness.awareness_root() / 'paused'):
         return False
     lock = observer.bounded(['omarchy-shell', 'lock', 'isLocked'], 32)
     active = observer.active_window()
     identity = observer.process(shell['pid'])
     window_id = observer.process(window['pid']) if type(window.get('pid')) is int else None
-    if (lock is None or lock.strip() != b'false' or not active or not identity or not window_id
-            or (active.get('address'), active.get('pid')) != (window.get('address'), window.get('pid'))
-            or active.get('class') != window.get('class') or identity[1] != shell['identity']
-            or (window_identity is not None and window_id[1] != window_identity)
-            or not observer.descendant(window['pid'], shell['pid'])):
-        return False
-    return True
+    return not (lock is None or lock.strip() != b'false' or not active or not identity or not window_id or (active.get('address'), active.get('pid')) != (window.get('address'), window.get('pid')) or active.get('class') != window.get('class') or identity[1] != shell['identity'] or window_identity is not None and window_id[1] != window_identity or not observer.descendant(window['pid'], shell['pid']))
 
 
 def _terminal_ok(shell, foreground_pid=None):
@@ -162,7 +157,7 @@ def sessions():
 
 def select(window: dict) -> str:
     if not isinstance(window, dict):
-        raise ValueError('Invalid terminal window.')
+        raise TypeError('Invalid terminal window.')
     shell, window_identity = _eligible(window)
     epoch = _epoch()
     if epoch:
@@ -260,7 +255,7 @@ def read(target: str = '', *, include_output: bool = True) -> dict:
     parts = _receipt_parts(target)
     if not parts:
         return _result('unknown', 'Unknown shell receipt.', target)
-    pid, identity, address, window_identity, epoch, token = parts
+    pid, identity, _address, window_identity, _epoch, token = parts
     root = _runtime()
     state = _load(root / f'shell-{pid}.json')
     if state and state.get('identity') != identity:
@@ -372,7 +367,7 @@ def serve():
         result = {'token': request['token'], 'text': redact_text(text)[:MAX_OUTPUT], 'exit_code': code,
                   'window': request['window'], 'window_identity': request['window_identity'], 'epoch': request['epoch']}
         _save(state_path, {**state, 'busy': '', 'result': result})
-    except Exception as exc:  # The signal trap must always release its one-shot shell lock.
+    except (KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
         _save(state_path, {**state, 'busy': '', 'rejected': type(exc).__name__})
 
 
