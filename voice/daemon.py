@@ -762,7 +762,6 @@ class LiveVoice:
             self._capture_changed.set()
             if muted:
                 self.microphone_rms = 0.0
-                self.interrupt()
             if callable(self.broadcast):
                 self.broadcast(self.status())
         return self.muted

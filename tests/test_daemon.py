@@ -60,7 +60,7 @@ def test_live_voice_status():
     assert status['automatic_barge_in'] is False
 
 
-def test_live_voice_mute_and_interrupt():
+def test_live_voice_mute_does_not_interrupt_speech():
     from voice.daemon import LiveVoice
     from voice.playback import Playback
 
@@ -74,9 +74,9 @@ def test_live_voice_mute_and_interrupt():
     voice.set_muted(True)
     assert voice.muted
     assert voice.status()['muted'] is True
-    assert player.queue.empty() and player.queued_bytes == 0
-    assert player.generation != generation
-    assert not voice._reply_authorized and not voice._waiting
+    assert not player.queue.empty() and player.queued_bytes > 0
+    assert player.generation == generation
+    assert voice._reply_authorized and voice._waiting
 
     voice.set_muted(False)
     assert not voice.muted
@@ -1948,6 +1948,7 @@ async def test_confirmation_does_not_block_voice_loop_on_executor_lock():
         release.set()
         await worker
         await control.close()
+
 
 
 

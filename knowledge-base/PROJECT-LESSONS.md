@@ -1334,3 +1334,11 @@ Listening now uses the blue state colour and animated concentric rings; thinking
 Verification: state-colour and haptic regression tests passed (4 total); focused Ruff passed. `qmltestrunner` is unavailable, so QML rendering was not visually verified.
 
 Sources: `shell/StateColors.js`, `shell/Resonator.qml`, `shell/VoiceOrb.qml`, `shell/orbit/AuraFieldOrbit.qml`, `voice/daemon.py`, `tests/test_state_colors.py`, `tests/orbit/tst_orbit.qml`, `tests/test_daemon.py`.
+
+## 2026-12-31 — Keep microphone mute separate from speech interruption
+
+The orbit microphone toggle now gates capture without cancelling queued or active assistant playback. Keep explicit conversation interruption as a separate action.
+
+Verification: 163 daemon, background-announcement, reconnect and physical-mute tests passed. No live microphone or speaker session was changed.
+
+Sources: `voice/daemon.py` (`set_muted`), `shell/VoiceOrb.qml`, `bin/jarvis-voice-toggle`, `tests/test_daemon.py`, `tests/test_background.py`, `tests/test_voice_reconnect.py`, `tests/test_microphone_mute_sync.py`.
