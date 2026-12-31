@@ -1241,6 +1241,14 @@ Lesson: remove an obsolete feature end-to-end—runtime module, exports, packagi
 
 Sources: `bin/cli`, `control/hypr_shortcuts.py`, `voice/__init__.py`, `packaging/historical/iso/voice/stage`, `tests/test_voice_asset_lock.py`, and the matching component removals.
 
+## 2026-12-31 — Keep one OpenUI implementation
+
+Outcome: removed `integrations/openui-gui`, a standalone demo and copied backend/QML tree that its own README identified as non-production. The active OpenUI implementation remains in `widgets/` and `shell/`, with its production tests intact.
+
+Lesson: when retiring duplicated feature code, verify the canonical runtime path and its tests first; retain the production implementation and remove only the disconnected demo copy and fixtures.
+
+Sources: `integrations/openui-gui/README.md`, `widgets/openui_bridge.py`, `widgets/openui_lang.py`, `shell/Widgets.qml`, and current OpenUI tests.
+
 The first live DND probe exposed a false readback: the CLI reported failure after toggling Omarchy DND, because its state query targeted a nonexistent flag. The state was restored using Omarchy shell IPC, then `system_control` was changed to use documented `isDnd`, `setDnd`, and `toggleDnd` methods. A live disabled → enabled → disabled cycle then passed verified readback.
 
 The same startup logs showed three existing settings being ignored by the kernel config schema (`vad.vad_silence_duration_ms`, `standby.arming_delay`, `memory.obsidian_layout`). The schema now accepts and validates them, with a regression test proving values survive discovery and produce no unknown-key warning.

@@ -17,7 +17,7 @@
 | `D-06` | Retire the unintegrated Ada web prototype and its bundled Three.js renderer | Adopted | It was not part of the live Quickshell shell, and its browser/CAD/printing stack duplicated the native desktop surface. |
 | `D-07` | Put Core+Permissions (`P1`) ahead of Voice tool calls (`P2`) in the reconciled roadmap | Proposed baseline | Differs from `omp` Voice-first order so we fix P0 ungated Google tools, fail-open tier, and DAG self-signing before expanding autonomy. |
 | `D-08` | Preserve historical setup context, but keep active implementation and setup claims synchronized with the repository | Adopted | Historical host snapshots remain dated; references to retired code and current paths are maintained. |
-| `D-10` | Remove the retired NOCA runtime, unused Fish Audio client, and unreferenced completion/notice sound files | Adopted | Native Hyprland control replaces NOCA; Fish Audio had no daemon playback path; the two WAVs had no runtime references. Keep `/dev/jarvis` policy helpers and active voice assets intact. |
+| `D-10` | Remove retired standalone GUI prototypes and unused runtime components | Adopted | Removed the Ada web/CAD prototype and duplicate `integrations/openui-gui` demo bundle; production OpenUI remains in `widgets/` and `shell/`. Also removed NOCA after native Hyprland migration, the unwired Fish Audio client, and two unreferenced WAV cues. Keep `/dev/jarvis` policy helpers and active voice assets intact. |
 
 ---
 
