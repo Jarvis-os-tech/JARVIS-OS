@@ -170,7 +170,7 @@ Task spec example (`spec.json`):
 
 Set a mode with `jarvis-voice mode MODE`. Check it with `jarvis-voice mode status`. Modes: `normal`, `quiet`, `dnd`, `recording`, `meeting`, `gaming`, `privacy`.
 
-Quiet and Gaming suppress noncritical unsolicited speech. DND allows critical alerts. Recording and Meeting suppress unsolicited speech. Privacy stops JARVIS microphone capture and screen/camera observation. Leaving Privacy does not unmute capture or restore vision.
+Quiet and Gaming suppress unsolicited alerts. DND permits critical alerts. Recording and Meeting suppress unsolicited speech. Privacy stops JARVIS microphone capture and screen/camera observation. Leaving Privacy does not unmute capture or restore vision.
 
 Frozen components (do not modify): `voice/engine.py`, `voice/downstream.py`, `voice/echo_cancel.py`, and `voice/assets/`
 
