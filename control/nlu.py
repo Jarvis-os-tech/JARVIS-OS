@@ -508,6 +508,10 @@ class NLUEngine:
         """
         if tool_name == 'start_task' and not task_allows_awareness(tool_name, arguments):
             return False, 'Workspace content reads and collection changes require a direct request, not a task plan.'
+        local = cls.resolve_local_command(user_text)
+        if local == ('system_query', {'topic': 'time'}) and (
+                tool_name != 'system_query' or arguments != {'topic': 'time'}):
+            return False, 'The user asked for the current time. Use only the read-only system_query tool with topic="time".'
         if tool_name == 'execute_domain_tool':
             nested = _domain_call(arguments)
             if nested is None:

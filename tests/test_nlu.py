@@ -450,6 +450,14 @@ def test_time_questions_resolve_to_local_clock(phrase):
     assert NLUEngine.resolve_local_command(phrase) == ("system_query", {"topic": "time"})
 
 
+def test_time_query_rejects_unrelated_tool_calls():
+    phrase = 'What time is it in Asia/Kolkata?'
+    assert NLUEngine.validate_tool_intent('system_query', {'topic': 'time'}, phrase) == (True, '')
+    allowed, guidance = NLUEngine.validate_tool_intent('control_notifications', {}, phrase)
+    assert not allowed
+    assert 'system_query' in guidance
+
+
 def test_phonetic_misspellings_power_and_confirmation():
     assert "shutdown" in NLUEngine.normalize_text("shudown the computer")
     assert "screen" in NLUEngine.normalize_text("lock the screnn")
