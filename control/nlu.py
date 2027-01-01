@@ -993,6 +993,12 @@ class NLUEngine:
             }.get(match[1])
             if capability:
                 return 'capability_run', {'capability': capability}
+        if re.fullmatch(
+                r"(?:what(?:\s+is|'s)?(?:\s+the)?\s+)?time(?:\s+is\s+it)?(?:\s+now)?"
+                r"(?:\s+in\s+asia/kolkata)?",
+                clean,
+        ):
+            return 'system_query', {'topic': 'time'}
 
         # Volume & mute
         if m := re.fullmatch(r"(?:turn\s+(?:the\s+)?)?volume\s+(up|down)(?:\s+(?:by\s+)?(\d{1,2})\s*%?)?", clean):

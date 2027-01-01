@@ -441,6 +441,15 @@ def test_power_requests_resolve_to_receipt_gated_local_tools(phrase, expected):
     assert NLUEngine.resolve_local_command(phrase) == expected
 
 
+@pytest.mark.parametrize("phrase", [
+    "what time is it?",
+    "what is the time?",
+    "what time is it in Asia/Kolkata?",
+])
+def test_time_questions_resolve_to_local_clock(phrase):
+    assert NLUEngine.resolve_local_command(phrase) == ("system_query", {"topic": "time"})
+
+
 def test_phonetic_misspellings_power_and_confirmation():
     assert "shutdown" in NLUEngine.normalize_text("shudown the computer")
     assert "screen" in NLUEngine.normalize_text("lock the screnn")

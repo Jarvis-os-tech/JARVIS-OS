@@ -56,6 +56,8 @@ from voice.speech import GateFrame
     ('set brightness to 0', None), ('shutdown', None), ('open arbitrary-program', None),
     ('DNS servers', ('capability_run', {'capability': 'network.dns'})),
     ('Jarvis, DNS servers', ('capability_run', {'capability': 'network.dns'})),
+    ('what time is it?', ('system_query', {'topic': 'time'})),
+    ('what time is it in Asia/Kolkata?', ('system_query', {'topic': 'time'})),
 ])
 def test_exact_commands_only(text, expected):
     assert command_for(text, {'firefox': 'firefox'}) == expected

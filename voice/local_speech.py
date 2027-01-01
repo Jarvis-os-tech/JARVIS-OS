@@ -89,6 +89,7 @@ def command_for(text, apps):
             tool, args = command
             if (tool == 'hypr_query' and args.get('kind') in ('workspaces', 'activewindow', 'clients', 'monitors')
                     or tool == 'system_control' and args.get('action', '').endswith('_get')
+                    or tool == 'system_query' and args.get('topic') == 'time'
                     or tool == 'capability_run' and args.get('capability') in (
                         'network.dns', 'network.diagnose', 'network.signal', 'package.state',
                         'system.health', 'service.state', 'service.inspect', 'system_service.inspect',
