@@ -170,6 +170,8 @@ class Result:
     output: str
 
     def as_tool_result(self) -> str:
+        if not self.ok and self.output == "cancelled":
+            return json.dumps({"status": self.output})
         if self.ok:
             return self.output or "done"
         return f"ERROR: {self.output}"
@@ -2308,15 +2310,19 @@ class Executor:
     def call_workflow_step(self, name: str, args: dict, cancelled: Callable[[], bool]) -> Result:
         """Never leave a separately confirmable action behind a failed or stopped plan."""
         task = TaskEnvelope('workflow_step', name, trigger='workflow')
-        with task.bind():
-            task.record(State.QUEUED, State.PLANNED)
-            result = self._dispatch_step(name, args, cancelled)
-            deadline = lifecycle.workflow_deadline.get()
-            if deadline is not None and time.monotonic() >= deadline:
-                task.finish({'status': 'timed_out'})
-            else:
-                task.finish(result.as_tool_result())
-            return result
+        token = lifecycle.workflow_cancelled.set(cancelled)
+        try:
+            with task.bind():
+                task.record(State.QUEUED, State.PLANNED)
+                result = self._dispatch_step(name, args, cancelled)
+                deadline = lifecycle.workflow_deadline.get()
+                if deadline is not None and time.monotonic() >= deadline:
+                    task.finish({'status': 'timed_out'})
+                else:
+                    task.finish(result.as_tool_result())
+                return result
+        finally:
+            lifecycle.workflow_cancelled.reset(token)
 
     def _dispatch_step(self, name, args, cancelled):
         deadline = lifecycle.workflow_deadline.get()
@@ -2801,10 +2807,33 @@ class Executor:
             if remaining <= budget:
                 budget, grace = remaining, None
         try:
-            if input_text is None:
-                stdout, stderr = proc.communicate(timeout=budget)
+            cancelled = lifecycle.workflow_cancelled.get()
+            if cancelled is None:
+                if input_text is None:
+                    stdout, stderr = proc.communicate(timeout=budget)
+                else:
+                    stdout, stderr = proc.communicate(input=input_text, timeout=budget)
             else:
-                stdout, stderr = proc.communicate(input=input_text, timeout=budget)
+                wait_started = time.monotonic()
+                sent_input = False
+                while True:
+                    if cancelled():
+                        try:
+                            os.killpg(proc.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        proc.communicate()
+                        return Result(False, "cancelled")
+                    remaining = budget - (time.monotonic() - wait_started)
+                    if remaining <= 0:
+                        raise subprocess.TimeoutExpired(cmd, budget)
+                    try:
+                        stdout, stderr = proc.communicate(
+                            input=input_text if input_text is not None and not sent_input else None,
+                            timeout=min(0.05, remaining))
+                        break
+                    except subprocess.TimeoutExpired:
+                        sent_input = True
         except subprocess.TimeoutExpired:
             if grace is None:
                 try:

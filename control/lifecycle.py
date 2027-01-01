@@ -5,6 +5,7 @@ import asyncio
 import re
 import time
 import uuid
+from collections.abc import Callable
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -39,6 +40,7 @@ def store():
 
 _current = ContextVar('action', default=None)
 workflow_deadline = ContextVar('workflow_deadline', default=None)  # monotonic, local to a step
+workflow_cancelled: ContextVar[Callable[[], bool] | None] = ContextVar('workflow_cancelled', default=None)
 
 
 def current():

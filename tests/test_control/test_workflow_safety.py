@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import threading
+import time
 from unittest.mock import Mock
 
 import pytest
@@ -172,6 +173,47 @@ def test_workflow_shell_deadline_kills_and_reaps_instead_of_reporting_started(wo
     with pytest.raises(ProcessLookupError):
         os.kill(child, 0)
 
+
+def test_cancelled_result_is_terminal_only_for_failed_dispatch():
+    assert Result(True, 'cancelled').as_tool_result() == 'cancelled'
+    assert json.loads(Result(False, 'cancelled').as_tool_result()) == {'status': 'cancelled'}
+
+
+def test_workflow_stop_kills_active_shell_and_skips_dependent(workflow, tmp_path):
+    store, executor = workflow
+    engine = dag.DAGEngine(store)
+    pid = tmp_path / 'pid'
+    command = [sys.executable, '-I', '-c',
+               'import os, pathlib, sys, time; pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(30)',
+               str(pid)]
+    executor._tool_system_query.side_effect = lambda **_: executor._shell(command, timeout=10)
+    plan = dag.create_plan([
+        {'tool': 'system_query', 'args': {'topic': 'battery'}},
+        {'tool': 'system_query', 'args': {'topic': 'disk'}, 'depends_on': ['a1']},
+    ])
+    result = {}
+    worker = threading.Thread(
+        target=lambda: result.update(engine.execute_plan(
+            plan, executor, approval_digest=store.digest(plan))))
+    worker.start()
+    try:
+        deadline = time.monotonic() + 3
+        while not pid.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert pid.exists()
+        child = int(pid.read_text())
+        store.emergency_stop()
+        worker.join(3)
+        assert not worker.is_alive()
+        assert [step['status'] for step in result['results']] == ['cancelled', 'cancelled']
+        executor._tool_system_query.assert_called_once_with(topic='battery')
+        with pytest.raises(ProcessLookupError):
+            os.kill(child, 0)
+    finally:
+        if worker.is_alive():
+            store.emergency_stop()
+            worker.join(3)
+        engine._pool.shutdown()
 
 @pytest.mark.parametrize('status', ['dispatched_unverified', 'running', 'unknown'])
 def test_unverified_receipt_never_unlocks_dependent_action(workflow, status):

@@ -49,6 +49,36 @@ def test_load_env_sets_key(tmp_path, monkeypatch):
     assert os.environ.get('GEMINI_API_KEY') == 'test-key-12345'
 
 
+def test_load_env_preserves_explicit_google_key_and_selects_numbered_keys(tmp_path, monkeypatch):
+    names = (
+        'GEMINI_API_KEY', 'GEMINI_API_KEY_1', 'GEMINI_API_KEY_2', 'GOOGLE_API_KEY',
+        'NVIDIA_API_KEY', 'NVIDIA_NIM_API_KEY', 'NVIDIA_NIM_API_KEY_1', 'NVIDIA_NIM_API_KEY_2',
+    )
+    for name in tuple(os.environ):
+        if name.startswith('GEMINI_API_KEY_') and name.removeprefix('GEMINI_API_KEY_').isdigit():
+            monkeypatch.delenv(name, raising=False)
+    for name in names:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    monkeypatch.setenv('JARVIS_TESTING', '1')
+    monkeypatch.setenv('GEMINI_API_KEY_2', 'synthetic-gemini-key')
+    monkeypatch.setenv('GOOGLE_API_KEY', 'synthetic-explicit-google-key')
+    monkeypatch.setenv('NVIDIA_NIM_API_KEY_1', 'PASTE_placeholder')
+    monkeypatch.setenv('NVIDIA_NIM_API_KEY_2', 'synthetic-nim-key')
+
+    from voice.config import load_env
+    from voice.recovery import live_api_keys
+
+    load_env()
+
+    assert os.environ['GEMINI_API_KEY'] == 'synthetic-gemini-key'
+    assert os.environ['GOOGLE_API_KEY'] == 'synthetic-explicit-google-key'
+    assert os.environ['NVIDIA_NIM_API_KEY'] == 'synthetic-nim-key'
+    assert live_api_keys(os.environ['GEMINI_API_KEY']) == (
+        'synthetic-gemini-key', 'synthetic-explicit-google-key',
+    )
+
+
 def test_project_env_is_ignored_in_test_mode(tmp_path, monkeypatch):
     from voice import config
 
