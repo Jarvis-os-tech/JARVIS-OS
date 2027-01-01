@@ -151,8 +151,27 @@ def _driver_call(port, method, path, payload=None, timeout=5):
         raise ValueError('isolated Chromium driver rejected the request')
     return result
 
+class _BrowserCancelled(ValueError):
+    pass
+
+
+def _check_browser_cancelled():
+    from . import lifecycle
+
+    cancelled = lifecycle.workflow_cancelled.get()
+    if cancelled is not None and cancelled():
+        raise _BrowserCancelled('cancelled')
+
+
+def _browser_call(port, method, path, payload=None, timeout=5):
+    _check_browser_cancelled()
+    result = _driver_call(port, method, path, payload, timeout)
+    _check_browser_cancelled()
+    return result
+
 
 def _browser(executor, capability, target, params):
+    _check_browser_cancelled()
     source = _https(target)
     action = {'kind': 'open'}
     hosts = {source.hostname.lower().rstrip('.')}
@@ -190,14 +209,18 @@ def _browser(executor, capability, target, params):
             port = listener.getsockname()[1]
         env = child_env()
         env.update(CHROME_BIN=chrome_bin)
+        _check_browser_cancelled()
         driver = subprocess.Popen([driver_bin, f'--port={port}'], env=env, stdin=subprocess.DEVNULL,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         deadline = time.monotonic() + 4
         while time.monotonic() < deadline and driver.poll() is None:
+            _check_browser_cancelled()
             try:
-                status = _driver_call(port, 'GET', '/status', timeout=.2)
+                status = _browser_call(port, 'GET', '/status', timeout=.2)
                 if status.get('ready') is True:
                     break
+            except _BrowserCancelled:
+                raise
             except ValueError:
                 time.sleep(.05)
         else:
@@ -208,31 +231,31 @@ def _browser(executor, capability, target, params):
                             f'--proxy-server=http://127.0.0.1:{proxy.server_port}',
                             f'--user-data-dir={profile.name}'],
                    'binary': chrome_bin}
-        session = _driver_call(port, 'POST', '/session',
-                               {'capabilities': {'alwaysMatch': {'browserName': 'chrome',
-                                'goog:chromeOptions': options}}}, timeout=12)
+        session = _browser_call(port, 'POST', '/session',
+                                {'capabilities': {'alwaysMatch': {'browserName': 'chrome',
+                                 'goog:chromeOptions': options}}}, timeout=12)
         sid = session.get('sessionId')
         if not isinstance(sid, str):
             raise TypeError('chromedriver did not create an isolated session')
         base = f'/session/{sid}'
         try:
-            _driver_call(port, 'POST', base + '/timeouts', {'pageLoad': 10000, 'implicit': 0})
-            _driver_call(port, 'POST', base + '/url', {'url': target}, timeout=12)
-            current = _driver_call(port, 'GET', base + '/url')
+            _browser_call(port, 'POST', base + '/timeouts', {'pageLoad': 10000, 'implicit': 0})
+            _browser_call(port, 'POST', base + '/url', {'url': target}, timeout=12)
+            current = _browser_call(port, 'GET', base + '/url')
             if current != target:
                 raise ValueError('browser did not remain at the exact requested URL')
             if action['kind'] == 'click':
-                count = _driver_call(port, 'POST', base + '/execute/sync',
-                                     {'script': 'return document.querySelectorAll(arguments[0]).length', 'args': [action['selector']]})
+                count = _browser_call(port, 'POST', base + '/execute/sync',
+                                      {'script': 'return document.querySelectorAll(arguments[0]).length', 'args': [action['selector']]})
                 if count != 1:
                     raise ValueError('selector must identify exactly one element')
-                found = _driver_call(port, 'POST', base + '/element', {'using': 'css selector', 'value': action['selector']})
+                found = _browser_call(port, 'POST', base + '/element', {'using': 'css selector', 'value': action['selector']})
                 element = found.get('element-6066-11e4-a52e-4f735466cecf')
                 if not element:
                     raise ValueError('selector did not identify an element')
-                _driver_call(port, 'POST', base + f'/element/{element}/click', {})
+                _browser_call(port, 'POST', base + f'/element/{element}/click', {})
             elif action['kind'] == 'point':
-                _driver_call(port, 'POST', base + '/actions', {'actions': [{'type': 'pointer',
+                _browser_call(port, 'POST', base + '/actions', {'actions': [{'type': 'pointer',
                     'id': 'jarvis', 'parameters': {'pointerType': 'mouse'}, 'actions': [
                     {'type': 'pointerMove', 'x': action['x'], 'y': action['y'], 'origin': 'viewport'},
                     {'type': 'pointerDown', 'button': 0}, {'type': 'pointerUp', 'button': 0}]}]})
@@ -240,13 +263,14 @@ def _browser(executor, capability, target, params):
                 destination = action['destination']
                 end = time.monotonic() + 5
                 while time.monotonic() < end:
-                    current = _driver_call(port, 'GET', base + '/url')
+                    _check_browser_cancelled()
+                    current = _browser_call(port, 'GET', base + '/url')
                     if current == destination:
                         break
                     time.sleep(.1)
                 if current != destination:
                     raise ValueError('browser action did not reach its exact expected destination')
-            title = _driver_call(port, 'GET', base + '/title') or ''
+            title = _browser_call(port, 'GET', base + '/title') or ''
             return Result(True, json.dumps({'url': current, 'title': title, 'verified': True}, sort_keys=True))
         finally:
             try:

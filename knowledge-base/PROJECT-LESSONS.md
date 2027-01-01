@@ -1446,3 +1446,8 @@ Use real async streams for deadline tests: a stale reader double failed before p
 In isolated Quickshell, a drag moved the artwork but left the Wayland input region behind. Binding the region to the moving parent and button allowed a second drag, edge clamping and one microphone click at the new location. Headless testing does not sign off the laptop's acoustic or suspend behavior.
 
 Sources: `tests/test_orchestration/test_team_deadline.py`, `tests/test_shell_terminal.py`, `tests/test_workers.py`, `tests/test_voice_asset_lock.py`, `shell/VoiceOrb.qml`, and the headless Sway pointer run.
+
+## 2027-01-01 — Cancel owned workflow operations without claiming rollback
+- **Lesson:** Stop and reap owned subprocess groups; check cancellation around bounded browser-driver calls and always clean up the driver, profile, and proxy. A click may already have changed the page, so report its effect as unknown and block dependent steps rather than claiming rollback.
+- **Sources:** `control/privileged.py`, `control/cap_browser.py`, `control/tools.py`, `tests/test_control/test_privileged_and_security.py`, and `tests/test_control/test_cap_browser.py`.
+- **Verification:** 93 focused tests, 4,144 full-suite tests, 311 behavior-gate tests, memory quality passed, Ruff passed, and MyPy passed after the final code edit.

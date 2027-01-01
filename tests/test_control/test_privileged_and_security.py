@@ -4,6 +4,7 @@ and full-range system tools.
 import io
 import json
 import os
+import signal
 import struct
 import subprocess
 from unittest.mock import DEFAULT, MagicMock, call, patch
@@ -863,3 +864,33 @@ def test_privileged_timeout_is_a_failure_and_is_not_replayed():
         assert result["code"] == 124
         run.assert_called_once()
         assert pause.call_args_list == [call(True), call(False)]
+
+
+def test_privileged_workflow_stop_terminates_and_reaps_process_group():
+    from control import lifecycle
+
+    proc = MagicMock(pid=321, returncode=-signal.SIGTERM)
+    proc.communicate.side_effect = [
+        subprocess.TimeoutExpired("sudo", 0.1),
+        ("", ""),
+    ]
+    cancelled = MagicMock(side_effect=[False, True])
+    token = lifecycle.workflow_cancelled.set(cancelled)
+    try:
+        with patch("control.privileged.subprocess.Popen", return_value=proc) as popen, \
+                patch("control.privileged.os.killpg") as killpg, \
+                patch("control.privileged.speak_explanation"), \
+                patch("control.privileged.get_voice_listening_muted", return_value=False), \
+                patch("control.privileged.set_voice_listening_paused", return_value=True) as pause:
+            result = run_privileged_action(["systemctl", "start", "disposable-test.service"])
+    finally:
+        lifecycle.workflow_cancelled.reset(token)
+
+    assert result["ok"] is False
+    assert result["code"] == 130
+    assert "outcome unknown" in result["output"]
+    popen.assert_called_once()
+    assert popen.call_args.kwargs["start_new_session"] is True
+    killpg.assert_called_once_with(proc.pid, signal.SIGTERM)
+    assert proc.communicate.call_count == 2
+    assert pause.call_args_list == [call(True), call(False)]

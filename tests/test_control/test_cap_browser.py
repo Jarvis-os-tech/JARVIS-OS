@@ -1,4 +1,5 @@
 import json
+import signal
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -140,3 +141,86 @@ def test_driver_call_disables_http_redirects(monkeypatch):
     else:
         raise AssertionError('expected redirect rejection')
     assert captured['url'] == 'http://127.0.0.1:9515/status'
+
+
+def test_browser_cancel_before_launch_does_not_start_driver(monkeypatch):
+    from control import lifecycle
+
+    token = lifecycle.workflow_cancelled.set(lambda: True)
+    try:
+        def fail_launch(*_args, **_kwargs):
+            raise AssertionError('chromedriver must not start after cancellation')
+
+        monkeypatch.setattr(cap_browser.subprocess, 'Popen', fail_launch)
+        result = cap_browser.execute(None, 'browser.open', 'https://example.com/', {})
+        assert not result.ok
+        assert result.output == 'cancelled'
+    finally:
+        lifecycle.workflow_cancelled.reset(token)
+
+
+def test_browser_cancel_after_click_cleans_up_driver_and_profile(monkeypatch):
+    from control import lifecycle
+
+    stopped = [False]
+    token = lifecycle.workflow_cancelled.set(lambda: stopped[0])
+    calls = []
+    killed = []
+    profiles = []
+
+    class Driver:
+        pid = 987654
+        returncode = None
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self, timeout=None):
+            self.returncode = -signal.SIGTERM
+            return self.returncode
+
+    driver = Driver()
+    monkeypatch.setattr(cap_browser.socket, 'getaddrinfo',
+                        lambda *_args, **_kwargs: [(2, 1, 6, '', ('93.184.216.34', 443))])
+    monkeypatch.setattr(cap_browser.shutil, 'which', lambda name: f'/usr/bin/{name}')
+    monkeypatch.setattr(cap_browser.subprocess, 'Popen', lambda *_args, **_kwargs: driver)
+    monkeypatch.setattr(cap_browser.os, 'killpg', lambda pid, sig: killed.append((pid, sig)))
+
+    def driver_call(_port, method, path, payload=None, timeout=5):
+        calls.append((method, path))
+        if path == '/status':
+            return {'ready': True}
+        if method == 'POST' and path == '/session':
+            args = payload['capabilities']['alwaysMatch']['goog:chromeOptions']['args']
+            profiles.append(next(arg.removeprefix('--user-data-dir=') for arg in args
+                                 if arg.startswith('--user-data-dir=')))
+            return {'sessionId': 'session'}
+        if path.endswith('/url') and method == 'GET':
+            return 'https://example.com/'
+        if path.endswith('/execute/sync'):
+            return 1
+        if path.endswith('/element'):
+            return {'element-6066-11e4-a52e-4f735466cecf': 'element'}
+        if path.endswith('/click'):
+            stopped[0] = True
+        if method == 'DELETE':
+            return None
+        return None
+
+    monkeypatch.setattr(cap_browser, '_driver_call', driver_call)
+    try:
+        result = cap_browser.execute(
+            None, 'browser.click', 'https://example.com/',
+            {'destination': 'https://example.com/next', 'selector': '#continue'},
+        )
+    finally:
+        lifecycle.workflow_cancelled.reset(token)
+
+    assert not result.ok
+    assert result.output == 'cancelled'
+    assert ('POST', '/session/session/element/element/click') in calls
+    assert ('DELETE', '/session/session') in calls
+    assert len(profiles) == 1
+    assert not Path(profiles[0]).exists()
+    assert not any(path.endswith('/title') for _, path in calls)
+    assert killed == [(driver.pid, signal.SIGTERM)]

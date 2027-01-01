@@ -9,12 +9,15 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
 from kernel.ipc import user_socket
 
+from . import lifecycle
 from .security import child_env, redact_text, validate_package_removal
 
 log = logging.getLogger('jarvis.privileged')
@@ -157,15 +160,68 @@ def run_privileged_action(
         env["JARVIS_SUDO_CMD"] = redact_text(cmd_str)
 
         full_argv = ["sudo", "-A", *final_cmd]
+        running: subprocess.Popen[str] | None = None
 
-        proc = subprocess.run(
-            full_argv,
-            input=input_text,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=timeout, check=False
-        )
+        cancelled = lifecycle.workflow_cancelled.get()
+        if cancelled is None:
+            proc = subprocess.run(
+                full_argv,
+                input=input_text,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=timeout, check=False
+            )
+        else:
+            deadline = lifecycle.workflow_deadline.get()
+            started = time.monotonic()
+            process = subprocess.Popen(
+                full_argv,
+                stdin=subprocess.PIPE if input_text is not None else None,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=env,
+                text=True,
+                start_new_session=True,
+            )
+            running = process
+            sent_input = False
+            while True:
+                if cancelled() or (deadline is not None and time.monotonic() >= deadline):
+                    try:
+                        os.killpg(process.pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+                    try:
+                        stdout, stderr = process.communicate(timeout=1)
+                    except subprocess.TimeoutExpired:
+                        try:
+                            os.killpg(process.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        stdout, stderr = process.communicate()
+                    return {
+                        "ok": False,
+                        "output": "Privileged action cancelled; effect may have partially completed (outcome unknown).",
+                        "code": 130,
+                        "command": redact_text(cmd_str),
+                        "destructive": destructive,
+                    }
+                remaining = timeout - (time.monotonic() - started)
+                if deadline is not None:
+                    remaining = min(remaining, deadline - time.monotonic())
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(full_argv, timeout)
+                try:
+                    stdout, stderr = process.communicate(
+                        input=input_text if input_text is not None and not sent_input else None,
+                        timeout=min(0.1, remaining),
+                    )
+                    break
+                except subprocess.TimeoutExpired:
+                    sent_input = True
+
+            proc = subprocess.CompletedProcess(full_argv, process.returncode, stdout, stderr)
 
         ok = (proc.returncode == 0)
         output = redact_text((proc.stdout + ("\n" + proc.stderr if proc.stderr else "")).strip())
@@ -186,6 +242,19 @@ def run_privileged_action(
         }
 
     except subprocess.TimeoutExpired:
+        if running is not None:
+            try:
+                os.killpg(running.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                running.communicate(timeout=1)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(running.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                running.communicate()
         log.warning("Privileged action timed out after %ds: %s", timeout, redact_text(cmd_str))
         return {"ok": False, "output": f"Command timed out after {timeout} seconds", "code": 124}
     except (OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError) as exc:
