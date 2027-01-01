@@ -588,6 +588,13 @@ class DAGEngine:
                 finished = time.monotonic()
                 if finished >= deadline:
                     return timed_out(action, started)
+                if cancelled():
+                    return {
+                        "action_id": action.action_id, "tool": action.tool, "status": "cancelled",
+                        "ok": False, "effect_status": "unknown",
+                        "output": "Stop requested while action was running; verify its effect before retrying.",
+                        "duration_ms": round((finished - started) * 1000),
+                    }
                 elapsed_ms = round((finished - started) * 1000)
                 outcome = classify_result(res.as_tool_result())
                 return {

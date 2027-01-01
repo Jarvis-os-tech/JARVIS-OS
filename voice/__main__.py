@@ -68,6 +68,8 @@ def _ipc_command(args):
         cmd = 'wake' if args.action == 'off' else 'standby toggle' if args.action == 'toggle' else 'standby'
     elif args.command == 'wake':
         cmd = 'wake'
+    elif args.command == 'mode':
+        cmd = 'mode ' + (args.action or 'status')
     elif args.command in ('send', 'tell', 'prompt', 'speak'):
         text = ' '.join(([args.action] if args.action else []) + (getattr(args, 'text_args', None) or [])).strip()
         file_path = getattr(args, 'file', None)
@@ -121,7 +123,7 @@ def main(argv=None):
         prog='jarvis-voice',
         description='JARVIS Voice Core — sovereign voice foundation')
     parser.add_argument('command', nargs='?', default='run',
-        choices=['run', 'status', 'listen', 'dictate', 'dictation', 'standby', 'wake', 'send', 'tell', 'prompt', 'speak', 'restart', 'disable', 'disanble', 'enable', 'start', 'stop'],
+        choices=['run', 'status', 'mode', 'listen', 'dictate', 'dictation', 'standby', 'wake', 'send', 'tell', 'prompt', 'speak', 'restart', 'disable', 'disanble', 'enable', 'start', 'stop'],
         help='Command to execute (default: run)')
     parser.add_argument('action', nargs='?', help='Action for listen/dictate or first word for send')
     parser.add_argument('text_args', nargs='*', help='Additional words for send/tell or dictation sub-action')
@@ -169,7 +171,7 @@ def main(argv=None):
     if args.command in ('restart', 'disable', 'disanble', 'enable', 'start', 'stop'):
         return _systemd_command(args.command)
 
-    if args.command in ('status', 'listen', 'dictate', 'dictation', 'standby', 'wake', 'send', 'tell', 'prompt', 'speak'):
+    if args.command in ('status', 'mode', 'listen', 'dictate', 'dictation', 'standby', 'wake', 'send', 'tell', 'prompt', 'speak'):
         return _ipc_command(args)
 
     if args.command == 'run':

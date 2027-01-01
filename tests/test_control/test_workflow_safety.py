@@ -77,6 +77,42 @@ def test_stop_resume_while_step_running_blocks_followup(workflow):
     assert result['results'][1]['status'] == 'cancelled'
     executor._tool_system_query.assert_called_once_with(topic='battery')
 
+def test_stop_during_running_python_step_reports_unknown_effect(workflow):
+    store, executor = workflow
+    engine = dag.DAGEngine(store)
+    started, release = threading.Event(), threading.Event()
+
+    def blocking_action(topic):
+        started.set()
+        release.wait(3)
+        return Result(True, 'completed after stop')
+
+    executor._tool_system_query.side_effect = blocking_action
+    plan = dag.create_plan([
+        {'tool': 'system_query', 'args': {'topic': 'battery'}},
+        {'tool': 'system_query', 'args': {'topic': 'disk'}, 'depends_on': ['a1']},
+    ])
+    result = {}
+    worker = threading.Thread(
+        target=lambda: result.update(engine.execute_plan(plan, executor, approval_digest=store.digest(plan))))
+    worker.start()
+    try:
+        assert started.wait(2)
+        store.emergency_stop()
+        release.set()
+        worker.join(3)
+        assert not worker.is_alive()
+        assert result['results'][0]['status'] == 'cancelled'
+        assert result['results'][0]['effect_status'] == 'unknown'
+        assert result['results'][1]['status'] == 'cancelled'
+        executor._tool_system_query.assert_called_once_with(topic='battery')
+    finally:
+        release.set()
+        worker.join(3)
+        engine._pool.shutdown()
+
+
+
 
 def test_approval_of_workflow_does_not_authorize_or_leave_pending_send(workflow):
     store, executor = workflow

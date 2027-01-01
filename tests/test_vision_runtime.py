@@ -65,6 +65,7 @@ async def test_missing_camera_is_reported_without_claiming_active_vision(monkeyp
 def test_missing_camera_via_local_control_does_not_change_voice_state(monkeypatch):
     voice = daemon.LiveVoice.__new__(daemon.LiveVoice)
     voice.vision_mode = 'off'
+    voice.voice_mode = 'normal'
     voice._camera_device = '/dev/video0'
     monkeypatch.setattr(daemon.os.path, 'exists', lambda _: False)
     with pytest.raises(RuntimeError, match='Connect a webcam'):

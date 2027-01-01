@@ -597,6 +597,7 @@ class LiveVoice:
         self.hypr_monitor = HyprlandMonitor(context=self.session_context)
         self._last_injected_desktop_context = ''
         self.dictation_mode = False
+        self.voice_mode = 'normal'
         self._dictation_pre_mute: bool | None = None
         self._dictation_pcm = bytearray()
         self._dictation_segments: list[str] = []
@@ -664,6 +665,7 @@ class LiveVoice:
             'status': 'ok',
             'state': state,
             'mode': 'dictation' if self.dictation_mode else 'conversation',
+            'voice_mode': self.voice_mode,
             'control_mode': self.control_mode,
             'dictation': {
                 'active': self.dictation_mode,
@@ -748,7 +750,21 @@ class LiveVoice:
             },
         }
 
+    def set_voice_mode(self, mode: str) -> dict:
+        clean = str(mode).strip().lower()
+        if clean not in {'normal', 'quiet', 'dnd', 'recording', 'meeting', 'gaming', 'privacy'}:
+            raise ValueError(f'Unknown voice mode: {mode!r}')
+        self.voice_mode = clean
+        if clean == 'privacy':
+            self.set_muted(True, 'explicit')
+            self.set_vision_mode('off')
+        if callable(self.broadcast):
+            self.broadcast(self.status())
+        return {'voice_mode': clean}
+
     def set_muted(self, muted: bool, provenance: str = 'explicit') -> bool:
+        if self.voice_mode == 'privacy' and not muted:
+            return True
         if muted and self.dictation_mode:
             self.dictation_mode = False
             self._dictation_pcm.clear()
@@ -791,6 +807,8 @@ class LiveVoice:
 
     async def set_dictation_mode(self, enabled: bool, *, cancel: bool = False) -> dict:
         """Switch between conversation and sole-mic-owner dictation mode."""
+        if enabled and self.voice_mode == 'privacy':
+            raise RuntimeError('Microphone capture is disabled in Privacy mode')
         if enabled:
             if self.dictation_mode:
                 return {
@@ -1343,6 +1361,8 @@ class LiveVoice:
 
     def set_vision_mode(self, mode: str) -> str:
         clean_mode = str(mode).lower().strip()
+        if self.voice_mode == 'privacy' and clean_mode != 'off':
+            raise RuntimeError('Vision is disabled in Privacy mode')
         if clean_mode not in ('screen', 'camera', 'off'):
             clean_mode = 'off'
         if clean_mode == 'camera':
@@ -1878,7 +1898,8 @@ class LiveVoice:
         """Send an initial user turn prompt on session start so JARVIS greets the user out loud."""
         from google.genai import types
 
-        if not self.greet_on_start or self._greeted or self.muted or self.dictation_mode:
+        if (not self.greet_on_start or self._greeted or self.muted or self.dictation_mode
+                or self.voice_mode != 'normal'):
             return
 
         # Do not greet if the user is already speaking or turns have started
@@ -1933,13 +1954,19 @@ class LiveVoice:
             if self._reply_serial == serial:
                 self._reply_authorized = self._waiting = self._greeting_active = False
 
-    async def announce_background(self, text: str, *, task_event=None) -> bool:
+    async def announce_background(self, text: str, *, task_event=None, critical: bool = False,
+                                  explicit: bool = False) -> bool:
         """Authorize an idle summary turn, without authorizing tool execution."""
         from google.genai import types
 
         token = self._output_token()
         session = self._session
-        if session is None or not await proactive_allowed():
+        if session is None:
+            return False
+        if (not explicit and self.voice_mode != 'normal'
+                and not (self.voice_mode == 'dnd' and critical)):
+            return False
+        if not explicit and not await proactive_allowed():
             return False
         async with self.send_lock:
             if task_event is not None:
@@ -1954,7 +1981,8 @@ class LiveVoice:
             if (token != self._output_token() or session is not self._session
                     or self._quiet_turn or self.overlap.pending):
                 return False
-            if (self._session is None or not self.connected or self.dictation_mode or self.muted
+            if (self._session is None or not self.connected or self.dictation_mode
+                    or self.muted and not explicit
                     or self.standby_active or self.standby.engaged
                     or self.gate.active or self.player.is_playing(ECHO_TAIL_SECONDS)
                     or self._waiting or self._reply_authorized or self._model_active
@@ -2048,6 +2076,10 @@ class LiveVoice:
             except Exception as err:  # noqa: BLE001  # Memory context injection is optional to the alert path.
                 log.debug("Continuous memory alert injection error: %s", err)
 
+        if (self.voice_mode in {'quiet', 'dnd', 'recording', 'meeting', 'gaming', 'privacy'}
+                and not (self.voice_mode == 'dnd' and is_critical) and source != 'ipc'):
+            log.info("Suppressed unsolicited alert in %s mode", self.voice_mode)
+            return {"status": "ok", "queued": False, "suppressed": True, "text": text}
         if silent:
             log.info("Registered silent alert from %s in context: '%s'", source, text)
             return {"status": "ok", "queued": False, "silent": True, "text": text}
@@ -2108,7 +2140,9 @@ class LiveVoice:
                     log.info("Dropping announcement after channel wait (>45s): '%s'", text)
                     continue
 
-                delivered = await self.announce_background(text)
+                delivered = await self.announce_background(
+                    text, critical=payload.get('priority') == 'critical',
+                    explicit=payload.get('source') == 'ipc')
             except asyncio.CancelledError:
                 return
             except Exception as error:  # noqa: BLE001  # Keep the announcement worker alive after provider failures.
@@ -4261,13 +4295,12 @@ def _startup_state():
 
 def _startup_muted(config):
     """A same-login service restart must not reopen a muted microphone."""
-    if not config.autostart_listening:
-        return True
     state = _startup_state()
-    return bool(state is not None and (
-        state.get('muted') is not False
-        or state.get('standby') is True or state.get('local_wake') is True
-        or state.get('mode') == 'dictation'))
+    return bool(not config.autostart_listening or (
+        state is not None and (
+            state.get('muted') is not False
+            or state.get('standby') is True or state.get('local_wake') is True
+            or state.get('mode') == 'dictation' or state.get('voice_mode') == 'privacy')))
 
 
 def _startup_mute_provenance(config):
@@ -4291,10 +4324,18 @@ async def _run_voice(args, key: str, config, skills):
         skills=skills, config=config,
     )
     voice.model = model
+    startup_state = _startup_state()
+    restored_voice_mode = startup_state.get('voice_mode', 'normal') if startup_state else 'normal'
+    voice.voice_mode = restored_voice_mode if restored_voice_mode in {
+        'normal', 'quiet', 'dnd', 'recording', 'meeting', 'gaming', 'privacy'
+    } else 'normal'
     live_keys = live_api_keys(key)
     voice.offline = not live_keys
     voice.muted = _startup_muted(config)
-    voice.mute_provenance = _startup_mute_provenance(config) if voice.muted else 'none'
+    voice.mute_provenance = (
+        'restored' if voice.voice_mode == 'privacy'
+        else _startup_mute_provenance(config) if voice.muted else 'none'
+    )
     await voice.hypr_monitor.refresh_snapshot()
     await voice.hypr_monitor.start()
     await voice.local_speech.start()
@@ -4313,7 +4354,6 @@ async def _run_voice(args, key: str, config, skills):
         log.info('Needle ready: offline natural-language commands enabled')
     elif voice.local_router.config.needle_enabled:
         log.warning('Needle unavailable: %s; exact local commands remain available', voice.local_router.error)
-    startup_state = _startup_state()
     if startup_state and startup_state.get('standby') is True and voice.standby.enabled:
         from .standby import WakeWordUnavailable
         try:
@@ -4322,7 +4362,8 @@ async def _run_voice(args, key: str, config, skills):
             log.warning('Local wake unavailable; retaining microphone mute until explicit wake')
         else:
             if (config.autostart_listening and startup_state.get('muted') is False
-                    and startup_state.get('local_wake') is True and startup_state.get('mode') == 'conversation'):
+                    and startup_state.get('local_wake') is True and startup_state.get('mode') == 'conversation'
+                    and startup_state.get('voice_mode') != 'privacy'):
                 voice.muted = False
                 voice.mute_provenance = 'none'
     if not voice.local_speech.ready and voice.local_speech.config.enabled:
@@ -4369,6 +4410,7 @@ async def _run_voice(args, key: str, config, skills):
         guest_mode_cb=voice.set_guest_mode,
         emergency_stop_cb=_emergency_stop,
         set_control_mode_cb=voice.set_control_mode,
+        voice_mode_cb=voice.set_voice_mode,
     )
     await ipc.start()
     voice.broadcast = ipc.broadcast_state

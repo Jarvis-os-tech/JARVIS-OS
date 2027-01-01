@@ -51,6 +51,7 @@ class ControlServer:
         guest_mode_cb: Callable | None = None,
         emergency_stop_cb: Callable | None = None,
         set_control_mode_cb: Callable | None = None,
+        voice_mode_cb: Callable | None = None,
     ):
         self.socket_path = Path(socket_path) if socket_path else SOCKET_PATH
         self.status_provider = status_provider
@@ -70,6 +71,7 @@ class ControlServer:
         self.tools_provider = tools_provider
         self.emergency_stop_cb = emergency_stop_cb
         self.set_control_mode_cb = set_control_mode_cb
+        self.voice_mode_cb = voice_mode_cb
         self.tool_call_cb = tool_call_cb
         self.speak_cb = speak_cb
         self.dictation_cb = dictation_cb
@@ -152,7 +154,7 @@ class ControlServer:
         """Persist redacted stable state and notify connected subscribers."""
         from .config import STATE_FILE
         STATE_FILE.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        persisted_fields = ('state', 'muted', 'standby', 'local_wake', 'mode', 'mute_provenance')
+        persisted_fields = ('state', 'muted', 'standby', 'local_wake', 'mode', 'voice_mode', 'mute_provenance')
         previous = {}
         try:
             previous = json.loads(STATE_FILE.read_text())
@@ -276,6 +278,17 @@ class ControlServer:
                 res = {'vision_mode': mode}
             self.broadcast_state({'vision_mode': res.get('vision_mode', mode)})
             return json.dumps({'status': 'ok', **res}) + '\n'
+        if cmd == 'voice_mode':
+            if not self.voice_mode_cb:
+                return json.dumps({'status': 'error', 'message': 'voice mode control unavailable'}) + '\n'
+            action = str(req.get('mode', 'status')).strip().lower()
+            if action == 'status':
+                return json.dumps({'status': 'ok', 'voice_mode': self.status_provider().get('voice_mode', 'normal')}) + '\n'
+            try:
+                result = await _call(self.voice_mode_cb, action)
+            except (RuntimeError, ValueError) as error:
+                return json.dumps({'status': 'error', 'message': str(error)}) + '\n'
+            return json.dumps({'status': 'ok', **(result if isinstance(result, dict) else {'voice_mode': action})}) + '\n'
         if cmd == 'status':
             return json.dumps(self.status_provider()) + '\n'
         if cmd in ('toggle_mute', 'set_mute'):
@@ -464,6 +477,11 @@ class ControlServer:
             if not isinstance(req, dict):
                 return json.dumps({'error': 'invalid json: request must be an object'}) + '\n'
             return self._handle_json_command(req)
+        if command.startswith('mode '):
+            _, _, action = command.partition(' ')
+            return self._handle_json_command({'command': 'voice_mode', 'mode': action.strip() or 'status'})
+        if command == 'mode':
+            return self._handle_json_command({'command': 'voice_mode', 'mode': 'status'})
         if command in ('vision status', 'vision get'):
             mode = (self.get_vision_mode_cb() if self.get_vision_mode_cb
                     else self.status_provider().get('vision_mode', 'off'))
@@ -484,10 +502,11 @@ class ControlServer:
             state = status.get('state') or ('listening' if status.get('listening') else 'idle')
             model = status.get('model', 'unknown')
             mode = status.get('mode')
+            voice_mode = status.get('voice_mode', 'normal')
             mode_tag = f', mode={mode}' if mode and mode != 'conversation' else ''
             issue = status.get('microphone', {}).get('issue')
             detail = f' — {issue}' if issue else ''
-            return f'jarvis-voice: {state} (model={model}{mode_tag}){detail}\n'
+            return f'jarvis-voice: {state} (model={model}{mode_tag}, voice_mode={voice_mode}){detail}\n'
         if command in ('dictation', 'dictate', 'listen dictation', 'listen dictate') or command.startswith((
             'listen dictation ', 'listen dictate ', 'dictation ', 'dictate ',
         )):
