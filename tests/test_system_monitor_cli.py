@@ -1,7 +1,11 @@
 import json
+import os
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
+
 
 SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "system_monitor.py"
 
@@ -80,3 +84,37 @@ def test_cli_once_json_output(tmp_path):
     assert "summary" in payload
     assert "results" in payload
     assert isinstance(payload["results"], list)
+def test_daemon_sigterm_exits_during_active_check(tmp_path):
+    ready = tmp_path / "check-started"
+    code = (
+        "import sys, time\n"
+        "from pathlib import Path\n"
+        "from scripts import system_monitor as monitor\n"
+        "monitor.load_config = lambda _: {}\n"
+        f"monitor.run_checks = lambda _: (Path({str(ready)!r}).touch(), time.sleep(30))[1]\n"
+        "sys.argv = ['system_monitor.py', '--daemon', '--quiet-audio', '--quiet-notify']\n"
+        "monitor.main()\n"
+    )
+    env = os.environ.copy()
+    for name in ("HOME", "TMPDIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"):
+        path = tmp_path / name.lower().replace("xdg_", "")
+        path.mkdir(exist_ok=True)
+        env[name] = str(path)
+
+    process = subprocess.Popen(
+        [sys.executable, "-c", code],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.monotonic() + 5
+        while not ready.exists() and process.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert ready.exists()
+        process.send_signal(signal.SIGTERM)
+        assert process.wait(timeout=1) == 0
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()

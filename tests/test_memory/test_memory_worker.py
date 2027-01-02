@@ -59,3 +59,20 @@ async def test_queued_exchange_carries_private_session_scope(tmp_path):
         assert not (skills.memory.root / 'pc' / 'history.md').exists()
     finally:
         await skills.close_agent_jobs()
+
+
+@pytest.mark.asyncio
+async def test_unreadable_profile_does_not_block_context_recovery(tmp_path):
+    config = Config()
+    config.memory.path = str(tmp_path)
+    skills = MemorySkills(config)
+    try:
+        await skills.start()
+        profile = tmp_path / 'USER.md'
+        profile.write_bytes(b'\xff')
+        assert await skills.context_async() == ''
+        assert profile.read_bytes() == b'\xff'
+        profile.write_text('Prefers copper notebooks')
+        assert 'copper notebooks' in await skills.context_async()
+    finally:
+        await skills.close_agent_jobs()

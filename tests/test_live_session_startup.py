@@ -2,8 +2,83 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from scripts import install_widget_plugin
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_reload_panel_retries_startup_and_status_failures(monkeypatch):
+    monkeypatch.setattr("widgets.environment.omarchy_environment", lambda: {})
+    now = [0]
+    monkeypatch.setattr(install_widget_plugin.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(install_widget_plugin.time, "sleep", lambda delay: now.__setitem__(0, now[0] + delay))
+    receipt = {"ok": True, "engine": "jarvis-native-v1", "release": str(ROOT / "widgets")}
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append(args[1:])
+        if args[1:] == ["shell", "reloadPlugins"]:
+            if len(calls) == 1:
+                return subprocess.CompletedProcess(args, 1)
+            return subprocess.CompletedProcess(args, 0)
+        if sum(call == ["jarvis-canvas", "status"] for call in calls) == 1:
+            raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+        if sum(call == ["jarvis-canvas", "status"] for call in calls) == 2:
+            return subprocess.CompletedProcess(args, 1, "", "")
+        return subprocess.CompletedProcess(args, 0, json.dumps(receipt), "")
+
+    monkeypatch.setattr(install_widget_plugin.subprocess, "run", run)
+    assert install_widget_plugin.reload_panel() == receipt
+    assert calls.count(["shell", "reloadPlugins"]) == 2
+    assert calls.count(["jarvis-canvas", "status"]) == 3
+
+
+def test_reload_panel_fails_bounded_when_shell_never_starts(monkeypatch):
+    monkeypatch.setattr("widgets.environment.omarchy_environment", lambda: {})
+    now = [0]
+    timeouts = []
+    monkeypatch.setattr(install_widget_plugin.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(install_widget_plugin.time, "sleep", lambda delay: now.__setitem__(0, now[0] + delay))
+
+    def run(args, **kwargs):
+        timeouts.append(kwargs["timeout"])
+        return subprocess.CompletedProcess(args, 1)
+
+    monkeypatch.setattr(install_widget_plugin.subprocess, "run", run)
+    try:
+        install_widget_plugin.reload_panel()
+    except RuntimeError as error:
+        assert "did not reload JARVIS panel within 12s" in str(error)
+    else:
+        raise AssertionError("persistent shell startup failure was accepted")
+    assert now[0] >= 12
+    assert all(0 < timeout <= 2 for timeout in timeouts)
+    assert len(timeouts) > 1
+
+
+
+
+
+
+def test_reload_panel_fails_bounded_when_status_never_acknowledges(monkeypatch):
+    monkeypatch.setattr("widgets.environment.omarchy_environment", lambda: {})
+    now = [0]
+    monkeypatch.setattr(install_widget_plugin.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(install_widget_plugin.time, "sleep", lambda delay: now.__setitem__(0, now[0] + delay))
+
+    def run(args, **kwargs):
+        if args[1:] == ["shell", "reloadPlugins"]:
+            return subprocess.CompletedProcess(args, 0)
+        raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+
+    monkeypatch.setattr(install_widget_plugin.subprocess, "run", run)
+    try:
+        install_widget_plugin.reload_panel()
+    except RuntimeError as error:
+        assert "did not acknowledge the current JARVIS panel within 12s" in str(error)
+    else:
+        raise AssertionError("persistent status timeout was accepted")
+    assert now[0] >= 12
 
 
 def test_live_setup_launches_only_canonical_desktop_idempotently(tmp_path):

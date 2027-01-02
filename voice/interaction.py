@@ -74,6 +74,8 @@ class InteractionPolicy:
 
 
 _PREFIX = re.compile(r'^(?:hey |please |jarvis |జార్విస్ )+')
+_NAME = r'(?:jarvis|jarvijs|జార్విస్\u200c?|जार्विस)'
+_ATTENTION = re.compile(rf'(?:(?:hey|hello|hi) )?{_NAME}(?: {_NAME})*')
 _STOP = re.compile(r'(?:stop|aapu|apu|ఆపు|ఆపండి)(?: now| right now| talking| it)?')
 _WAIT = re.compile(r'(?:wait|hold on|pause|aagu|agu|ఆగు|ఆగండి)(?: (?:a|one) (?:second|minute|moment))?')
 
@@ -214,6 +216,7 @@ class Dialogue:
 
     def resolve(self, text: str, *, overlap=False, pending=False, peak=0.0, voiced=0, now=0.0) -> str:
         self.directive = ''
+        self.language = ''
         words = _words(text)
         if not words or (_OTHER.search(words) and not re.search(r'(?:^| )(?:jarvis|జార్విస్)(?: |$)', words)):
             return 'ignore'
@@ -226,6 +229,11 @@ class Dialogue:
             self._listening = False
             self._held_until = now + 90
             return 'wait'
+        if _ATTENTION.fullmatch(words):
+            if self._listening:
+                return 'listen'
+            self.directive = "Briefly say you're listening. Do not call tools or resume a task."
+            return 'attention'
         words = _PREFIX.sub('', words).removesuffix(' please')
         if _LISTEN.search(words):
             self.question_at = self._held_until = None
@@ -255,7 +263,7 @@ class Dialogue:
                 self.directive = 'Ask briefly whether to pause or continue.'
                 return 'clarify'
             return 'ack'
-        if _delay(text.rstrip(), words) or words in ('jarvis', 'జార్విస్'):
+        if _delay(text.rstrip(), words):
             return 'listen'
 
         self.question_at = None
@@ -276,7 +284,7 @@ class Dialogue:
                 self.directive += ' Then resume only the next useful point once, if still relevant.'
             return 'aside'
 
-        language = re.search(r'\b(?:in (telugu|english)|(telugu|english) lo)\b|తెలుగులో|ఇంగ్లీషులో', words)
+        language = re.search(r'\b(?:in (telugu|english|hindi)|(telugu|english|hindi) lo)\b|తెలుగులో|ఇంగ్లీషులో|हिंदी में', words)
         brief = re.search(r'\b(?:short|brief|briefly|shorter|concise|tldr)\b|క్లుప్తంగా|సంక్షిప్తంగా', words)
         detail = re.search(r'\b(?:in detail|detailed|step by step|detail ga|more detail)\b|వివరంగా', words)
         style = language or brief or detail
@@ -306,7 +314,10 @@ class Dialogue:
         if selected:
             self.target = 'PR ' + _NUMBERS.get(selected[1], selected[1])
         if language:
-            self.language = 'Telugu' if 'telugu' in language[0] or 'తెలుగు' in language[0] else 'English'
+            self.language = language[1] or language[2] or {
+                'తెలుగులో': 'Telugu', 'ఇంగ్లీషులో': 'English', 'हिंदी में': 'Hindi',
+            }[language[0]]
+            self.language = self.language.title()
         if brief or detail:
             self.depth = 'brief' if brief else 'detailed'
 

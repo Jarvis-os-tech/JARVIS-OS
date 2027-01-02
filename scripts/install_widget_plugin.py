@@ -114,22 +114,43 @@ def install(config_home=None):
 def reload_panel():
     from widgets.environment import omarchy_environment
     env = omarchy_environment()
-    subprocess.run(["omarchy-shell", "shell", "reloadPlugins"], env=env, check=True, timeout=4)
-    deadline = time.monotonic() + 8
+    deadline = time.monotonic() + 12
+    last_error = "reloadPlugins did not succeed"
     while time.monotonic() < deadline:
-        probe = subprocess.run(["omarchy-shell", "jarvis-canvas", "status"],
-                               capture_output=True, text=True, env=env, timeout=2, check=False)
-        if probe.returncode == 0:
-            try:
-                receipt = json.loads(probe.stdout)
-            except ValueError:
-                receipt = None
-            if (isinstance(receipt, dict) and receipt.get("ok") is True
-                    and receipt.get("engine") == "jarvis-native-v1"
-                    and receipt.get("release") == str(ROOT / "widgets")):
-                return receipt
-        time.sleep(0.25)
-    raise RuntimeError("Omarchy did not acknowledge the current JARVIS panel")
+        try:
+            result = subprocess.run(
+                ["omarchy-shell", "shell", "reloadPlugins"], env=env, check=False,
+                timeout=min(2, deadline - time.monotonic()))
+            if result.returncode == 0:
+                break
+            last_error = f"reloadPlugins exited with status {result.returncode}"
+        except (OSError, subprocess.TimeoutExpired) as error:
+            last_error = f"reloadPlugins failed: {error}"
+        time.sleep(min(0.25, max(0, deadline - time.monotonic())))
+    else:
+        raise RuntimeError(f"Omarchy shell did not reload JARVIS panel within 12s: {last_error}")
+
+    last_error = "status did not acknowledge the current JARVIS panel"
+    while time.monotonic() < deadline:
+        try:
+            probe = subprocess.run(
+                ["omarchy-shell", "jarvis-canvas", "status"], capture_output=True, text=True,
+                env=env, check=False, timeout=min(2, deadline - time.monotonic()))
+        except (OSError, subprocess.TimeoutExpired) as error:
+            last_error = f"status failed: {error}"
+        else:
+            if probe.returncode == 0:
+                try:
+                    receipt = json.loads(probe.stdout)
+                except ValueError:
+                    receipt = None
+                if (isinstance(receipt, dict) and receipt.get("ok") is True
+                        and receipt.get("engine") == "jarvis-native-v1"
+                        and receipt.get("release") == str(ROOT / "widgets")):
+                    return receipt
+            last_error = f"status exited with status {probe.returncode} or returned an unverified receipt"
+        time.sleep(min(0.25, max(0, deadline - time.monotonic())))
+    raise RuntimeError(f"Omarchy did not acknowledge the current JARVIS panel within 12s: {last_error}")
 
 
 def main():

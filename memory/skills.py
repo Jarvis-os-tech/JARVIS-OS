@@ -119,13 +119,17 @@ class MemorySkills:
         await self._memory_operation('start')
 
     async def context_async(self) -> str:
-        if not self._memory_config.enabled:
+        if self._closed or not self._memory_config.enabled:
             return ''
-        return (await self._memory_operation('context'))[:self._memory_config.context_max_chars]
+        try:
+            return (await self._memory_operation('context'))[:self._memory_config.context_max_chars]
+        except SkillError:
+            log.warning('Memory context unavailable; continuing without recalled data')
+            return ''
 
     def memory_context(self) -> str:
         """Render recent relevant memory context within configured character budget."""
-        if not self._memory_config.enabled:
+        if self._closed or not self._memory_config.enabled:
             return ""
         try:
             ctx = self.memory.context()

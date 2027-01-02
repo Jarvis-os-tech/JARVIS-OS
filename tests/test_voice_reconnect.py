@@ -69,3 +69,16 @@ def test_startup_restores_standby_as_muted_without_unmuting(tmp_path, monkeypatc
     assert daemon._startup_muted(settings)
     assert daemon._startup_mute_provenance(settings) == 'explicit'
     assert daemon._startup_state()['standby'] is True
+
+
+@pytest.mark.parametrize('raw', [b'null', b'["muted"]', b'\xff', b'{"muted":false,"voice_mode":[]}'])
+def test_invalid_state_keeps_microphone_muted_and_next_update_repairs_file(tmp_path, monkeypatch, raw):
+    from voice import config, daemon, ipc
+
+    path = tmp_path / 'state.json'
+    path.write_bytes(raw)
+    monkeypatch.setattr(config, 'STATE_FILE', path)
+    monkeypatch.setenv('XDG_RUNTIME_DIR', str(tmp_path))
+    assert daemon._startup_muted(config.Config(autostart_listening=True))
+    ipc.ControlServer().broadcast_state({'muted': True, 'state': 'muted'})
+    assert json.loads(path.read_text())['muted'] is True

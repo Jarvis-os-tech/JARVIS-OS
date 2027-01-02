@@ -109,6 +109,19 @@ async def test_external_failure_and_invalid_json_never_success():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('section,raw', [
+    ('network', [None]), ('network', [{'ifname': 'eth0', 'addr_info': [None]}]),
+    ('displays', ['invalid']),
+])
+async def test_invalid_probe_records_are_unavailable(section, raw):
+    async def run(argv):
+        return json.dumps(raw)
+    result = await SystemInformation(command_runner=run).get_system_information(section)
+    assert result['status'] == 'unavailable'
+    assert result['data'] is None
+
+
+@pytest.mark.asyncio
 async def test_processes_exclude_command_lines_and_label_lifetime_cpu(reader):
     fields = ['S'] + ['0'] * 21
     fields[11], fields[12], fields[21] = '100', '100', '2'

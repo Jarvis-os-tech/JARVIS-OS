@@ -69,6 +69,18 @@ def test_tmux_success_and_active_shell_metadata():
     assert result['active_window'] == dict(address='0x1', pid=12, identity='start', **{'class': 'foot'})
 
 
+def test_non_utf8_working_directory_preserves_shell_observation():
+    commands = {50: {'identity': 'start', 'pane_id': '', 'command': 'make',
+                     'lifecycle': 'completed', 'exit_status': 0}}
+    with patch.object(observer, 'bounded', side_effect=[b'false', WINDOW, None, None, WINDOW, b'false']), \
+            patch.object(observer, 'descendant', return_value=True), \
+            patch.object(observer, 'process', return_value=(12, 'start')), \
+            patch.object(observer.os, 'readlink', return_value=os.fsdecode(b'/work/\xff')):
+        result = observer.snapshot(commands=commands)
+    assert result['terminal']['cwd'] is None
+    assert result['terminal']['command'] == 'make'
+
+
 def test_nested_shells_keep_only_verified_pane_output():
     shells = {pid: {'identity': 'start', 'pane_id': '%3', 'command': 'private',
                     'lifecycle': 'completed', 'exit_status': 1, 'recent_commands': [{'command': 'private'}]}

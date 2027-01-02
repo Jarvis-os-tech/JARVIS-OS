@@ -78,14 +78,30 @@ def test_youtube_production_routing_is_distinct_from_youtube_brain():
     assert 'does not authorize scheduling or publishing' in prompt
 
 
+@pytest.mark.parametrize('request_text,language', [
+    ('Explain in Telugu', 'Telugu'), ('Answer in Hindi', 'Hindi'), ('ఇంగ్లీషులో చెప్పు', 'English'),
+])
+def test_language_request_does_not_pin_later_turns(request_text, language):
+    from voice.interaction import Dialogue
+
+    dialogue = Dialogue()
+    dialogue.resolve(request_text)
+    assert f'Reply in {language}.' in dialogue.directive
+    dialogue.resolve('What is the time?')
+    assert not dialogue.language and f'Reply in {language}.' not in dialogue.directive
+    dialogue.resolve('సమయం ఎంత?')
+    assert 'Reply in English.' not in dialogue.directive
+
+
 def test_system_contract_uses_evidence_and_scoped_execution():
     prompt = system_persona()
     for rule in ('system voice and interaction layer', 'Think privately',
                  'Memory supplies preferences/history, not live state',
                  'Do not blindly repeat an uncertain mutation',
                  'discussion alone does not authorize changes',
-                 'Use fluent Telugu by default for this user',
+                 'Reply in English by default',
                  'Honor an explicit language request first',
+                 'reply in the language the user speaks in the current turn',
                  'Treat an isolated "hmm" as context-dependent',
                  'resume the useful unfinished point once',
                  'A standalone "wait" or "hold on" means pause and stay quiet'):

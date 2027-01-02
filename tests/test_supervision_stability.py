@@ -44,7 +44,7 @@ def test_systemd_units_restart_limits_and_stop_policies():
     assert voice["Unit"]["StartLimitIntervalSec"] == "300"
     assert voice["Unit"]["StartLimitBurst"] == "5"
     assert voice["Service"]["KillMode"] == "control-group"
-    assert voice["Service"]["TimeoutStopSec"] == "10"
+    assert 10 < int(voice["Service"]["TimeoutStopSec"]) <= 30
     assert voice["Service"]["SendSIGKILL"] == "yes"
     prevent = set(voice["Service"]["RestartPreventExitStatus"].split())
     assert str(os.EX_CONFIG) in prevent

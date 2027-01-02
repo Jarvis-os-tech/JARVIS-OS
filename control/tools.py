@@ -456,17 +456,19 @@ def _pane_command(kind: str, target: str, name: str) -> list[str] | None:
     that is already open on another workspace.
     """
     target = (target or "").strip()
-    if kind == "web":
-        if urlparse(target).scheme.lower() not in ("http", "https"):
+    if kind in ("web", "terminal", "tui"):
+        try:
+            if kind == "web":
+                if urlparse(target).scheme.lower() not in ("http", "https"):
+                    return None
+                return ["omarchy", "launch", "webapp", target]
+            argv = shlex.split(target)
+        except ValueError:
             return None
-        return ["omarchy", "launch", "webapp", target]
-    if kind == "terminal":
-        return ["omarchy", "launch", "terminal", *shlex.split(target)] if target \
-            else ["omarchy", "launch", "terminal"]
-    if kind == "tui":
-        if not target:
+        if kind == "terminal":
+            return ["omarchy", "launch", "terminal", *argv]
+        if not argv:
             return None
-        argv = shlex.split(target)
         app_id = re.sub(r"[^A-Za-z0-9_.-]", "", name or argv[0]) or argv[0]
         return ["omarchy", "launch", "tui", f"--app-id={app_id}", *argv]
     if kind == "app":
@@ -3717,8 +3719,13 @@ class Executor:
         if workspace == "current":
             return None, ""
         if workspace == "next":
-            used = {w.get("id") for w in self._query_json("workspaces")
-                    if (w.get("windows") or 0) > 0}
+            workspaces = self._query_json("workspaces")
+            if not workspaces or any(
+                not isinstance(w, dict) or type(w.get("id")) is not int
+                or type(w.get("windows")) is not int or w["windows"] < 0 for w in workspaces
+            ):
+                return None, "could not verify which workspace is free"
+            used = {w["id"] for w in workspaces if w["windows"] > 0}
             for candidate in range(1, 11):
                 if candidate not in used:
                     return str(candidate), ""
@@ -3857,7 +3864,8 @@ class Executor:
             kind = str(pane.get("kind", ""))
             label = str(pane.get("name", "")).strip() or str(pane.get("target", ""))[:40]
             argv = _pane_command(kind, str(pane.get("target", "")), str(pane.get("name", "")))
-            assert argv is not None  # _validate_compose_windows already proved this
+            if argv is None:
+                return Result(False, f"pane {index + 1} is no longer available")
 
             # Defence in depth: a pane is built from a fixed set of shapes, but
             # the deny list is the thing that is allowed to have the last word.

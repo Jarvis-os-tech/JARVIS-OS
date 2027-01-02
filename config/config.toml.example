@@ -22,8 +22,8 @@ turn_silence_frames = 60  # Finish the turn after 1.2 seconds of silence
 # offline_decode_timeout = 5.0  # Offline speech gets a longer CPU budget
 # needle_timeout = 10.0  # Bounded native inference; exact commands bypass this
 # needle_minimum_confidence = 0.8
-language = "en-US"  # Spoken response language
-language_codes = ["en-US", "en-IN", "en-GB"]  # Speech input transcription language hints
+language = "auto"  # Match the current request; use English when unclear
+language_codes = []  # Detect the spoken language automatically
 api_key_env = "GEMINI_API_KEY"
 
 # Shared voice/control feature switches.

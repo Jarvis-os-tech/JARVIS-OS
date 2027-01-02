@@ -343,10 +343,8 @@ def main() -> int:
     running = True
 
     def handle_signal(sig, frame):
-        nonlocal running
-        running = False
         print(f"\n{C_YELLOW}[!] Shutting down system monitor gracefully...{C_RESET}")
-
+        raise SystemExit(0)
     signal.signal(signal.SIGINT, handle_signal)
     signal.signal(signal.SIGTERM, handle_signal)
 

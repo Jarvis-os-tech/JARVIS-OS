@@ -51,10 +51,11 @@ def hypr_socket_path(sock_name: str = ".socket.sock") -> Path | None:
     if not hypr_root.is_dir():
         return None
     sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "").strip()
-    if sig and "/" not in sig and ".." not in sig:
+    if sig:
+        if "/" in sig or ".." in sig:
+            return None
         candidate = hypr_root / sig / sock_name
-        if candidate.is_socket():
-            return candidate
+        return candidate if candidate.is_socket() else None
     try:
         candidates = [
             entry / sock_name
@@ -63,7 +64,7 @@ def hypr_socket_path(sock_name: str = ".socket.sock") -> Path | None:
         ]
     except OSError:
         return None
-    return candidates[0] if len(candidates) == 1 else (candidates[0] if candidates else None)
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def hypr_socket_query(command: str, timeout: float = 2.0) -> bytes | None:

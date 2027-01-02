@@ -84,7 +84,7 @@ def test_network_probe_dns():
 def test_resource_probe_memory_parsing(tmp_path):
     meminfo_file = tmp_path / "meminfo"
     # 8GB total, 800MB available -> 90% used
-    meminfo_file.write_text("MemTotal: 8000000 kB\nMemAvailable: 800000 kB\n")
+    meminfo_file.write_text("Malformed:\nMemTotal: 8000000 kB\nMemAvailable: 800000 kB\n")
 
     probe = ResourceProbe(proc_path=tmp_path)
     res = probe.check_memory(threshold_percent=80.0, critical_threshold_percent=90.0)
@@ -187,6 +187,8 @@ def test_resource_probe_cpu_parsing(tmp_path):
     assert res.status == "OK"
     assert res.metrics["utilization_percent"] == 0.0
     assert res.metrics["load_1m"] == 1.50
+    stat_file.write_text("")
+    assert probe.check_cpu(sample_delay=0).status == "OK"
 
 
 def test_service_probe(monkeypatch):

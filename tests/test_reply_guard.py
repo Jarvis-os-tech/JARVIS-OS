@@ -24,6 +24,42 @@ def completed():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('text', ['Jarvis', 'Jarvis, Jarvis!', 'Jarvis Jarvijs', 'Hey Jarvis...', 'జార్విస్', 'जार्विस'])
+async def test_awake_name_call_plays_audio_without_authorizing_tools(text):
+    instance = voice()
+    await instance.handle(NS(server_content=NS(input_transcription=NS(text=text, finished=True))))
+    assert not instance._tool_turn_authorized()
+    await instance.handle(NS(server_content=NS(model_turn=NS(parts=[
+        NS(inline_data=NS(data=b'\x01\x00' * 480))]))))
+    assert instance.player.queued_bytes == 960
+
+
+@pytest.mark.asyncio
+async def test_name_prefix_waits_for_rest_of_request():
+    instance = voice()
+    instance._speech_closed_at = asyncio.get_running_loop().time()
+    await instance.handle(NS(server_content=NS(input_transcription=NS(text='Jarvis', finished=False))))
+    assert instance._hold_for_transcript()
+    await instance.handle(NS(server_content=NS(input_transcription=NS(text=', wait', finished=True))))
+    assert instance._quiet_turn and not instance._reply_authorized
+
+
+@pytest.mark.asyncio
+async def test_silent_name_call_gets_one_speech_only_retry(monkeypatch):
+    instance = voice()
+    instance._session = NS(send_client_content=AsyncMock())
+    instance._speech_closed_at = instance._reply_wait_started_at = instance._last_progress = 10
+    instance._user_text = 'Jarvis, Jarvis'
+    monkeypatch.setattr('voice.daemon.time', NS(monotonic=lambda: 12))
+    monkeypatch.setattr('voice.daemon.asyncio.sleep', AsyncMock(side_effect=[None, None, asyncio.CancelledError]))
+    with pytest.raises(asyncio.CancelledError):
+        await instance.monitor_response()
+    instance._session.send_client_content.assert_awaited_once()
+    assert 'listening' in instance._session.send_client_content.await_args.kwargs['turns'][0].parts[0].text
+    assert not instance._tool_turn_authorized()
+
+
+@pytest.mark.asyncio
 async def test_stalled_tool_answer_after_preamble_recovers_once_without_extending_deadline(monkeypatch):
     instance = voice()
     instance._session = NS(send_client_content=AsyncMock())

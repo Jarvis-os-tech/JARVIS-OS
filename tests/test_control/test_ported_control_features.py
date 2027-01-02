@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import socket
 import time
 from unittest.mock import patch
 
@@ -30,6 +31,41 @@ def test_hypr_native_rust_backend_and_helpers():
     assert hypr_native.desktop_change(b"windowtitle>>0x1\nactivelayout>>main,us\n") is False
     digest = hypr_native.frame_digest(io.BytesIO(b"frame-bytes"), b"prefix:")
     assert len(digest) == 64
+
+
+def test_hypr_socket_does_not_guess_between_sessions(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("HYPRLAND_INSTANCE_SIGNATURE", raising=False)
+    monkeypatch.chdir(tmp_path)
+    for name in ("one", "two"):
+        path = tmp_path / "hypr" / name / ".socket.sock"
+        path.parent.mkdir(parents=True)
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.bind(str(path.relative_to(tmp_path)))
+    assert hypr_native.hypr_socket_path() is None
+    monkeypatch.setenv("HYPRLAND_INSTANCE_SIGNATURE", "two")
+    assert hypr_native.hypr_socket_path() == path
+    monkeypatch.setenv("HYPRLAND_INSTANCE_SIGNATURE", "gone")
+    assert hypr_native.hypr_socket_path() is None
+
+
+@pytest.mark.parametrize("workspaces", [[], [None], [{"id": 1, "windows": "unknown"}]])
+def test_compose_does_not_dispatch_if_free_workspace_unknown(workspaces):
+    executor = Executor(Config())
+    with patch.object(executor, "_query_json", return_value=workspaces), \
+            patch.object(executor, "_dispatch_lua") as dispatch:
+        result = executor._tool_compose_windows([{"kind": "terminal"}] * 2)
+    assert not result.ok
+    dispatch.assert_not_called()
+
+
+@pytest.mark.parametrize("kind,target", [("terminal", "echo '"), ("tui", '"'), ("web", "http://[")])
+def test_compose_rejects_malformed_panes_before_switching(kind, target):
+    executor = Executor(Config())
+    with patch.object(executor, "_dispatch_lua") as dispatch:
+        result = executor._tool_compose_windows([{"kind": "terminal"}, {"kind": kind, "target": target}], workspace="2")
+    assert not result.ok
+    dispatch.assert_not_called()
 
 
 def test_capability_registry_tiers_and_mapping():

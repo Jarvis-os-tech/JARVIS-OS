@@ -24,10 +24,19 @@ def test_live_config_produces_valid_dict():
     assert config['realtime_input_config']['automatic_activity_detection']['silence_duration_ms'] == 350
     assert config['realtime_input_config']['automatic_activity_detection']['prefix_padding_ms'] == 100
     assert config['speech_config']['voice_config']['prebuilt_voice_config']['voice_name'] == 'Aoede'
-    assert config['speech_config']['language_code'] == 'en-US'
-    assert 'en-IN' in config['input_audio_transcription']['language_codes']
+    assert 'language_code' not in config['speech_config']
+    assert 'language_codes' not in config['input_audio_transcription']
     assert 'None attached yet' in config['system_instruction']
     assert 'LANGUAGE & ACCENT ROBUSTNESS' in config['system_instruction']
+
+
+def test_explicit_speech_locale_and_transcription_hints_still_work():
+    from voice.config import Config
+    from voice.daemon import live_config
+
+    payload = live_config(config=Config(language='en-IN', language_codes=['en-IN', 'hi-IN']))
+    assert payload['speech_config']['language_code'] == 'en-IN'
+    assert payload['input_audio_transcription']['language_codes'] == ['en-IN', 'hi-IN']
 
 
 def test_live_config_dynamic_capabilities_with_tools():
@@ -487,6 +496,51 @@ def test_explicit_mute_provenance_is_reported_in_status():
     assert voice.status()['mute_provenance'] == 'explicit'
     voice.set_muted(False)
     assert voice.status()['mute_provenance'] == 'explicit_unmute'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('blocked_name', ['memory', 'memory/sessions.db'])
+async def test_voice_survives_unusable_memory_store(tmp_path, monkeypatch, blocked_name):
+    from voice import daemon
+    from voice.config import Config
+
+    config = Config(enable_tools=False)
+    blocked = tmp_path / blocked_name
+    blocked.parent.mkdir(exist_ok=True)
+    blocked.write_text('keep')
+    config.memory.path = str(tmp_path / 'memory')
+
+    async def check_voice(args, key, settings, skills):
+        assert await skills.context_async() == ''
+        skills.queue_memory_exchange('private', 'reply')
+        assert skills.memory is None or not skills._memory_skills._memory_writes
+
+    run_voice = AsyncMock(side_effect=check_voice)
+    monkeypatch.setattr(daemon, '_run_voice', run_voice)
+    await daemon.run(SimpleNamespace(config_obj=config), '')
+    run_voice.assert_awaited_once()
+    assert blocked.read_text() == 'keep'
+    assert config.memory.enabled
+
+
+@pytest.mark.asyncio
+async def test_status_publisher_recovers_after_write_failure():
+    from voice.daemon import LiveVoice
+
+    delivered = asyncio.Event()
+    voice = SimpleNamespace(status=lambda: {'muted': True})
+
+    def publish(status):
+        voice.broadcast = lambda next_status: delivered.set()
+        raise OSError('disk full')
+
+    voice.broadcast = publish
+    task = asyncio.create_task(LiveVoice.publish_status(voice))
+    try:
+        await asyncio.wait_for(delivered.wait(), 1)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 @pytest.mark.asyncio

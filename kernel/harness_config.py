@@ -8,23 +8,10 @@ from harness.groq_tool_router import (
 
 def live_config(voice, resume_handle=None, skills=None, *, config=None, memory_context=None, bundle=None):
     agent_name = config.agent.name if config else 'Jarvis'
-    lang_code = config.agent.language if config else 'en'
-    lang_desc = {
-        'en': 'English',
-        'te': 'Telugu',
-        'hi': 'Hindi',
-    }.get(lang_code, lang_code)
-
-    if lang_code == 'en':
-        lang_rule = (
-            'Always speak and respond in English. Do not switch to Telugu, Hindi, or any other language '
-            'unless the user explicitly requests it (for example, "speak in Hindi" or "speak in Telugu").'
-        )
-    else:
-        lang_rule = (
-            f'Always speak and respond in {lang_desc}. Do not switch to another language '
-            'unless the user explicitly requests it.'
-        )
+    lang_rule = (
+        'Honor an explicit language request first. Otherwise, reply in the language the user speaks '
+        'in the current turn. Use English if the language is unclear.'
+    )
 
     fs_autonomy = (
         'You have full autonomous access to inspect, search, read, write, append, edit, copy, move, '
@@ -50,7 +37,7 @@ def live_config(voice, resume_handle=None, skills=None, *, config=None, memory_c
         instruction = system_persona(d.get('name') for d in declarations if isinstance(d, dict)) + (
             f'Your configured name is {agent_name}. '
             f'{single_sentence_rule} '
-            f'Speak naturally, clearly and concisely; give a complete explanation when the user asks for analysis or detail. {lang_rule} '
+            'Speak naturally, clearly and concisely; give a complete explanation when the user asks for analysis or detail. '
             'For routine requests, answer with the useful result in one or two short sentences. '
             'Use get_assistant_status when asked about your live voice readiness or response timing, '
             'and list_capabilities when asked which installed features are currently available. '
@@ -323,7 +310,7 @@ def live_config(voice, resume_handle=None, skills=None, *, config=None, memory_c
         'activity_handling': vad_cfg.activity_handling if vad_cfg else 'START_OF_ACTIVITY_INTERRUPTS',
     }
     input_transcription = {}
-    if config and config.agent.language and config.agent.language != 'auto':
+    if config and config.agent.language and config.agent.language not in ('auto', 'en'):
         input_transcription = {'language_codes': [config.agent.language]}
 
     if bundle is not None:

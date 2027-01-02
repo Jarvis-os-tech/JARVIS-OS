@@ -89,7 +89,7 @@ def active_window():
         data = json.loads(raw) if raw else None
         if isinstance(data, dict) and isinstance(data.get('address'), str) and type(data.get('pid')) is int:
             return data
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         pass
     return None
 
@@ -217,7 +217,7 @@ def snapshot(paused=False, commands=None):
         event = commands[shell_pid]
         try:
             cwd = os.readlink(f'/proc/{shell_pid}/cwd').encode('utf-8')[:4096].decode('utf-8', 'ignore')
-        except OSError:
+        except (OSError, UnicodeError):
             cwd = None
         terminal.update(command=event['command'], exit_status=event['exit_status'],
                         command_status=event['lifecycle'], shell_pid=shell_pid, shell_identity=event['identity'], cwd=cwd,
@@ -392,7 +392,10 @@ def serve():
                         due = now + 4
                     if future and future.done():
                         if generation == sample_generation and not paused:
-                            data = future.result()
+                            try:
+                                data = future.result()
+                            except (OSError, ValueError):
+                                data = empty()
                             if data['status'] != 'available':
                                 commands.clear()
                             write_snapshot('workspace', data)

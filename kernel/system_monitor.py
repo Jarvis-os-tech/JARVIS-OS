@@ -583,7 +583,7 @@ class ResourceProbe:
         with stat_path.open("r", encoding="utf-8") as f:
             first_line = f.readline()
         fields = first_line.split()
-        if fields[0] != "cpu" or len(fields) < 5:
+        if not fields or fields[0] != "cpu" or len(fields) < 5:
             raise ValueError("Invalid CPU counters in /proc/stat")
         vals = [int(v) for v in fields[1:9]]
         total = sum(vals)
@@ -798,7 +798,8 @@ class ResourceProbe:
                     if ":" in line:
                         k, v = line.split(":", 1)
                         parts = v.strip().split()
-                        values[k] = int(parts[0]) * (1024 if len(parts) > 1 and parts[1] == "kB" else 1)
+                        if parts:
+                            values[k] = int(parts[0]) * (1024 if len(parts) > 1 and parts[1] == "kB" else 1)
         except (OSError, ValueError):
             return ProbeResult(
                 name="Memory Usage",

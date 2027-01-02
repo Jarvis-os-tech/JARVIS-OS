@@ -21,6 +21,25 @@ log = logging.getLogger('jarvis.ipc')
 SPEAK_SOCKET_PATH = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "jarvis-voice-speak.sock"
 
 
+def read_voice_state(path: Path) -> dict | None:
+    """Only a missing file permits first-start microphone policy."""
+    try:
+        state = json.loads(path.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, RecursionError):
+        return {}
+    if not isinstance(state, dict):
+        return {}
+    for key in ('muted', 'standby', 'local_wake'):
+        if key in state and not isinstance(state[key], bool):
+            return {}
+    for key in ('mode', 'voice_mode', 'mute_provenance'):
+        if key in state and not isinstance(state[key], str):
+            return {}
+    return state
+
+
 async def _call(callback, *args):
     result = callback(*args)
     return await result if isawaitable(result) else result
@@ -155,18 +174,14 @@ class ControlServer:
         from .config import STATE_FILE
         STATE_FILE.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         persisted_fields = ('state', 'muted', 'standby', 'local_wake', 'mode', 'voice_mode', 'mute_provenance')
-        previous = {}
-        try:
-            previous = json.loads(STATE_FILE.read_text())
-        except (FileNotFoundError, OSError, json.JSONDecodeError):
-            pass
+        previous = read_voice_state(STATE_FILE) or {}
         stable = {key: previous[key] for key in persisted_fields if key in previous}
         stable.update({key: status[key] for key in persisted_fields if key in status})
-        with tempfile.NamedTemporaryFile('w', dir=STATE_FILE.parent, delete=False) as temp:
-            os.fchmod(temp.fileno(), 0o600)
-            json.dump({**stable, 'status_written_at': time.time()}, temp)
-            temp.flush()
+        temp = tempfile.NamedTemporaryFile('w', dir=STATE_FILE.parent, delete=False)
         try:
+            with temp:
+                os.fchmod(temp.fileno(), 0o600)
+                json.dump({**stable, 'status_written_at': time.time()}, temp)
             os.replace(temp.name, STATE_FILE)
         finally:
             Path(temp.name).unlink(missing_ok=True)

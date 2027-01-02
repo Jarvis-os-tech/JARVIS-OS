@@ -15,7 +15,8 @@ Restart=always
 RestartSec=2
 RestartPreventExitStatus=78 75
 KillMode=control-group
-TimeoutStopSec=10
+# A WebSocket close can take 10s before local IPC and memory finish draining.
+TimeoutStopSec=20
 SendSIGKILL=yes
 UMask=0077
 NoNewPrivileges=true

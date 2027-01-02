@@ -59,13 +59,19 @@ async def _command(argv: list[str]) -> str:
             stdout, _stderr = await asyncio.gather(*readers)
             await process.wait()
     except BaseException:
-        if process.returncode is None:
+        try:
             process.kill()
-        await process.wait()
+        except ProcessLookupError:
+            pass
         for task in readers:
             if not task.done():
                 task.cancel()
         await asyncio.gather(*readers, return_exceptions=True)
+        # Drain paused pipes after the size limit; a descendant may still hold them.
+        try:
+            await asyncio.wait_for(process.communicate(), timeout=1)
+        except TimeoutError:
+            pass
         raise
     if process.returncode:
         raise RuntimeError(f'command exited with status {process.returncode}')
@@ -256,16 +262,19 @@ class SystemInformation:
     async def _get_network(self, detail=None, limit=10):
         output = await self._run('ip', '-j', 'address', 'show')
         raw = json.loads(output)
-        if not isinstance(raw, list):
+        if not isinstance(raw, list) or any(not isinstance(item, dict) for item in raw):
             raise TypeError('Invalid network response')
         interfaces = []
         for item in raw:
             name = item.get('ifname')
             if not isinstance(name, str) or detail and detail.casefold() not in name.casefold():
                 continue
+            entries = item.get('addr_info', [])
+            if not isinstance(entries, list) or any(not isinstance(address, dict) for address in entries):
+                raise TypeError('Invalid network address response')
             addresses = [{'family': address.get('family'), 'address': address.get('local'),
                           'prefix_length': address.get('prefixlen')}
-                         for address in item.get('addr_info', [])
+                         for address in entries
                          if address.get('family') in {'inet', 'inet6'} and isinstance(address.get('local'), str)]
             interfaces.append({'name': name, 'state': item.get('operstate'), 'addresses': addresses})
         return {'interfaces': interfaces[:limit], 'internet_reachability_tested': False}, 'ip -j address show'
@@ -273,7 +282,7 @@ class SystemInformation:
     async def _get_displays(self, detail=None, limit=10):
         output = await self._run('hyprctl', '-j', 'monitors')
         raw = json.loads(output)
-        if not isinstance(raw, list):
+        if not isinstance(raw, list) or any(not isinstance(item, dict) for item in raw):
             raise TypeError('Invalid display response')
         fields = ('name', 'description', 'width', 'height', 'refreshRate', 'x', 'y', 'scale', 'focused')
         displays = [{key: monitor[key] for key in fields if key in monitor} for monitor in raw]

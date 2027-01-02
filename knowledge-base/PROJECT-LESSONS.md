@@ -1451,3 +1451,23 @@ Sources: `tests/test_orchestration/test_team_deadline.py`, `tests/test_shell_ter
 - **Lesson:** Stop and reap owned subprocess groups; check cancellation around bounded browser-driver calls and always clean up the driver, profile, and proxy. A click may already have changed the page, so report its effect as unknown and block dependent steps rather than claiming rollback.
 - **Sources:** `control/privileged.py`, `control/cap_browser.py`, `control/tools.py`, `tests/test_control/test_privileged_and_security.py`, and `tests/test_control/test_cap_browser.py`.
 - **Verification:** 93 focused tests, 4,144 full-suite tests, 311 behavior-gate tests, memory quality passed, Ruff passed, and MyPy passed after the final code edit.
+
+## 2027-01-02 — Keep desktop startup and voice recovery independent
+
+The user journal recorded four panel reloads before Omarchy was running, four voice stop timeouts and one monitor stop timeout. Two voice exits logged clean shutdown at the same ten-second deadline as systemd's kill. Allow the provider close handshake and local cleanup separate time. Verify panel readiness against the actual release, and keep unavailable memory or desktop observations from turning into a reconnect loop or a guessed workspace.
+
+Sources: user journal for `jarvis-shell`, `jarvis-voice` and `jarvis-monitor`; `systemd/voice.service`, `tests/test_live_session_startup.py`, `tests/test_daemon.py`, `tests/test_system_monitor_cli.py`, `tests/test_control/test_ported_control_features.py`.
+
+## 2027-01-02 — Match the reply language to the spoken default
+
+The `en-US` speech setting did not override the shared persona's Telugu instruction. Default replies to English in `voice/persona.py` and keep explicit language requests separate from transcription hints. Sources: `voice/config.py`, `tests/test_system_persona.py`.
+
+## 2027-01-02 — Verify installed services separately from packaged units
+
+Release `local-20270102T022540Z-stability-en` passed 183 staged tests, 311 behavior checks and strict memory evaluation. `ReleaseManager.install_prepared_release` switched the running services and retained `local-20270101T141401Z-voice-drafts` for rollback. The installed voice unit is separate from the release: `systemctl --user show` confirmed the 20-second deadline from `jarvis-voice.service.d/timeout.conf`. `jarvis-de --check` confirmed the visible panel belonged to the new release. The installed Live configuration selected English without starting the microphone.
+
+## 2027-01-02 — Separate direct address from standby and language history
+
+The active voice journal showed uploaded turns classified as `listen` followed by `quiet`. In conversation, a settled name-only call needs a spoken response, not tool permission. Detect the current language rather than carrying a previous language request into later turns. Check mute separately: activation preserved the existing mute on `local-20270102T023900Z-conversation`.
+
+Sources: `voice/interaction.py`, `voice/daemon.py`, `tests/test_reply_guard.py`, `tests/test_system_persona.py`, `jarvis-voice status --json`. The release passed 346 staged tests, 311 behavior checks and strict memory evaluation. Live spoken language was not independently verified.

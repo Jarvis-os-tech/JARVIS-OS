@@ -40,7 +40,7 @@ from .config import Config, load as load_config, load_env
 from .background import proactive_allowed
 from .config import control_config
 from .persona import system_persona, SPOKEN_UPDATES, MEMORY_RULES
-from .ipc import ControlServer
+from .ipc import ControlServer, read_voice_state
 from .microphone import read_microphone_state
 from .playback import (Playback, MicrophoneBacklogError, PlaybackBacklogError, PLAYBACK_MAX_BYTES,
                        stop_process, audio_environment)
@@ -328,10 +328,10 @@ def live_config(voice: str = 'Aoede', resume_handle: str | None = None, barge_in
             if mem_ctx:
                 instruction += f"\n\nActive Memory Context:\n{mem_ctx}"
 
-    lang = getattr(config, 'language', 'en-US') or 'en-US'
-    lang_codes = getattr(config, 'language_codes', None) or ['en-US', 'en-IN', 'en-GB']
+    lang = getattr(config, 'language', 'auto')
+    lang_codes = getattr(config, 'language_codes', None)
     speech_cfg: dict[str, Any] = {'voice_config': {'prebuilt_voice_config': {'voice_name': voice}}}
-    if lang:
+    if lang and lang != 'auto':
         speech_cfg['language_code'] = lang
     input_transcription_cfg: dict[str, Any] = {}
     if lang_codes:
@@ -1261,7 +1261,9 @@ class LiveVoice:
         if hint:
             # Keep only corroboration for a repeat request, never local words as tool evidence.
             move = self.dialogue.preview(hint, pending=True, now=time.monotonic())
-            if move not in ('answer', 'replace', 'clarify', 'aside'):
+            if move == 'attention':
+                self._focus_speech = True
+            elif move not in ('answer', 'replace', 'clarify', 'aside'):
                 self._focus_speech = False
             elif len(hint.split()) >= 2:
                 self._focus_speech = True
@@ -1559,6 +1561,8 @@ class LiveVoice:
             return False
         from google.genai import types
         serial = self._reply_serial
+        if self._move == 'attention' and status_text is None:
+            status_text = self.dialogue.directive
         try:
             async with asyncio.timeout(3):
                 async with self.send_lock:
@@ -1746,7 +1750,7 @@ class LiveVoice:
         move = self.dialogue.preview(self._user_text, overlap=self._barge_turn,
                                      peak=self._turn_peak, voiced=self._turn_voiced_frames,
                                      now=time.monotonic())
-        return move in ('stop', 'wait', 'listen', 'ignore', 'ack')
+        return move in ('stop', 'wait', 'listen', 'ignore', 'ack', 'attention')
 
     def _confirmation_final(self):
         if self._speech_opened_at is None and self._speech_closed_at is None:
@@ -1799,7 +1803,7 @@ class LiveVoice:
                 self._confirmation_approval_id, self._output_token(), self._user_text))
             self._decision_confirmation_text = ''
         if self._move in ('replace', 'stop') or (reasoning and self._move not in (
-                'aside', 'resume', 'wait', 'ack', 'ignore', 'listen')):
+                'aside', 'resume', 'wait', 'ack', 'ignore', 'listen', 'attention')):
             self._cancel_reason_job()
         if self._move in ('stop', 'wait', 'listen', 'ignore', 'ack'):
             self._quiet_turn = True
@@ -3053,7 +3057,7 @@ class LiveVoice:
     def _tool_turn_authorized(self):
         return (self._reply_authorized and not self.muted and not self._drop_response
                 and not self._turn_speaker_rejected and not self._quiet_turn and not self.standby.engaged
-                and not self.dictation_mode and self._move not in ('clarify', 'resume', 'aside')
+                and not self.dictation_mode and self._move not in ('clarify', 'resume', 'aside', 'attention')
                 and not (self.gate.active and self._speech_opened_at is not None)
                 and not self._barge_pending and not self._local_drain and not self._greeting_active
                 and not self._background_active and not self._reply_recovery_active)
@@ -3728,7 +3732,7 @@ class LiveVoice:
         # Discard stale transcription if turn or generation changed during processing
         if not current():
             return True
-        if command is None or self._move in ('clarify', 'resume', 'aside'):
+        if command is None or self._move in ('clarify', 'resume', 'aside', 'attention'):
             return False
         if not await self._speaker_ready() or not current():
             self._trace('local_tool', 'rejected', serial)
@@ -4144,9 +4148,16 @@ class LiveVoice:
             self._pending_tool_batches = 0
 
     async def publish_status(self):
+        failing = False
         while True:
             if callable(self.broadcast):
-                self.broadcast(self.status())
+                try:
+                    self.broadcast(self.status())
+                    failing = False
+                except OSError as error:
+                    if not failing:
+                        log.warning('Voice status write failed: %s', error)
+                    failing = True
             await asyncio.sleep(0.1)
 
     async def monitor_microphone(self, echo=None):
@@ -4213,10 +4224,11 @@ class LiveVoice:
             quick_reply = (self._user_text.strip() and self._reply_wait_started_at is not None
                            and not self._reply_started and not self._tool_answer_pending
                            and not self._reply_recovery_attempted and not self._action_speech_blocked())
+            warning_after = 2.5 if quick_reply else RESPONSE_WARNING_SECONDS
             if (self._reply_authorized and not self._tools_in_flight and not self._pending_tool_batches
                     and not self._reply_generation_done
                     and not self.gate.active and not playing
-                    and now - self._last_progress > (2.5 if quick_reply else RESPONSE_WARNING_SECONDS)):
+                    and now - self._last_progress > (1.5 if self._move == 'attention' else warning_after)):
                 # A short accepted utterance needs independent speech evidence, not just loudness.
                 if (self._speech_closed_at is not None and not self._user_text.strip()
                         and not self._tool_answer_pending and not self._reply_started
@@ -4257,11 +4269,16 @@ class LiveVoice:
 
 async def run(args, key: str):
     from control.skills import ControlSkills, UnifiedSkills
-    from memory.skills import MemorySkills
+    from memory.skills import MemorySkills, SkillError as MemorySkillError
 
     config = getattr(args, 'config_obj', None) or load_config()
     config.validate()
-    mem_skills = MemorySkills(config=config, api_key=key) if config.memory.enabled else None
+    try:
+        mem_skills = MemorySkills(config=config, api_key=key) if config.memory.enabled else None
+    except (OSError, UnicodeError) as error:
+        log.warning('Memory store unreadable (%s); continuing voice without memory', type(error).__name__)
+        mem_skills = None
+        config = replace(config, memory=replace(config.memory, enabled=False))
     ctrl_skills = ControlSkills(config=control_config(config)) if getattr(config, 'enable_tools', True) else None
     desktop_skills = None
     if getattr(config, 'enable_tools', True):
@@ -4272,7 +4289,11 @@ async def run(args, key: str):
             log.warning("Could not initialize DesktopSkills: %s", e)
     skills = UnifiedSkills(memory_skills=mem_skills, control_skills=ctrl_skills, desktop_skills=desktop_skills)
     try:
-        await skills.start()
+        try:
+            await skills.start()
+        except MemorySkillError:
+            log.warning('Memory startup failed; continuing voice without memory capture')
+            await mem_skills.close_agent_jobs()
         await _run_voice(args, key, config, skills)
     finally:
         await skills.close_agent_jobs()
@@ -4284,13 +4305,7 @@ def _startup_state():
     from .config import STATE_FILE
     if not os.environ.get('XDG_RUNTIME_DIR'):
         return None
-    try:
-        state = json.loads(STATE_FILE.read_text(encoding='utf-8'))
-    except FileNotFoundError:
-        return None
-    except (OSError, ValueError):
-        return {}
-    return state if isinstance(state, dict) else {}
+    return read_voice_state(STATE_FILE)
 
 
 def _startup_muted(config):
