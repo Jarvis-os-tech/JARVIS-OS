@@ -4293,6 +4293,8 @@ async def run(args, key: str):
         try:
             await skills.start()
         except MemorySkillError:
+            if mem_skills is None:
+                raise
             log.warning('Memory startup failed; continuing voice without memory capture')
             await mem_skills.close_agent_jobs()
         await _run_voice(args, key, config, skills)
