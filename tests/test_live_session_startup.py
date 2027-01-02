@@ -2,13 +2,14 @@ import json
 import os
 import subprocess
 from pathlib import Path
+
 from scripts import install_widget_plugin
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_reload_panel_retries_startup_and_status_failures(monkeypatch):
-    monkeypatch.setattr("widgets.environment.omarchy_environment", lambda: {})
+    monkeypatch.setattr("widgets.environment.omarchy_environment", dict)
     now = [0]
     monkeypatch.setattr(install_widget_plugin.time, "monotonic", lambda: now[0])
     monkeypatch.setattr(install_widget_plugin.time, "sleep", lambda delay: now.__setitem__(0, now[0] + delay))
@@ -34,7 +35,7 @@ def test_reload_panel_retries_startup_and_status_failures(monkeypatch):
 
 
 def test_reload_panel_fails_bounded_when_shell_never_starts(monkeypatch):
-    monkeypatch.setattr("widgets.environment.omarchy_environment", lambda: {})
+    monkeypatch.setattr("widgets.environment.omarchy_environment", dict)
     now = [0]
     timeouts = []
     monkeypatch.setattr(install_widget_plugin.time, "monotonic", lambda: now[0])
@@ -61,7 +62,7 @@ def test_reload_panel_fails_bounded_when_shell_never_starts(monkeypatch):
 
 
 def test_reload_panel_fails_bounded_when_status_never_acknowledges(monkeypatch):
-    monkeypatch.setattr("widgets.environment.omarchy_environment", lambda: {})
+    monkeypatch.setattr("widgets.environment.omarchy_environment", dict)
     now = [0]
     monkeypatch.setattr(install_widget_plugin.time, "monotonic", lambda: now[0])
     monkeypatch.setattr(install_widget_plugin.time, "sleep", lambda delay: now.__setitem__(0, now[0] + delay))

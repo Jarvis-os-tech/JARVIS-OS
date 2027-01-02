@@ -177,14 +177,14 @@ class ControlServer:
         previous = read_voice_state(STATE_FILE) or {}
         stable = {key: previous[key] for key in persisted_fields if key in previous}
         stable.update({key: status[key] for key in persisted_fields if key in status})
-        temp = tempfile.NamedTemporaryFile('w', dir=STATE_FILE.parent, delete=False)
+        fd, temporary = tempfile.mkstemp(dir=STATE_FILE.parent)
         try:
-            with temp:
+            with os.fdopen(fd, 'w') as temp:
                 os.fchmod(temp.fileno(), 0o600)
                 json.dump({**stable, 'status_written_at': time.time()}, temp)
-            os.replace(temp.name, STATE_FILE)
+            os.replace(temporary, STATE_FILE)
         finally:
-            Path(temp.name).unlink(missing_ok=True)
+            Path(temporary).unlink(missing_ok=True)
         if not self._subscribers:
             return
         message = (json.dumps({'event': 'state_change', **status}) + '\n').encode()

@@ -4269,7 +4269,8 @@ class LiveVoice:
 
 async def run(args, key: str):
     from control.skills import ControlSkills, UnifiedSkills
-    from memory.skills import MemorySkills, SkillError as MemorySkillError
+    from memory.skills import MemorySkills
+    from memory.skills import SkillError as MemorySkillError
 
     config = getattr(args, 'config_obj', None) or load_config()
     config.validate()

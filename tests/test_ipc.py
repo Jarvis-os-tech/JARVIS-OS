@@ -26,6 +26,20 @@ def test_status_file_contains_a_freshness_timestamp(tmp_path, monkeypatch):
     assert status == {'state': 'speaking'}
 
 
+def test_failed_status_write_preserves_mute_and_cleans_tempfile(tmp_path, monkeypatch):
+    from voice import config, ipc
+
+    state = tmp_path / 'state.json'
+    monkeypatch.setattr(config, 'STATE_FILE', state)
+    server = ipc.ControlServer()
+    server.broadcast_state({'muted': True})
+    monkeypatch.setattr(ipc.json, 'dump', Mock(side_effect=OSError('disk full')))
+    with pytest.raises(OSError, match='disk full'):
+        server.broadcast_state({'muted': False})
+    assert json.loads(state.read_text())['muted'] is True
+    assert list(tmp_path.iterdir()) == [state]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize('command_key', ['command', 'action'])
 async def test_subscribe_streams_state_until_server_shutdown(socket_path, tmp_path, monkeypatch, command_key):

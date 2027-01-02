@@ -6,7 +6,6 @@ import sys
 import time
 from pathlib import Path
 
-
 SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "system_monitor.py"
 
 
