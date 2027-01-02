@@ -2,6 +2,8 @@
 
 JARVIS adds voice, desktop controls, tasks and memory to an existing Omarchy session. The optional kernel integration uses `/dev/jarvis`.
 
+**Quick start:** [Copy the AI setup prompt](#set-up-with-an-ai-agent) · [Install from the terminal](#install-from-the-terminal) · [Upgrade an older desktop](#upgrading-a-machine-that-shows-an-older-desktop)
+
 ## Entry points
 
 | Subsystem | Entry points |
@@ -43,41 +45,68 @@ JARVIS-OS/
 
 ## Quick Start
 
-Use a fresh x86-64 Omarchy/Hyprland session with Quickshell, PipeWire, WirePlumber, `pactl`, PortAudio and Python 3.12 or newer. This is a user installation, not a bootable image.
+Run setup as your regular user in an active x86-64 Omarchy/Hyprland session. You need Git, Python 3.12 or newer, Quickshell, PipeWire, WirePlumber, `pactl` and PortAudio. JARVIS installs into your existing desktop. It is not a bootable image.
+
+### Set up with an AI agent
+
+Paste this into a coding agent that can run terminal commands **on the machine you want to set up**:
+
+```text
+Set up JARVIS-OS on this machine using the starting-phase branch of
+https://github.com/Jarvis-os-tech/JARVIS-OS.git
+
+Check the README prerequisites and confirm I am in an Omarchy desktop session.
+Use a fresh clone in a permanent directory or a clean, up-to-date checkout.
+Do not overwrite local work. Check for an existing installation under
+${XDG_DATA_HOME:-$HOME/.local/share}/jarvis-runtime/current
+
+Follow the README's fresh install or upgrade steps as appropriate. Install the
+JARVIS panel and black Dynamic Island. Ask before using sudo, changing my theme
+or restarting active services. Preserve my files, settings and custom plugins.
+Do not read or request API keys, enable the microphone or start voice for me.
+
+Run jarvis check, jarvis-de --check and omarchy-shell dynamic-island state.
+Confirm the panel is visible and the island reports its view. If a step fails,
+stop and tell me which command failed and how to fix it. Report what changed
+and leave optional voice setup to me.
+```
+
+### Install from the terminal
 
 Use the current GitHub branch for the live shell, black Dynamic Island and JARVIS theme. An older archive will install its own snapshot.
 
-```bash
-git clone --branch starting-phase https://github.com/Jarvis-os-tech/JARVIS-OS.git
-cd JARVIS-OS
-```
+For a **fresh install**, run this block in Bash. It selects the Jarvis theme and starts the shell at login. Keep the checkout and `.venv` in place.
 
-For a fresh install, keep the checkout and `.venv` in place. Run these commands in an Omarchy session. The installer preserves an existing runtime; use the upgrade steps below instead of reinstalling over it.
+If JARVIS is already installed, [upgrade it instead](#upgrading-a-machine-that-shows-an-older-desktop). The installer alone will not replace an existing runtime.
 
 ```bash
-# From repository root
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt
-./scripts/install.sh
-export PATH="$HOME/.local/bin:$PATH"
-jarvis check                            # Offline dependencies and config
-jarvis setup                            # Optional private credentials
-jarvis-theme-setup                      # Register the panel and Dynamic Island
-omarchy theme set Jarvis
-systemctl --user enable --now jarvis-shell.service
+git clone --branch starting-phase https://github.com/Jarvis-os-tech/JARVIS-OS.git &&
+cd JARVIS-OS &&
+python3 -m venv .venv &&
+.venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt &&
+./scripts/install.sh &&
+export PATH="$HOME/.local/bin:$PATH" &&
+jarvis check &&
+jarvis-theme-setup &&
+omarchy theme set Jarvis &&
+systemctl --user enable --now jarvis-shell.service &&
+jarvis-de --check &&
+omarchy-shell dynamic-island state
 ```
 
-The black notch expands to show quick controls. Setup moves the stock clock cluster left to make room. It leaves customized bars alone. The JARVIS status indicator is available in the bar editor. Drag the small orbit to reposition it. Click it to toggle microphone capture without cutting off a reply. Check the microphone, speakers and provider budget before streaming.
+Look for `"ok": true` and `"visible": true` in the panel result, and a `view` in the island result. The black notch expands to show quick controls. Setup moves the stock clock cluster left but leaves customized bars alone.
+
+### Enable voice (optional)
+
+Run `jarvis setup` yourself in a private terminal. Never paste API keys into an agent chat. Check your microphone, speakers and provider budget before streaming. The following commands enable voice now **and on future logins**.
 
 ```bash
-# Only when ready to start listening, including on future logins:
-systemctl --user enable --now jarvis-voice.service
-
-# Verify
-jarvis-de --check                       # Loaded panel and theme visibility
-omarchy-shell dynamic-island state      # The island reports its current view
-jarvis task list                        # Task providers status
+jarvis setup &&
+systemctl --user enable --now jarvis-voice.service &&
+jarvis status
 ```
+
+Drag the orbit to reposition it. Click it to toggle microphone capture without cutting off a reply. The JARVIS status indicator is available in the bar editor. Use `jarvis task list` to check task providers.
 
 Changing themes does not change microphone consent. The installer uses `config/config.toml.example` for new voice configurations, and the root example is for the separate kernel agent. Run `scripts/uninstall.sh` to remove unchanged installer-owned files; settings, user data and modified files stay in place.
 
