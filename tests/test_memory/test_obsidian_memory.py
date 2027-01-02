@@ -45,7 +45,8 @@ class ObsidianMemoryTests(unittest.TestCase):
             root = Path(directory)
             vault = root / 'vault'
             vault.mkdir()
-            config = MemoryConfig(path=str(root / 'state'), obsidian_vault=str(vault))
+            config = MemoryConfig(path=str(root / 'state'), obsidian_vault=str(vault),
+                                  obsidian_timezone='Asia/Kolkata')
             memory = MemoryBridge(config)
             memory.start()
             memory.record_exchange('Coding before midnight', 'Hermes ready')

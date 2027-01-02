@@ -40,5 +40,5 @@ def default_timezone() -> str:
     except (OSError, UnicodeError):
         pass
 
-    zone = getattr(datetime.now().astimezone().tzinfo, "key", None)
-    return zone if zone and valid_timezone(zone) else "UTC"
+    local_key = getattr(datetime.now().astimezone().tzinfo, "key", None)
+    return local_key if local_key and valid_timezone(local_key) else "UTC"

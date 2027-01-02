@@ -250,6 +250,8 @@ def test_tool_type_text_still_blocks_multiline_and_enter_in_st_terminal(monkeypa
 # --- _tool_capability_run ---
 
 def test_tool_capability_run_dispatches_and_redacts_output(monkeypatch):
+    monkeypatch.setattr("control.capability_registry._tool_executable_exists",
+                        lambda tool: tool in {"env", "../share/omarchy/bin/omarchy", "omarchy"})
     ex = Executor(Config())
     outputs = iter([
         Result(True, "Catppuccin\nTokyo Night"),
@@ -263,6 +265,7 @@ def test_tool_capability_run_dispatches_and_redacts_output(monkeypatch):
 
 
 def test_tool_capability_run_handles_missing_handler_and_invalid_request(monkeypatch):
+    monkeypatch.setattr("control.capability_registry._tool_executable_exists", lambda tool: tool in {"omarchy", "pactl"})
     ex = Executor(Config())
     res_bad = ex._tool_capability_run("does.not.exist", "local", {})
     assert not res_bad.ok
