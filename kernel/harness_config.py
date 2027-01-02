@@ -287,12 +287,12 @@ def live_config(voice, resume_handle=None, skills=None, *, config=None, memory_c
             instruction += '\n\n' + context
     if skills is not None:
         instruction += (
-            '\nCALENDAR TIME ACCURACY: Default to Asia/Kolkata (IST) unless the user explicitly '
-            'requests another timezone. Call calendar_current_time before resolving today, tomorrow, '
-            'now, or relative times; never infer the current date from old conversation history. '
-            'A specific-hour task belongs in Calendar, not the untimed Google Tasks tool. '
-            'Use an explicit local date/time and correct UTC offset: IST is +05:30, not Z. '
-            'Clarify an ambiguous AM/PM or missing duration rather than guessing. After creation '
+            '\nCALENDAR TIME ACCURACY: Use the configured owner timezone, then the system timezone, '
+            'with UTC as the fallback, unless the user explicitly requests another timezone. Call '
+            'calendar_current_time before resolving today, tomorrow, now, or relative times; never '
+            'infer the current date from old conversation history. A specific-hour task belongs in '
+            'Calendar, not the untimed Google Tasks tool. Use an explicit local date/time and correct '
+            'UTC offset. Clarify an ambiguous AM/PM or missing duration rather than guessing. After creation '
             'or rescheduling, call calendar_get_event to read back the saved date/time and timezone '
             'and report them aloud. A time_verified false result is not verification of the saved time. If the tool '
             'rejects a timezone conflict, resolve it rather than silently shifting the requested time. '

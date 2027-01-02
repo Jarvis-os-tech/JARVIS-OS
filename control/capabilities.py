@@ -18,8 +18,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import stat
 import subprocess
+import time
 from pathlib import Path
 
 from .config import CACHE_DIR
@@ -57,6 +60,61 @@ def _run(cmd: list[str], timeout: float = 10.0) -> str:
         return out.stdout.strip() if out.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         return ""
+
+
+_OS_CMD_CACHE_TTL = 60.0
+_SAFE_OMARCHY_CMD_RE = re.compile(r"^omarchy-[a-z0-9][a-z0-9._-]{0,127}$")
+_SAFE_TARGET_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_os_cmd_cache: tuple[float, str, tuple[str, ...]] | None = None
+
+
+def discover_os_commands(force_refresh: bool = False) -> list[str]:
+    """Safely discover installed ``omarchy-*`` executable names on ``PATH``.
+
+    Read-only filesystem scan (no subprocess execution). Results are cached
+    per ``PATH`` value for ``_OS_CMD_CACHE_TTL`` seconds. Missing or unreadable
+    directories, non-regular files, unexecutable entries, and unsafe names or
+    symlink targets are skipped gracefully.
+    """
+    global _os_cmd_cache
+    path_env = os.environ.get("PATH", "")
+    now = time.monotonic()
+    if (
+        not force_refresh
+        and _os_cmd_cache is not None
+        and _os_cmd_cache[1] == path_env
+        and (now - _os_cmd_cache[0]) < _OS_CMD_CACHE_TTL
+    ):
+        return list(_os_cmd_cache[2])
+
+    found: set[str] = set()
+    seen_dirs: set[str] = set()
+    for raw_dir in path_env.split(os.pathsep):
+        if not raw_dir or raw_dir in seen_dirs:
+            continue
+        seen_dirs.add(raw_dir)
+        try:
+            with os.scandir(raw_dir) as entries:
+                for entry in entries:
+                    name = entry.name
+                    if not _SAFE_OMARCHY_CMD_RE.fullmatch(name):
+                        continue
+                    try:
+                        if entry.is_symlink():
+                            resolved = os.path.realpath(entry.path)
+                            if not _SAFE_TARGET_NAME_RE.fullmatch(os.path.basename(resolved)):
+                                continue
+                        st = os.stat(entry.path)
+                    except OSError:
+                        continue
+                    if stat.S_ISREG(st.st_mode) and os.access(entry.path, os.X_OK):
+                        found.add(name)
+        except OSError:
+            continue
+
+    result = tuple(sorted(found))
+    _os_cmd_cache = (now, path_env, result)
+    return list(result)
 
 
 def system_versions() -> dict[str, str]:
@@ -154,13 +212,9 @@ def omarchy_commands(limit: int = 120) -> str:
     return "\n".join(rows)
 
 
-def command_catalogue() -> list[dict]:
-    """Public metadata from the installed CLI, refreshed on each lookup.
-
-    Discovery includes privileged/setup commands; execution policy is separate.
-    A failed lookup is never persisted as an empty cache.
-    """
-    raw = _run(["omarchy", "commands", "--json"], timeout=20)
+def command_catalogue(include_hidden: bool = False) -> list[dict]:
+    """Public command metadata, or the complete installed catalogue on request."""
+    raw = _run(["omarchy", "commands", *(["--all"] if include_hidden else []), "--json"], timeout=20)
     try:
         data = json.loads(raw)
     except (ValueError, TypeError):
@@ -170,21 +224,26 @@ def command_catalogue() -> list[dict]:
         return []
     return [entry for entry in entries if isinstance(entry, dict)
             and isinstance(entry.get("route"), str)
-            and entry["route"].startswith("omarchy ") and not entry.get("hidden")]
+            and entry["route"].startswith("omarchy ")
+            and (include_hidden or not entry.get("hidden"))]
 
 
-def command_index(refresh: bool = False) -> list[tuple[str, str]]:
-    """All public routes as searchable signatures, including privilege metadata."""
+def command_index(include_hidden: bool = False) -> list[tuple[str, str]]:
+    """Searchable routes from the public or complete installed CLI catalogue."""
     rows = []
-    for entry in command_catalogue():
+    for entry in command_catalogue(include_hidden=include_hidden):
         summary = (entry.get("summary") or "").strip()
         aliases = entry.get("aliases") or []
         if aliases:
             summary += "; aliases: " + ", ".join(map(str, aliases))
         if entry.get("requires_sudo"):
             summary += " [requires administrator privileges]"
+        if entry.get("hidden"):
+            summary += " [hidden command]"
         rows.append((f'{entry["route"]} {entry.get("args", "")}'.strip(), summary))
     return rows
+
+
 
 
 _STOP_WORDS = {"a", "an", "the", "how", "do", "does", "i", "we", "my", "to", "for", "of", "is", "are", "can", "please", "turn", "me", "show", "find", "omarchy"}

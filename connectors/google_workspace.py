@@ -477,7 +477,7 @@ def calendar_list_events(calendar_id="primary", max_results=10, time_min=None, t
     return {"success": True, "count": len(events), "events": events}
 
 
-def calendar_current_time(time_zone="Asia/Kolkata"):
+def calendar_current_time(time_zone=None):
     try:
         zone = calendar_zone(time_zone)
     except ValueError as error:
@@ -541,7 +541,7 @@ def calendar_get_event(event_id, calendar_id="primary"):
     return _calendar_result(res)
 
 
-def calendar_create_event(summary, start_datetime, end_datetime, description="", location="", attendees=None, calendar_id="primary", time_zone="Asia/Kolkata", recurrence_rule=None, reminder_minutes=None, attachments=None):
+def calendar_create_event(summary, start_datetime, end_datetime, description="", location="", attendees=None, calendar_id="primary", time_zone=None, recurrence_rule=None, reminder_minutes=None, attachments=None):
     try:
         start, end = calendar_interval(start_datetime, end_datetime, time_zone)
         body = {"summary": summary, "description": description, "location": location, "start": start, "end": end}
@@ -557,7 +557,7 @@ def calendar_create_event(summary, start_datetime, end_datetime, description="",
 
 
 def calendar_update_event(event_id, calendar_id="primary", summary=None, start_datetime=None,
-                          end_datetime=None, time_zone="Asia/Kolkata", description=None,
+                          end_datetime=None, time_zone=None, description=None,
                           location=None, recurrence_rule=None, reminder_minutes=None, attachments=None):
     body = {key: value for key, value in {'summary': summary, 'description': description, 'location': location}.items() if value is not None}
     try:
@@ -601,7 +601,7 @@ def calendar_add_attachment(event_id, file_url, title=None, calendar_id="primary
     return _calendar_result(result, current)
 
 
-def calendar_check_availability(start_datetime, end_datetime, calendar_id="primary", time_zone="Asia/Kolkata"):
+def calendar_check_availability(start_datetime, end_datetime, calendar_id="primary", time_zone=None):
     try:
         start, end = calendar_interval(start_datetime, end_datetime, time_zone)
     except ValueError as error:
@@ -625,7 +625,7 @@ def calendar_list_calendars():
     return {"success": True, "calendars": [{"id": x["id"], "summary": x.get("summary", ""), "primary": x.get("primary", False)} for x in res.get("items", [])[:50]]}
 
 
-def calendar_create_calendar(summary, description="", location="", time_zone="Asia/Kolkata"):
+def calendar_create_calendar(summary, description="", location="", time_zone=None):
     if not isinstance(summary, str) or not summary.strip():
         return {"success": False, "error": "Calendar name is required."}
     try:
@@ -897,9 +897,9 @@ _DISPATCH = {
     "gmail_list_labels": lambda a: gmail_list_labels(),
     "calendar_list_events": lambda a: calendar_list_events(a.get("calendar_id", "primary"), a.get("max_results", 10), a.get("time_min"), a.get("time_max"), a.get("query")),
     "calendar_get_event": lambda a: calendar_get_event(a["event_id"], a.get("calendar_id", "primary")),
-    "calendar_create_event": lambda a: calendar_create_event(a["summary"], a["start_datetime"], a["end_datetime"], a.get("description", ""), a.get("location", ""), a.get("attendees"), a.get("calendar_id", "primary"), a.get("time_zone", "Asia/Kolkata"), a.get("recurrence_rule"), a.get("reminder_minutes"), a.get("attachments")),
+    "calendar_create_event": lambda a: calendar_create_event(a["summary"], a["start_datetime"], a["end_datetime"], a.get("description", ""), a.get("location", ""), a.get("attendees"), a.get("calendar_id", "primary"), a.get("time_zone"), a.get("recurrence_rule"), a.get("reminder_minutes"), a.get("attachments")),
     "calendar_list_calendars": lambda a: calendar_list_calendars(),
-    "calendar_current_time": lambda a: calendar_current_time(a.get("time_zone", "Asia/Kolkata")),
+    "calendar_current_time": lambda a: calendar_current_time(a.get("time_zone")),
     "calendar_update_event": lambda a: calendar_update_event(**a),
     "calendar_add_attachment": lambda a: calendar_add_attachment(a["event_id"], a["file_url"], a.get("title"), a.get("calendar_id", "primary")),
     "calendar_check_availability": lambda a: calendar_check_availability(**a),

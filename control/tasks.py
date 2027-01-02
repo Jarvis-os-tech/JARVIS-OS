@@ -22,6 +22,7 @@ from pathlib import Path
 from . import config as cfg
 from . import guardian, lifecycle
 from .lifecycle import State, TaskEnvelope
+from .security import redact_text
 from .workspace_files import open_file
 
 TERMINAL = {"completed", "failed", "blocked", "cancelled", "interrupted"}
@@ -98,6 +99,11 @@ def validate_config(config):
         raise ValueError("tasks.provider must be responses, codex or nim")
     if not isinstance(config.tasks_model, str) or not config.tasks_model.strip():
         raise ValueError("tasks.model must be a model name")
+    nim_model = config.tasks_nim_model
+    if not isinstance(nim_model, str) or (nim_model and (
+            not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/+-]{0,199}", nim_model)
+            or redact_text(nim_model) != nim_model)):
+        raise ValueError("tasks.nim_model must be a model ID")
 
     for name, low, high in (("max_active", 1, 8), ("timeout_seconds", 10, 86400),
                            ("max_model_calls", 1, 200), ("max_output_tokens", 1024, 65536),
@@ -336,11 +342,13 @@ class TaskManager:
             key = os.environ.get(self.config.api_key_env, "")
             nim_key = os.environ.get("NVIDIA_NIM_API_KEY", "")
         sandbox = bool(shutil.which("bwrap"))
+        nim_model = self.config.tasks_nim_model
         return {"responses": {"available": bool(sandbox and key and not key.startswith("PASTE_")),
                               "model": self.config.tasks_model},
                 "codex": {"available": bool(sandbox and shutil.which("codex")),
                           "model": "Codex default with user config disabled"},
-                "nim": {"available": False, "model": ""}}
+                "nim": {"available": bool(sandbox and nim_key and not nim_key.startswith("PASTE_") and nim_model),
+                        "model": nim_model}}
 
     def _check_capacity(self, db):
         active = db.execute(f"SELECT count(*) FROM tasks WHERE {ACTIVE_SQL}").fetchone()[0]
@@ -380,11 +388,13 @@ class TaskManager:
                 if provider == "responses":
                     raise ValueError(f"Provider credential missing: configure {self.config.api_key_env}")
                 if provider == "nim":
-                    raise ValueError("NIM provider not configured")
+                    raise ValueError("NIM provider requires bwrap, a usable NVIDIA key and tasks.nim_model")
                 raise ValueError("Provider runtime missing: install Codex CLI")
             settings = {k.removeprefix("tasks_"): v for k, v in vars(self.config).items() if k.startswith("tasks_")}
             settings["api_key_env"] = "NVIDIA_NIM_API_KEY" if provider == "nim" else self.config.api_key_env
-            # nim provider disabled; no model
+            nim_model = settings.pop("nim_model")
+            if provider == "nim":
+                settings["model"] = nim_model
             # Resolve the executable while the voice daemon still has its configured PATH.
             settings["codex_executable"] = shutil.which("codex")
             identity = uuid.uuid4().hex
@@ -444,6 +454,7 @@ class TaskManager:
 
     def view(self, task):
         return {k: task[k] for k in ("id", "status", "summary", "workspace", "spec", "attempt", "updated_at")} | {
+            "model": task["settings"].get("model", ""),
             "phase": task["status"] if task["status"] in TERMINAL else task.get("phase", "starting"),
             "correlation_id": task.get('correlation_id', task['id']),
             "current_job_id": task.get("current_job_id"),

@@ -45,30 +45,29 @@ JARVIS-OS/
 
 Use a fresh x86-64 Omarchy/Hyprland session with Quickshell, PipeWire, WirePlumber, `pactl`, PortAudio and Python 3.12 or newer. This is a user installation, not a bootable image.
 
-If you have the portable archive, keep its `.sha256` file beside it and run:
+Use the current GitHub branch for the live shell, black Dynamic Island and JARVIS theme. An older archive will install its own snapshot.
 
 ```bash
-sha256sum -c JARVIS-OS-v1-rc1.tar.gz.sha256 &&
-  mkdir "$HOME/JARVIS-OS" &&
-  tar -xzf JARVIS-OS-v1-rc1.tar.gz -C "$HOME/JARVIS-OS" &&
-  cd "$HOME/JARVIS-OS"
+git clone --branch starting-phase https://github.com/Jarvis-os-tech/JARVIS-OS.git
+cd JARVIS-OS
 ```
 
-Stop if any command fails. Do not extract over an existing checkout. The installer preserves an existing runtime rather than upgrading it. On a fresh machine, install from a permanent directory and keep its `.venv` in place.
+For a fresh install, keep the checkout and `.venv` in place. Run these commands in an Omarchy session. The installer preserves an existing runtime; use the upgrade steps below instead of reinstalling over it.
 
 ```bash
 # From repository root
 python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt
 ./scripts/install.sh
 export PATH="$HOME/.local/bin:$PATH"
 jarvis check                            # Offline dependencies and config
 jarvis setup                            # Optional private credentials
-jarvis-theme-setup                      # Register the panel in the running Omarchy session
+jarvis-theme-setup                      # Register the panel and Dynamic Island
+omarchy theme set Jarvis
 systemctl --user enable --now jarvis-shell.service
 ```
 
-Select the JARVIS theme in Omarchy. Drag the small orbit to reposition it. Click the orbit to toggle microphone capture without cutting off a reply. Check microphone and speaker behavior before using live voice. Configure a new private key with `jarvis setup` and review the provider budget before streaming.
+The black notch expands to show quick controls. Setup moves the stock clock cluster left to make room. It leaves customized bars alone. The JARVIS status indicator is available in the bar editor. Drag the small orbit to reposition it. Click it to toggle microphone capture without cutting off a reply. Check the microphone, speakers and provider budget before streaming.
 
 ```bash
 # Only when ready to start listening, including on future logins:
@@ -76,10 +75,41 @@ systemctl --user enable --now jarvis-voice.service
 
 # Verify
 jarvis-de --check                       # Loaded panel and theme visibility
+omarchy-shell dynamic-island state      # The island reports its current view
 jarvis task list                        # Task providers status
+```
+
 Changing themes does not change microphone consent. The installer uses `config/config.toml.example` for new voice configurations, and the root example is for the separate kernel agent. Run `scripts/uninstall.sh` to remove unchanged installer-owned files; settings, user data and modified files stay in place.
 
+### Upgrading a machine that shows an older desktop
+
+From a current `starting-phase` checkout, use the installed runtime's interpreter. The update checks the new release before switching, then restarts running JARVIS services. Keep at least one JARVIS service running. These steps do not start the microphone.
+
+```bash
+runtime="${XDG_DATA_HOME:-$HOME/.local/share}/jarvis-runtime"
+"$runtime/venv/bin/python" -m pip install -r requirements.txt -r requirements-dev.txt
+systemctl --user start jarvis-statusd.service
+"$runtime/venv/bin/python" scripts/release.py --branch starting-phase update
+./scripts/install.sh
+export PATH="$HOME/.local/bin:$PATH"
+jarvis-theme-setup
+omarchy theme set Jarvis
+systemctl --user enable --now jarvis-shell.service
+jarvis-de --check
+omarchy-shell dynamic-island state
+```
+
+Stop if a command fails. `jarvis update --check` and `jarvis update` now follow `starting-phase`. `jarvis rollback` restores the previous runtime. Setup preserves custom shell settings and independently installed islands. If a custom island or theme hides the bundled version, back up that copy and move it out of the Omarchy plugin or theme directory before running `jarvis-theme-setup` again. Notification and volume overlays remain with Omarchy unless you opt in to the island's replacements.
+
 Connector credentials live in `${XDG_DATA_HOME:-~/.local/share}/jarvis/connectors/` (directory `0700`, files `0600`). Releases exclude `connectors/.secrets/`. We do not move or delete existing files. To keep using an existing private store, set `JARVIS_CONNECTOR_SECRET_DIR` to its absolute path in the runtime environment. The installer copies `jarvis-memory-highlights.timer` but does not enable or start it.
+
+### Local preferences
+
+Set `OWNER_TIMEZONE` to an IANA name such as `Asia/Kolkata` in your private environment, or leave it unset to follow the system timezone. Explicit calendar zones, saved routines and `memory.obsidian_timezone` take precedence in their respective contexts.
+
+In `~/.config/jarvis-voice/config.toml`, set `search_engine` under `[control]` to `google` or `duckduckgo` to restrict searches to one provider. `auto` retains the provider fallback order. “Browser” follows the desktop default. Under `[control.vision]`, `device = "auto"` selects a single camera; if multiple cameras are available, set a specific `/dev/videoN` or `/dev/v4l/by-id/NAME`. Selecting a device does not enable capture.
+
+The proactive daemon reads `~/.config/jarvis/proactive.toml` at startup. Use top-level `tick_interval_seconds` and `system_watch_interval_seconds` (1–86400), plus `battery_critical_threshold`, `battery_low_threshold`, `battery_recover_threshold`, `disk_low_threshold`, `disk_recover_threshold`, `memory_low_threshold` and `memory_recover_threshold`. Thresholds are percentages of charge or free resources; critical must be below low, and recovery above low. These paths honor `XDG_CONFIG_HOME`.
 
 `python -m connectors.companion serve` starts a loopback inbox. Run `python -m connectors.companion --help` for private queue setup. We do not include native mobile pairing or an update service. Existing device-tagged memory remains available and is not deleted.
 
@@ -92,6 +122,8 @@ Connector credentials live in `${XDG_DATA_HOME:-~/.local/share}/jarvis/connector
 `jarvis memory proactive routine` shows the local timezone, personal time, preparation, work start and focus review. `--discipline-mode contextual` enables suggestions, not application control. Mark a check-in with `add "Goal" --due ISO_DATE_TIME --urgent`. Use `activity research`, `activity recording` or `activity meeting` to protect that activity. A focus review needs fresh explicit `activity off-task --application APP_ID` evidence.
 
 `jarvis say 'Run in terminal: pwd'`, `jarvis say 'Type "Hello"'`, and `jarvis say 'Set volume to 35 percent'` run locally through the normal policy checks. Use the colon only for a literal shell command. Terminal commands use the focused terminal. JARVIS does not open another terminal or attach tmux as a fallback. Other requests use the configured planner.
+
+For voice drafts, click in a non-terminal text field after discussing the details. Say “Summarize everything and put it here” or “Turn that into a short email and paste it here.” JARVIS uses the current conversation and leaves the draft unsent. Check the field before repeating the request. For word-for-word dictation, say “Type exactly” followed by the text.
 
 Prerequisites on Arch/Omarchy:
 
@@ -148,6 +180,8 @@ jarvis task submit spec.json
 # For Codex, set "provider": "codex" in the JSON file and use a new request_key.
 # The Codex CLI must be installed and authenticated.
 ```
+
+For NVIDIA NIM tasks, set `nim_model` to the exact tool-capable model ID under `[control.tasks]`, provide `NVIDIA_NIM_API_KEY` privately, and approve that model under provider `nim` in the budget. Use `"provider": "nim"` in the task. `jarvis task list` reports local readiness, not remote authentication or remaining quota.
 
 Task spec example (`spec.json`):
 

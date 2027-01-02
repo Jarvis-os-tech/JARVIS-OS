@@ -31,13 +31,17 @@ from control.nlu import NLUEngine, workspace_action
 from kernel.awareness import read_snapshot
 from kernel.workspace_observer import current_workspace
 from kernel.greeting import GreetingMemory, greeting_prompt
+from control.config import desktop_preferences
+from foundation.camera import resolve_camera
+from foundation.timezones import default_timezone
 
 from kernel.config import load_config
 from kernel.connection import connect_live, ResumeRecovery, LiveSessionState, ToolCallConflict
 from kernel.audio_scheduler import AudioSendScheduler, SendStalled, VideoFrameDropped
 from kernel.response_metrics import ResponseMetrics
 from kernel.proactive.attention import AttentionPolicy
-from kernel.proactive.system_watch import SystemWatch, sample_system
+from kernel.proactive.system_watch import sample_system
+from proactive_daemon.config import load_config as load_alerts
 from kernel.harness_config import live_config
 from kernel.tool_dispatch import run_skill_call
 from voice.echo import EchoCancellation
@@ -179,7 +183,7 @@ class LiveVoice:
         self.attention = AttentionPolicy(
             quiet_seconds=proactive_cfg.quiet_seconds if proactive_cfg else 0,
             cooldown_seconds=proactive_cfg.notice_cooldown_seconds if proactive_cfg else 0)
-        self.system_watch = SystemWatch()
+        self.system_watch = load_alerts().system_watch()
         self._calendar_events = []
         self._calendar_fetched_at = None
         self.proactive_checks = 0
@@ -213,7 +217,7 @@ class LiveVoice:
         self._calendar_agenda_day = None
         self.vision_mode = 'off'
         self.vision_mode_event = asyncio.Event()
-        self._camera_device = '/dev/video0'
+        self._camera_preference = desktop_preferences(config).vision_device
         self._screen_capture_lock = asyncio.Lock()
         self._camera_capture_lock = asyncio.Lock()
         self._camera_stream_proc = None
@@ -526,6 +530,8 @@ class LiveVoice:
         clean_mode = str(mode).lower().strip()
         if clean_mode not in ('screen', 'camera', 'off'):
             clean_mode = 'off'
+        if clean_mode == 'camera':
+            self._camera_device = resolve_camera(self._camera_preference)
         prev_mode = self.vision_mode
         self.vision_mode = clean_mode
         if self.skills is not None:
@@ -790,7 +796,7 @@ class LiveVoice:
         else:
             context, previous, prepared = [], [], None
             memory_config = getattr(self.config, 'memory', None)
-            timezone = getattr(memory_config, 'obsidian_timezone', 'Asia/Kolkata')
+            timezone = getattr(memory_config, 'obsidian_timezone', None) or default_timezone()
             try:
                 current = datetime.now(ZoneInfo(timezone))
             except (ValueError, KeyError):
@@ -992,7 +998,7 @@ class LiveVoice:
         if cfg is not None and not cfg.enabled:
             await runtime.tick()
             return
-        zone = getattr(getattr(self.config, 'memory', None), 'obsidian_timezone', 'Asia/Kolkata')
+        zone = default_timezone()
         now = datetime.now(ZoneInfo(zone))
         clock = time.monotonic()
         self.proactive_checks += 1
@@ -1483,7 +1489,8 @@ class LiveVoice:
             allowed, reason = NLUEngine.validate_tool_intent(name, args, transcript)
             if not allowed:
                 raise SkillError(reason)
-            if action in ('read_selection', 'read_terminal', 'read_screen', 'read_active_window'):
+            if action in ('read_selection', 'read_terminal', 'read_screen', 'read_active_window',
+                          'read_camera', 'stream_screen', 'stream_camera'):
                 private_request = request
             if action in ('read_selection', 'read_terminal') and observed_at is None:
                 observed_at = read_snapshot('workspace').get('observed_at')

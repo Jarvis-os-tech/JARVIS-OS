@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -216,14 +217,19 @@ def test_t3_f7_f9_shell_json_manifests_widget_install_and_inspector(repo_root: P
     shell_config.parent.mkdir(parents=True)
     host = {"version": 1, "plugins": [{"id": "host.clock"}], "idle": {"lock": 600}}
     shell_config.write_text(json.dumps(host), encoding="utf-8")
-    expected = {**host, "plugins": [*host["plugins"], {"id": "jarvis.widgets"}]}
+    expected = {**host, "plugins": [*host["plugins"], {"id": "omarchy-dynamic-island"}, {"id": "jarvis.widgets"}]}
     for original in (host, expected):
         result = install(config_home=cfg_home)
         plugin_dir = Path(result["plugin"])
         assert plugin_dir == cfg_home / "omarchy/plugins/jarvis.widgets"
         installed_manifest = json.loads((plugin_dir / "manifest.json").read_text(encoding="utf-8"))
         source_manifest = json.loads((repo_root / "widgets/manifest.json").read_text(encoding="utf-8"))
-        source_manifest["entryPoints"]["panel"] = "widgets/Widgets.qml"
+        source_manifest["entryPoints"] = {key: f"widgets/{path}" for key, path in source_manifest["entryPoints"].items()}
+        for path in installed_manifest["entryPoints"].values():
+            assert (plugin_dir / path).is_file()
+        island = plugin_dir.parent / "omarchy-dynamic-island"
+        assert (island / "Island.qml").read_bytes() == (repo_root / "shell/island/Island.qml").read_bytes()
+        assert (island / "LICENSE").is_file()
         assert installed_manifest == source_manifest
         assert (plugin_dir / "widgets/Widgets.qml").read_bytes() == (repo_root / "widgets/Widgets.qml").read_bytes()
         assert (plugin_dir / "inspector/viewer.html").read_bytes() == (repo_root / "widgets/inspector/viewer.html").read_bytes()
@@ -369,10 +375,17 @@ def test_t3_f10_f7_f8_build_jarvis_de_bundles_canonical_shell_widgets_systemd_bi
 ) -> None:
     """F10 + F7 + F8: stage the live shell, widgets, lock, user unit and licensing."""
     run_build_jarvis_de_dry_run(repo_root, tmp_path).assert_ok()
+    package = tmp_path / "pkg_out"
+    checksums = (package / "PKGBUILD").read_text().split("sha256sums=", 1)[1].splitlines()[0]
+    for asset in (package / "jarvis-de-session.tar.gz", repo_root / "packaging/jarvis-de"):
+        with asset.open("rb") as stream:
+            assert hashlib.file_digest(stream, "sha256").hexdigest() in checksums
     session = tmp_path / "extracted/session"
     for rel in ("bin/jarvis-de", "scripts/install_widget_plugin.py", "bin/jarvis-lock", "display_server/hypr/lock.conf",
                 "systemd/jarvis-shell.service", "shell.qml", "widgets/manifest.json",
-                "shell/VoiceOrb.qml", "widgets/Widgets.qml",
+                "shell/VoiceOrb.qml", "widgets/Widgets.qml", "widgets/BarWidget.qml",
+                "shell/style/ThemeFile.qml", "shell/island/Island.qml", "shell/island/LICENSE",
+                "shell/island/views/QuickControlsView.qml", "shell/island/views/VoiceWaveform.qml",
                 "LICENSE", "ATTRIBUTION.md"):
         assert (session / rel).is_file(), f"Missing {rel} in staged tarball"
     validate_shell_plugin_consistency(session).assert_ok()

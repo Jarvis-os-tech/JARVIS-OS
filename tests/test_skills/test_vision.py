@@ -28,18 +28,15 @@ class VisionSkillsTests(unittest.IsolatedAsyncioTestCase):
         skills.on_vision_mode_change = on_change
 
         orig_which = shutil.which
-        orig_exists = Path.exists
-        def fake_exists(path, *args, **kwargs):
-            return True if str(path) == '/dev/video0' else orig_exists(path, *args, **kwargs)
+        skills._camera_preference = '/dev/video7'
         with (
             tempfile.TemporaryDirectory() as runtime,
             patch.dict(os.environ, {'XDG_RUNTIME_DIR': runtime}),
             patch.object(skills, '_validated_camera_device', side_effect=lambda device: device),
             patch.object(skills, '_screen_stream_loop', new=AsyncMock()),
-            patch.object(skills, '_start_camera_stream'),
+            patch.object(skills, '_start_camera_stream') as start_camera,
             patch.object(skills, '_stop_camera_stream'),
             patch('shutil.which', side_effect=lambda cmd: '/usr/bin/' + cmd if cmd == 'ffmpeg' else orig_which(cmd)),
-            patch.object(Path, 'exists', fake_exists),
         ):
             # 1. Turn on screen sharing
             res = await skills.execute('control_vision_mode', {'mode': 'screen'})
@@ -51,6 +48,7 @@ class VisionSkillsTests(unittest.IsolatedAsyncioTestCase):
 
             # 2. Switch to camera sharing
             res = await skills.execute('control_vision_mode', {'mode': 'camera'})
+            start_camera.assert_called_once_with('/dev/video7')
             self.assertEqual(res['status'], 'ok')
             self.assertEqual(res['mode'], 'camera')
             self.assertTrue(res['active'])

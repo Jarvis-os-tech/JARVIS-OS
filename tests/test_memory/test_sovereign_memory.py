@@ -95,6 +95,25 @@ class SovereignMemoryLayoutTests(unittest.TestCase):
                 for link_target in re.findall(r'\[\[([^\]|]+)(?:\|[^\]]+)?\]\]', text):
                     target_path = vault / (link_target + ".md")
                     self.assertTrue(target_path.exists(), f"Broken link [[{link_target}]] in {md_file.name}")
+            self.assertNotIn("Daily at Midnight", home_text)
+            self.assertIn("Primary User**: Owner", home_text)
+
+    def test_sovereign_dashboard_uses_only_explicit_display_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            vault = root / 'vault'
+            vault.mkdir()
+            memory = MemoryBridge(MemoryConfig(
+                path=str(root / 'state'), obsidian_vault=str(vault),
+                obsidian_layout='sovereign', obsidian_auto_sync=False))
+            memory.start()
+            (memory.root / 'USER.md').write_text('Display name: Casey\n', encoding='utf-8')
+
+            memory.sync_obsidian()
+
+            home = (vault / '00 HOME.md').read_text(encoding='utf-8')
+            self.assertIn('Primary User**: Casey', home)
+            self.assertNotIn('Midnight', home)
 
 
 if __name__ == '__main__':

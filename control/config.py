@@ -197,6 +197,7 @@ LIST_UNION_KEYS = {
 class Config:
     provider: str = "openai"
     base_url: str = ""
+    search_engine: str = "auto"
 
     # --- gemini ------------------------------------------------------------
     gemini_planner_model: str = "gemini-3.5-flash-lite"
@@ -230,7 +231,7 @@ class Config:
     vision_detail: str = "original"  # empty omits it for compatible local servers
     vision_max_output_tokens: int = 768
     vision_timeout_seconds: float = 30.0
-    vision_device: str = "/dev/video0"  # stable /dev/v4l/by-id path also supported
+    vision_device: str = "auto"
     vision_input_format: str = "mjpeg"
     vision_width: int = 1920
     vision_height: int = 1080
@@ -268,7 +269,7 @@ class Config:
     tasks_enabled: bool = True
     tasks_provider: str = "responses"
     tasks_model: str = "gpt-6-astra"
-    # tasks_nim_model removed; NIM provider not used
+    tasks_nim_model: str = ""
     tasks_root: str = ""  # default: STATE_DIR / tasks
     tasks_max_active: int = 1
     tasks_timeout_seconds: int = 1800
@@ -355,6 +356,8 @@ def from_mapping(raw: dict, **overrides) -> Config:
     known = {f.name for f in Config.__dataclass_fields__.values()}
     unknown = sorted(set(data) - known - set(RETIRED_KEYS))
     cfg = Config(**{k: v for k, v in data.items() if k in known})
+    if cfg.search_engine not in ("auto", "google", "duckduckgo"):
+        raise ValueError("control.search_engine must be auto, google or duckduckgo")
     cfg.unknown_keys = unknown
     cfg.retired_keys = sorted(set(data) & set(RETIRED_KEYS))
 
@@ -380,6 +383,20 @@ def from_mapping(raw: dict, **overrides) -> Config:
             setattr(cfg, key, merged)
 
     return replace(cfg, **{k: v for k, v in overrides.items() if v is not None})
+
+
+def desktop_preferences(config) -> Config:
+    """Use the same desktop choices for voice and the standalone kernel agent."""
+    if isinstance(config, Config):
+        return config
+    if hasattr(config, "control"):
+        return from_mapping(config.control)
+    if hasattr(config, "agent"):
+        path = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "jarvis-voice/config.toml"
+        if path.is_file():
+            with path.open("rb") as stream:
+                return from_mapping(tomllib.load(stream).get("control", {}))
+    return Config()
 
 
 def _secure_mkdir(path: Path) -> None:

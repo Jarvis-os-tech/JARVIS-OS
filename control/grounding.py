@@ -19,6 +19,7 @@ from connectors import internet_search as web_search
 log = logging.getLogger(__name__)
 
 SearchProviderError = web_search.SearchProviderError
+SearchBudgetError = web_search.SearchBudgetError
 _search_key_cooldown: dict = {}
 
 
@@ -204,6 +205,7 @@ async def fallback_background_search(
                       ('bing', web_search.bing_search)])
     if encyclopedia_eligible(query):
         providers.append(('wikipedia', wikipedia_search))
+    budget_reason = None
     for index, (name, provider) in enumerate(providers):
         remaining = deadline - time.monotonic()
         try:
@@ -211,13 +213,16 @@ async def fallback_background_search(
                 provider, query, _search_key_cooldown,
                 time.monotonic() + max(0, remaining) / (len(providers) - index), name=name)
             return {**result, 'ok': True, 'search_queries': [query]}
+        except SearchBudgetError as exc:
+            budget_reason = exc.reason
         except SearchProviderError as exc:
             log.warning("%s fallback unavailable: %s", name, exc)
 
+    failure = web_search.budget_failure('auto', budget_reason) if budget_reason else "Background grounding temporarily unavailable."
     note = "Google search quota cooling down" if ("429" in error or "RESOURCE_EXHAUSTED" in error) else (error[:100] if error else "")
     return {
         "ok": False,
-        "answer": "Background grounding temporarily unavailable.",
+        "answer": failure,
         "sources": [],
         "search_queries": [query],
         "provider": "None",
@@ -260,6 +265,18 @@ async def background_google_grounding(
     except TimeoutError:
         return {'ok': False, 'answer': 'Background grounding timed out.',
                 'sources': [], 'search_queries': [query], 'provider': 'None', 'model': 'none'}
+
+
+async def selected_search(query: str, engine: str) -> dict[str, Any]:
+    """An explicit engine never sends the query to another provider."""
+    key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    try:
+        result = await web_search.selected_search(query, engine, [key] if key else [], _search_key_cooldown)
+        return {**result, 'ok': True}
+    except SearchBudgetError as error:
+        return {'ok': False, 'answer': web_search.budget_failure(error.provider, error.reason), 'sources': []}
+    except SearchProviderError as error:
+        return {'ok': False, 'answer': str(error), 'sources': []}
 
 
 def format_grounding_result(res: dict[str, Any]) -> str:

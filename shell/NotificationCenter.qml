@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Services.Notifications
+import "style" as Theme
 
 Scope {
     id: center
@@ -90,8 +91,8 @@ Scope {
         Rectangle {
             anchors.fill: parent
             radius: 16
-            color: "#06151e"
-            border.color: Qt.alpha("#59ede3", 0.35)
+            color: Theme.Style.surface
+            border.color: Qt.alpha(Theme.Style.accent, 0.5)
         }
 
         ScrollView {
@@ -113,7 +114,7 @@ Scope {
                         Layout.fillWidth: true
                         text: center.count ? "Notifications" : "No notifications"
                         textFormat: Text.PlainText
-                        color: "#EAF8FF"
+                        color: Theme.Style.foreground
                         font.weight: Font.DemiBold
                     }
                     ActionButton {
@@ -137,7 +138,7 @@ Scope {
                                 text: String(row.modelData.summary || row.modelData.appName || "Notification").slice(0, 180)
                                 textFormat: Text.PlainText
                                 elide: Text.ElideRight
-                                color: "#EAF8FF"
+                                color: Theme.Style.foreground
                                 font.weight: Font.DemiBold
                             }
                             ActionButton {
@@ -154,7 +155,7 @@ Scope {
                             wrapMode: Text.Wrap
                             maximumLineCount: 4
                             elide: Text.ElideRight
-                            color: "#BBD6E4"
+                            color: Theme.Style.mutedText
                         }
 
                         RowLayout {

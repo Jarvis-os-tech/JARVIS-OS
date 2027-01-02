@@ -21,6 +21,7 @@ from itertools import islice
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
+from zoneinfo import ZoneInfo
 
 log = logging.getLogger('jarvis_memory')
 
@@ -517,11 +518,12 @@ class MemoryBridge:
 
             q_low = clean_q.casefold()
             temporal_day = None
+            zone = ZoneInfo(self.config.obsidian_timezone)
             if re.search(r'\byesterday\b', q_low):
-                temporal_day = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
+                temporal_day = datetime.now(zone).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
                 clean_q = re.sub(r'\byesterday\b', ' ', clean_q, flags=re.IGNORECASE)
             elif re.search(r'\btoday\b', q_low):
-                temporal_day = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+                temporal_day = datetime.now(zone).replace(hour=0, minute=0, second=0, microsecond=0)
                 clean_q = re.sub(r'\btoday\b', ' ', clean_q, flags=re.IGNORECASE)
             if temporal_day is not None:
                 day_start = temporal_day.timestamp()
@@ -1026,7 +1028,7 @@ class MemoryBridge:
             for role, text in messages:
                 dev_session.add_message(role, text, channel=clean_dev, timestamp=timestamp)
 
-            now = datetime.fromtimestamp(timestamp)
+            now = datetime.fromtimestamp(timestamp, ZoneInfo(self.config.obsidian_timezone))
             ts_str = now.strftime('%Y-%m-%d %H:%M:%S')
             date_str = now.strftime('%Y-%m-%d')
             time_str = now.strftime('%H:%M:%S')

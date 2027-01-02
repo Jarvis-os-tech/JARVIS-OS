@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# bin/jarvis-proactive — CLI wrapper
+set -euo pipefail
+SCRIPT_PATH="$(readlink -f -- "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
+
+if [[ -f "${SCRIPT_DIR}/bin/_env.sh" ]]; then
+    # shellcheck disable=SC1091
+    source "${SCRIPT_DIR}/bin/_env.sh"
+    jarvis_load_project_env "${SCRIPT_DIR}/.env"
+fi
+if declare -F jarvis_select_runtime >/dev/null 2>&1; then
+    jarvis_select_runtime jarvis-proactive
+fi
+
+# Prefer project virtualenv with installed dependencies
+if [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
+    PYTHON="${SCRIPT_DIR}/.venv/bin/python"
+elif [[ -x "${HOME}/.local/share/jarvis-runtime/venv/bin/python" ]]; then
+    PYTHON="${HOME}/.local/share/jarvis-runtime/venv/bin/python"
+else
+    PYTHON="python3"
+fi
+
+export PYTHONPATH="${SCRIPT_DIR}:${PYTHONPATH:-}"
+exec "$PYTHON" -P -m proactive_daemon "$@"

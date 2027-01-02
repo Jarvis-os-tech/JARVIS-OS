@@ -8,6 +8,11 @@ import pytest
 from memory.__main__ import main
 from memory.proactive import ProactiveRuntime, QuietHours
 
+
+@pytest.fixture(autouse=True)
+def fixed_owner_timezone(monkeypatch):
+    monkeypatch.setenv("OWNER_TIMEZONE", "Asia/Kolkata")
+
 REVIEW = datetime.fromisoformat("2026-12-28T09:40:00+00:00")  # 15:10 IST
 START = REVIEW - timedelta(minutes=10)
 PREP = START - timedelta(minutes=10)

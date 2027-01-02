@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "style" as Theme
 
 Button {
     id: button
@@ -16,15 +17,17 @@ Button {
         elide: Text.ElideRight
         font.pixelSize: 13
         font.family: "Inter"
-        color: !button.enabled ? "#8E9BAD" : button.primary ? "#A1FFF8" : "#C4E3DF"
+        color: button.enabled ? Theme.Style.foreground : Theme.Style.mutedText
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
     }
     background: Rectangle {
         radius: 6
-        color: button.down ? "#125458" : button.hovered ? "#0B4548" : button.primary ? "#093438" : "#031C20"
+        color: button.down || button.hovered || button.primary
+            ? Qt.alpha(Theme.Style.accent, button.down ? 0.32 : button.hovered ? 0.24 : 0.18)
+            : Theme.Style.surface
         border.width: button.visualFocus ? 2 : 1
-        border.color: button.visualFocus ? "#A1FFF8" : button.hovered || button.primary ? "#59BDB6" : "#305552"
+        border.color: button.visualFocus ? Theme.Style.foreground : button.hovered || button.primary ? Theme.Style.accent : Theme.Style.outline
         opacity: button.enabled ? 1 : 0.6
     }
 }

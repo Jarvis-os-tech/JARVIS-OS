@@ -7,11 +7,9 @@
 // these; `r` is the corner radius, which for the compact views is half the
 // height so the shape stays a true capsule.
 var sizes = {
-  "idle":          { w: 340, h: 32, r: 16 },
-  "idle-hover":    { w: 350, h: 34, r: 17 },
+  "idle":          { w: 126, h: 32, r: 16 },
+  "idle-hover":    { w: 138, h: 34, r: 17 },
   "hidden":        { w: 0,   h: 32, r: 16 },
-  "jarvis":        { w: 350, h: 42, r: 21 },
-  "approval":      { w: 420, h: 150, r: 36 },
   "media":         { w: 300, h: 32, r: 16 },
   "recording":     { w: 232, h: 32, r: 16 },
   "mic":           { w: 214, h: 32, r: 16 },
@@ -22,10 +20,9 @@ var sizes = {
   "media-expanded": { w: 404, h: 186, r: 42 },
   "recording-expanded": { w: 392, h: 76, r: 34 },
   "recording-media-expanded": { w: 404, h: 145, r: 40 },
-  "idle-expanded": { w: 424, h: 150, r: 40 },
-  "jarvis-expanded": { w: 580, h: 295, r: 32 },
-  "weather-expanded": { w: 540, h: 240, r: 38 },
+  "idle-expanded": { w: 432, h: 160, r: 40 },
   "notification":  { w: 404, h: 78, r: 34 },
+  "notification-expanded": { w: 424, h: 140, r: 40 },
   "inbox":         { w: 200, h: 32, r: 16 },
   "timer":         { w: 236, h: 32, r: 16 },
   "stopwatch":     { w: 236, h: 32, r: 16 },
@@ -34,12 +31,15 @@ var sizes = {
   "clock-expanded": { w: 380, h: 132, r: 40 },
   "activity-expanded": { w: 392, h: 104, r: 38 },
   "calendar-expanded": { w: 500, h: 262, r: 40 },
-  "notification-actions": { w: 404, h: 118, r: 38 }
+  "notification-actions": { w: 404, h: 118, r: 38 },
+  "notification-actions-expanded": { w: 424, h: 180, r: 40 },
+  "controls":      { w: 440, h: 380, r: 34 },
+  "aifleet":       { w: 440, h: 380, r: 34 }
 }
 
 // Compact activities in priority order. The first one present owns the pill;
 // the second one, if any, gets the detached bubble on the right.
-var activityOrder = ["approval", "jarvis", "recording", "timer", "activity", "media", "stopwatch", "calendar", "mic", "inbox"]
+var activityOrder = ["recording", "mic", "timer", "activity", "media", "stopwatch", "calendar", "inbox"]
 
 function activities(flags) {
   var out = []
@@ -52,12 +52,15 @@ function activities(flags) {
 // island the user deliberately opened, since a volume tick while reading the
 // expanded player should not throw the player away.
 function viewFor(state) {
-  if (state.hasApproval) return "approval"
   if (state.userExpanded && state.inboxOpen) return "inbox-expanded"
   if (state.userExpanded && state.outputsOpen) return "outputs-expanded"
   if (state.userExpanded && state.calendarOpen) return "calendar-expanded"
-  if (state.userExpanded && state.weatherOpen) return "weather-expanded"
-  if (state.userExpanded && state.jarvisOpen) return "jarvis-expanded"
+  if (state.hud && state.hud.layout === "progress") return "hud-progress"
+  if (state.notification) {
+    var isExpanded = !!(state.hovered || state.userExpanded)
+    if (isExpanded) return state.notificationActions ? "notification-actions-expanded" : "notification-expanded"
+    return state.notificationActions ? "notification-actions" : "notification"
+  }
   if (state.userExpanded) {
     // Recording takes the top of an opened island so it can be stopped from
     // there; music, if any, rides along underneath.
@@ -68,13 +71,9 @@ function viewFor(state) {
     if (focus === "timer" || focus === "stopwatch") return "clock-expanded"
     if (focus === "activity") return "activity-expanded"
     if (focus === "calendar") return "calendar-expanded"
-    if (focus === "weather") return "weather-expanded"
     if (focus === "media" && state.hasMedia) return "media-expanded"
-    if (focus === "jarvis") return "jarvis-expanded"
-    return "jarvis-expanded"
+    return state.hasMedia && focus !== "calendar" ? "media-expanded" : "idle-expanded"
   }
-  if (state.hud && state.hud.layout === "progress") return "hud-progress"
-  if (state.notification) return state.notificationActions ? "notification-actions" : "notification"
   if (state.hud) return state.hud.layout === "progress" ? "hud-progress"
     : (state.hud.layout === "track" ? "hud-track"
       : (state.hud.layout === "toast" ? "hud-toast" : "hud-label"))
@@ -101,13 +100,15 @@ function outputsSize(count) {
 
 // Views that sit on the notch itself; with a measured notch they grow to
 // clear the camera cutout with room for content on both sides.
-var compactViews = ["idle", "idle-hover", "jarvis", "media", "recording", "mic", "inbox", "timer",
+var compactViews = ["idle", "idle-hover", "media", "recording", "mic", "inbox", "timer",
                     "stopwatch", "activity", "calendar"]
 
 function sizeFor(view, counts, notch) {
   var base
   if (view === "inbox-expanded") base = inboxSize(counts && counts.inbox || 0)
   else if (view === "outputs-expanded") base = outputsSize(counts && counts.outputs || 0)
+  else if (view === "controls") base = sizes["controls"]
+  else if (view === "aifleet") base = sizes["aifleet"]
   else base = sizes[view] || sizes["idle"]
   if (!notch || !(notch.w > 0) || compactViews.indexOf(view) === -1) return base
   var h = Math.max(base.h, notch.h > 0 ? notch.h : base.h)
@@ -149,6 +150,51 @@ function formatClock(seconds, tenths) {
   if (tenths) text += "." + Math.floor((s - whole) * 10)
   return text
 }
+
+function formatCallDuration(totalSeconds) {
+  var s = Math.max(0, Math.floor(totalSeconds || 0));
+  var hrs = Math.floor(s / 3600);
+  var mins = Math.floor((s % 3600) / 60);
+  var secs = s % 60;
+  var pad = function(n) { return (n < 10 ? "0" : "") + n; };
+  if (hrs > 0) {
+    return hrs + ":" + pad(mins) + ":" + pad(secs);
+  }
+  return pad(mins) + ":" + pad(secs);
+}
+
+// Parse /proc/meminfo into used/total RAM and percentage.
+function parseMeminfo(text) {
+  var total = 0, avail = 0;
+  var lines = String(text || "").split("\n");
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i];
+    if (line.indexOf("MemTotal:") === 0) {
+      total = parseInt(line.replace(/[^0-9]/g, ""), 10);
+    } else if (line.indexOf("MemAvailable:") === 0) {
+      avail = parseInt(line.replace(/[^0-9]/g, ""), 10);
+    }
+    if (total > 0 && avail > 0) break;
+  }
+  if (total <= 0) return { totalGb: 0, usedGb: 0, percent: 0 };
+  var used = Math.max(0, total - avail);
+  return {
+    totalGb: Math.round((total / 1048576) * 10) / 10,
+    usedGb: Math.round((used / 1048576) * 10) / 10,
+    percent: Math.max(0, Math.min(1, used / total))
+  };
+}
+
+function validAppearance(name) {
+  return ["glass", "black", "graphite", "theme"].indexOf(name) !== -1;
+}
+
+function clampBrightness(fraction) {
+  var v = Number(fraction);
+  if (isNaN(v)) return 0.01;
+  return Math.max(0.01, Math.min(1.0, v));
+}
+
 
 // Bluetooth device icon names (freedesktop) -> Nerd Font glyph.
 function deviceGlyph(icon) {
@@ -238,20 +284,38 @@ function expandEvent(ev, from, to) {
     ? rule.BYDAY.split(",").map(function(d) { return weekdayCodes.indexOf(d.replace(/^[+-]?\d+/, "")) })
         .filter(function(d) { return d >= 0 })
     : [first.getDay()]
+  var firstDay = first.getDay()
+  var offsets = []
+  var stride
+  if (freq === "DAILY") {
+    offsets = [0]
+    stride = interval
+  } else {
+    var seen = {}
+    for (var j = 0; j < days.length; j++) {
+      var off = (days[j] - firstDay + 7) % 7
+      if (!seen[off]) { seen[off] = true; offsets.push(off) }
+    }
+    offsets.sort(function(a, b) { return a - b })
+    stride = 7 * interval
+  }
   var n = 0
-  // Walk day by day (bounded): cheap for a week-ahead window.
-  for (var i = 0; i < 3700 && n < count; i++) {
-    var day = new Date(first.getFullYear(), first.getMonth(), first.getDate() + i,
-                       first.getHours(), first.getMinutes(), first.getSeconds())
-    var t = day.getTime()
-    if (t > until || t > to) break
-    var weeks = Math.floor(i / 7)
-    var ok = freq === "DAILY" ? i % interval === 0
-      : (weeks % interval === 0 && days.indexOf(day.getDay()) !== -1)
-    if (!ok) continue
-    n += 1
-    if (ev.exdates.indexOf(t) !== -1) continue
-    if (t + duration > from) out.push(occurrence(ev, t, duration))
+  // Step only over days the rule can match (same 3700-day bound).
+  for (var k = 0; n < count; k++) {
+    var base = k * stride
+    if (base >= 3700) break
+    for (var o = 0; o < offsets.length; o++) {
+      var i = base + offsets[o]
+      if (i >= 3700) break
+      var day = new Date(first.getFullYear(), first.getMonth(), first.getDate() + i,
+                         first.getHours(), first.getMinutes(), first.getSeconds())
+      var t = day.getTime()
+      if (t > until || t > to) return out
+      n += 1
+      if (ev.exdates.indexOf(t) !== -1) continue
+      if (t + duration > from) out.push(occurrence(ev, t, duration))
+      if (n >= count) break
+    }
   }
   return out
 }
@@ -269,7 +333,8 @@ function parseIcs(text, from, to, includeAllDay) {
       if (ev && ev.start && !ev.cancelled) {
         if (!ev.end) ev.end = ev.start + (ev.allDay ? 86400000 : 3600000)
         if (!ev.url) ev.url = firstLink(ev.location) || firstLink(ev.description)
-        events = events.concat(expandEvent(ev, from, to))
+        var expanded = expandEvent(ev, from, to)
+        for (var x = 0; x < expanded.length; x++) events.push(expanded[x])
       }
       ev = null
       continue
@@ -305,13 +370,18 @@ function eventsByDay(events) {
   for (var i = 0; i < events.length; i++) {
     var e = events[i]
     var d = new Date(e.start)
-    var day = new Date(d.getFullYear(), d.getMonth(), d.getDate())
-    var last = e.allDay ? e.end - 1 : e.end - 1
-    for (var n = 0; n < 62 && day.getTime() <= last; n++) {
-      var key = dayKey(day.getTime())
+    var y = d.getFullYear(), m = d.getMonth(), dayNum = d.getDate()
+    var last = e.end - 1
+    for (var n = 0; n < 62; n++) {
+      var key = y + "-" + m + "-" + dayNum
       if (!map[key]) map[key] = []
       map[key].push(e)
-      day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)
+      if (n === 61) break
+      var next = new Date(y, m, dayNum + 1)
+      if (next.getTime() > last) break
+      y = next.getFullYear()
+      m = next.getMonth()
+      dayNum = next.getDate()
     }
   }
   return map
@@ -508,9 +578,7 @@ function pickPlayer(players, currentKey) {
 function isMicStream(node) {
   if (!node || !node.isStream || node.isSink !== false) return false
   var name = String(node.name || "").toLowerCase()
-  if (name.indexOf("peak") !== -1 || name.indexOf("monitor") !== -1 || name.indexOf("cava") !== -1) return false
-  if (name.indexOf("jarvis") !== -1 || name.indexOf("echo-cancel") !== -1 || name.indexOf("omachy_aec") !== -1 || name.indexOf("portaudio") !== -1) return false
-  return true
+  return name.indexOf("peak") === -1 && name.indexOf("monitor") === -1 && name.indexOf("cava") === -1
 }
 
 // Pull `colorN = "#rrggbb"` pairs out of a theme's colors.toml.
@@ -543,7 +611,7 @@ function entryFor(cfg, pluginId) {
 // Senders that are feedback noise rather than messages (Omarchy's rule).
 function isEphemeralApp(appName) {
   var name = String(appName || "")
-  return name === "notify-send" || name === "omarchy-action"
+  return name === "omarchy-action"
 }
 
 function stringHint(hints, name) {
@@ -643,42 +711,43 @@ function osdHud(payload, show) {
 // the missing ones into its shell.json entry so they can be edited in place.
 var defaultSettings = {
   style: "notch",
-  background: "theme",
+  background: "black",
   idle: "pill",
   idleFace: "ticker",
   scale: 1,
-  topMargin: 6,
+  topMargin: 0,
   reserveSpace: true,
-  keybind: "SUPER + ALT + I",
+  keybind: "",
   monitor: "primary",
   layer: "top",
   expandOnHover: false,
+  reducedMotion: false,
+  appearance: "black",
   clockFormat: "h:mm AP",
   mediaLingerSeconds: 30,
   notchWidth: 0,
   notchHeight: 0,
   notchRadius: 0,
   visualizerColor: "accent",
-  textFont: "iA Writer Quattro V",
+  textFont: "Inter",
   glow: false,
-  reactiveGlow: true,
-  reducedMotion: false,
   calendars: [],
   calendarLeadMinutes: 15,
-  holidays: "auto",
+  holidays: "off",
   timerSound: true,
   bluetooth: true,
   camera: true,
-  calendar: true,
+  calendar: false,
   notifications: false,
   inbox: true,
   osd: false,
   volume: true,
   brightness: true,
   charging: true,
-  trackChange: true,
+  trackChange: false,
   recording: true,
-  mic: true
+  mic: false,
+  ram: true
 }
 
 function missingSettings(settings) {
@@ -699,4 +768,113 @@ function parseKeybind(text) {
     mask |= bit
   }
   return { mask: mask, key: parts[parts.length - 1] }
+}
+
+// Synchronized lyrics (LRC format) parser.
+// Parses [MM:SS.xx] lyrics into an array of { time: float, text: string } sorted by time.
+function parseLrc(lrcText) {
+  if (!lrcText) return []
+  var lines = String(lrcText).split(/\r?\n/)
+  var result = []
+  var tagRegex = /\[(\d{1,2}):(\d{2}(?:\.\d+)?)\]/g
+  for (var i = 0; i < lines.length; i++) {
+    var rawLine = lines[i]
+    var line = rawLine.trim()
+    if (!line) continue
+    var matches = []
+    var m
+    while ((m = tagRegex.exec(line)) !== null) {
+      var mins = parseInt(m[1], 10)
+      var secs = parseFloat(m[2])
+      matches.push(mins * 60 + secs)
+    }
+    if (matches.length > 0) {
+      var text = line.replace(/\[\d{1,2}:\d{2}(?:\.\d+)?\]/g, "").trim()
+      for (var j = 0; j < matches.length; j++) {
+        result.push({ time: Math.round(matches[j] * 100) / 100, text: text })
+      }
+    }
+  }
+  result.sort(function(a, b) { return a.time - b.time })
+  return result
+}
+
+// Returns the index of the active LRC line at currentSeconds, clamped to [0, lines.length - 1].
+function findActiveLrcIndex(lines, currentSeconds) {
+  if (!lines || lines.length === 0) return 0
+  var sec = Number(currentSeconds) || 0
+  if (sec <= lines[0].time) return 0
+  if (sec >= lines[lines.length - 1].time) return lines.length - 1
+  var low = 0
+  var high = lines.length - 1
+  var active = 0
+  while (low <= high) {
+    var mid = Math.floor((low + high) / 2)
+    if (lines[mid].time <= sec) {
+      active = mid
+      low = mid + 1
+    } else {
+      high = mid - 1
+    }
+  }
+  return active
+}
+
+// Parses brain-who tabular output into structured fleet agent records.
+function parseBrainWho(rawOutput) {
+  if (!rawOutput) return []
+  var lines = String(rawOutput).split(/\r?\n/)
+  var fleet = []
+  var statusCol = -1, lastActiveCol = -1, doingCol = -1
+  for (var i = 0; i < lines.length; i++) {
+    var rawLine = lines[i]
+    var line = rawLine.trim()
+    if (!line) continue
+    if (/^agent\b/i.test(line)) {
+      statusCol = rawLine.indexOf("status")
+      lastActiveCol = rawLine.indexOf("last active")
+      doingCol = rawLine.indexOf("doing")
+      continue
+    }
+    var agent = "", status = "", lastActive = "", doing = ""
+    if (statusCol !== -1 && lastActiveCol !== -1 && doingCol !== -1 && rawLine.length >= statusCol) {
+      agent = rawLine.slice(0, statusCol).trim()
+      status = rawLine.slice(statusCol, lastActiveCol).trim()
+      lastActive = rawLine.slice(lastActiveCol, doingCol).trim()
+      doing = rawLine.length > doingCol ? rawLine.slice(doingCol).trim() : ""
+    } else {
+      var parts = line.split(/\s{2,}/)
+      if (parts.length >= 3) {
+        agent = parts[0].trim()
+        status = parts[1].trim()
+        lastActive = parts[2].trim()
+        doing = parts.slice(3).join("  ").trim()
+      } else {
+        var m = line.match(/^(\S+)\s+(\S+)\s+(now|\d+[smhd]\s+ago|never|\S+)(?:\s+(.*))?$/)
+        if (m) {
+          agent = m[1]
+          status = m[2]
+          lastActive = m[3]
+          doing = m[4] ? m[4].trim() : ""
+        }
+      }
+    }
+    if (agent && agent.toLowerCase() !== "agent") {
+      var isWorking = status.toUpperCase() === "WORKING"
+      fleet.push({
+        agent: agent,
+        status: status,
+        lastActive: lastActive,
+        doing: doing,
+        isWorking: isWorking
+      })
+    }
+  }
+  return fleet
+}
+
+// Parses duration strings (e.g., "15m", "1h", "30s", "18:30") into milliseconds.
+function parseReminderDuration(str) {
+  if (typeof str === "number") return Math.max(0, Math.round(str))
+  return parseDuration(str) * 1000
 }

@@ -12,9 +12,12 @@ acts and verifies in one call. Do not run discovery for these known controls. Us
 points for relative changes; use workspace_back for 'go back' after a switch. Set binary controls
 with enabled=true/false or call the corresponding toggle action. Do not substitute a toggle when the
 user requested an explicit state.
-For unfamiliar Omarchy actions, discover routes with omarchy_help(topic=commands),
-then command_details for exact arguments. Use omarchy_cli without a leading
-'omarchy'. Use system_query for current facts, hypr_query before targeted window
+For unfamiliar Omarchy or OS actions, discover routes dynamically with capability_catalog
+(then execute matching entries with capability_run using their exact id, target, and params)
+or omarchy_help(topic=commands) followed by command_details for exact arguments. Never claim
+a desktop or OS tool is missing before checking capability_catalog and omarchy_help.
+Use omarchy_cli without a leading 'omarchy' when no structured capability applies.
+Use system_query for current facts, hypr_query before targeted window
 operations, hypr_dispatch for workspaces/windows and launch_app for desktop apps.
 Use omarchy_help(topic=skills) for the bundled Omarchy guides: themes, Hyprland,
 plugins/bar, hooks, capture, crash diagnosis, and user configuration. Read the matching guide before

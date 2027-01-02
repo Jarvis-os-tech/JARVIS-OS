@@ -17,6 +17,10 @@ from voice.local_speech import command_for
 CASES = json.loads(Path(__file__).with_name('parsing_cases.json').read_text())['cases']
 ANCHOR = datetime(2026, 11, 3, 23, 45, tzinfo=ZoneInfo('Asia/Kolkata'))
 
+@pytest.fixture(autouse=True)
+def owner_timezone(monkeypatch):
+    monkeypatch.setenv('OWNER_TIMEZONE', 'Asia/Kolkata')
+
 
 @pytest.mark.parametrize('case', CASES, ids=[c['id'] for c in CASES])
 def test_golden_local_control_commands(case):

@@ -142,7 +142,10 @@ def test_polite_action_requests_are_not_classified_as_advice(text):
 def test_phone_control_requires_explicit_current_phone_target(text):
     allowed, guidance = NLUEngine.validate_tool_intent('phone_control', {'action': 'status'}, text)
     assert not allowed
-    assert 'PC' in guidance
+    if text.startswith('Type '):
+        assert 'Only type' in guidance
+    else:
+        assert 'PC' in guidance
 
 
 @pytest.mark.parametrize('text', [
@@ -251,9 +254,16 @@ def test_type_text_literal_requires_explicit_request():
     assert not NLUEngine.validate_tool_intent('type_text', {'text': 'hello'}, 'Open the browser')[0]
     # Exact case-insensitive match works
     assert NLUEngine.validate_tool_intent('type_text', {'text': 'HELLO WORLD'}, 'Type "hello world"')[0]
+    assert NLUEngine.validate_tool_intent(
+        'type_text', {'text': 'Halloween', 'target_field': 'Search box'},
+        'Type Halloween in the search box')[0]
+    assert not NLUEngine.validate_tool_intent(
+        'type_text', {'text': 'Halloween', 'target_field': 'Search box'}, 'Type Halloween')[0]
     long_text = 'a' * 300
     assert NLUEngine.validate_tool_intent('type_text', {'text': long_text}, f'Type "{long_text}"')[0]
     assert not NLUEngine.validate_tool_intent('type_text', {'text': long_text}, 'Open the browser')[0]
+
+
 
 
 def test_text_entry_accepts_natural_verbs_and_tool_aliases():
@@ -444,7 +454,6 @@ def test_power_requests_resolve_to_receipt_gated_local_tools(phrase, expected):
 @pytest.mark.parametrize("phrase", [
     "what time is it?",
     "what is the time?",
-    "what time is it in Asia/Kolkata?",
 ])
 def test_time_questions_resolve_to_local_clock(phrase):
     assert NLUEngine.resolve_local_command(phrase) == ("system_query", {"topic": "time"})
@@ -452,10 +461,36 @@ def test_time_questions_resolve_to_local_clock(phrase):
 
 def test_time_query_rejects_unrelated_tool_calls():
     phrase = 'What time is it in Asia/Kolkata?'
-    assert NLUEngine.validate_tool_intent('system_query', {'topic': 'time'}, phrase) == (True, '')
+    args = {'topic': 'time', 'time_zone': 'Asia/Kolkata'}
+    assert NLUEngine.resolve_local_command(phrase) == ('system_query', args)
+    assert NLUEngine.validate_tool_intent('system_query', args, phrase) == (True, '')
+    assert not NLUEngine.validate_tool_intent('system_query', {'topic': 'time'}, phrase)[0]
     allowed, guidance = NLUEngine.validate_tool_intent('control_notifications', {}, phrase)
     assert not allowed
     assert 'system_query' in guidance
+
+
+@pytest.mark.parametrize('phrase,expected', [
+    ('Stop looking', ('control_vision_mode', {'mode': 'off', 'action': 'stop'})),
+    ('stop sharing my screen', ('control_vision_mode', {'mode': 'off', 'action': 'stop'})),
+    ('turn off camera', ('control_vision_mode', {'mode': 'off', 'action': 'stop'})),
+    ("What’s the battery level?", ('system_query', {'topic': 'battery'})),
+    ('open my default browser', ('launch_app', {'app': 'browser'})),
+    ('What time is it in New York?', ('system_query', {'topic': 'time', 'time_zone': 'America/New_York'})),
+    ('What time is it in Tokyo?', ('system_query', {'topic': 'time', 'time_zone': 'Asia/Tokyo'})),
+])
+def test_requested_local_commands_have_unambiguous_routes(phrase, expected):
+    assert NLUEngine.resolve_local_command(phrase) == expected
+
+
+@pytest.mark.parametrize('phrase', [
+    "Don't stop looking",
+    'stop sharing my screen and switch to camera',
+    'turn off camera if it is on',
+    'What time is it in Springfield?',
+])
+def test_local_command_routes_reject_negation_compounds_and_ambiguous_zones(phrase):
+    assert NLUEngine.resolve_local_command(phrase) is None
 
 
 def test_phonetic_misspellings_power_and_confirmation():

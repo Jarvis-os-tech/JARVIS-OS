@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from zoneinfo import ZoneInfoNotFoundError
 
+from foundation.timezones import default_timezone
 from memory.proactive.runtime import default_root
 
 from .followups import Followups, QuietHours
@@ -76,7 +77,7 @@ def main(argv=None) -> int:
     for command in ("tick", "serve"):
         child = commands.add_parser(command)
         child.add_argument("--quiet-hours", default=os.getenv("JARVIS_FOLLOWUP_QUIET_HOURS", ""))
-        child.add_argument("--timezone", default=os.getenv("JARVIS_FOLLOWUP_TIMEZONE", "UTC"))
+        child.add_argument("--timezone", default=os.getenv("JARVIS_FOLLOWUP_TIMEZONE"))
         child.add_argument("--desktop-notify", action="store_true")
         if command == "serve":
             child.add_argument("--interval", type=int, default=15)
@@ -105,7 +106,7 @@ def main(argv=None) -> int:
             value = {"pause": store.control.pause, "resume": store.control.resume,
                      "stop": store.control.stop_all}[command]()
         else:
-            quiet = QuietHours.parse(args.quiet_hours, args.timezone) if args.quiet_hours else None
+            quiet = QuietHours.parse(args.quiet_hours, args.timezone or default_timezone()) if args.quiet_hours else None
             if command == "serve" and not 1 <= args.interval <= 300:
                 raise ValueError("interval must be 1–300 seconds")
             while True:

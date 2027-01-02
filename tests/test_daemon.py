@@ -774,6 +774,36 @@ async def test_tool_call_id_deduplicates_control_effect():
     assert session.send_tool_response.await_count == 3
 
 
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('result, suppressed', [
+    ({'status': 'unverified_effect', 'verified': False, 'dispatched': True}, True),
+    ({'status': 'blocked', 'verified': False, 'dispatched': False}, False),
+])
+async def test_explicit_literal_typing_only_speaks_when_not_dispatched(
+        result, suppressed, monkeypatch):
+    from voice.daemon import LiveVoice
+    from voice.playback import Playback
+
+    skills = SimpleNamespace(declarations=[{'name': 'type_text'}], execute=AsyncMock(return_value=result))
+    voice = LiveVoice(Playback('default'), skills=skills)
+    voice._reply_authorized = True
+    voice._input_finished = True
+    voice._user_text = 'Type Halloween'
+    voice._move = 'answer'
+    monkeypatch.setattr(voice, '_speaker_ready', AsyncMock(return_value=True))
+    monkeypatch.setattr(voice, '_settling_input', lambda: 0)
+    monkeypatch.setattr(voice, '_hold_for_transcript', lambda: False)
+    session = SimpleNamespace(send_tool_response=AsyncMock())
+
+    await voice.handle_tools(SimpleNamespace(function_calls=[
+        SimpleNamespace(id='literal', name='type_text', args={'text': 'Halloween'}),
+    ]), session)
+
+    assert voice._drop_response is suppressed
+
+
 @pytest.fixture
 def current_capture(tmp_path, monkeypatch):
     from kernel import awareness, workspace_observer

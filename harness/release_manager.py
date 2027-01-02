@@ -27,7 +27,7 @@ from urllib.parse import urlsplit, urlunsplit
 log = logging.getLogger("jarvis.release_manager")
 
 DEFAULT_REPO_URL = "https://github.com/Jarvis-os-tech/JARVIS-OS.git"
-DEFAULT_BRANCH = "JARVIS-OS"
+DEFAULT_BRANCH = "starting-phase"
 DEFAULT_RUNTIME_ROOT = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "jarvis-runtime"
 FAILED_MARKER_NAME = ".failed"
 DEFAULT_SNAPSHOT_KEEP = 3

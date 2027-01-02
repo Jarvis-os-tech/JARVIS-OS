@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell.Services.UPower
 import "Assistant.js" as Assistant
+import "style" as Theme
 
 Rectangle {
   id: root
@@ -17,8 +18,8 @@ Rectangle {
   width: 260
   height: 244
   radius: 20
-  color: "#de06151e"
-  border.color: "#4758b7b4"
+  color: Theme.Style.surface
+  border.color: Qt.alpha(Theme.Style.accent, 0.28)
 
   function record() {
     const used = memory
@@ -46,14 +47,14 @@ Rectangle {
     spacing: 5
     Text {
       text: Qt.formatDateTime(root.now, "ddd  /  dd MMM yyyy").toUpperCase()
-      color: "#91fff6"
+      color: Theme.Style.accent
       font.family: "Inter"
       font.pixelSize: 11
       font.letterSpacing: 1.6
     }
     Text {
       text: Qt.formatDateTime(root.now, "HH:mm")
-      color: "#e5f7f3"
+      color: Theme.Style.foreground
       font.family: "Inter"
       font.pixelSize: 42
       font.weight: Font.Light
@@ -69,12 +70,12 @@ Rectangle {
         required property int index
         required property string modelData
         readonly property real value: index === 0 ? root.cpu : index === 1 ? root.memory : root.level
-        readonly property color ink: index === 1 ? "#c4a6ff" : index === 2 && root.reserve >= 0 && root.reserve < 25 ? "#ffd58a" : "#59ede3"
+        readonly property color ink: index === 1 ? Theme.Style.secondary : index === 2 && root.reserve >= 0 && root.reserve < 25 ? Theme.Style.warning : Theme.Style.accent
         width: 216
         height: 28
         Text {
           text: modelData
-          color: "#c5dce4"
+          color: Theme.Style.mutedText
           font.family: "Inter"
           font.pixelSize: 13
         }
@@ -91,7 +92,7 @@ Rectangle {
           width: parent.width
           height: 3
           radius: 1.5
-          color: "#243e4c"
+          color: Theme.Style.outline
           Rectangle {
             color: ink
             width: parent.width * Math.max(0, Math.min(1, value / 100))
@@ -108,7 +109,7 @@ Rectangle {
     y: 218
     width: 216
     text: "Output " + (root.readings.audio || "unknown") + "   ·   Network " + (root.readings.network || "unknown")
-    color: "#c5dce4"
+    color: Theme.Style.mutedText
     font.family: "Inter"
     font.pixelSize: 11
   }

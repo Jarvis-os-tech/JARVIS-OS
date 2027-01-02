@@ -19,6 +19,8 @@ import struct
 import sys
 import time
 
+from foundation.camera import resolve_camera
+
 from . import config
 from .trace import Trace
 from .vision import (
@@ -115,11 +117,10 @@ class Camera:
             if not shutil.which(name):
                 raise RuntimeError(f"{name} is required; install FFmpeg")
         s = self.settings
-        if not os.path.exists(s["device"]):
-            raise RuntimeError(f"Camera device {s['device']} is missing; reconnect it or enable USB streaming")
+        device = resolve_camera(s["device"])
         capture = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "v4l2",
                    "-input_format", s["input_format"], "-video_size", f'{s["width"]}x{s["height"]}',
-                   "-framerate", str(s["fps"]), "-i", s["device"], "-an"]
+                   "-framerate", str(s["fps"]), "-i", device, "-an"]
         capture += ["-c:v", "copy"] if s["input_format"] == "mjpeg" else ["-c:v", "mjpeg", "-q:v", "3", "-threads", "1"]
         capture += ["-f", "mpjpeg", "pipe:1"]
         try:

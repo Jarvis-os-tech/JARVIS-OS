@@ -105,7 +105,7 @@ async def prepare_action_target(arguments: dict, gui=None) -> dict[str, Any]:
     if target is None:
         target = active
     identity = window_identity(target)
-    if identity is None:
+    if target is None or identity is None:
         return {'verified': False, 'reason': 'foreground window identity unavailable'}
     if not same_window(target, active):
         await modal_healing.heal_window_focus(identity[0])
@@ -113,7 +113,26 @@ async def prepare_action_target(arguments: dict, gui=None) -> dict[str, Any]:
         active = await system_control._query_active_window()
     if not same_window(target, active):
         return {'verified': False, 'reason': 'focus recovery did not restore the exact target'}
-    return {'verified': True, 'window': target, 'healed': healed}
+    field_control = None
+    target_field = arguments.get('target_field')
+    if target_field is not None:
+        if (not isinstance(target_field, str) or not target_field.strip()
+                or len(target_field) > 128 or not target_field.isprintable()):
+            return {'verified': False, 'reason': 'invalid editable field label'}
+        if system_control._is_terminal_class(str(target.get('class', ''))):
+            return {'verified': False, 'reason': 'named-field typing is blocked in terminals'}
+        from control import cap_access
+        focused = await asyncio.to_thread(
+            cap_access.execute, None, 'window.focus_editable', identity[0], {'label': target_field.strip()})
+        if not focused.ok:
+            return {'verified': False, 'reason': focused.output}
+        field_result = json.loads(focused.output)
+        field_control = field_result.get('control') if field_result.get('verified') is True else None
+        if not isinstance(field_control, str) or not field_control:
+            return {'verified': False, 'reason': 'named editable field could not be verified'}
+        if not same_window(target, await system_control._query_active_window()):
+            return {'verified': False, 'reason': 'focus changed after the named field was selected'}
+    return {'verified': True, 'window': target, 'healed': healed, 'field_control': field_control}
 
 
 async def ensure_dispatch_focus() -> tuple[bool, str]:
@@ -126,14 +145,24 @@ async def ensure_dispatch_focus() -> tuple[bool, str]:
     dialog = modal_healing.classify_dialog(active) if active else None
     if dialog and dialog.requires_user_auth:
         return False, 'authentication prompt requires the user'
-    if same_window(context['window'], active):
-        return True, 'exact target is focused'
-    if not context.get('healed'):
-        context['healed'] = True
-        await modal_healing.heal_window_focus(window_identity(context['window'])[0])
-        active = await system_control._query_active_window()
-    return (True, 'exact target restored') if same_window(context['window'], active) else (
-        False, 'focus changed before input dispatch; no input was sent')
+    if not same_window(context['window'], active):
+        if context.get('field_control'):
+            return False, 'The named editable field lost focus before typing'
+        if not context.get('healed'):
+            context['healed'] = True
+            await modal_healing.heal_window_focus(window_identity(context['window'])[0])
+            active = await system_control._query_active_window()
+        if not same_window(context['window'], active):
+            return False, 'focus changed before input dispatch; no input was sent'
+    field_control = context.get('field_control')
+    if field_control:
+        from control import cap_access
+        result = await asyncio.to_thread(
+            cap_access.execute, None, 'window.verify_editable', window_identity(context['window'])[0],
+            {'control': field_control})
+        if not result.ok or json.loads(result.output) != {'verified': True, 'control': field_control}:
+            return False, 'The named editable field lost focus before typing'
+    return True, 'exact target is focused'
 
 
 def _inspect_file_state(

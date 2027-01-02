@@ -86,7 +86,7 @@ CREATE INDEX IF NOT EXISTS cards_entity ON cards(source_id, entity_id, status);
 
 CREATE TABLE IF NOT EXISTS sources (
     source_id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL CHECK (kind IN ('calendar', 'checkpoint')),
+    kind TEXT NOT NULL CHECK (kind IN ('calendar', 'checkpoint', 'battery', 'reminders', 'schedule', 'study')),
     path TEXT NOT NULL,
     scope TEXT NOT NULL DEFAULT '{}',
     enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),

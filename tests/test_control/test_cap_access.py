@@ -8,8 +8,9 @@ from control.cap_access import CAPABILITIES, READ_ONLY, execute
 def test_all_accessibility_capabilities_are_exported():
     assert CAPABILITIES == {
         'window.ui', 'window.controls', 'window.activate', 'window.caret',
-        'window.control_focus', 'window.delete', 'window.replace_sentence',
-        'window.select_item', 'window.select_text', 'window.value', 'window.wait_event',
+        'window.control_focus', 'window.focus_editable', 'window.verify_editable',
+        'window.delete', 'window.replace_sentence', 'window.select_item', 'window.select_text',
+        'window.value', 'window.wait_event',
     }
     assert READ_ONLY == {'window.ui', 'window.controls', 'window.wait_event'}
 
@@ -38,6 +39,23 @@ def test_mutating_operation_preserves_verified_false():
         result = execute(None, 'window.activate', '0xabc', params)
     assert result.ok and json.loads(result.output)['verified'] is False
     assert json.loads(run.call_args.args[0][4]) == {'capability': 'window.activate', 'target': '0xabc', 'params': params}
+
+
+def test_named_editable_focus_is_address_scoped_and_rechecked():
+    token = '0.1:0123456789abcdef'
+    with patch('control.cap_access.cap_native.run', side_effect=[
+            json.dumps({'verified': True, 'control': token}),
+            json.dumps({'verified': True, 'control': token}),
+    ]) as run:
+        focused = execute(None, 'window.focus_editable', '0xabc', {'label': 'Search box'})
+        verified = execute(None, 'window.verify_editable', '0xabc', {'control': token})
+
+    assert json.loads(focused.output) == {'verified': True, 'control': token}
+    assert json.loads(verified.output) == {'verified': True, 'control': token}
+    assert [json.loads(call.args[0][4]) for call in run.call_args_list] == [
+        {'capability': 'window.focus_editable', 'target': '0xabc', 'params': {'label': 'Search box'}},
+        {'capability': 'window.verify_editable', 'target': '0xabc', 'params': {'control': token}},
+    ]
 
 
 def test_wait_event_is_bounded_and_bad_child_json_fails():

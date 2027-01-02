@@ -4,6 +4,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import "OrbitState.js" as OrbitState
 import "../StateColors.js" as StateColors
+import "../style" as Theme
 
 Item {
     id: root
@@ -284,7 +285,7 @@ Item {
                         width: 5
                         height: 5
                         radius: 2.5
-                        color: StateColors.color(root.muted ? "muted" : root.displayState)
+                        color: StateColors.color(root.muted ? "muted" : root.displayState, Theme.Style.voiceColors)
                     }
 
                     Text {
@@ -299,9 +300,7 @@ Item {
                             : root.displayState === "offline" ? "OFFLINE"
                             : root.displayState === "connecting" ? "CONNECTING"
                             : "JARVIS LIVE"
-                        color: root.muted ? "#ff8da1"
-                             : root.displayState === "standby" ? "#94a3b8"
-                             : "#d8f6ff"
+                        color: StateColors.color(root.muted ? "muted" : root.displayState, Theme.Style.voiceColors)
                         font.family: "JetBrainsMono Nerd Font, monospace"
                         font.pixelSize: 8
                         font.weight: Font.Bold

@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from foundation.timezones import default_timezone
+
 log = logging.getLogger(__name__)
 
 class MemoryTypeError(TypeError, ValueError):
@@ -30,7 +32,7 @@ class MemoryConfig:
     extraction_url: str = "http://127.0.0.1:11434"
     obsidian_vault: str = ""
     obsidian_auto_sync: bool = True
-    obsidian_timezone: str = "Asia/Kolkata"
+    obsidian_timezone: str = field(default_factory=default_timezone)
     obsidian_layout: str = "legacy"  # organized = six sections, without word-topic nodes
     structured_capture: bool = True  # Local evidence-grounded extraction
     semantic_retrieval: bool = False  # Requires configured embedding model

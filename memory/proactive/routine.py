@@ -6,10 +6,12 @@ from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfoNotFoundError
 
+from foundation.timezones import default_timezone
+
 from .attention import QuietHours
 
 DEFAULTS = {
-    "owner_timezone": "Asia/Kolkata",
+    "owner_timezone": "",
     "personal_time": "13:00-15:00",
     "work_preparation_time": "14:50",
     "work_start": "15:00",
@@ -22,6 +24,13 @@ PROTECTED = (
     "emergency", "quiet", "dnd", "gaming", "privacy",
 )
 ACTIVITIES = ("unknown", "work", "off-task", *PROTECTED)
+
+
+def routine_settings(saved: dict) -> dict:
+    settings = {**DEFAULTS, **saved}
+    if "owner_timezone" not in saved:
+        settings["owner_timezone"] = default_timezone()
+    return settings
 
 
 @dataclass(frozen=True)

@@ -358,3 +358,82 @@ async def test_unverified_input_is_never_complete(result):
     await voice.handle(tool_event(transcript='Check the current state'), session)
     assert not provider_result(session)['ok']
     assert provider_result(session)['status'] != 'completed'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('words, expected, field', [
+    ('Add the prompt to build a multi-step task.', 'build a multi-step task', None),
+    ('Type building a website with a search bar', 'building a website with a search bar', None),
+    ('Type Hyprland here.', 'Hyprland', None),
+    ('Type exactly: I am here.', 'I am here.', None),
+    ('Jarvis, please type “hello, world!” into the search box.', 'hello, world!', 'search box'),
+    ('Type in the Subject field: Hello team', 'Hello team', 'Subject field'),
+    ('Type "just me now, press Enter"', 'just me now, press Enter', None),
+])
+async def test_live_dictation_uses_transcript_once_without_speaking(monkeypatch, words, expected, field):
+    import json
+
+    from control import cap_access
+    from control.skills import UnifiedSkills
+    from control.tools import Result
+    from skills import DesktopSkills, system_control
+
+    window = {'class': 'editor', 'address': '0xabc', 'pid': 123}
+    monkeypatch.setattr(system_control, '_query_active_window', AsyncMock(return_value=window))
+    send = AsyncMock(return_value=(0, b'', b''))
+    monkeypatch.setattr(system_control, '_subprocess_exec_bytes', send)
+    focus = Mock(return_value=Result(True, json.dumps({'verified': True, 'control': '0.1:0123456789abcdef'})))
+    monkeypatch.setattr(cap_access, 'execute', focus)
+    skills = UnifiedSkills(desktop_skills=DesktopSkills())
+    voice = LiveVoice(Playback('test'), skills=skills)
+    voice._reply_authorized = voice.connected = True
+    session = SimpleNamespace(send_tool_response=AsyncMock(), send_client_content=AsyncMock())
+    try:
+        event = tool_event('type_text', {'text': 'model rewrite', 'press_enter': True}, transcript=words)
+        event.server_content.input_transcription.finished = True
+        await voice.handle(event, session)
+        assert provider_result(session)['status'] == 'unverified'
+        await voice.handle(tool_event('type_text', {'text': expected}), session)
+        await voice.handle(SimpleNamespace(server_content=SimpleNamespace(
+            model_turn=SimpleNamespace(parts=[SimpleNamespace(inline_data=SimpleNamespace(data=b'\x01\x00' * 480))]),
+            turn_complete=True)), session)
+        send.assert_awaited_once()
+        assert send.await_args.kwargs['input_bytes'] == expected.encode()
+        if field:
+            assert focus.call_args_list[0].args[-1] == {'label': field}
+            assert focus.call_args_list[-1].args[1] == 'window.verify_editable'
+        else:
+            focus.assert_not_called()
+        assert not voice.player.queued_bytes and not voice._reply_authorized
+        session.send_client_content.assert_not_awaited()
+    finally:
+        await skills.close_agent_jobs()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('words, finished, expected', [
+    ('Type "नमस्ते\nΩ /tmp/a.py"', True, 'नमस्ते\nΩ /tmp/a.py'),
+    ('Type Halloween.', True, 'Halloween'),
+    ('Type hello, but I changed my mind.', True, None),
+    ('Type Halloween', False, None),
+    ('building a website with a search bar', True, None),
+    ('Hyprland here.', True, None),
+    ('Type "yes", but do not type "no"', True, '"yes", but do not type "no"'),
+    ('Add the prompt to build a multi-step task.', True, 'build a multi-step task'),
+    ('Click that. You just type start typing.', True, 'start typing'),
+    ('Do not type hello', True, None),
+    ('How do I type hello?', True, None),
+])
+async def test_speech_only_response_cannot_replace_explicit_dictation(words, finished, expected):
+    voice, skills, session = control_fixture('type_text', '{"status":"unverified_effect","dispatched":true}')
+    voice._speech_closed_at = 1.0
+    await voice.handle(SimpleNamespace(server_content=SimpleNamespace(
+        input_transcription=SimpleNamespace(text=words, finished=finished),
+        model_turn=SimpleNamespace(parts=[SimpleNamespace(inline_data=SimpleNamespace(data=b'\x01\x00' * 480))]),
+        turn_complete=True)), session)
+    if expected is not None:
+        skills.execute.assert_awaited_once_with('type_text', {'text': expected})
+        assert not voice.player.queued_bytes
+    else:
+        skills.execute.assert_not_awaited()
+    session.send_tool_response.assert_not_awaited()

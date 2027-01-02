@@ -76,16 +76,29 @@ def remove_panel(root, config):
     if not record.is_file():
         return
     owned = json.loads(record.read_text())
-    plugin = config / 'plugins/jarvis.widgets'
-    receipt = config / 'backups/jarvis-panel.json'
-    if receipt.is_file() and plugin.is_dir() and not plugin.is_symlink() and (
-            panel_fingerprints(plugin) == json.loads(receipt.read_text())['files']):
+    for plugin_id, filename, key in (
+        ('jarvis.widgets', 'jarvis-panel.json', 'entry'),
+        ('omarchy-dynamic-island', 'jarvis-island.json', 'island_entry'),
+    ):
+        plugin = config / 'plugins' / plugin_id
+        receipt = config / 'backups' / filename
+        if not (receipt.is_file() and plugin.is_dir() and not plugin.is_symlink() and
+                panel_fingerprints(plugin) == json.loads(receipt.read_text())['files']):
+            continue
         settings = config / 'shell.json'
-        if owned.get('entry') and settings.is_file() and not settings.is_symlink():
+        if owned.get(key) and settings.is_file() and not settings.is_symlink():
             original = settings.read_bytes()
             state = json.loads(original)
-            entry = {'id': 'jarvis.widgets'}
-            if entry in state.get('plugins', []):
+            entry = next((item for item in state.get('plugins', [])
+                          if isinstance(item, dict) and item.get('id') == plugin_id), None)
+            if entry is not None:
+                # The island fills its own settings after launch. Keep a recoverable copy.
+                if len(entry) > 1:
+                    with tempfile.NamedTemporaryFile(dir=receipt.parent, prefix=plugin_id + '-', delete=False) as saved:
+                        saved.write(original)
+                if (key == 'island_entry' and 'installed_layout' in owned
+                        and state.get('bar', {}).get('layout') == owned['installed_layout']):
+                    state['bar']['layout'] = owned['previous_layout']
                 state['plugins'].remove(entry)
                 with tempfile.NamedTemporaryFile('w', dir=config, delete=False) as out:
                     os.fchmod(out.fileno(), settings.stat().st_mode & 0o777)
@@ -109,7 +122,6 @@ def uninstall(root, binaries, units):
         raise SystemExit('No installation receipt. No files removed.')
     owned = json.loads(manifest.read_text())
     remove_panel(root, units.parent.parent / 'omarchy')
-    directories = set()
     # Stop services while their release and launchers still exist.
     for name in sorted(owned, key=lambda n: not n.startswith('unit/')):
         expected = owned[name]
@@ -129,18 +141,22 @@ def uninstall(root, binaries, units):
         if parts[0] == 'unit' and not os.environ.get('JARVIS_INSTALL_HOME'):
             subprocess.run(['systemctl', '--user', 'disable', '--now', path.name], check=True)
         path.unlink()
-        if parts[0] == 'releases':
-            if path.suffix == '.py':
-                cache = path.parent / '__pycache__'
-                if cache.is_dir() and not cache.is_symlink():
-                    for compiled in cache.glob(path.stem + '.cpython-*.pyc'):
-                        compiled.unlink()
-                    directories.add(cache)
-            directories.update(p for p in path.parents if p.is_relative_to(root))
+        if parts[0] == 'releases' and path.suffix == '.py':
+            cache = path.parent / '__pycache__'
+            if cache.is_dir() and not cache.is_symlink():
+                for compiled in cache.glob(path.stem + '.cpython-*.pyc'):
+                    compiled.unlink()
     manifest.unlink()
-    for directory in sorted(directories, key=lambda p: len(p.parts), reverse=True):
-        if directory.is_dir() and not any(directory.iterdir()):
-            directory.rmdir()
+    # Prune remaining empty release directories; never touch user-owned files.
+    for current, _dirnames, filenames in os.walk(root, topdown=False, followlinks=False):
+        if filenames:
+            continue
+        folder = Path(current)
+        if not folder.is_symlink():
+            try:
+                folder.rmdir()
+            except OSError:
+                pass
 
 
 if __name__ == '__main__':

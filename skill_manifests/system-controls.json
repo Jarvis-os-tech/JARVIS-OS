@@ -429,7 +429,7 @@
     },
     {
       "name": "type_text",
-      "description": "Type text into a target application or window. If target_window is specified (e.g. 'antigravity', 'chrome', 'browser', 'terminal', or window title/class), automatically focuses and verifies the target window before typing. If the user mentions an application textbar (such as 'antigravity textbar'), target_window focuses that application. If target_window is omitted, types into the active non-terminal window or focused window.",
+      "description": "Type the exact text the user requests. For a named editable field, set target_field to the exact label the user said; it must identify one safe accessible field in the focused app. Preserve literal dictation. Do not press Enter unless explicitly asked. After text is dispatched, do not speak the inserted text.",
       "adapter": "input.type",
       "parameters_json_schema": {
         "type": "object",
@@ -441,6 +441,10 @@
           "target_window": {
             "type": "string",
             "description": "Target window or application to type into (e.g. 'antigravity' or 'antigravity textbar', 'chrome', 'browser', 'terminal', or window title/class). Automatically focuses and verifies target before typing to prevent typing into the wrong window."
+          },
+          "target_field": {
+            "type": "string",
+            "description": "Optional accessible label of an editable field explicitly named by the user in this request. Focuses only a unique, safe matching field in the target window."
           },
           "press_enter": {
             "type": "boolean",
@@ -881,7 +885,7 @@
     },
     {
       "name": "control_theme",
-      "description": "Read installed Omarchy themes and select an exact theme name. Use list/get/status before set. Dark/light aliases work only if such a theme is installed; do not assume a global dark/light toggle exists.",
+      "description": "Read, list, cycle, or switch installed Omarchy themes dynamically. Use get/status/list to inspect, set with theme_name to switch to an exact installed name, or next/prev (or previous) to cycle through installed themes. Returns unchanged when cycling lands on the active theme. Dark/light aliases work only if such a theme is installed; do not assume a global dark/light toggle exists.",
       "adapter": "theme.control",
       "parameters_json_schema": {
         "type": "object",
@@ -892,12 +896,14 @@
               "get",
               "list",
               "set",
+              "next",
+              "prev",
               "status",
               "dark",
               "light",
               "toggle"
             ],
-            "description": "Inspect get/list/status, or set an exact installed theme using theme_name."
+            "description": "Inspect get/list/status, set an exact installed theme using theme_name, or cycle with next/prev."
           },
           "theme_name": {
             "type": "string",

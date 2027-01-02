@@ -10,8 +10,9 @@ from .tools import Result
 
 CAPABILITIES = frozenset({
     'window.ui', 'window.controls', 'window.activate', 'window.caret',
-    'window.control_focus', 'window.delete', 'window.replace_sentence',
-    'window.select_item', 'window.select_text', 'window.value', 'window.wait_event',
+    'window.control_focus', 'window.focus_editable', 'window.verify_editable',
+    'window.delete', 'window.replace_sentence', 'window.select_item', 'window.select_text',
+    'window.value', 'window.wait_event',
 })
 READ_ONLY = frozenset({'window.ui', 'window.controls', 'window.wait_event'})
 _ADDRESS = re.compile(r'0x[0-9a-fA-F]{1,16}\Z')
@@ -39,7 +40,7 @@ def children(node):
     try: return [node.get_child_at_index(i) for i in range(node.get_child_count())]
     except Exception: return []
 def states(node):
-    try: return {str(s).lower().replace('_','-') for s in node.get_state_set().get_states()}
+    try: return {Atspi.StateType(s).value_nick for s in node.get_state_set().get_states()}
     except Exception: return set()
 def role(node):
     try: return node.get_role_name() or 'unknown'
@@ -95,7 +96,13 @@ def output(obj): print(json.dumps(obj,separators=(',',':')))
 try:
     pid=active(); app=app_for(pid)
     if app.get_process_id()!=pid: raise RuntimeError('AT-SPI process identity changed')
-    nodes=tree(app); op=p['capability']; args=p['params']
+    op=p['capability']; args=p['params']
+    if op in ('window.focus_editable','window.verify_editable'):
+        windows=[n for n in children(app) if 'active' in states(n)]
+        if len(windows)!=1: raise RuntimeError('Cannot identify the active accessibility window')
+        nodes=tree(windows[0])
+    else:
+        nodes=tree(app)
     if op in ('window.ui','window.controls'):
         foreground(pid); output({'verified':True,'controls':listed(nodes)})
     elif op=='window.wait_event':
@@ -111,6 +118,41 @@ try:
         try: listener.deregister(event)
         except Exception: pass
         foreground(pid); output({'verified':bool(seen),'event':event,'received':bool(seen)})
+    elif op in ('window.focus_editable','window.verify_editable'):
+        def safe_field(node):
+            flags=states(node)
+            return ({'editable','focusable','enabled','showing'} <= flags
+                    and 'read-only' not in flags and not sensitive(node))
+        if op=='window.focus_editable':
+            label=args['label']
+            def field_words(value):
+                return {w for w in re.findall(r'\w+',value.casefold())
+                        if w not in ('the','a','an','text','input','box','field','bar')}
+            requested=field_words(label)
+            if not requested: raise RuntimeError('Name the editable field, not just its generic role')
+            candidates=[(n,path,field_words(name(n))) for n,path in nodes if safe_field(n)]
+            matches=[(n,path) for n,path,words in candidates if requested==words]
+            if not matches:
+                matches=[(n,path) for n,path,words in candidates if requested.issubset(words)]
+            if len(matches)!=1: raise RuntimeError('Named field must match exactly one safe editable control')
+            node,path=matches[0]
+            foreground(pid)
+            if 'focused' not in states(node) and not node.grab_focus():
+                raise RuntimeError('Named editable field refused focus')
+            deadline=time.monotonic()+.35
+            while True:
+                node.clear_cache()
+                verified='focused' in states(node) and safe_field(node)
+                if verified or time.monotonic() >= deadline: break
+                time.sleep(.02)
+            foreground(pid)
+            if not verified: raise RuntimeError('Named editable field did not take focus')
+            output({'verified':True,'control':token(node,path)})
+        else:
+            ident=args['control']; node=find(nodes,ident)
+            if not safe_field(node) or 'focused' not in states(node):
+                raise RuntimeError('The named editable field is no longer focused')
+            foreground(pid); output({'verified':True,'control':ident})
     elif op in ('window.activate','window.control_focus','window.select_item','window.value'):
         ident=args.get('control',args.get('index')); node=find(nodes,ident)
         if sensitive(node): raise RuntimeError('Sensitive controls cannot be operated')
@@ -191,6 +233,7 @@ def _validate(capability: str, target: str, params: dict) -> None:
         'window.ui': {}, 'window.controls': {},
         'window.activate': {'control': str, 'action': str},
         'window.caret': {'offset': int}, 'window.control_focus': {'index': str},
+        'window.focus_editable': {'label': str}, 'window.verify_editable': {'control': str},
         'window.delete': {'unit': str}, 'window.replace_sentence': {'index': int, 'text': str},
         'window.select_item': {'control': str, 'child': int},
         'window.select_text': {'start': int, 'end': int},
@@ -204,10 +247,13 @@ def _validate(capability: str, target: str, params: dict) -> None:
             raise ValueError(f'Invalid {key} for {capability}')
     if capability == 'window.activate' and (not params['action'] or len(params['action']) > 128 or '\n' in params['action'] or '\r' in params['action']):
         raise ValueError('Invalid accessibility action')
-    if capability in ('window.activate', 'window.select_item', 'window.value') and not _CONTROL.fullmatch(params['control']):
+    if capability in ('window.activate', 'window.select_item', 'window.value', 'window.verify_editable') and not _CONTROL.fullmatch(params['control']):
         raise ValueError('Invalid control token')
     if capability == 'window.control_focus' and not _CONTROL.fullmatch(params['index']):
         raise ValueError('Invalid control token')
+    if capability == 'window.focus_editable' and (
+            not params['label'].strip() or len(params['label']) > 128 or not params['label'].isprintable()):
+        raise ValueError('Editable field label must contain 1 to 128 printable characters')
     bounds = {'offset': (0, 65536), 'start': (0, 65536), 'end': (0, 65536), 'index': (1, 65536),
               'child': (0, 65535), 'value': (-1000000, 1000000), 'timeout_ms': (1, 60000)}
     for key, (low, high) in bounds.items():

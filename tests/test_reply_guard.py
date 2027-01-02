@@ -340,3 +340,37 @@ async def test_rejected_tool_suppresses_reply_waiting(monkeypatch):
     assert instance.player.queue.empty()
     assert not instance._waiting_notice_played
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('combined', [False, True])
+async def test_recovery_interruption_consumes_only_the_old_boundary(combined):
+    instance = voice()
+    session = NS(send_client_content=AsyncMock())
+    instance._user_text = 'Search the web for the latest release.'
+    instance._tool_answer_pending = instance._tool_intermediate_received = True
+    assert await instance._recover_empty_reply(session, stalled=True)
+    await instance.handle(NS(server_content=NS(interrupted=True, turn_complete=combined)), session)
+    pcm = NS(server_content=NS(model_turn=NS(parts=[NS(inline_data=NS(data=b'\x01\x00' * 480))])))
+    if not combined:
+        await instance.handle(pcm, session)
+        assert instance.player.queue.empty()
+        await instance.handle(completed(), session)
+    assert instance._reply_authorized and not instance._tool_turn_authorized()
+    await instance.handle(pcm, session)
+    await instance.handle(completed(), session)
+    assert instance.player.queued_bytes == 960
+    assert not instance.last_error and not instance._reply_authorized
+    session.send_client_content.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_slow_first_audio_is_not_interrupted_by_premature_recovery(monkeypatch):
+    instance = voice()
+    instance._user_text = 'Explain the difference.'
+    instance._reply_wait_started_at = instance._last_progress = 10
+    instance._session = NS(send_client_content=AsyncMock())
+    monkeypatch.setattr('voice.daemon.time', NS(monotonic=lambda: 13))
+    monkeypatch.setattr('voice.daemon.asyncio.sleep', AsyncMock(side_effect=[None, asyncio.CancelledError]))
+    with pytest.raises(asyncio.CancelledError):
+        await instance.monitor_response()
+    instance._session.send_client_content.assert_not_awaited()

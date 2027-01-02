@@ -24,6 +24,8 @@ SOFTWARE.
 import re
 from copy import copy
 
+from control.command_values import typing_request
+
 
 def _words(text: str) -> str:
     # Splitting on non-word characters would lose Telugu vowel signs.
@@ -229,6 +231,10 @@ class Dialogue:
             self._listening = False
             self._held_until = now + 90
             return 'wait'
+        if typing_request(text):
+            self.question_at = self._held_until = None
+            self._listening = False
+            return 'answer'
         if _ATTENTION.fullmatch(words):
             if self._listening:
                 return 'listen'

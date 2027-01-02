@@ -54,6 +54,42 @@ def test_commands_lookup():
     assert "audio" in text.lower()
 
 
+
+
+def test_hidden_commands_are_opt_in_for_discovery(monkeypatch):
+    from control import capabilities as cap
+
+    entries = [
+        {"route": "omarchy theme set", "hidden": False},
+        {"route": "omarchy internal migrate", "hidden": True, "requires_sudo": True},
+    ]
+    calls = []
+
+    def run(argv, **_kwargs):
+        calls.append(argv)
+        return json.dumps({"commands": entries})
+
+    monkeypatch.setattr(cap, "_run", run)
+    ok_public, public = lookup("commands", "migrate")
+    ok_all, hidden = lookup("commands", "migrate", include_hidden=True)
+    ok_details, details = lookup(
+        "command_details", "omarchy internal migrate", include_hidden=True)
+
+    assert not ok_public and "No commands results" in public
+    assert ok_all and "hidden command" in hidden and "discovery-only" in hidden
+    assert ok_details and json.loads(details)["hidden"] is True
+    assert calls == [
+        ["omarchy", "commands", "--json"],
+        ["omarchy", "commands", "--all", "--json"],
+        ["omarchy", "commands", "--all", "--json"],
+    ]
+
+
+def test_hidden_command_discovery_rejects_other_topics():
+    ok, message = lookup("overview", include_hidden=True)
+    assert not ok and "only to commands" in message
+    ok, message = lookup("commands", include_hidden=1)  # type: ignore[arg-type]
+    assert not ok and "boolean" in message
 def test_invalid_topic_rejected():
     ok, text = lookup("nonexistent_topic")
     assert ok is False

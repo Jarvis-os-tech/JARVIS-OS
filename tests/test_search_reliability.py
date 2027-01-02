@@ -230,3 +230,107 @@ async def test_bing_pairs_results_and_decodes_public_redirects(monkeypatch):
 def test_relative_current_requests_do_not_use_encyclopedia(query):
     assert not search.encyclopedia_eligible(query)
     assert not grounding.encyclopedia_eligible(query)
+
+
+@pytest.mark.asyncio
+async def test_pinned_engine_never_falls_back_after_failure(providers):
+    from voice.config import Config as VoiceConfig
+    ddg, bing, _ = providers
+    desktop = DesktopSkills(config=VoiceConfig(control={'search_engine': 'duckduckgo'}))
+    with pytest.raises(SkillError, match='duckduckgo'):
+        await desktop._adapter_internet_search('private query')
+    result = await grounding.selected_search('private query', 'duckduckgo')
+    assert not result['ok']
+    assert ddg.await_count == 2
+    bing.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('api', ['desktop', 'control'])
+async def test_auto_uses_approved_alternative_when_google_route_is_denied(monkeypatch, providers, api):
+    ddg, bing, wiki = providers
+
+    async def denied_ddg(query):
+        await search.reserve_search('duckduckgo')
+        return SOURCE
+
+    async def approved_bing(query):
+        await search.reserve_search('bing')
+        return SOURCE
+
+    ddg.side_effect = denied_ddg
+    bing.side_effect = approved_bing
+    with budget_scope(('bing', 'search')):
+        if api == 'desktop':
+            result = await DesktopSkills(api_key='key')._adapter_internet_search('current report')
+        else:
+            result = await grounding.background_google_grounding('current report', api_key='key')
+    assert result['sources'] == SOURCE['sources']
+    assert result['provider'] == 'Bing Search'
+    ddg.assert_awaited_once()
+    assert bing.await_count == 1
+    wiki.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_pinned_google_budget_denial_does_not_switch_routes(monkeypatch, providers):
+    from voice.config import Config as VoiceConfig
+    ddg, bing, _ = providers
+    desktop = DesktopSkills(config=VoiceConfig(control={'search_engine': 'google'}), api_key='key')
+    with budget_scope(('bing', 'search')), pytest.raises(SkillError) as error:
+        await desktop._adapter_internet_search('current report')
+    assert 'Google Search is not approved for zero-cost use' in str(error.value)
+    assert 'approve' in str(error.value)
+    ddg.assert_not_awaited()
+    bing.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('api', ['desktop', 'control'])
+async def test_all_denied_routes_return_actionable_failure_without_network(providers, api):
+    ddg, bing, wiki = providers
+
+    async def denied_ddg(query):
+        await search.reserve_search('duckduckgo')
+        return SOURCE
+
+    async def denied_bing(query):
+        await search.reserve_search('bing')
+        return SOURCE
+
+    ddg.side_effect = denied_ddg
+    bing.side_effect = denied_bing
+    with budget_scope(('wikipedia', 'search')):
+        if api == 'desktop':
+            with pytest.raises(SkillError) as error:
+                await DesktopSkills(api_key='key')._adapter_internet_search('current report')
+            message = str(error.value)
+        else:
+            result = await grounding.background_google_grounding('current report', api_key='key')
+            assert result['ok'] is False
+            message = result['answer']
+        assert 'zero-cost search route' in message
+        assert 'administrator' in message and 'approve' in message
+        assert 'Route not approved' not in message
+        assert ddg.await_count == 1
+        assert bing.await_count == 1
+        wiki.assert_not_awaited()
+
+
+@pytest.mark.parametrize('engine,scope,host', [
+    ('duckduckgo', 'web', 'duckduckgo.com'), ('duckduckgo', 'images', 'duckduckgo.com'),
+    ('google', 'web', 'www.google.com'), ('google', 'duckduckgo', 'duckduckgo.com'),
+])
+def test_visible_search_uses_selected_engine_and_encodes_query(engine, scope, host):
+    from urllib.parse import parse_qs, urlsplit
+
+    from control.tools import Executor, Result
+    executor = Executor(Config(search_engine=engine))
+    executor._open_web_window = MagicMock(return_value=({'address': '0x1'}, ''))
+    executor._read_web_window = MagicMock(return_value=Result(True, 'results'))
+    result = executor._tool_web_search('tea & coffee', scope, background=False)
+    assert result.ok
+    url = urlsplit(executor._open_web_window.call_args.args[0])
+    assert url.hostname == host and parse_qs(url.query)['q'] == ['tea & coffee']
+    if scope != 'images':
+        assert executor._read_web_window.call_args.kwargs['url'] == url.geturl()

@@ -10,6 +10,9 @@ from skills import DesktopSkills
 
 class CalendarManagementTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        timezone = patch.dict('os.environ', {'OWNER_TIMEZONE': 'Asia/Kolkata'})
+        timezone.start()
+        self.addCleanup(timezone.stop)
         async def immediate(function, *args, **kwargs):
             return function(*args, **kwargs)
         worker = patch.object(google.asyncio, 'to_thread', immediate)

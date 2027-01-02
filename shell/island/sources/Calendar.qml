@@ -20,13 +20,11 @@ Item {
   // own file. Writing shell.json makes the shell rebuild the whole island
   // (closing the view mid-add), so the view never writes there.
   property var added: []
-  // ---- holidays: the country's public holiday calendar, on by default.
-  // "auto" follows the system timezone; the calendar view can pick another
-  // country or turn it off (kept in the island's own prefs file).
+  // Holidays are opt-in through the island's settings.
   property string detectedCountry: ""
   property string holidayChoice: "auto"
   readonly property string holidayCountry: {
-    var c = holidayChoice === "auto" ? String(island ? island.setting("holidays", "auto") : "auto") : holidayChoice
+    var c = holidayChoice === "auto" ? String(island ? island.setting("holidays", "off") : "off") : holidayChoice
     if (c === "auto") c = detectedCountry
     return c === "off" ? "" : String(c || "").toUpperCase()
   }

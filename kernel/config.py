@@ -21,6 +21,8 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
+from foundation.timezones import default_timezone
+
 log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -229,7 +231,7 @@ class MemoryConfig:
     extraction_url: str = 'http://127.0.0.1:11434'
     obsidian_vault: str = ''
     obsidian_auto_sync: bool = True
-    obsidian_timezone: str = 'Asia/Kolkata'
+    obsidian_timezone: str = field(default_factory=default_timezone)
     obsidian_layout: str = 'legacy'
     structured_capture: bool = True  # Local evidence-grounded extraction; no model required
     semantic_retrieval: bool = False  # Requires an explicitly configured embedding model

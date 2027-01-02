@@ -82,7 +82,7 @@ def standby_request(text):
         r"bye|goodbye|bye bye|see you later|i have to go|i gotta go|alvida|chalta hoon|"
         r"chup raho|shant raho|ruko|ruk jao|band karo)"
         r"(?:[, ]+(?:please|jarvis|now))?[.!?]?",
-        text.strip().replace('’', "'"), re.IGNORECASE))
+        text.strip().replace('\u2019', "'"), re.IGNORECASE))
 
 
 def wake_request(text):
@@ -92,7 +92,89 @@ def wake_request(text):
         r"(?:(?:jarvis\s+)?(?:wake\s+up|wake|come\s+back|resume)|"
         r"(?:are\s+you\s+there|jarvis\s+are\s+you\s+there))"
         r"(?:[, ]+(?:please|jarvis|now))?[.!?]?",
-        text.strip().replace('’', "'"), re.IGNORECASE))
+        text.strip().replace('\u2019', "'"), re.IGNORECASE))
+
+
+_TYPE_PREFIX = re.compile(
+    r'(?:^|[.!?]\s+)' + _COMMAND_PREFIX
+    + r'(?:(?:i\s+(?:want|need) you to|you\s+(?:just|should|can))\s+)?'
+    + r'(?P<verb>type|insert|write|put|add (?:the |a )?prompt)(?:\s*[:,]\s*|\s+)',
+    re.IGNORECASE)
+_FIELD = r'(?:in|into)\s+(?:the |my |this )?([^\s,:"“]+(?: [^\s,:"“]+){0,5} (?:box|bar|field|input|editor|document|textarea))(?=$|[:,])'
+_WITHDRAWN = re.compile(
+    r"\b(?:never mind|cancel|stop typing|changed my mind|but no|(?:do not|don'?t|didn'?t|never) "
+    r"(?:type|write|insert|put|want|send|submit|press))\b", re.IGNORECASE)
+
+
+def typing_request(text: str) -> dict | None:
+    """Extract one directly commanded literal without delegating its content."""
+    if not isinstance(text, str) or len(text) > 10000:
+        return None
+    prefix = _TYPE_PREFIX.search(mask_protected(text))
+    if not prefix:
+        return None
+    verb = prefix['verb'].casefold()
+    verb_end = prefix.end('verb')
+    separator = re.match(r'\s*[:,]\s*|\s+', text[verb_end:])
+    body_start = verb_end + (separator.end() if separator else 0)
+    body = text[body_start:].strip()
+    if verb.startswith('add '):
+        body = re.sub(r'^to\s+', '', body, flags=re.IGNORECASE)
+    exact = re.match(r'(?:exactly|verbatim)(?:\s*[:,]\s*|\s+)', body, re.IGNORECASE)
+    if exact:
+        body = body[exact.end():]
+    else:
+        body = re.sub(r'(?:,\s*|\s+)(?:please|now)\s*[.!?]*$', '', body, flags=re.IGNORECASE).strip()
+        if body.endswith(('.', '?', '!')):
+            body = body[:-1].rstrip()
+    args = {}
+    if not exact:
+        masked_body = mask_protected(body)
+        field = re.match(r'(?:in|into)\s+(?:the |my |this )?([^,:]{1,128})\s*[:,]\s*',
+                         masked_body, re.IGNORECASE)
+        if field:
+            field_label = field[1].strip()
+            body = body[field.end():].lstrip(' \t:,')
+        else:
+            field = re.match(_FIELD, masked_body, re.IGNORECASE)
+            if field:
+                field_label = field[1]
+                body = body[field.end():].lstrip(' \t:,')
+            else:
+                field = re.search(r'\s+' + _FIELD + r'$', masked_body, re.IGNORECASE)
+                if field:
+                    field_label = field[1]
+                    field_start = field.start() + len(field.group(0)) - len(field.group(0).lstrip())
+                    body = body[:field_start].rstrip()
+                else:
+                    field_label = ''
+        if field_label:
+            if len(field_label) > 128 or not field_label.isprintable():
+                return None
+            args['target_field'] = field_label
+    if not exact and 'target_field' not in args:
+        body = re.sub(r'\s+(?:right )?(?:here|there)$', '', body, flags=re.IGNORECASE)
+    quoted_literal = False
+    closing = {'"': '"', "'": "'", '“': '”', '‘': '’', '`': '`'}.get(body[:1])
+    if closing:
+        end = body.find(closing, 1)
+        if end == len(body) - 1 or (end > 0 and body[end + 1:].strip().casefold() in ('exactly', 'verbatim')):
+            body, quoted_literal = body[1:end], True
+        else:
+            quoted_literal = True
+    if not exact and not quoted_literal:
+        unquoted = mask_protected(body).replace('’', "'")
+        if (_WITHDRAWN.search(unquoted)
+                or re.search(r'\b(?:and|then)\s+(?:send|submit|search|press|hit|click|run|open|type|'
+                             r'insert|write|put|add|fill|tell|say|speak|explain)\b', unquoted,
+                             re.IGNORECASE)):
+            return None
+        if verb in ('write', 'put') and 'target_field' not in args:
+            return None
+    if (not body.strip() or '\x00' in body
+            or any(not char.isprintable() and char not in '\n\u200c\u200d' for char in body)):
+        return None
+    return {'text': body, **args}
 
 
 def parse_control_command(text):

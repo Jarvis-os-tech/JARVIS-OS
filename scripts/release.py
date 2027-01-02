@@ -11,13 +11,13 @@ from pathlib import Path
 # Add project root to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from harness.release_manager import ReleaseManager
+from harness.release_manager import DEFAULT_BRANCH, ReleaseManager
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="JARVIS OS Release and Rollback Manager")
     parser.add_argument("--root", help="Custom runtime root directory")
-    parser.add_argument("--branch", default="JARVIS-OS", help="Target GitHub branch")
+    parser.add_argument("--branch", default=DEFAULT_BRANCH, help="Target GitHub branch")
 
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -36,6 +36,9 @@ def main() -> int:
     # prune
     prune_parser = subparsers.add_parser("prune", help="Prune historical releases")
     prune_parser.add_argument("--keep", type=int, default=3, help="Number of releases to retain")
+    for command_parser in subparsers.choices.values():
+        command_parser.add_argument("--branch", default=argparse.SUPPRESS,
+                                    help="Target GitHub branch")
 
     args = parser.parse_args()
     rm = ReleaseManager(root_dir=args.root, branch=args.branch)

@@ -94,6 +94,87 @@ async def test_dispatch_failure_releases_bound_target(boundary):
             AsyncMock(side_effect=OSError('input helper failed')))
     assert ground_truth.ACTION_TARGET.get() is None
 
+@pytest.mark.asyncio
+async def test_named_editable_field_focus_is_bound_and_rechecked(monkeypatch):
+    import json
+
+    from control import cap_access
+    from control.tools import Result
+
+    token = '0.1:0123456789abcdef'
+    calls = []
+
+    def accessibility(_executor, capability, target, params):
+        calls.append((capability, target, params))
+        return Result(True, json.dumps({'verified': True, 'control': token}))
+
+    monkeypatch.setattr(cap_access, 'execute', accessibility)
+    monkeypatch.setattr(system_control, '_query_active_window', AsyncMock(return_value=WINDOW))
+
+    context = await ground_truth.prepare_action_target({'target_field': 'Search box'})
+    assert context['verified'] and context['field_control'] == token
+    bound = ground_truth.ACTION_TARGET.set(context)
+    try:
+        assert await ground_truth.ensure_dispatch_focus() == (True, 'exact target is focused')
+    finally:
+        ground_truth.ACTION_TARGET.reset(bound)
+
+    assert calls == [
+        ('window.focus_editable', WINDOW['address'], {'label': 'Search box'}),
+        ('window.verify_editable', WINDOW['address'], {'control': token}),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_named_editable_field_is_never_focused_in_a_terminal(monkeypatch):
+    from control import cap_access
+
+    terminal = {**WINDOW, 'class': 'foot'}
+    monkeypatch.setattr(system_control, '_query_active_window', AsyncMock(return_value=terminal))
+    focus = AsyncMock()
+    monkeypatch.setattr(cap_access, 'execute', focus)
+
+    result = await ground_truth.prepare_action_target({'target_field': 'Search box'})
+
+    assert not result['verified'] and 'terminals' in result['reason']
+    focus.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_named_editable_field_requires_verified_registry_context():
+    result = await system_control.type_text('Halloween', target_field='Search box')
+    assert result['status'] == 'blocked' and not result['dispatched']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('receipt', ['{"verified":false}', '{"verified":true,"control":"other"}'])
+async def test_named_field_lost_before_dispatch_blocks_keyboard(monkeypatch, receipt):
+    from control import cap_access
+    from control.tools import Result
+
+    monkeypatch.setattr(system_control, '_query_active_window', AsyncMock(return_value=WINDOW))
+    monkeypatch.setattr(cap_access, 'execute', lambda *_: Result(True, receipt))
+    send = AsyncMock()
+    monkeypatch.setattr(system_control, '_subprocess_exec_bytes', send)
+    token = ground_truth.ACTION_TARGET.set({'window': WINDOW, 'field_control': 'original'})
+    try:
+        result = await system_control.type_text('hello', target_field='Search')
+    finally:
+        ground_truth.ACTION_TARGET.reset(token)
+    assert result['status'] == 'blocked' and not result['dispatched']
+    send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_keyboard_timeout_never_replays_text_via_ydotool(monkeypatch):
+    monkeypatch.setattr(system_control, '_query_active_window', AsyncMock(return_value=WINDOW))
+    monkeypatch.setattr(system_control.shutil, 'which', lambda name: '/bin/' + name)
+    send = AsyncMock(return_value=(-1, b'', b'command timed out'))
+    monkeypatch.setattr(system_control, '_subprocess_exec_bytes', send)
+    result = await system_control.type_text('hello')
+    assert result['status'] == 'error' and result['partial']
+    send.assert_awaited_once()
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('text', ['hello', 'first line\nsecond line'])

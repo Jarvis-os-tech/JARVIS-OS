@@ -34,7 +34,9 @@ from urllib.parse import urlsplit
 import filesystem as fs
 from connectors import credentials
 from connectors import internet_search as web_search
+from control.config import desktop_preferences
 from filesystem.task_runner import TaskPlanError, TaskRunner
+from foundation.camera import resolve_camera
 from harness.desktop_execution import DesktopAgentOrchestrator
 from kernel.proactive.followups import Followups
 from kernel.proactive.runtime import ProactiveRuntime
@@ -511,6 +513,9 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
                 self._skills[spec['name']] = copy.deepcopy(spec)
         self._capability_catalog = dict(self._skills)
         self._memory_config = config.memory if config else MemoryConfig()
+        preferences = desktop_preferences(config)
+        self._camera_preference = preferences.vision_device
+        self._search_engine = preferences.search_engine
         self._memory_api_key = api_key
         self._search_key_cooldown = {}
         self._memory = None
@@ -768,10 +773,17 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             matches.append((score, declaration))
         matches.sort(key=lambda row: (-row[0], row[1]['name']))
         self._active_domains.add(domain)
-        return {'status': 'success', 'domain': domain,
-                'tools': [item for _, item in matches[:limit]],
-                'total_matches': len(matches), 'truncated': len(matches) > limit,
-                'execution': 'Use execute_domain_tool with the exact name and JSON arguments; discovery does not execute actions.'}
+        result = {'status': 'success', 'domain': domain,
+                  'tools': [item for _, item in matches[:limit]],
+                  'total_matches': len(matches), 'truncated': len(matches) > limit,
+                  'execution': 'Use execute_domain_tool with the exact name and JSON arguments; discovery does not execute actions.'}
+        if domain == 'desktop' and query.strip():
+            try:
+                from control.capability_registry import suggest_capabilities
+                result['capabilities'] = suggest_capabilities(query, limit=min(5, limit))
+            except (ImportError, AttributeError):
+                result['capabilities'] = []
+        return result
 
 
     def resolve_domain_call(self, domain, tool_name, arguments_json):
@@ -1297,8 +1309,9 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
 
 
 
-    async def _adapter_type_text(self, text, target_window=None, press_enter=False):
-        res = await system_control.type_text(text, target_window=target_window, press_enter=press_enter)
+    async def _adapter_type_text(self, text, target_window=None, press_enter=False, target_field=None):
+        res = await system_control.type_text(
+            text, target_window=target_window, press_enter=press_enter, target_field=target_field)
         if res.get('status') == 'error':
             raise SkillError(res.get('message', 'type_text failed'))
         return res
@@ -1892,28 +1905,20 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
         apps = self._applications()
         exact = [(app_id, label) for app_id, label in apps.items()
                  if requested in {_normalized(label), _normalized(Path(app_id).stem)}]
-        if requested in ('files', 'filemanager', 'fileexplorer'):
-            xdg_mime = shutil.which('xdg-mime')
-            if xdg_mime:
-                try:
-                    default_fm = (await asyncio.to_thread(
-                        subprocess.check_output,
-                        [xdg_mime, 'query', 'default', 'inode/directory'],
-                        text=True, stderr=subprocess.DEVNULL, timeout=2.0,
-                    )).strip()
-                    if default_fm in apps:
-                        exact = [(default_fm, apps[default_fm])]
-                except (OSError, subprocess.SubprocessError):
-                    pass
-            if not exact and 'folio.desktop' in apps:
-                exact = [('folio.desktop', apps['folio.desktop'])]
+        if requested in ('browser', 'files', 'filemanager', 'fileexplorer'):
+            from control.discovery import default_desktop_id
+            mime = 'x-scheme-handler/https' if requested == 'browser' else 'inode/directory'
+            default = await asyncio.to_thread(default_desktop_id, mime)
+            if default and default + '.desktop' in apps:
+                exact = [(default + '.desktop', apps[default + '.desktop'])]
+        if requested in ('files', 'filemanager', 'fileexplorer') and not exact and 'folio.desktop' in apps:
+            exact = [('folio.desktop', apps['folio.desktop'])]
         if not exact:
             aliases = {
                 'vscode': 'com.microsoft.VSCode.desktop',
                 'code': 'com.microsoft.VSCode.desktop',
                 'visualstudiocode': 'com.microsoft.VSCode.desktop',
                 'terminal': 'foot.desktop',
-                'browser': 'google-chrome.desktop',
                 'chrome': 'google-chrome.desktop',
                 'files': 'org.gnome.Nautilus.desktop',
                 'filemanager': 'org.gnome.Nautilus.desktop',
@@ -1966,11 +1971,14 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             raise SkillError('search query must be 1 to 500 characters')
         query = query.strip()
         deadline = time.monotonic() + 30
-        if web_search.brave_available():
+        budget_reason = None
+        if self._search_engine == 'auto' and web_search.brave_available():
             try:
                 return await web_search.run_provider(
                     web_search.brave_search, query, self._search_key_cooldown,
                     min(deadline, time.monotonic() + 4), name='brave')
+            except web_search.SearchBudgetError as error:
+                budget_reason = error.reason
             except web_search.SearchProviderError as error:
                 log.warning('Brave Search unavailable: %s', error)
         configured = self._memory_api_key
@@ -1980,12 +1988,21 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             if val and val not in key_list:
                 key_list.append(val)
         keys = list(dict.fromkeys(key for key in key_list if key))
+        if self._search_engine != 'auto':
+            try:
+                return await web_search.selected_search(query, self._search_engine, keys, self._search_key_cooldown)
+            except web_search.SearchBudgetError as error:
+                raise SkillError(web_search.budget_failure(error.provider, error.reason)) from None
+            except web_search.SearchProviderError as error:
+                raise SkillError(str(error)) from error
         failure = 'internet search requires a configured Gemini or Brave Search API key'
         if keys:
             try:
                 return await web_search.gemini_search(
                     query, keys, self._search_key_cooldown,
                     min(deadline, time.monotonic() + 15))
+            except web_search.SearchBudgetError as error:
+                budget_reason = error.reason
             except web_search.SearchProviderError as error:
                 failure = str(error)
         providers = [('duckduckgo', web_search.duckduckgo_lite_search),
@@ -1999,8 +2016,12 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
                     provider, query, self._search_key_cooldown,
                     time.monotonic() + max(0, remaining) / (len(providers) - index),
                     name=name)
+            except web_search.SearchBudgetError as error:
+                budget_reason = error.reason
             except web_search.SearchProviderError as error:
                 log.warning('%s search unavailable: %s', name, error)
+        if budget_reason:
+            raise SkillError(web_search.budget_failure('auto', budget_reason))
         raise SkillError(f'{failure}; configure BRAVE_SEARCH_API_KEY for general web search')
 
     async def _adapter_open_website(self, url):
@@ -2560,7 +2581,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
                 log.debug("Screen stream loop error: %s", e)
             await asyncio.sleep(0.5)
 
-    def _start_camera_stream(self, device='/dev/video0'):
+    def _start_camera_stream(self, device):
         """Start persistent background camera streamer (15 FPS MJPEG) for the PiP overlay."""
         if self._camera_stream_proc is not None and self._camera_stream_proc.poll() is None:
             return
@@ -2618,9 +2639,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
 
         target_mode = 'off' if clean_action == 'stop' else clean_mode
         if target_mode == 'camera':
-            if not Path('/dev/video0').exists():
-                raise SkillError('Camera vision is unavailable: /dev/video0 is missing. Connect a webcam first.')
-            self._validated_camera_device('/dev/video0')
+            device = self._validated_camera_device(self._camera_preference)
             if not shutil.which('ffmpeg'):
                 raise SkillError('Camera vision is unavailable: ffmpeg is not installed.')
         elif target_mode == 'screen' and not (self._commands.get('grim') or shutil.which('grim')):
@@ -2667,7 +2686,7 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
             except RuntimeError:
                 pass
         elif target_mode == 'camera':
-            self._start_camera_stream()
+            self._start_camera_stream(device)
 
         # Broadcast state change to Omarchy Quickshell PiP overlay
         self._broadcast_vision_pip(target_mode)
@@ -2712,19 +2731,14 @@ class DesktopSkills(WorkspaceDomain, GithubDomain, OrchestrationDomain, Composio
 
     @staticmethod
     def _validated_camera_device(device):
-        if not isinstance(device, str) or not re.fullmatch(r'/dev/video[0-9]+', device):
-            raise SkillError('invalid camera device path; expected /dev/videoN')
         try:
-            info = os.stat(device, follow_symlinks=False)
-        except OSError:
-            raise SkillError('camera device is unavailable') from None
-        if not stat.S_ISCHR(info.st_mode):
-            raise SkillError('camera path is not a device')
-        return device
+            return resolve_camera(device)
+        except (RuntimeError, ValueError) as error:
+            raise SkillError(str(error)) from error
 
-    async def _adapter_capture_camera_frame(self, device='/dev/video0'):
+    async def _adapter_capture_camera_frame(self, device=None):
         """Capture a single on-demand hardware camera snapshot using direct V4L2 MJPEG actuator."""
-        device = self._validated_camera_device(device)
+        device = self._validated_camera_device(self._camera_preference if device is None else device)
         webcam_dir = self._private_runtime_dir('jarvis_webcam')
 
         filename = str(webcam_dir / f'webcam_{time.time_ns()}.jpg')

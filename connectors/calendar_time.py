@@ -1,19 +1,22 @@
-"""Explicit calendar wall times with an IST default and no silent offset shifts."""
+"""Explicit calendar wall times with dynamic owner-local defaults."""
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-DEFAULT_ZONE = 'Asia/Kolkata'
+from foundation.timezones import default_timezone
+
+DEFAULT_ZONE = None
 
 
-def calendar_zone(name=DEFAULT_ZONE):
+def calendar_zone(name=None):
+    name = default_timezone() if name is None else name
     if name == 'IST':
-        name = DEFAULT_ZONE
+        name = 'Asia/Kolkata'
     if not isinstance(name, str) or not name:
-        raise ValueError('Invalid timezone; use an IANA name such as Asia/Kolkata.')
+        raise ValueError('Invalid timezone; use an IANA timezone name.')
     try:
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError, TypeError):
-        raise ValueError('Invalid timezone; use an IANA name such as Asia/Kolkata.') from None
+        raise ValueError('Invalid timezone; use an IANA timezone name.') from None
 
 
 def calendar_datetime(value, zone):
@@ -39,7 +42,7 @@ def calendar_datetime(value, zone):
     return candidates[0]
 
 
-def calendar_interval(start, end, time_zone=DEFAULT_ZONE):
+def calendar_interval(start, end, time_zone=None):
     zone = calendar_zone(time_zone)
     first, last = calendar_datetime(start, zone), calendar_datetime(end, zone)
     if last.astimezone(UTC) <= first.astimezone(UTC):

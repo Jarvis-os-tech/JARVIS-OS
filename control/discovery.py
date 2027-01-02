@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 from collections import Counter
 from pathlib import Path
 
@@ -51,6 +52,21 @@ def application_dirs() -> tuple[Path, ...]:
     dirs = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
     return tuple(dict.fromkeys([home / "applications"] +
                               [Path(p) / "applications" for p in dirs.split(":") if p]))
+
+
+def default_desktop_id(mime: str) -> str:
+    """Read a desktop ID, never a command supplied by the environment."""
+    commands = [["xdg-mime", "query", "default", mime]]
+    if mime == "x-scheme-handler/https":
+        commands.insert(0, ["xdg-settings", "get", "default-web-browser"])
+    for command in commands:
+        try:
+            entry = subprocess.check_output(command, text=True, stderr=subprocess.DEVNULL, timeout=2).strip()
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.desktop", entry):
+            return entry.removesuffix(".desktop")
+    return ""
 
 
 def desktop_paths(roots: tuple[Path, ...] | None = None) -> dict[str, Path]:
@@ -195,21 +211,29 @@ def overview() -> list[tuple[str, str]]:
     ]
 
 
-def lookup(topic: str, query: str = "", limit: int = 12, offset: int = 0) -> tuple[bool, str]:
+def lookup(topic: str, query: str = "", limit: int = 12, offset: int = 0,
+           include_hidden: bool = False) -> tuple[bool, str]:
     if topic not in TOPICS:
         return False, "Unknown topic. Choose: " + ", ".join(TOPICS)
     if type(limit) is not int or not 1 <= limit <= 30 or type(offset) is not int or offset < 0:
         return False, "limit must be 1–30 and offset must be a nonnegative integer"
     if not isinstance(query, str):
         return False, "query must be text"
+    if type(include_hidden) is not bool:
+        return False, "include_hidden must be a boolean"
+    if include_hidden and topic not in ("commands", "command_details"):
+        return False, "include_hidden applies only to commands and command_details"
     if topic == "command_details":
         route = query.strip()
         if not route.startswith("omarchy "):
             route = "omarchy " + route
-        entry = next((e for e in cap.command_catalogue() if e["route"] == route), None)
+        entry = next((e for e in cap.command_catalogue(include_hidden=include_hidden)
+                      if e["route"] == route), None)
         if not entry:
-            return False, "Exact public route not found. Search topic commands first. Do not include arguments."
-        details = {key: entry.get(key) for key in ("route", "summary", "args", "examples", "aliases", "requires_sudo")}
+            visibility = "installed route" if include_hidden else "public route"
+            return False, f"Exact {visibility} not found. Search topic commands first. Do not include arguments."
+        details = {key: entry.get(key) for key in
+                   ("route", "summary", "args", "examples", "aliases", "requires_sudo", "hidden")}
         binary = entry.get("binary")
         details["installed_source"] = shutil.which(binary) if isinstance(binary, str) and "/" not in binary else None
         return True, json.dumps(details, ensure_ascii=False, indent=2)[:12000]
@@ -221,7 +245,8 @@ def lookup(topic: str, query: str = "", limit: int = 12, offset: int = 0) -> tup
             return False, "Current shortcuts unavailable; run inside the graphical session. No stock fallback is being presented as active bindings."
     else:
         from .omarchy_skill import guide_sections
-        providers = {"skills": guide_sections, "overview": overview, "commands": cap.command_index,
+        providers = {"skills": guide_sections, "overview": overview,
+                     "commands": lambda: cap.command_index(include_hidden=include_hidden),
                      "applications": applications, "dispatchers": dispatchers,
                      "configuration": configuration, "plugins": plugins, "hooks": hooks}
         rows = providers[topic]()
@@ -235,6 +260,8 @@ def lookup(topic: str, query: str = "", limit: int = 12, offset: int = 0) -> tup
         result += f"\nMore results: offset={offset + len(selected)}."
     if topic == "commands":
         result += "\nUse command_details for exact arguments/examples; execute with omarchy_cli without the leading 'omarchy'."
+        if include_hidden:
+            result += "\nHidden commands are discovery-only here; execution still passes through normal JARVIS policy."
     if topic == "applications":
         result += "\nUse launch_app with a desktop ID, or a listed ID:action for another window."
     return True, result

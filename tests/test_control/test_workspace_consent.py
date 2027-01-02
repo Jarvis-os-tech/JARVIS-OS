@@ -89,6 +89,42 @@ def test_screen_consent_is_separate_and_region_bound(name, args, text, allowed):
     assert NLUEngine.validate_tool_intent('execute_domain_tool', domain(name, args), text)[0] is allowed
 
 
+
+@pytest.mark.parametrize('name,args,text,allowed', [
+    ('control_vision_mode', {'mode': 'screen', 'action': 'start'}, 'Look at this and describe what you see.', False),
+    ('control_vision_mode', {'mode': 'screen', 'action': 'start'}, 'Start streaming my screen.', True),
+    ('control_vision_mode', {'mode': 'camera', 'action': 'start'}, 'Switch to camera.', True),
+    ('control_vision_mode', {'mode': 'camera', 'action': 'start'}, 'Start streaming my screen.', False),
+    ('control_vision_mode', {'mode': 'screen', 'action': 'start'}, 'Switch to camera.', False),
+    ('control_vision_mode', {'mode': 'camera', 'action': 'status'}, 'What is the camera status?', True),
+    ('control_vision_mode', {'mode': 'screen', 'action': 'stop'}, 'Stop sharing my screen.', True),
+    ('control_vision_mode', {'mode': 'off', 'action': 'stop'}, 'Do not stop looking.', False),
+    ('control_vision_mode', {'mode': 'camera', 'action': 'start'}, 'Start camera streaming, then inspect my screen.', False),
+    ('capture_camera_frame', {}, 'Look at this and describe what you see.', False),
+    ('capture_camera_frame', {}, 'Look at the camera.', True),
+    ('capture_vision_widget', {'source': 'camera'}, 'Describe my screen.', False),
+    ('capture_vision_widget', {'source': 'screen'}, 'Describe my screen.', True),
+    ('camera_view', {'action': 'inspect'}, 'Describe my webcam.', True),
+])
+def test_vision_consent_separates_source_and_streaming(name, args, text, allowed):
+    assert NLUEngine.validate_tool_intent(name, args, text)[0] is allowed
+    if name == 'control_vision_mode':
+        assert NLUEngine.validate_tool_intent('execute_domain_tool', domain(name, args), text)[0] is allowed
+
+
+@pytest.mark.parametrize('name,args', [
+    ('control_vision_mode', {'mode': 'camera', 'action': 'start'}),
+    ('capture_camera_frame', {}),
+    ('capture_vision_widget', {'source': 'screen'}),
+    ('camera_view', {'action': 'inspect'}),
+])
+def test_deferred_tasks_cannot_carry_vision_consent(name, args):
+    step = {'tool': 'execute_domain_tool', 'args': domain(name, args)}
+    task = {'description': 'later', 'plan_json': json.dumps({'steps': [step]})}
+    assert not task_allows_awareness(name, args)
+    assert not task_allows_awareness('start_task', task)
+    assert not NLUEngine.validate_tool_intent('start_task', task, 'Start streaming my camera.')[0]
+
 @pytest.fixture
 def attached_pane(tmp_path, monkeypatch):
     tmp_path.chmod(0o700)

@@ -1,10 +1,11 @@
 {
   "schemaVersion": 1,
   "id": "omarchy-dynamic-island",
-  "name": "JARVIS Dynamic Island",
-  "version": "1.2.1",
-  "author": "Antigravity & User",
-  "description": "Reactive JARVIS island with compact battery status, voice controls, media, and measured system telemetry",
+  "name": "Dynamic Island",
+  "version": "1.0.0",
+  "author": "Arjun010011",
+  "license": "MIT",
+  "description": "An Apple-style Dynamic Island for Omarchy: music, notifications, timers, calendar, system popups and live activities in a notch at the top of the screen, in your theme's colors.",
   "kinds": [
     "panel"
   ],

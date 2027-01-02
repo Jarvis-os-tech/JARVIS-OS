@@ -25,12 +25,12 @@ class CalendarTimezoneTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body['start'], {'dateTime': '2026-10-26T10:00:00+09:00', 'timeZone': 'Asia/Tokyo'})
         self.assertEqual(body['end']['timeZone'], 'Asia/Tokyo')
 
-    def test_omitted_timezone_preserves_existing_default(self):
-        with patch.object(google, '_api', return_value={'id': 'synthetic-event'}) as api:
+    def test_omitted_timezone_uses_dynamic_owner_default(self):
+        with patch.dict('os.environ', {'OWNER_TIMEZONE': 'America/Denver'}), patch.object(google, '_api', return_value={'id': 'synthetic-event'}) as api:
             google.calendar_create_event('Default', '2026-10-26T10:00:00', '2026-10-26T11:00:00')
         body = api.call_args.args[2]
-        self.assertEqual(body['start']['timeZone'], 'Asia/Kolkata')
-        self.assertEqual(body['end']['timeZone'], 'Asia/Kolkata')
+        self.assertEqual(body['start']['timeZone'], 'America/Denver')
+        self.assertEqual(body['end']['timeZone'], 'America/Denver')
 
     async def test_invalid_timezone_is_rejected_before_network(self):
         with patch.object(google, '_api', side_effect=AssertionError('unexpected network')):

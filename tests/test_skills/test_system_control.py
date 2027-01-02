@@ -492,6 +492,31 @@ class ControlPanelPluginUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(named["current"], "Nord")
         mock_run.assert_any_await("/mock/plugins/scripts/system-control.sh", "theme-set", "Nord", env=ANY)
 
+        mock_run.reset_mock()
+        mock_run.side_effect = [
+            (0, "Nord\nTokyo Night", ""),  # list for next
+            (0, "Nord", ""),               # get current
+            (0, "Nord\nTokyo Night", ""),  # list inside set
+            (0, "", ""),                   # theme-set Tokyo Night
+            (0, "Tokyo Night", ""),        # readback
+        ]
+        nxt = await system_control.control_theme("next")
+        self.assertEqual(nxt["status"], "success")
+        self.assertEqual(nxt["current"], "Tokyo Night")
+        mock_run.assert_any_await("/mock/plugins/scripts/system-control.sh", "theme-set", "Tokyo Night", env=ANY)
+
+        mock_run.reset_mock()
+        mock_run.side_effect = [
+            (0, "Nord\nTokyo Night", ""),  # list for prev
+            (0, "Nord", ""),               # get current (wraps to last)
+            (0, "Nord\nTokyo Night", ""),  # list inside set
+            (0, "", ""),                   # theme-set Tokyo Night
+            (0, "Tokyo Night", ""),        # readback
+        ]
+        prv = await system_control.control_theme("prev")
+        self.assertEqual(prv["status"], "success")
+        self.assertEqual(prv["current"], "Tokyo Night")
+
 
 class DesktopSkillsSystemControlIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_skills_manifest_and_execution(self):
@@ -532,7 +557,7 @@ class DesktopSkillsSystemControlIntegrationTests(unittest.IsolatedAsyncioTestCas
             res = await skills.execute("type_text", {"text": "hello"})
             self.assertEqual(res["status"], "unverified_effect")
             self.assertTrue(res["post_action_focus_verified"])
-            mock_type.assert_awaited_once_with("hello", target_window=None, press_enter=False)
+            mock_type.assert_awaited_once_with("hello", target_window=None, press_enter=False, target_field=None)
 
     async def test_skills_execute_type_text_targeting_app(self):
         skills = DesktopSkills()
@@ -543,7 +568,7 @@ class DesktopSkillsSystemControlIntegrationTests(unittest.IsolatedAsyncioTestCas
 
             res = await skills.execute("type_text", {"text": "hello from user", "target_window": "antigravity textbar"})
             self.assertEqual(res["status"], "unverified_effect")
-            mock_type.assert_awaited_once_with("hello from user", target_window="antigravity textbar", press_enter=False)
+            mock_type.assert_awaited_once_with("hello from user", target_window="antigravity textbar", press_enter=False, target_field=None)
 
     @patch("shutil.which", return_value=None)
     async def test_skills_dynamic_exclusion_when_unavailable(self, _which):

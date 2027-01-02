@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import Quickshell.Io
 import Quickshell.Bluetooth
 import Quickshell.Networking
+import "style" as Theme
 
 ColumnLayout {
     id: controls
@@ -68,13 +69,13 @@ ColumnLayout {
         Layout.fillWidth: true
         ColumnLayout {
             Layout.fillWidth: true
-            Text { text: "Wi-Fi"; color: "#EAF8FF" }
+            Text { text: "Wi-Fi"; color: Theme.Style.foreground }
             Text {
                 Layout.fillWidth: true
                 text: controls.connectedWifi ? controls.connectedWifi.name : controls.wifi ? "" : "Unavailable"
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                color: "#A8BFCC"
+                color: Theme.Style.mutedText
                 visible: text !== ""
             }
         }
@@ -88,8 +89,8 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        Text { Layout.fillWidth: true; text: "Bluetooth"; color: "#EAF8FF" }
-        Text { visible: !controls.bluetooth; text: "Unavailable"; color: "#A8BFCC" }
+        Text { Layout.fillWidth: true; text: "Bluetooth"; color: Theme.Style.foreground }
+        Text { visible: !controls.bluetooth; text: "Unavailable"; color: Theme.Style.mutedText }
         Switch {
             checked: !!controls.bluetooth && controls.bluetooth.enabled
             enabled: !!controls.bluetooth
@@ -103,12 +104,12 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        Text { Layout.fillWidth: true; text: "Brightness"; color: "#EAF8FF" }
+        Text { Layout.fillWidth: true; text: "Brightness"; color: Theme.Style.foreground }
         Text {
             readonly property int level: controls.pendingBrightness >= 0 ? controls.pendingBrightness : controls.brightness
             text: level < 0 ? "Unavailable" : level + "%"
             textFormat: Text.PlainText
-            color: "#A8BFCC"
+            color: Theme.Style.mutedText
         }
     }
 
@@ -131,7 +132,7 @@ ColumnLayout {
         visible: text !== ""
         text: controls.error
         textFormat: Text.PlainText
-        color: "#FFB300"
+        color: Theme.Style.warning
         wrapMode: Text.WordWrap
     }
 }

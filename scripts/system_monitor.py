@@ -34,6 +34,8 @@ from kernel.system_monitor import (
     ServiceProbe,
     format_alert_speech,
 )
+from proactive_daemon.config import load_config as load_alerts
+from proactive_daemon.config import preferences_path
 
 # ANSI terminal formatting
 C_RESET = "\033[0m"
@@ -52,7 +54,14 @@ def load_config(config_path: str | None = None) -> dict[str, Any]:
     if target_path.exists():
         try:
             with target_path.open("r", encoding="utf-8") as f:
-                return json.load(f)
+                config = json.load(f)
+            if not config_path and preferences_path().is_file():
+                alerts = load_alerts()
+                config.setdefault("resources", {}).update(
+                    battery_low_percent=alerts.battery_low_threshold,
+                    battery_critical_percent=alerts.battery_critical_threshold,
+                )
+            return config
         except (json.JSONDecodeError, OSError) as err:
             print(f"{C_YELLOW}[!] Warning: Failed to read config {target_path}: {err}. Using defaults.{C_RESET}", file=sys.stderr)
 

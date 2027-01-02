@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import "Assistant.js" as Assistant
+import "style" as Theme
 
 Rectangle {
   id: root
@@ -17,12 +18,12 @@ Rectangle {
   readonly property int focusMinutes: seconds ? Math.ceil(seconds / 60) : 25
   readonly property var advice: Assistant.suggest(status, telemetry.reserve, telemetry.memory, telemetry.forecast, focusMinutes, now.getHours())
   readonly property string incident: advice.key
-  readonly property color ink: incident ? "#ffd58a" : "#91fff6"
+  readonly property color ink: incident ? Theme.Style.warning : Theme.Style.accent
   property var lastNotice: ({})
   width: 260
   height: 244
   radius: 20
-  color: "#de06151e"
+  color: Theme.Style.surface
   border.color: Qt.alpha(ink, 0.28)
 
   function act() {

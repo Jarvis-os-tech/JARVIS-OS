@@ -31,15 +31,54 @@ var ALIASES = {
   alert: "error",
   "mic error": "error"
 };
-
-function color(state) {
-  var key = String(state || "").toLowerCase().trim()
-  return COLORS[ALIASES[key] || key] || COLORS.idle
+function parseThemeColors(text) {
+  var out = {}
+  var re = /^\s*([A-Za-z0-9_]+)\s*=\s*"(#[0-9A-Fa-f]{6})"\s*$/gm
+  var m
+  while ((m = re.exec(String(text || ""))) !== null) out[m[1]] = m[2]
+  return out
 }
 
-// Darker partner for the aura gradient, derived from the same state colour.
-function secondary(state) {
-  var hex = color(state).slice(1)
+function themePalette(colors) {
+  colors = colors || {}
+  var used = {}
+  function pick(state, themeKey) {
+    var value = String(colors[themeKey] || COLORS[state])
+    if (used[value.toLowerCase()]) {
+      value = COLORS[state]
+      if (used[value]) {
+        for (var key in COLORS) {
+          if (!used[COLORS[key]]) {
+            value = COLORS[key]
+            break
+          }
+        }
+      }
+    }
+    used[value.toLowerCase()] = true
+    return value
+  }
+  return {
+    idle: pick("idle", "green"),
+    listening: pick("listening", "accent"),
+    thinking: pick("thinking", "yellow"),
+    speaking: pick("speaking", "orange"),
+    complete: pick("complete", "bright_green"),
+    standby: pick("standby", "muted"),
+    muted: pick("muted", "magenta"),
+    connecting: pick("connecting", "blue"),
+    error: pick("error", "red"),
+    offline: pick("offline", "dark_foreground")
+  }
+}
+
+function color(state, palette) {
+  var key = String(state || "").toLowerCase().trim()
+  key = ALIASES[key] || key
+  return palette && palette[key] || COLORS[key] || COLORS.idle
+}
+function secondary(state, palette) {
+  var hex = String(color(state, palette)).slice(1)
   function mix(v) { return Math.round(v * 0.55 + 20).toString(16).padStart(2, "0") }
   return "#" + mix(parseInt(hex.slice(0, 2), 16))
              + mix(parseInt(hex.slice(2, 4), 16))

@@ -174,6 +174,8 @@ def sovereign_notes(notes, groups, old_folder, memory):
     user_md = memory.root / 'USER.md'
     if user_md.is_file():
         user_profile = user_md.read_text(encoding='utf-8').strip()
+    display_match = re.search(r'(?im)^\s*display name\s*:\s*(\S.*?)\s*$', user_profile)
+    display_name = display_match.group(1) if display_match else 'Owner'
     identity_entries = entries_by_cat.get('personal', [])
     identity_content = (
         f"---\naliases: [\"User Identity & Profile\"]\ntags: [jarvis-memory, personal, identity]\n---\n{marker}\n\n"
@@ -352,19 +354,18 @@ def sovereign_notes(notes, groups, old_folder, memory):
     home_content = (
         f"---\naliases: [\"JARVIS Sovereign Memory Dashboard\"]\ntags: [jarvis-memory, dashboard, home]\n---\n{marker}\n\n"
         f"# 🌌 JARVIS Sovereign Memory Vault\n\n"
-        f"Welcome to your sovereign second brain, synchronized continuously from live voice and system interactions.\n\n"
+        f"A local view of recorded conversations and saved memory.\n\n"
         f"### Quick Navigation\n\n"
         f"| Section | Description | Status |\n"
         f"| :--- | :--- | :--- |\n"
         f"| [[Conversations/INDEX|💬 Conversations]] | Unified daily conversation logs with structured executive summaries | `{len(conv_dates)} Days Recorded` |\n"
-        f"| [[Personal/INDEX|👤 Personal Data]] | Identity, preferences, instructions, rules & environment | `Active & Synced` |\n"
-        f"| [[Performance/INDEX|📈 Failures & Successes]] | System successes, tracked issues, and continuous optimizations | `Updated Daily` |\n"
+        f"| [[Personal/INDEX|👤 Personal Data]] | Identity, preferences, instructions, rules & environment | `Active` |\n"
+        f"| [[Performance/INDEX|📈 Failures & Successes]] | System successes, tracked issues, and continuous optimizations | `Tracked` |\n"
         f"| [[Knowledge/INDEX|🧠 Knowledge Ledger]] | Structured projects, decisions, tasks, and durable facts | `{len(ledger)} Items Recorded` |\n\n"
         f"---\n"
         f"### System Summary\n"
-        f"- **Primary User**: Gopi (P. Penchala Gopi)\n"
+        f"- **Primary User**: {display_name}\n"
         f"- **Total Stored Conversations**: {memory.sessions.count_messages() if memory.sessions else 0} messages\n"
-        f"- **Obsidian Synchronization**: Automated Daily at Midnight (`Asia/Kolkata`)\n"
         f"- **Storage Backend**: Local SQLite + Sovereign Markdown Vault\n"
     )
     sovereign["00 HOME.md"] = home_content

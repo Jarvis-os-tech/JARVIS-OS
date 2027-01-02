@@ -7,6 +7,7 @@ without external CUA agent dependencies.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import difflib
 import json
 import logging
@@ -16,6 +17,7 @@ import re
 import shutil
 import signal
 import sys
+import tempfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -333,31 +335,38 @@ async def _focus_window_target(target: str) -> tuple[bool, str, dict[str, Any] |
 
 
 async def _subprocess_exec_bytes(*args: str, input_bytes: bytes | None = None, timeout: float = 5.0) -> tuple[int, bytes, bytes]:
-    process = await asyncio.create_subprocess_exec(
-        *args,
-        stdin=asyncio.subprocess.PIPE if input_bytes is not None else asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        env=_desktop_env(),
-    )
-    try:
-        stdout_b, stderr_b = await asyncio.wait_for(process.communicate(input_bytes), timeout=timeout)
-        return int(process.returncode if process.returncode is not None else 1), stdout_b or b"", stderr_b or b""
-    except (TimeoutError, asyncio.CancelledError) as exc:
+    is_wl_copy = bool(args) and os.path.basename(args[0]) == "wl-copy"
+    with contextlib.ExitStack() as stack:
+        stderr_file = stack.enter_context(tempfile.TemporaryFile()) if is_wl_copy else None
+        process = await asyncio.create_subprocess_exec(
+            *args,
+            stdin=asyncio.subprocess.PIPE if input_bytes is not None else asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL if is_wl_copy else asyncio.subprocess.PIPE,
+            stderr=stderr_file if stderr_file is not None else asyncio.subprocess.PIPE,
+            env=_desktop_env(),
+        )
         try:
-            process.kill()
-        except OSError:
-            pass
-        try:
-            await asyncio.wait_for(process.wait(), timeout=1.0)
-        except (TimeoutError, OSError):
-            pass
-        if isinstance(exc, asyncio.CancelledError):
-            raise
-        return -1, b"", b"command timed out"
+            stdout_b, stderr_b = await asyncio.wait_for(process.communicate(input_bytes), timeout=timeout)
+            if stderr_file is not None:
+                stderr_file.seek(0)
+                stderr_b = stderr_file.read()
+            return int(process.returncode if process.returncode is not None else 1), stdout_b or b"", stderr_b or b""
+        except (TimeoutError, asyncio.CancelledError) as exc:
+            try:
+                process.kill()
+            except OSError:
+                pass
+            try:
+                await asyncio.wait_for(process.wait(), timeout=1.0)
+            except (TimeoutError, OSError):
+                pass
+            if isinstance(exc, asyncio.CancelledError):
+                raise
+            return -1, b"", b"command timed out"
 
 
-async def type_text(text: str, target_window: str | None = None, press_enter: bool = False) -> dict[str, Any]:
+async def type_text(text: str, target_window: str | None = None, press_enter: bool = False,
+                    target_field: str | None = None) -> dict[str, Any]:
     """Deliver literal text to the selected foreground window without reading its contents."""
     from skills import ground_truth, modal_healing
 
@@ -367,7 +376,12 @@ async def type_text(text: str, target_window: str | None = None, press_enter: bo
         return {"status": "error", "message": "text contains an unsupported NUL character"}
 
     context = ground_truth.ACTION_TARGET.get()
-    if target_window:
+    if target_field is not None and (context is None or not context.get('field_control')):
+        return {"status": "blocked", "verified": False, "dispatched": False,
+                "message": "The named editable field was not focused and verified"}
+    if target_field is not None:
+        target = context["window"]
+    elif target_window:
         focused, reason, target = await _focus_window_target(target_window)
         if not focused:
             return {"status": "error", "message": reason}
@@ -381,7 +395,7 @@ async def type_text(text: str, target_window: str | None = None, press_enter: bo
                 "message": "foreground window identity unavailable"}
 
     async def check_focus(*, allow_healing: bool = True) -> tuple[bool, str]:
-        if context and allow_healing:
+        if context and (allow_healing or target_field is not None):
             return await ground_truth.ensure_dispatch_focus()
         active = await _query_active_window()
         dialog = modal_healing.classify_dialog(active) if active else None
@@ -403,7 +417,7 @@ async def type_text(text: str, target_window: str | None = None, press_enter: bo
         return {"status": "blocked", "verified": False, "dispatched": False,
                 "message": "control characters cannot be safely pasted into a terminal"}
     use_paste = (any(not char.isprintable() or not char.isascii() for char in text)
-                 or len(text) > 10000 or app_class.startswith("chrome-")
+                 or len(text) > 1024 or app_class.startswith("chrome-")
                  or any(cls in app_class for cls in _PASTE_PREFERRED_CLASSES))
     keyboard = str(Path(__file__).resolve().parent.parent / "control" / "wayland_keyboard.py")
     try:
@@ -423,12 +437,21 @@ async def type_text(text: str, target_window: str | None = None, press_enter: bo
         """Type text directly via Wayland virtual keyboard, falling back to ydotool (uinput)."""
         is_xwayland = bool(target.get("xwayland"))
         ydotool = shutil.which("ydotool")
-        if is_xwayland and ydotool and await dispatch(ydotool, "type", "--key-delay", "2", "--", text):
+        if is_xwayland and ydotool:
+            return await dispatch(ydotool, "type", "--key-delay", "2", "--", text)
+        try:
+            code, _, error = await _subprocess_exec_bytes(
+                sys.executable, keyboard, "--text", input_bytes=payload, timeout=_TIMEOUT)
+        except OSError:
+            return False
+        if code == 0:
             return True
-        if await dispatch(sys.executable, keyboard, "--text", input_bytes=payload):
-            return True
-        return bool(not is_xwayland and ydotool
-                    and await dispatch(ydotool, "type", "--key-delay", "2", "--", text))
+        # A timeout or a broken connection mid-string must never replay the prefix.
+        if not ydotool or not any(reason in error for reason in (
+                b"virtual keyboard unavailable", b"does not provide a virtual keyboard", b"Wayland connection failed")):
+            return False
+        focused, _ = await check_focus(allow_healing=False)
+        return focused and await dispatch(ydotool, "type", "--key-delay", "2", "--", text)
 
     if use_paste:
         is_direct_ascii = all(char.isascii() and char.isprintable() for char in text)
@@ -439,8 +462,6 @@ async def type_text(text: str, target_window: str | None = None, press_enter: bo
             fallback_to_direct = True
         else:
             fallback_to_direct = False
-        assert wl_copy is not None and wl_paste is not None
-        if not fallback_to_direct:
             paste_started = False
             try:
                 rc, formats, error = await _subprocess_exec_bytes(wl_paste, "--list-types", timeout=2.0)
@@ -506,7 +527,10 @@ async def type_text(text: str, target_window: str | None = None, press_enter: bo
                                 "partial": paste_started,
                                 "message": "Clipboard restoration failed; the typed text may remain on the clipboard. Inspect the application before retrying."}
                     if result is not None:
-                        return result
+                        if not paste_started and not copied and is_direct_ascii and result.get("status") == "error":
+                            fallback_to_direct = True
+                        else:
+                            return result
             except OSError:
                 return {"status": "error", "verified": False, "dispatched": paste_started,
                         "partial": paste_started,
@@ -1715,12 +1739,36 @@ async def control_theme(action: str = "get", theme_name: str | None = None) -> d
         return result if result["status"] != "success" else {"status": "success", "themes": result["stdout"].splitlines(), "source": list_bin, "verified": True}
     if action == "toggle":
         return _observation_error("Omarchy has named themes, no generic theme toggle. List themes and choose a name.")
+    if action in ("next", "prev", "previous"):
+        listing = await control_theme("list")
+        if listing["status"] != "success":
+            return listing
+        themes = [t.strip() for t in listing["themes"] if t.strip()]
+        if not themes:
+            return _observation_error("No installed themes found")
+        cur_res = await control_theme("get")
+        normalize = lambda value: re.sub(r"[\s_-]+", "-", value.strip().casefold())
+        cur_norm = normalize(cur_res["current"]) if cur_res["status"] == "success" else ""
+        idx = next((i for i, name in enumerate(themes) if normalize(name) == cur_norm), -1)
+        step = 1 if action == "next" else -1
+        target_idx = (idx + step) % len(themes) if idx >= 0 else 0
+        target_theme = themes[target_idx]
+        if idx >= 0 and normalize(target_theme) == cur_norm:
+            return {
+                "status": "success",
+                "current": cur_res["current"],
+                "theme": cur_res["current"],
+                "source": cur_res.get("source"),
+                "verified": True,
+                "unchanged": True,
+            }
+        return await control_theme("set", target_theme)
     if action in ("dark", "light"):
         theme_name = action
     elif action != "set":
-        return _observation_error("action must be get, list, or set with theme_name")
-    if not theme_name:
-        return _observation_error("theme_name is required")
+        return _observation_error("action must be get, list, set, next, or prev")
+    if not isinstance(theme_name, str) or not theme_name.strip() or any(ord(c) < 32 or ord(c) == 127 for c in theme_name):
+        return _observation_error("theme_name is required and must not contain control characters")
     listing = await control_theme("list")
     if listing["status"] != "success":
         return listing

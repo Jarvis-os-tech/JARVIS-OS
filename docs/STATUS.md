@@ -1,6 +1,29 @@
 # JARVIS-OS Status
 
-## 2026-12-29 Update (current snapshot)
+## 2027-01-01 Update (current snapshot)
+
+Branch `starting-phase`, HEAD `4b47d527` plus uncommitted integration work. Verified in this tree on 2027-01-01 with `.venv/bin/python` (Python 3.14.10):
+
+- **Default suite (`pytest -q`):** 4,227 passed, 21 skipped, 175 subtests passed, 0 failed (~107 s).
+- **Boundary/e2e suite (`pytest tests_e2e/ -q`):** 178 passed, 0 failed (~168 s).
+- **Deterministic behavior gate:** PASS (311 cases); **memory evaluation:** `quality_passed: true`.
+- **Ruff:** clean for the proactive daemon, proactive scripts, kernel ABI, installer, and e2e validators. Unrelated concurrent `control/` dynamic-capability edits still carry 5 lint findings.
+
+Since the 2026-12-27 audit, the following are implemented in source:
+
+| Area | Current state | Evidence / remaining gate |
+|---|---|---|
+| Voice modes & workflow stop | Conservative voice modes (`normal`, `quiet`, `dnd`, `recording`, `meeting`, `gaming`, `privacy`); `jarvis-control workflow stop` invalidates approvals and cancels privileged/browser subprocesses via stop generation | Commits `deffda08`, `6928769b`, `4b47d527`; `control/privileged.py`, `control/lifecycle.py`; physical voice/interruption trials still open |
+| Local clock routing | Direct spoken time questions route to the local system clock, blocking unrelated model tool calls | Commits `8e5c62d0`, `cc21c202`; `control/nlu.py`, `tests/test_nlu.py` |
+| Proactive daemon (uncommitted) | `proactive_daemon/` + `bin/jarvis-proactive` + `systemd/jarvis-proactive.service` provide an authenticated JSON IPC (`status`, `tick`, `shutdown`) over a mode-0600 socket; stale duplicate scripts removed | `tests/test_proactive/test_daemon_ipc.py`, 48 proactive tests pass; live service not enabled; announcement handlers log only |
+| Packaging & installer | `packaging/build-jarvis-de` dereferences staged symlinks and bundles `bin/jarvis-lock` and `jarvis-desktop.lua`; `scripts/installation.py` uninstall prunes empty release directories | Full `tests_e2e/` green, including isolated install/smoke/uninstall lifecycle |
+| `/dev/jarvis` ABI | `set_daemon_state` rejects oversized models before any `ioctl`; the older tier-2 truncation expectation was aligned with the newer fail-closed unit contract | `tests/test_jarvis_kernel_dev.py`, `tests_e2e/test_tier2_boundaries.py` |
+
+Owner acceptance remains pending for UI direction, voice samples, authenticated connectors, cloud node, and physical acceptance tests. The 2026-12-29 and 2026-12-27 sections below are historical snapshots and are not superseded in their own measurements.
+
+---
+
+## 2026-12-29 Update (historical snapshot)
 
 Branch `starting-phase` (branched from `JARVIS-OS` at `8c60547d`) plus uncommitted integration work in this tree. Last recorded full isolated suite (`2026-12-28`, `33df4dcc`): **`3617 passed, 23 skipped, 175 subtests passed, 0 failed`** (see [TEST_REPORT.md](TEST_REPORT.md)); Phase 1 focused policy/security run on `2026-12-29`: **`93 passed in 1.78s`**. The section below is the historical `2026-12-27` host audit and retains its original measurements; module labels from that date are superseded where listed here.
 

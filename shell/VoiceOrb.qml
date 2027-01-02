@@ -5,6 +5,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import "Assistant.js" as Assistant
+import "style" as Theme
 import "StateColors.js" as StateColors
 
 PanelWindow {
@@ -130,7 +131,7 @@ PanelWindow {
   }
 
   function stateColor(state) {
-    return StateColors.color(state)
+    return StateColors.color(state, Theme.Style.voiceColors)
   }
 
   FileView {

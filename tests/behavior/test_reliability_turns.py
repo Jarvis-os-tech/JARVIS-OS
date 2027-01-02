@@ -25,7 +25,7 @@ def accepted_result():
 @pytest.mark.asyncio
 @pytest.mark.parametrize('source', ['send_text', 'send_input', 'input_bar'])
 async def test_correction_between_tool_calls_stops_stale_target_batch(monkeypatch, source):
-    monkeypatch.setattr('control.nlu.NLUEngine.validate_tool_intent', lambda *args: (True, ''))
+    monkeypatch.setattr('control.nlu.NLUEngine.validate_tool_intent', lambda *args, **kwargs: (True, ''))
     voice = LiveVoice(Playback('test'))
     voice._reply_authorized = True
     voice._user_text = 'Apply the original target'
@@ -151,7 +151,7 @@ async def test_queued_inputs_have_distinct_fences_during_tool_execution():
 
 @pytest.mark.asyncio
 async def test_replayed_provider_tool_event_has_one_effect(monkeypatch):
-    monkeypatch.setattr('control.nlu.NLUEngine.validate_tool_intent', lambda *args: (True, ''))
+    monkeypatch.setattr('control.nlu.NLUEngine.validate_tool_intent', lambda *args, **kwargs: (True, ''))
     execute = AsyncMock(return_value=accepted_result())
     voice = LiveVoice(Playback('test'), skills=NS(
         declarations=[{'name': 'test_action'}], execute=execute,
@@ -171,7 +171,7 @@ async def test_replayed_provider_tool_event_has_one_effect(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_lost_tool_acknowledgement_is_retried_without_repeating_effect(monkeypatch):
-    monkeypatch.setattr('control.nlu.NLUEngine.validate_tool_intent', lambda *args: (True, ''))
+    monkeypatch.setattr('control.nlu.NLUEngine.validate_tool_intent', lambda *args, **kwargs: (True, ''))
     execute = AsyncMock(return_value=accepted_result())
     voice = LiveVoice(Playback('test'), skills=NS(
         declarations=[{'name': 'test_action'}], execute=execute,
@@ -193,7 +193,7 @@ async def test_lost_tool_acknowledgement_is_retried_without_repeating_effect(mon
 
 @pytest.mark.asyncio
 async def test_similar_wording_in_distinct_turns_is_not_suppressed(monkeypatch):
-    monkeypatch.setattr('control.nlu.NLUEngine.validate_tool_intent', lambda *args: (True, ''))
+    monkeypatch.setattr('control.nlu.NLUEngine.validate_tool_intent', lambda *args, **kwargs: (True, ''))
     calls = []
 
     async def execute(name, arguments):

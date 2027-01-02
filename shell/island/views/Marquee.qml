@@ -23,6 +23,7 @@ Item {
   property color fadeBottom: fadeColor
   property real fadeWidth: 12
 
+  readonly property bool overflowing: first.implicitWidth > width
   readonly property real cycle: first.implicitWidth + gap
 
   clip: true
@@ -45,6 +46,7 @@ Item {
     }
 
     Text {
+      visible: marquee.overflowing
       text: marquee.text
       textFormat: Text.PlainText
       renderType: Text.NativeRendering
@@ -61,10 +63,12 @@ Item {
     to: -marquee.cycle
     duration: Math.max(1000, marquee.cycle / marquee.speed * 1000)
     loops: Animation.Infinite
-    running: marquee.visible && marquee.text !== "" && marquee.width > 0
+    running: marquee.visible && marquee.overflowing && marquee.text !== "" && marquee.width > 0
     // Pausing holds the text where it is rather than snapping it back.
     paused: running && !marquee.moving
   }
+
+  onOverflowingChanged: if (!overflowing) strip.x = 0
 
   // A new title starts from the beginning.
   onCycleChanged: {
@@ -74,6 +78,7 @@ Item {
 
   Row {
     anchors.left: parent.left
+    visible: marquee.overflowing
     height: parent.height
     Repeater {
       model: 6
@@ -92,6 +97,7 @@ Item {
 
   Row {
     anchors.right: parent.right
+    visible: marquee.overflowing
     height: parent.height
     layoutDirection: Qt.RightToLeft
     Repeater {

@@ -242,7 +242,7 @@ static bool capture_command(const std::vector<std::string>& args, const std::str
     return true;
 }
 
-FrameCaptureResult capture_webcam_frame(const std::string& target_path, const std::string& dev = "/dev/video0") {
+FrameCaptureResult capture_webcam_frame(const std::string& target_path, const std::string& dev) {
     FrameCaptureResult res;
     if (!valid_camera_device(dev)) {
         res.path = target_path;
@@ -327,9 +327,11 @@ int main(int argc, char* argv[]) {
     }
 
     if (action == "capture_frame") {
-        std::string out_path = (argc > 2) ? argv[2] : "";
-        std::string dev = (argc > 3) ? argv[3] : "/dev/video0";
-        auto res = capture_webcam_frame(out_path, dev);
+        if (argc != 4) {
+            std::cout << "{\"status\":\"error\",\"error\":\"Specify the output path and selected /dev/videoN device\"}\n";
+            return 1;
+        }
+        auto res = capture_webcam_frame(argv[2], argv[3]);
         std::cout << "{\"status\":\"" << (res.success ? "ok" : "error") << "\","
                   << "\"action\":\"capture_frame\","
                   << "\"path\":\"" << json_escape(res.path) << "\","
@@ -355,6 +357,6 @@ int main(int argc, char* argv[]) {
         return 0;
     }
 
-    std::cout << "{\"error\":\"Unknown action: " << json_escape(action) << "\",\"usage\":\"vision_ctrl <status|check_camera|check_screen|capture_frame [out_path] [device]>\"}\n";
+    std::cout << "{\"error\":\"Unknown action: " << json_escape(action) << "\",\"usage\":\"vision_ctrl <status|check_camera|check_screen|capture_frame out_path device>\"}\n";
     return 1;
 }

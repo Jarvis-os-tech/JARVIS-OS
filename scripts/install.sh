@@ -42,11 +42,12 @@ if [[ -e "$CURRENT_LINK" || -L "$CURRENT_LINK" ]]; then
     INSTALL_DIR="$(readlink -f "$CURRENT_LINK")"
     FRESH_INSTALL=0
     echo "WARNING: Existing runtime release found at $INSTALL_DIR; install.sh does not update the live release in-place." >&2
+    echo "For older installations, run the new checkout's scripts/release.py update before running jarvis-theme-setup." >&2
 else
     INSTALL_DIR="$(mktemp -d "$RELEASES_DIR/install.XXXXXXXX")"
     FRESH_INSTALL=1
     runtime_packages=()
-    for package in kernel control voice memory harness shell shell.qml widgets department_agents display_server youtube_brain skills \
+    for package in kernel control voice memory proactive_daemon harness shell shell.qml widgets department_agents display_server youtube_brain skills \
                    jarvis_framework jarvis_plugins foundation connectors filesystem skill_manifests scripts learning contracts config bin systemd; do
         # Only copy existing directories to support both lean checkouts and legacy structures
         if [[ -e "$REPO_DIR/$package" ]]; then
@@ -158,6 +159,11 @@ except ImportError:
 import learning
 import memory
 if fresh:
+    for asset in ('shell/island/Island.qml', 'shell/island/manifest.json', 'shell/island/views/VoiceWaveform.qml',
+                  'shell/island/views/QuickControlsView.qml', 'shell/style/ThemeFile.qml', 'shell/VoiceOrb.qml',
+                  'widgets/Widgets.qml', 'widgets/BarWidget.qml', 'config/omarchy/themes/jarvis/colors.toml'):
+        if not (root / asset).is_file():
+            raise SystemExit(f'Incomplete desktop release: missing {asset}')
     from foundation.awareness import readings
     from foundation.status import snapshot
     from widgets.publisher import run
@@ -222,6 +228,7 @@ fi
 
 echo "CLIs available at: ~/.local/bin/jarvis, ~/.local/bin/jarvis-voice, ~/.local/bin/jarvis-memory, ~/.local/bin/jarvis-control, and ~/.local/bin/jarvis-monitor"
 echo ""
+echo "Inside Omarchy, run jarvis-theme-setup, select the Jarvis theme, then enable jarvis-shell.service."
 echo "Control JARVIS with:"
 echo "  jarvis enable   - Enable and start JARVIS service"
 echo "  jarvis disable  - Disable and stop JARVIS service"

@@ -497,3 +497,15 @@ async def test_barge_in_frame_routes_immediately_to_cloud_forwarding():
     calls = [call.kwargs for call in session.send_realtime_input.call_args_list]
     has_activity_start = any('activity_start' in k for k in calls)
     assert has_activity_start, "Session should have received activity_start immediately on barge-in"
+
+
+@pytest.mark.asyncio
+async def test_barge_during_completed_playback_does_not_wait_for_another_ack():
+    voice = LiveVoice(Playback('default'), barge_in=True)
+    voice._reply_authorized = True
+    await voice.handle(audio_event(b'\x01\x00' * 480))
+    await voice.handle(event(generation_complete=True))
+    voice._accept_interruption()
+    voice.gate.active = False
+    await voice.handle(audio_event(b'\x02\x00' * 480))
+    assert not voice._barge_pending and voice.player.queued_bytes == 960

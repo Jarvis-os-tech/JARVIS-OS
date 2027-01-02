@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from foundation.timezones import default_timezone
+
 from . import planning, sponsorship
 
 FORMATS = frozenset({"short", "weekly_update"})
@@ -162,7 +164,7 @@ class YouTubeProductionDepartment:
 
     @staticmethod
     def _today() -> date:
-        return datetime.now(ZoneInfo(os.getenv("OWNER_TIMEZONE", "Asia/Kolkata"))).date()
+        return datetime.now(ZoneInfo(default_timezone())).date()
 
     def _blockers(self, episode: dict) -> list[str]:
         draft, approval = episode["draft"], episode["approval"]
@@ -405,7 +407,7 @@ class YouTubeProductionDepartment:
 
     @staticmethod
     def _now() -> str:
-        return datetime.now(ZoneInfo(os.getenv("OWNER_TIMEZONE", "Asia/Kolkata"))).isoformat(timespec="microseconds")
+        return datetime.now(ZoneInfo(default_timezone())).isoformat(timespec="microseconds")
 
     @staticmethod
     def _summary(episode: dict[str, Any]) -> dict[str, Any]:

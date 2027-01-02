@@ -1233,7 +1233,7 @@ cp PKGBUILD "{out_dir}/PKGBUILD"
     env["PATH"] = f"{shim_bin}:{env.get('PATH', '')}"
 
     proc = subprocess.run(
-        ["bash", str(build_script), "--nobuild"],
+        ["bash", str(build_script)],
         check=False,
         cwd=repo_root,
         env=env,

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import "Assistant.js" as Assistant
+import "style" as Theme
 
 Column {
     id: root
@@ -18,8 +19,8 @@ Column {
             readonly property real level: Assistant.percent(raw)
             readonly property bool status: modelData === "audio" || modelData === "network"
             readonly property bool available: status ? typeof raw === "string" && raw.length > 0 : level >= 0
-            readonly property color ink: !available ? "#91a8b4" : modelData === "memory" ? "#c4a6ff"
-                : (modelData === "battery" && level < 20) || raw === "link down" ? "#ffd58a" : "#59ede3"
+            readonly property color ink: !available ? Theme.Style.mutedText : modelData === "memory" ? Theme.Style.secondary
+                : (modelData === "battery" && level < 20) || raw === "link down" ? Theme.Style.warning : Theme.Style.accent
             width: root.width
             height: 28
             spacing: 12
@@ -27,7 +28,7 @@ Column {
                 Layout.preferredWidth: 84
                 text: meter.modelData === "cpu" ? "CPU" : meter.modelData[0].toUpperCase() + meter.modelData.slice(1)
                 textFormat: Text.PlainText
-                color: "#c5dce4"
+                color: Theme.Style.mutedText
                 font.family: "Inter"
                 font.pixelSize: 13
             }
@@ -35,7 +36,7 @@ Column {
                 Layout.fillWidth: true
                 Layout.preferredHeight: meter.status || !meter.available ? 1 : 5
                 radius: 3
-                color: "#243e4c"
+                color: Theme.Style.outline
                 Rectangle {
                     width: parent.width * Math.max(0, meter.level) / 100
                     height: parent.height

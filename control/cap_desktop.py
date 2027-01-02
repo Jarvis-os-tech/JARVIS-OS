@@ -17,6 +17,53 @@ CAPABILITIES = frozenset({
     'omarchy.dnd', 'omarchy.theme', 'omarchy.themes',
 })
 READ_ONLY = frozenset({'desktop.bindings', 'desktop.errors', 'desktop.monitors', 'desktop.workspaces', 'input.devices', 'omarchy.themes'})
+_BAR_POSITIONS = frozenset({'top', 'bottom', 'left', 'right'})
+_DOCK_VISIBILITY = frozenset({'always', 'first-app', 'hidden', 'off'})
+_LAYOUT_MODES = frozenset({'dwindle', 'floating', 'scrolling'})
+_MENU_STATES = frozenset({'on', 'off', 'toggle'})
+_WALLPAPER_EXTENSIONS = frozenset({'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.mp4', '.mov', '.mkv', '.webm'})
+
+
+def _has_control_chars(value: str) -> bool:
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+
+
+def _normalize_theme_key(name: str) -> str:
+    """Normalize theme names across case, spaces, hyphens, and underscores."""
+    return re.sub(r'[\s_-]+', ' ', name.strip()).casefold()
+
+
+def _resolve_theme_target(target: str, available: str, current: str) -> tuple[str | None, str]:
+    """Resolve an explicit theme name or relative next/prev cycle target."""
+    ordered: list[str] = []
+    by_key: dict[str, str] = {}
+    for line in available.splitlines():
+        name = line.strip()
+        if not name:
+            continue
+        key = _normalize_theme_key(name)
+        if key not in by_key:
+            by_key[key] = name
+            ordered.append(name)
+    if not ordered:
+        raise ValueError('Omarchy returned no installed themes')
+    norm_target = _normalize_theme_key(target)
+    norm_current = _normalize_theme_key(current)
+    if norm_target in ('next', 'prev', 'previous'):
+        current_idx = next((i for i, name in enumerate(ordered) if _normalize_theme_key(name) == norm_current), None)
+        if norm_target == 'next':
+            desired = ordered[(current_idx + 1) % len(ordered)] if current_idx is not None else ordered[0]
+        else:
+            desired = ordered[(current_idx - 1) % len(ordered)] if current_idx is not None else ordered[-1]
+        if _normalize_theme_key(desired) == norm_current:
+            return None, current.strip() or desired
+        return desired, current.strip()
+    canonical = by_key.get(norm_target)
+    if canonical is None:
+        raise ValueError('Theme is not listed as installed')
+    if norm_target == norm_current:
+        return None, current.strip() or canonical
+    return canonical, current.strip()
 
 
 def _run(executor, argv):
@@ -74,6 +121,8 @@ def execute(executor, capability: str, target: str, params: dict) -> Result:
                 workspaces = json.loads(output)
                 if not isinstance(workspaces, list): raise ValueError('Hyprland returned invalid workspaces')
                 output = json.dumps([{k: v for k, v in w.items() if k != 'lastwindowtitle'} for w in workspaces if isinstance(w, dict)])
+            elif capability == 'omarchy.themes' and not output.strip():
+                raise ValueError('Omarchy returned no installed themes')
             return Result(True, output)
         if capability == 'desktop.bind':
             action = p.get('action')
@@ -166,7 +215,7 @@ def execute(executor, capability: str, target: str, params: dict) -> Result:
             return Result(True, json.dumps({'status': 'dispatched', 'verified': False, 'percent': value}))
         if capability in ('notification.dnd', 'omarchy.dnd'):
             state = p.get('state') if capability == 'notification.dnd' else target
-            if state not in ('on', 'off', 'toggle'): raise ValueError('DND state must be on, off, or toggle')
+            if not isinstance(state, str) or state not in ('on', 'off', 'toggle'): raise ValueError('DND state must be on, off, or toggle')
             if state == 'toggle':
                 return Result(True, _shell_ipc(executor, 'notifications', 'toggleDnd'))
             return Result(True, _shell_ipc(executor, 'notifications', 'setDnd', 'true' if state == 'on' else 'false'))
@@ -180,13 +229,35 @@ def execute(executor, capability: str, target: str, params: dict) -> Result:
             _run(executor, ['notify-send', '--urgency', urgency, '--', summary])
             return Result(True, json.dumps({'status': 'dispatched', 'verified': False}))
         if capability == 'omarchy.theme':
-            available = _run(executor, ['omarchy', 'theme', 'list']); current = _run(executor, ['omarchy', 'theme', 'current'])
-            installed = {line.strip().casefold() for line in available.splitlines() if line.strip()}
-            if not target or any(c in target for c in '\r\n\0') or target.casefold() not in installed: raise ValueError('Theme is not listed as installed')
-            _run(executor, ['omarchy', 'theme', 'set', target]); after = _run(executor, ['omarchy', 'theme', 'current'])
-            if target.casefold() not in after.casefold() or after == current: raise ValueError('Theme change was not verified by Omarchy')
+            if not target.strip() or len(target) > 128 or _has_control_chars(target) or target.lstrip().startswith('-'):
+                raise ValueError('Invalid theme name')
+            available = _run(executor, ['omarchy', 'theme', 'list'])
+            current = _run(executor, ['omarchy', 'theme', 'current'])
+            desired, current_name = _resolve_theme_target(target, available, current)
+            if desired is None:
+                return Result(True, json.dumps({'status': 'unchanged', 'verified': True, 'theme': current_name}))
+            _run(executor, ['omarchy', 'theme', 'set', desired])
+            after = _run(executor, ['omarchy', 'theme', 'current']).strip()
+            if not after or _normalize_theme_key(after) != _normalize_theme_key(desired):
+                raise ValueError('Theme change was not verified by Omarchy')
             return Result(True, json.dumps({'status': 'changed', 'verified': True, 'theme': after}))
         if capability.startswith('omarchy.'):
+            if not target or _has_control_chars(target):
+                raise ValueError(f'Invalid target for {capability}')
+            if capability == 'omarchy.bar' and target not in _BAR_POSITIONS:
+                raise ValueError('bar position must be top, bottom, left, or right')
+            if capability == 'omarchy.dock' and target not in _DOCK_VISIBILITY:
+                raise ValueError('dock visibility must be always, first-app, hidden, or off')
+            if capability == 'omarchy.layout' and target not in _LAYOUT_MODES:
+                raise ValueError('layout must be dwindle, floating, or scrolling')
+            if capability == 'omarchy.menu' and target not in _MENU_STATES:
+                raise ValueError('menu state must be on, off, or toggle')
+            if capability == 'omarchy.wallpaper':
+                wallpaper = Path(target)
+                if not wallpaper.is_absolute() or not wallpaper.is_file():
+                    raise ValueError('Wallpaper must be an existing local file')
+                if wallpaper.suffix.lower() not in _WALLPAPER_EXTENSIONS:
+                    raise ValueError('Wallpaper must be a supported image or video file')
             commands = {
                 'omarchy.bar': ['bar', 'position', target],
                 'omarchy.dock': ['dock', 'visibility', target],
@@ -194,10 +265,11 @@ def execute(executor, capability: str, target: str, params: dict) -> Result:
                 'omarchy.menu': ['menu', 'toggle'] if target == 'toggle' else ['menu', 'summon' if target == 'on' else 'close'],
                 'omarchy.wallpaper': ['theme', 'bg', 'set', target],
             }
-            if capability == 'omarchy.wallpaper' and (not Path(target).is_absolute() or not Path(target).is_file()): raise ValueError('Wallpaper must be an existing local file')
-            if capability == 'omarchy.menu' and target not in ('on', 'off', 'toggle'): raise ValueError('menu state must be on, off, or toggle')
-            _run(executor, ['omarchy', *commands[capability]])
-            return Result(True, json.dumps({'status': 'dispatched', 'verified': False, 'target': target}))
+            output = _run(executor, ['omarchy', *commands[capability]])
+            payload = {'status': 'dispatched', 'verified': False, 'target': target}
+            if output:
+                payload['output'] = output
+            return Result(True, json.dumps(payload))
         raise ValueError(f'Unsupported capability: {capability}')
     except (OSError, ValueError, TimeoutError, json.JSONDecodeError, TypeError, KeyError) as exc:
         return Result(False, str(exc))

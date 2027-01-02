@@ -142,7 +142,6 @@ def sandbox_command(workspace, argv, network=False):
                 "--setenv", "USER", "oma", "--setenv", "LOGNAME", "oma", "--", *argv]
     return command
 
-
 def request(payload, key):
     budget.reserve('openai', payload['model'])
     req = urllib.request.Request("https://api.openai.com/v1/responses", json.dumps(payload).encode(),
@@ -151,11 +150,87 @@ def request(payload, key):
         with urllib.request.urlopen(req, timeout=45) as response:
             return json.load(response)
     except urllib.error.HTTPError as exc:
-        raise RuntimeError(f"Worker API {exc.code}: {exc.read(1000).decode(errors='replace')}") from None
+        raise RuntimeError(f"Worker API {exc.code}") from None
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def request_nim(payload: dict, key: str) -> dict:
-    raise RuntimeError("NIM provider not configured")
+    budget.reserve('nim', payload['model'])
+    tools = [{"type": "function", "function": {
+        "name": tool["name"], "description": tool["description"],
+        "parameters": tool["parameters"]}} for tool in payload["tools"]]
+    body = {"model": payload["model"], "messages": payload["messages"], "tools": tools,
+            "tool_choice": "auto", "max_tokens": payload["max_output_tokens"]}
+    req = urllib.request.Request(
+        "https://integrate.api.nvidia.com/v1/chat/completions",
+        json.dumps(body, ensure_ascii=False).encode(),
+        {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=45) as response:
+            raw = response.read(4_194_305)
+            if len(raw) > 4_194_304:
+                raise RuntimeError("NIM response exceeded 4 MiB")
+            data = json.loads(raw)
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"NIM API HTTP {exc.code}") from None
+    if not isinstance(data, dict):
+        raise TypeError("NIM returned an invalid response")
+    return data
+
+
+def nim_messages(history):
+    messages = []
+    pending = []
+    for item in history:
+        if item.get("type") == "function_call":
+            pending.append({"id": item["call_id"], "type": "function",
+                            "function": {"name": item["name"], "arguments": item["arguments"]}})
+        elif item.get("type") == "function_call_output":
+            if pending:
+                messages.append({"role": "assistant", "tool_calls": pending})
+                pending = []
+            messages.append({"role": "tool", "tool_call_id": item["call_id"], "content": item["output"]})
+        else:
+            messages.append({"role": item.get("role", "user"), "content": item.get("content", "")})
+    if pending:
+        messages.append({"role": "assistant", "tool_calls": pending})
+    return messages
+
+
+def nim_response(data):
+    choices = data.get("choices")
+    if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
+        raise RuntimeError("NIM returned an invalid choice list")
+    choice = choices[0]
+    message = choice.get("message")
+    if not isinstance(message, dict):
+        raise TypeError("NIM returned an invalid assistant message")
+    output = []
+    calls = message.get("tool_calls") or []
+    if not isinstance(calls, list) or len(calls) > 128:
+        raise RuntimeError("NIM returned invalid tool calls")
+    for call in calls:
+        if (not isinstance(call, dict) or call.get("type", "function") != "function"
+                or not isinstance(call.get("function"), dict)):
+            output.append({"type": "function_call", "status": "incomplete"})
+            continue
+        function = call["function"]
+        arguments = function.get("arguments")
+        if isinstance(arguments, dict):
+            arguments = json.dumps(arguments)
+        valid = (isinstance(call.get("id"), str) and 0 < len(call["id"]) <= 256
+                 and any(function.get("name") == tool["name"] for tool in TOOLS) and isinstance(arguments, str))
+        output.append({"type": "function_call", "status": "completed" if valid else "incomplete",
+                       "call_id": call.get("id"), "name": function.get("name"), "arguments": arguments})
+    usage = data.get("usage") or {}
+    return {"id": data.get("id"), "status": "completed" if choice.get("finish_reason") in {"stop", "tool_calls"}
+            else "incomplete", "output": output,
+            "usage": {"input_tokens": usage.get("prompt_tokens", 0),
+                      "output_tokens": usage.get("completion_tokens", 0)}}
 
 
 class Worker:
@@ -407,13 +482,18 @@ class Worker:
                        "tools": TOOLS, "parallel_tool_calls": False, "store": False,
                        "include": ["reasoning.encrypted_content"], "reasoning": {"effort": "medium"},
                        "max_output_tokens": self.settings["max_output_tokens"]}
+            is_nim = self.task["spec"]["provider"] == "nim"
+            if is_nim:
+                payload["messages"] = [{"role": "system", "content": PROMPT}] + nim_messages(history)
             self.update(phase="model", current_job_id=None)
             request_started = time.monotonic()
             trace = Trace(self.store.root / self.task_id / "worker-trace.jsonl")
             trace.write("model_request_started", attempt=self.task["attempt"], turn=turn + 1,
                         model=self.settings["model"])
             try:
-                response = (request_nim if self.task["spec"]["provider"] == "nim" else self.request)(payload, key)
+                response = request_nim(payload, key) if is_nim else self.request(payload, key)
+                if is_nim:
+                    response = nim_response(response)
             except Exception as exc:
                 elapsed = round((time.monotonic() - request_started) * 1000, 1)
                 trace.write("model_request_error", attempt=self.task["attempt"], turn=turn + 1,
@@ -421,7 +501,6 @@ class Worker:
                 raise RuntimeError(f"Model request failed after {elapsed/1000:.1f}s ({type(exc).__name__}). "
                                    "Existing jobs and artifacts were preserved; inspect them before resuming.") from exc
             trace.write("model_request_finished", attempt=self.task["attempt"], turn=turn + 1,
-                        duration_ms=round((time.monotonic() - request_started) * 1000, 1),
                         response_id=response.get("id"), status=response.get("status"), usage=response.get("usage"))
             self.check()  # Never run late actions after cancellation/deadline.
             tokens = response.get("usage") or {}

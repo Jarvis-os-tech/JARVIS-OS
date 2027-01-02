@@ -57,7 +57,14 @@ from voice.speech import GateFrame
     ('DNS servers', ('capability_run', {'capability': 'network.dns'})),
     ('Jarvis, DNS servers', ('capability_run', {'capability': 'network.dns'})),
     ('what time is it?', ('system_query', {'topic': 'time'})),
-    ('what time is it in Asia/Kolkata?', ('system_query', {'topic': 'time'})),
+    ('what time is it in Asia/Kolkata?', ('system_query', {'topic': 'time', 'time_zone': 'Asia/Kolkata'})),
+    ('What time is it in New York?', ('system_query', {'topic': 'time', 'time_zone': 'America/New_York'})),
+    ('What time is it in Tokyo?', ('system_query', {'topic': 'time', 'time_zone': 'Asia/Tokyo'})),
+    ('What’s the battery level?', ('system_query', {'topic': 'battery'})),
+    ('Open my default browser.', ('launch_app', {'app': 'browser'})),
+    ('Stop looking.', ('control_vision_mode', {'mode': 'off', 'action': 'stop'})),
+    ('Do not stop looking.', None),
+    ('Open my default browser and send a message', None),
 ])
 def test_exact_commands_only(text, expected):
     assert command_for(text, {'firefox': 'firefox'}) == expected
@@ -329,3 +336,14 @@ async def test_cancellation_does_not_abandon_an_admitted_action():
     with pytest.raises(asyncio.CancelledError):
         await worker
     voice.skills.execute.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('words,reading', [('What time is it in Tokyo?', '12:35 JST'),
+                                           ('What’s the battery level?', 'BAT0: 65% (Discharging)')])
+async def test_local_queries_speak_the_actual_reading(words, reading):
+    voice = instance(words)
+    voice.skills.execute.return_value = reading
+    voice.local_router = NS(ready=True, synthesize=AsyncMock(return_value=b'\x01\x00' * 480))
+    assert await voice._try_local_command(bytes(640), (0, 0))
+    voice.local_router.synthesize.assert_awaited_once_with(reading)

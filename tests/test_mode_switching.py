@@ -136,6 +136,17 @@ def test_voice_control_tool_schedules_switch(mode_paths):
     schedule.assert_called_once_with('test')
 
 
+def test_mode_sync_uses_starting_phase_by_default(mode_paths):
+    assert jm.MODES['production'][0] == 'starting-phase'
+    assert jm.MODES['test'][0] == 'starting-phase'
+    (jm.TEST_ROOT / '.git').mkdir()
+    with patch.object(jm.subprocess, 'run',
+                      return_value=subprocess.CompletedProcess([], 0, stdout='up to date', stderr='')) as run:
+        result = jm.sync_branch(jm.TEST_ROOT, jm.MODES['test'][0])
+    assert result['branch'] == 'starting-phase'
+    assert run.call_args.args[0][-2:] == ['origin', 'starting-phase']
+
+
 def test_explicit_restart_clears_start_limit():
     with patch.object(jm.subprocess, 'run') as run:
         jm.restart_services()

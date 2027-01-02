@@ -74,11 +74,10 @@ def validate_settings(s):
         raise ValueError("vision.base_url must be HTTPS or loopback HTTP, without credentials/query/fragment")
     if any(c.isspace() for c in s["base_url"]):
         raise ValueError("vision.base_url cannot contain whitespace")
-    for name in ("model", "device", "input_format"):
-        if not isinstance(s[name], str) or not s[name] or len(s[name]) > 256:
-            raise ValueError(f"vision.{name} must be a nonempty string up to 256 characters")
-    if not s["device"].startswith("/dev/") or not re.fullmatch(r"[A-Za-z0-9_]+", s["input_format"]):
-        raise ValueError("vision.device must be a /dev path; input_format must be a V4L2 format name")
+    from foundation.camera import validate_preference
+    validate_preference(s["device"])
+    if not re.fullmatch(r"[A-Za-z0-9_]+", s["input_format"]):
+        raise ValueError("vision.input_format must be a V4L2 format name")
     if not isinstance(s["api_key_env"], str) or (s["api_key_env"] and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", s["api_key_env"])):
         raise ValueError("vision.api_key_env must name an environment variable")
     if s["detail"] not in {"", "auto", "low", "high", "original"}:

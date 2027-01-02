@@ -31,6 +31,31 @@ def test_update_does_not_report_offline_as_current(monkeypatch, capsys):
     assert 'offline' in captured.err and 'up to date' not in captured.out
 
 
+def test_release_cli_accepts_branch_override_after_command(monkeypatch):
+    from scripts import release
+
+    created = {}
+
+    class Manager:
+        def __init__(self, root_dir=None, branch=None):
+            created['branch'] = branch
+
+        def check_remote_update(self):
+            return {'has_update': False}
+
+    monkeypatch.setattr(release, 'ReleaseManager', Manager)
+    monkeypatch.setattr(sys, 'argv', ['release', 'check', '--branch', 'custom-branch'])
+    assert release.main() == 0
+    assert created['branch'] == 'custom-branch'
+
+
+def test_release_manager_defaults_to_starting_phase():
+    from harness.release_manager import DEFAULT_BRANCH, ReleaseManager
+
+    assert DEFAULT_BRANCH == 'starting-phase'
+    assert ReleaseManager().branch == 'starting-phase'
+
+
 def test_checkout_launchers_follow_managed_release(tmp_path):
     root = Path(__file__).resolve().parents[1]
     home = tmp_path / 'home'

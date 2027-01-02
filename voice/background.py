@@ -13,8 +13,9 @@ from contextlib import closing
 from datetime import UTC, datetime
 
 from control import guardian
+from foundation.timezones import default_timezone
 from memory.proactive import QuietHours, default_root
-from memory.proactive.routine import ACTIVITIES, DEFAULTS, PROTECTED, Routine
+from memory.proactive.routine import ACTIVITIES, PROTECTED, Routine, routine_settings
 
 from .progress import ProgressUpdates, announce_progress
 
@@ -23,7 +24,7 @@ log = logging.getLogger('voice_layer')
 
 def _can_interrupt(now: datetime) -> bool:
     quiet = os.getenv('JARVIS_PROACTIVE_QUIET_HOURS')
-    if quiet and QuietHours.parse(quiet, os.getenv('JARVIS_PROACTIVE_TIMEZONE') or 'UTC').contains(now):
+    if quiet and QuietHours.parse(quiet, os.getenv('JARVIS_PROACTIVE_TIMEZONE') or default_timezone()).contains(now):
         return False
     if os.getenv('RESOURCE_PROFILE', '').strip().casefold() in ('gaming', 'recording'):
         return False
@@ -50,7 +51,7 @@ def _can_interrupt(now: datetime) -> bool:
         ).fetchone()
     if not row or row[0] not in ACTIVITIES or row[0] in PROTECTED:
         return False
-    routine = Routine.parse({**DEFAULTS, **json.loads(row[1])})
+    routine = Routine.parse(routine_settings(json.loads(row[1])))
     return not routine.personal.contains(now)
 
 

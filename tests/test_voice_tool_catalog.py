@@ -55,6 +55,7 @@ async def test_voice_catalog_keeps_native_controls_and_specialist_discovery():
         prompt = build_instruction([{'function_declarations': skills.live_declarations}])
         assert 'SPECIALIST CAPABILITIES' in prompt
         assert 'Do not perform discovery for an already attached everyday control' in prompt
+        assert 'tool_name="control_theme"' in prompt
         assert 'Keep ordinary conversation and routine action results in speech' in prompt
         assert 'when the user asks for an on-screen visual' in prompt
         assert 'Do not add a second result card' in prompt

@@ -287,7 +287,7 @@ with user_socket(SOCKET_PATH, timeout=3.0) as sock:
     update)
         shift || true
         if [[ "${1:-}" == "--check" || "${1:-}" == "check" ]]; then
-            exec "$PYTHON" "${SCRIPT_DIR}/scripts/jarvis_release.py" check
+            exec "$PYTHON" "${SCRIPT_DIR}/scripts/jarvis_release.py" check "${@:2}"
         else
             exec "$PYTHON" "${SCRIPT_DIR}/scripts/jarvis_release.py" update "$@"
         fi

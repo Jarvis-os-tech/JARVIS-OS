@@ -1,7 +1,19 @@
 # JARVIS-OS Architecture
 
-- **Snapshot:** 2026-12-27, HEAD `7ba9deee` (branch `JARVIS-OS`)
+- **Snapshot:** 2026-12-27, HEAD `7ba9deee` (branch `JARVIS-OS`); see the 2027-01-01 delta below for current HEAD.
 - **Reality check:** This document maps the **implemented** system against the **target** 12-module spec in [PROJECT_SPEC.md](PROJECT_SPEC.md). No module is `Functionally Verified` end-to-end.
+
+## 2027-01-01 delta (HEAD `4b47d527`, branch `starting-phase`)
+
+The module table and runtime diagram below remain the 2026-12-27 baseline. Changes since then:
+
+- **VOICE:** Conservative voice modes and `proactive_allowed()` admission exist in `voice/daemon.py`; direct spoken time questions are answered from the local clock via `control/nlu.py` without invoking a remote model tool.
+- **CONTROL / GUARDIAN:** `control/lifecycle.py` stop generation invalidates pending workflow approvals across processes; `control/privileged.py` and browser step execution cancel active subprocesses on stop. Live physical interruption acceptance remains open.
+- **DISCIPLINE / Proactive:** `memory/proactive/{runtime,sources,cli,store}.py` adds new source feeds; an uncommitted `proactive_daemon/` event-driven daemon with `SO_PEERCRED`-authenticated JSON IPC (`status`, `tick`, `shutdown`) sits alongside the older `kernel/proactive/` and `memory/proactive/` layers. Its systemd unit is not enabled.
+- **Packaging:** `packaging/build-jarvis-de` now stages dereferenced symlinks and `bin/jarvis-lock` + `display_server/hypr/jarvis-desktop.lua`; `scripts/installation.py` prunes empty release trees on uninstall.
+- **Verification:** Default suite 4,227 passed / 0 failed; `tests_e2e/` 178 passed / 0 failed; behavior gate PASS (311 cases); memory evaluation `quality_passed: true`.
+
+No module is claimed `Functionally Verified` end-to-end; physical voice, desktop, and authenticated connector gates remain open.
 
 ---
 

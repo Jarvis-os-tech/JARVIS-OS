@@ -98,6 +98,10 @@ if [[ "$1" == "jarvis-canvas" && "$2" == "status" ]]; then
     printf '{"ok":true,"engine":"jarvis-native-v1","release":"%s/widgets"}\\n' "$JARVIS_TEST_ROOT"
     exit 0
 fi
+if [[ "$1" == "dynamic-island" && "$2" == "state" ]]; then
+    printf '{"view":"idle","style":"notch"}\\n'
+    exit 0
+fi
 exit 2
 """)
     omarchy_shell.chmod(0o755)
@@ -120,9 +124,17 @@ exit 2
     plugin = tmp_path / "config/omarchy/plugins/jarvis.widgets"
     assert (plugin / "release").read_text() == str(ROOT / "widgets")
     assert (plugin / "widgets/Widgets.qml").is_file()
+    assert (plugin / "widgets/BarWidget.qml").is_file()
+    island = plugin.parent / "omarchy-dynamic-island"
+    assert (island / "Island.qml").is_file()
+    assert (island / "views/QuickControlsView.qml").is_file()
+    assert (island / "views/VoiceWaveform.qml").is_file()
+    assert [p["id"] for p in json.loads(shell_config.read_text())["plugins"]] == [
+        "omarchy-dynamic-island", "jarvis.widgets"]
     calls = shell_calls.read_text().splitlines()
     assert calls.count("shell reloadPlugins") == 3  # 1 setup + 2 deploys
     assert "jarvis-canvas status" in calls
+    assert calls.count("dynamic-island state") == 3
 
 
 def test_launchers_only_address_running_shell(tmp_path):

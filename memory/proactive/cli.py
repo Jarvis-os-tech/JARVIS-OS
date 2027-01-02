@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfoNotFoundError
 
+from foundation.timezones import default_timezone
+
 from .attention import QuietHours
 from .routine import ACTIVITIES, DEFAULTS, DISCIPLINE_MODES
 from .runtime import ProactiveRuntime, default_root
@@ -30,7 +32,7 @@ def _quiet(args):
     raw = getattr(args, "quiet_hours", "")
     if not raw:
         return None
-    return QuietHours.parse(raw, getattr(args, "timezone", "UTC") or "UTC")
+    return QuietHours.parse(raw, getattr(args, "timezone", None) or default_timezone())
 
 
 def _publishes(args) -> bool:
@@ -168,7 +170,7 @@ def main(argv=None) -> int:
 
     routine = commands.add_parser("routine", help="show or edit the local daily schedule (HH:MM)")
     for field, default in DEFAULTS.items():
-        routine.add_argument("--" + field.replace("_", "-"), help=f"initially {default}",
+        routine.add_argument("--" + field.replace("_", "-"), help=f"initially {default or 'owner or system timezone'}",
                              choices=DISCIPLINE_MODES if field == "discipline_mode" else None)
 
     activity = commands.add_parser("activity", help="report current activity; protected modes last until changed")
@@ -226,7 +228,7 @@ def main(argv=None) -> int:
     for command in ("tick", "serve"):
         child = commands.add_parser(command)
         child.add_argument("--quiet-hours", default=os.getenv("JARVIS_PROACTIVE_QUIET_HOURS", ""))
-        child.add_argument("--timezone", default=os.getenv("JARVIS_PROACTIVE_TIMEZONE", "UTC"))
+        child.add_argument("--timezone", default=os.getenv("JARVIS_PROACTIVE_TIMEZONE"))
         child.add_argument("--desktop-notify", action="store_true")
         if command == "serve":
             child.add_argument("--interval", type=int, default=15)
@@ -237,7 +239,7 @@ def main(argv=None) -> int:
     source_commands = source.add_subparsers(dest="source_command", required=True)
     src_add = source_commands.add_parser("add")
     src_add.add_argument("id")
-    src_add.add_argument("--kind", required=True, choices=("calendar", "checkpoint"))
+    src_add.add_argument("--kind", required=True, choices=("calendar", "checkpoint", "battery", "reminders", "schedule", "study"))
     src_add.add_argument("--path", required=True)
     src_add.add_argument("--scope", default="{}", help="JSON scope object")
     src_add.add_argument("--enable", action="store_true", help="opt in immediately")

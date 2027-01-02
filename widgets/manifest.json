@@ -4,7 +4,14 @@
   "name": "JARVIS",
   "version": "1.0.0",
   "description": "Voice status and project cards for the JARVIS theme",
-  "kinds": ["panel"],
+  "kinds": ["panel", "bar-widget"],
   "keepLoaded": true,
-  "entryPoints": {"panel": "Widgets.qml"}
+  "entryPoints": {"panel": "Widgets.qml", "barWidget": "BarWidget.qml"},
+  "barWidget": {
+    "displayName": "JARVIS",
+    "description": "Voice state and JARVIS panel",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
 }

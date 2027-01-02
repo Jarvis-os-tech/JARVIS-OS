@@ -84,12 +84,12 @@ def sample_system(*, home=None, power_supply_root=Path('/sys/class/power_supply'
 
 
 class SystemWatch:
-    """Emit one factual alert per low-resource episode, with recovery hysteresis.
+    """Emit once per low-resource episode and once on critical battery escalation.
 
     Keys identify transitions within this observer's lifetime. Repeated critical
     samples stay silent; another alert needs a confirmed recovery first.
     """
-    def __init__(self, *, battery_low=15, battery_recover=20,
+    def __init__(self, *, battery_low=15, battery_recover=20, battery_critical=None,
                  disk_low=5, disk_recover=8, memory_low=5, memory_recover=10):
         self.thresholds = {
             'battery': (battery_low, battery_recover),
@@ -99,6 +99,10 @@ class SystemWatch:
         for low, recover in self.thresholds.values():
             if _percent(low) is None or _percent(recover) is None or low >= recover:
                 raise ValueError('system-watch thresholds require 0 <= low < recovery <= 100')
+        if battery_critical is not None and (_percent(battery_critical) is None or battery_critical >= battery_low):
+            raise ValueError('battery critical threshold must be below low')
+        self._battery_critical = battery_critical
+        self._critical_sent = False
         self._active = {kind: False for kind in self.thresholds}
         self._generation = {kind: 0 for kind in self.thresholds}
         self._memory_low_samples = 0
@@ -124,24 +128,29 @@ class SystemWatch:
         charging = snapshot.get('battery_charging')
         for kind, value in values.items():
             low, recover = self.thresholds[kind]
-            recovered = (value is not None and
-                         (value > recover if kind == 'battery' else value >= recover))
+            recovered = value is not None and value >= recover
             if kind == 'battery' and charging is True:
                 recovered = True
             if recovered:
                 self._active[kind] = False
+                if kind == 'battery':
+                    self._critical_sent = False
             critical = value is not None and value <= low
             if kind == 'battery':
                 critical = critical and charging is False
             if kind == 'memory':
                 self._memory_low_samples = self._memory_low_samples + 1 if critical else 0
                 critical = self._memory_low_samples >= 2
-            if not critical or self._active[kind]:
+            urgent = (kind == 'battery' and critical and self._battery_critical is not None
+                      and value <= self._battery_critical)
+            if not critical or (self._active[kind] and not (urgent and not self._critical_sent)):
                 continue
             self._active[kind] = True
             self._generation[kind] += 1
             if kind == 'battery':
-                text = f'Battery charge is {value:g}% and it is not charging.'
+                self._critical_sent = urgent
+                label = 'Battery critically low:' if urgent else 'Battery charge is'
+                text = f'{label} {value:g}% and it is not charging.'
             elif kind == 'disk':
                 text = f'Storage is nearly full: {value:g}% remains free.'
             else:
@@ -149,4 +158,6 @@ class SystemWatch:
             alerts.append({'key': f'system:{kind}:{self._generation[kind]}',
                            'kind': kind, 'text': text, 'value_percent': value,
                            'observed_at': float(now)})
+            if kind == 'battery':
+                alerts[-1]['event'] = 'battery_critical' if urgent else 'battery_low'
         return alerts

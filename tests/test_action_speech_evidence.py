@@ -124,3 +124,37 @@ async def test_grounded_feedback_preserves_required_confirmation_and_authorizati
     voice._action_evidence_status=status
     assert await voice._finish_unverified_action()
     assert phrase in voice._memory_assistant
+
+
+@pytest.mark.asyncio
+async def test_clock_answer_without_tool_uses_fresh_reading_not_model_guess():
+    voice, skills, session = fixture('Monday 5 January 2026, 15:35 JST')
+    voice._user_text = 'What time is it in Tokyo?'
+    await voice.handle(audio('It is midnight.'), session)
+    assert voice.player.queue.empty()
+    await voice.handle(boundary(), session)
+    skills.execute.assert_awaited_once_with('system_query', {'topic': 'time', 'time_zone': 'Asia/Tokyo'})
+    request = session.send_client_content.await_args.kwargs['turns'][0].parts[0].text
+    assert '15:35 JST' in request and 'midnight' not in request
+    assert not voice._tool_turn_authorized()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('name,error,expected', [
+    ('internet_search', 'No approved zero-cost search route is available.', 'budget'),
+    ('internet_search', 'The daily zero-cost search limit has been reached.', 'daily search limit'),
+    ('show_openui', "widget 'openui_root' not updated: dismissed", 'reopen the card'),
+])
+async def test_failed_tools_use_speakable_specific_recovery_without_replay(name, error, expected):
+    voice, skills, session = fixture()
+    voice._user_text = 'Search the web for python.' if name == 'internet_search' else 'Show a chart.'
+    skills.declarations = [{'name': name}]
+    skills.execute.side_effect = ValueError(error)
+    await voice.handle_tools(NS(function_calls=[NS(id='call', name=name, args={})]), session)
+    await voice.handle(audio('Done.'), session)
+    assert voice.player.queue.empty()
+    await voice.handle(boundary(), session)
+    await voice.handle(boundary(), session)
+    request = session.send_client_content.await_args.kwargs['turns'][0].parts[0].text
+    assert expected in request and 'Done.' not in request
+    skills.execute.assert_awaited_once()

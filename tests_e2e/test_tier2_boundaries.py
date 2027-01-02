@@ -132,9 +132,11 @@ def test_t2_f2_fill_bytes_zeroes_dirty_buffer_tail() -> None:
     assert bytes(buf) == b"short" + b"\x00" * 27
 
 
-def test_t2_f2_set_daemon_state_long_model_truncates_safely(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_t2_f2_set_daemon_state_long_model_rejected_before_ioctl(monkeypatch: pytest.MonkeyPatch) -> None:
     import fcntl
     import os
+
+    import pytest
 
     import kernel.jarvis_dev as jd
 
@@ -144,9 +146,9 @@ def test_t2_f2_set_daemon_state_long_model_truncates_safely(monkeypatch: pytest.
     monkeypatch.setattr(fcntl, "ioctl", lambda fd, req, arg, *rest: seen.append((req, bytes(arg))) or 0)
 
     long_model = "m" * 120
-    assert jd.set_daemon_state(jd.JARVIS_STATE_IDLE, provider=jd.JARVIS_PROVIDER_OLLAMA, model=long_model) is True
-    model_buf = seen[-1][1]
-    assert len(model_buf) == 64 and model_buf.endswith(b"\x00")
+    with pytest.raises(ValueError):
+        jd.set_daemon_state(jd.JARVIS_STATE_IDLE, provider=jd.JARVIS_PROVIDER_OLLAMA, model=long_model)
+    assert seen == []
 
 
 def test_t2_f2_mocked_ioctl_zero_return_is_success(monkeypatch: pytest.MonkeyPatch) -> None:

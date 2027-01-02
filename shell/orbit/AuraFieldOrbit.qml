@@ -1,5 +1,6 @@
 import QtQuick
 import "../StateColors.js" as StateColors
+import "../style" as Theme
 
 // Aura Field concept adapted for JARVIS from amunozdev/voiceorbs (MIT).
 // Native Quickshell Canvas implementation; no React or WebGL dependency.
@@ -14,8 +15,8 @@ Item {
     implicitWidth: 96
     implicitHeight: 96
 
-    readonly property color colorA: StateColors.color(orbitState)
-    readonly property color colorB: StateColors.secondary(orbitState)
+    readonly property color colorA: StateColors.color(orbitState, Theme.Style.voiceColors)
+    readonly property color colorB: StateColors.secondary(orbitState, Theme.Style.voiceColors)
 
     Canvas {
         id: field

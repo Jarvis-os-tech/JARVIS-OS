@@ -49,7 +49,7 @@ class LocalSpeechConfig:
 
 
 def normalize(text):
-    return re.sub(r'[^a-z0-9% ]', '', text.casefold()).strip()
+    return re.sub(r'[^a-z0-9% ]', '', text.casefold().replace('\u2019', "'")).strip()
 
 
 def app_names(rows):
@@ -79,22 +79,22 @@ def command_for(text, apps):
     if parsed:
         return parsed
     from control.nlu import NLUEngine
-    power = NLUEngine.resolve_local_command(text)
-    if power and power[0] in {'shutdown_system', 'restart_system', 'lock_screen'}:
-        return power
-    if re.match(r'^(?:(?:hey |ok |okay )?jarvis )?(?:please )?(?:what|which|list|check|show|inspect|diagnose|get|tell|dns)\b', raw_clean):
-        from control.nlu import NLUEngine
-        command = NLUEngine.resolve_local_command(text)
-        if command:
-            tool, args = command
-            if (tool == 'hypr_query' and args.get('kind') in ('workspaces', 'activewindow', 'clients', 'monitors')
-                    or tool == 'system_control' and args.get('action', '').endswith('_get')
-                    or tool == 'system_query' and args.get('topic') == 'time'
-                    or tool == 'capability_run' and args.get('capability') in (
+    command = NLUEngine.resolve_local_command(text)
+    if command:
+        tool, args = command
+        if (tool in {'shutdown_system', 'restart_system', 'lock_screen'}
+                or command == ('control_vision_mode', {'mode': 'off', 'action': 'stop'})
+                or command == ('launch_app', {'app': 'browser'})
+                or tool == 'system_query' and args.get('topic') in ('time', 'battery')):
+            return command
+        if re.match(r'^(?:(?:hey |ok |okay )?jarvis )?(?:please )?(?:what|which|list|check|show|inspect|diagnose|get|tell|dns)\b', raw_clean) and (
+                tool == 'hypr_query' and args.get('kind') in ('workspaces', 'activewindow', 'clients', 'monitors')
+                or tool == 'system_control' and args.get('action', '').endswith('_get')
+                or tool == 'capability_run' and args.get('capability') in (
                         'network.dns', 'network.diagnose', 'network.signal', 'package.state',
                         'system.health', 'service.state', 'service.inspect', 'system_service.inspect',
                         'timer.inspect', 'system_timer.inspect', 'app.running', 'usb.list', 'storage.list')):
-                return command
+            return command
     if re.search(
         r'\b(dont|do not|not|never|avoid|except|unless|if|why|explain|what|how|whether|and|then|or|phone|mobile|android|smartphone)\b',
         raw_clean,
@@ -238,7 +238,7 @@ def could_be_command(text):
     if words[0] == 'what':
         return len(words) == 1 or words[1] in {'is', 'are', 'workspace', 'window'}
     return words[0] in {
-        'which', 'list', 'check', 'inspect', 'diagnose', 'get', 'tell',
+        'whats', 'which', 'list', 'check', 'inspect', 'diagnose', 'get', 'tell',
         'open', 'launch', 'start', 'volume', 'brightness', 'set', 'increase',
         'decrease', 'turn', 'switch', 'change', 'workspace', 'go', 'stop', 'be',
         'standby', 'stand', 'wake', 'mute', 'unmute', 'navigate', 'previous', 'prev', 'last',

@@ -192,6 +192,12 @@ class DynamicManifestTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([item['name'] for item in skills.declarations], ['second', 'first'])
         self.assertFalse(skills.declarations[0]['parameters_json_schema']['additionalProperties'])
 
+    async def test_type_text_schema_exposes_named_editable_field(self):
+        skills = DesktopSkills()
+        spec = next(item for item in skills.declarations if item['name'] == 'type_text')
+        self.assertEqual(spec['parameters_json_schema']['properties']['target_field']['type'], 'string')
+        self.assertFalse(spec['parameters_json_schema']['additionalProperties'])
+
     async def test_duplicate_dynamic_names_fail_closed(self):
         with self.assertRaisesRegex(SkillError, 'duplicate'):
             self.make_skills(manifest([spec('same')]), manifest([spec('same')]))

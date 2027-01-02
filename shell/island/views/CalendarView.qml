@@ -65,30 +65,17 @@ Item {
       width: parent.width
       height: island.s(26)
 
-      Row {
+      Text {
         anchors.left: parent.left
-        anchors.leftMargin: island.s(2)
+        anchors.leftMargin: island.s(4)
         anchors.verticalCenter: parent.verticalCenter
-        spacing: island.s(6)
-
-        IconButton {
-          glyph: "󰁍"
-          glyphSize: island.f(14)
-          color: island.accentColor
-          fontFamily: island.fontFamily
-          onClicked: if (island) island.openJarvis()
-        }
-
-        Text {
-          anchors.verticalCenter: parent.verticalCenter
-          text: Qt.locale().standaloneMonthName(view.monthIndex) + " " + view.year
-          textFormat: Text.PlainText
-          renderType: Text.NativeRendering
-          font.family: island.textFamily
-          font.pixelSize: island.f(14)
-          font.weight: Font.DemiBold
-          color: island.fg
-        }
+        text: Qt.locale().standaloneMonthName(view.monthIndex) + " " + view.year
+        textFormat: Text.PlainText
+        renderType: Text.NativeRendering
+        font.family: island.textFamily
+        font.pixelSize: island.f(14)
+        font.weight: Font.DemiBold
+        color: island.fg
       }
 
       Row {
@@ -252,7 +239,7 @@ Item {
       visible: !view.adding
       y: sideHeader.height + island.s(6)
       width: parent.width
-      height: parent.height - y - island.s(32)
+      height: parent.height - y
       clip: true
       spacing: island.s(4)
       boundsBehavior: Flickable.StopAtBounds
@@ -358,34 +345,6 @@ Item {
       font.pixelSize: island.f(10)
       font.weight: Font.DemiBold
       color: view.cal.lastResult && view.cal.lastResult.ok ? island.greenColor : island.urgentColor
-    }
-
-    // Back to JARVIS HUD button
-    Rectangle {
-      visible: !view.adding && !view.pickingHolidays
-      anchors.bottom: parent.bottom
-      anchors.right: parent.right
-      width: island.s(100)
-      height: island.s(26)
-      radius: height / 2
-      color: backMouse.containsMouse ? Util.alpha(island.fg, 0.15) : Util.alpha(island.fg, 0.08)
-      border.color: Util.alpha(island.accentColor, 0.35)
-      border.width: 1
-
-      Row {
-        anchors.centerIn: parent
-        spacing: 4
-        Text { text: "󰌑"; font.pixelSize: 10; color: island.accentColor }
-        Text { text: "Back to HUD"; font.pixelSize: 10; font.weight: Font.DemiBold; color: island.fg }
-      }
-
-      MouseArea {
-        id: backMouse
-        anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onClicked: if (island) island.openJarvis()
-      }
     }
 
     // --- holiday country picker

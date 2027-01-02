@@ -8,12 +8,19 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Any, ClassVar
 
-from .command_values import MAX_TEXT, mask_protected
+from .command_values import MAX_TEXT, mask_protected, typing_request
 
 log = logging.getLogger(__name__)
+
+
+@cache
+def _timezone_names() -> dict[str, str]:
+    from zoneinfo import available_timezones
+    return {name.casefold(): name for name in available_timezones()}
 
 
 def _domain_call(arguments: dict) -> tuple[str, dict] | None:
@@ -22,17 +29,87 @@ def _domain_call(arguments: dict) -> tuple[str, dict] | None:
 
 
 _SCREEN_TOOLS = ('read_screen', 'inspect_screen', 'gui_observe_desktop')
+_VISION_MODE_TOOL = 'control_vision_mode'
+_VISION_CAPTURE_TOOLS = {'camera_view', 'capture_camera_frame', 'capture_vision_widget'}
+
+
+def _vision_requested(tool_name: str, arguments: dict, text: str) -> bool:
+    """Require current-turn consent for the exact vision source and operation."""
+    if not isinstance(text, str) or len(text) > MAX_TEXT or not isinstance(arguments, dict):
+        return False
+    clean = ' '.join(text.casefold().replace('’', "'").split())
+    clean = re.sub(r'^(?:(?:hey |ok |okay )?jarvis,? )?(?:please )?', '', clean)
+    clean = re.sub(r'^(?:(?:can|could|would|will) you )?(?:please )?', '', clean)
+    clean = clean.rstrip('.!?')
+    if tool_name == _VISION_MODE_TOOL:
+        mode = arguments.get('mode')
+        action = arguments.get('action', 'start')
+        if action == 'status':
+            return bool(re.fullmatch(
+                r"(?:what(?: is|'s) the )?(?:vision|camera|screen sharing|screen stream) status"
+                r"|(?:is|are) (?:the )?(?:camera|screen sharing|vision) (?:on|active|streaming)", clean))
+        if action == 'stop' or mode == 'off':
+            return bool(re.fullmatch(
+                r'(?:stop (?:looking|streaming|sharing(?: my)? (?:screen|display)|the (?:camera|screen) stream)'
+                r'|turn off (?:the )?(?:camera|webcam|screen sharing|screen stream)'
+                r'|disable (?:the )?(?:camera|screen sharing|screen stream))', clean))
+        if action != 'start' or mode not in ('screen', 'camera'):
+            return False
+        source_pattern = r'(?:camera|webcam)' if mode == 'camera' else r'(?:screen|display)'
+        return bool(re.fullmatch(
+            rf'(?:start|begin|enable|turn on) (?:streaming |sharing )?(?:(?:the|my) )?{source_pattern}'
+            rf'|(?:start|begin) (?:a )?{source_pattern} stream'
+            rf'|(?:start|begin) (?:(?:the|my) )?{source_pattern} streaming'
+            rf'|switch (?:to )?(?:(?:the|my) )?{source_pattern}'
+            rf'|share (?:my )?{source_pattern}', clean))
+    if tool_name not in _VISION_CAPTURE_TOOLS:
+        return False
+    source = arguments.get('source', 'screen') if tool_name == 'capture_vision_widget' else (
+        'camera' if tool_name in ('camera_view', 'capture_camera_frame') else None)
+    if tool_name == 'camera_view':
+        action = arguments.get('action', 'inspect')
+        if action in ('start', 'stop', 'status'):
+            return _vision_requested(_VISION_MODE_TOOL, {'mode': 'camera', 'action': action}, text)
+        if action != 'inspect':
+            return False
+    if source == 'camera':
+        return bool(re.fullmatch(
+            r'(?:look at|inspect|describe|check|show me|capture|take (?:a )?(?:photo|picture|snapshot) of)'
+            r' (?:(?:the|my) )?(?:camera|webcam)(?: (?:image|view|feed))?', clean))
+    if source == 'screen':
+        return _workspace_requested('read_screen', text)
+    if source == 'activewindow':
+        return _workspace_requested('read_active_window', text)
+    return False
 
 
 def workspace_action(name: str, arguments: dict) -> str | None:
     """Identify private observation tools, including domain-wrapped calls."""
     if name == 'execute_domain_tool':
-        if arguments.get('tool_name') not in ('capability_run', 'workspace_awareness', 'read_terminal', *_SCREEN_TOOLS):
+        if arguments.get('tool_name') not in (
+                'capability_run', 'workspace_awareness', 'read_terminal', *_SCREEN_TOOLS,
+                _VISION_MODE_TOOL, *_VISION_CAPTURE_TOOLS):
             return None
         nested = _domain_call(arguments)
         if not nested:
             return None
         name, arguments = nested
+    if name == _VISION_MODE_TOOL:
+        action = arguments.get('action', 'start')
+        if action in ('stop', 'status') or arguments.get('mode') == 'off':
+            return 'vision_control'
+        if action == 'start' and arguments.get('mode') in ('camera', 'screen'):
+            return 'stream_' + arguments['mode']
+        return None
+    if name in _VISION_CAPTURE_TOOLS:
+        action = arguments.get('action', 'inspect')
+        if name == 'camera_view' and action in ('stop', 'status'):
+            return 'vision_control'
+        if name == 'camera_view' and action == 'start':
+            return 'stream_camera'
+        source = arguments.get('source', 'screen') if name == 'capture_vision_widget' else 'camera'
+        return {'camera': 'read_camera', 'screen': 'read_screen',
+                'activewindow': 'read_active_window'}.get(source)
     if name == 'capability_run' and arguments.get('capability') in ('window.vision', 'window.ui', 'window.controls'):
         return 'read_active_window'
     if name in _SCREEN_TOOLS:
@@ -104,7 +181,7 @@ def task_allows_awareness(name: str, arguments: dict, depth: int = 0) -> bool:
     """Deferred plans cannot authorize contents or change collection state."""
     if depth > 16 or not isinstance(arguments, dict):
         return False
-    if name == 'read_terminal' or name in _SCREEN_TOOLS:
+    if name == 'read_terminal' or name in _SCREEN_TOOLS or name in _VISION_CAPTURE_TOOLS or name == _VISION_MODE_TOOL:
         return False
     if name == 'workspace_awareness':
         return arguments.get('action', 'status') == 'status'
@@ -507,16 +584,18 @@ class NLUEngine:
         Returns (allowed: bool, guidance_message: str).
         """
         if tool_name == 'start_task' and not task_allows_awareness(tool_name, arguments):
-            return False, 'Workspace content reads and collection changes require a direct request, not a task plan.'
+            return False, 'Workspace content reads, vision controls, and collection changes require a direct request, not a task plan.'
         local = cls.resolve_local_command(user_text)
-        if local == ('system_query', {'topic': 'time'}) and (
-                tool_name != 'system_query' or arguments != {'topic': 'time'}):
-            return False, 'The user asked for the current time. Use only the read-only system_query tool with topic="time".'
         if tool_name == 'execute_domain_tool':
             nested = _domain_call(arguments)
             if nested is None:
                 return False, 'Invalid domain tool request.'
             return cls.validate_tool_intent(*nested, user_text)
+        literal_request = typing_request(user_text or '')
+        if literal_request and tool_name not in ('type_text', 'input.type'):
+            return False, 'Only type the dictated text. Do not perform actions described in it.'
+        if local and local[0] == 'system_query' and local[1].get('topic') == 'time' and (tool_name, arguments) != local:
+            return False, 'Use only the read-only system_query tool with topic="time" and the requested timezone.'
         if tool_name == 'capability_run':
             from .capability_registry import checked_request, map_to_executor_call
             try:
@@ -531,6 +610,10 @@ class NLUEngine:
             if mapped and mapped[0] != tool_name:
                 return cls.validate_tool_intent(*mapped, user_text)
             return bool(mapped), '' if mapped else 'No matching capability.'
+        if tool_name == _VISION_MODE_TOOL or tool_name in _VISION_CAPTURE_TOOLS:
+            if not _vision_requested(tool_name, arguments, user_text):
+                return False, 'Vision requires an explicit current-turn request for the matching source and operation.'
+            return True, ''
         if tool_name in _SCREEN_TOOLS:
             action = workspace_action(tool_name, arguments)
             if not action or not _workspace_requested(action, user_text):
@@ -569,11 +652,21 @@ class NLUEngine:
         if targets == {'phone'} and tool_name in pc_tools:
             return False, 'The user explicitly targeted the phone; do not act on the PC.'
         if tool_name in {'type_text', 'input.type'}:
-            from .command_values import mask_protected
+            if literal_request and arguments == literal_request:
+                return True, ''
+            if literal_request and isinstance(arguments, dict) and arguments.get('target_window'):
+                return False, 'Do not redirect dictation away from the requested field.'
             raw_text = (arguments.get('text') if isinstance(arguments, dict) else '')
             utterance = user_text or ''
             command_text = mask_protected(utterance)
-            entry_pattern = r'\b(?:type|write|enter|input|insert|fill(?:\s+in)?|put|likho|likh(?:\s+do)?)\b'
+            target_field = arguments.get('target_field') if isinstance(arguments, dict) else None
+            if target_field is not None and (
+                    not isinstance(target_field, str) or not target_field.strip()
+                    or len(target_field) > 128 or not target_field.isprintable()
+                    or not re.search(r'\b(?:in|into)\s+(?:the |my |this )?' + re.escape(target_field.strip())
+                                     + r'(?!\w)', command_text, re.IGNORECASE)):
+                return False, 'Only target an editable field explicitly named in the current request.'
+            entry_pattern = r'\b(?:type|write|enter|input|insert|fill(?:\s+in)?|put|add\s+(?:(?:the|a)\s+)?prompt|likho|likh(?:\s+do)?)\b'
             entries = list(re.finditer(entry_pattern, command_text, re.IGNORECASE))
             explicit_entry = None
             for entry in entries:
@@ -613,7 +706,7 @@ class NLUEngine:
                     r"(?:i\s+)?(?:do\s+not|don'?t|didn'?t)\s+want\s+(?:that|it|this)|"
                     r"(?:i\s+)?changed\s+my\s+mind)\b|"
                     r"\bbut\s+no\s*[.!?]?\s*$",
-                    spoken_text[raw_match.end():],
+                    spoken_text[raw_match.end():].replace('’', "'"),
                     re.IGNORECASE,
             ):
                 return False, 'The user withdrew the text-entry request.'
@@ -652,7 +745,6 @@ class NLUEngine:
         if not user_text and tool_name != 'phone_pair':
             return True, ""
 
-        from .command_values import mask_protected
         lower_user = mask_protected(user_text).casefold() if user_text else ''
         platform_names = [
             'linkedin', 'github', 'slack', 'notion', 'spotify', 'google calendar', 'gcal',
@@ -966,9 +1058,16 @@ class NLUEngine:
             return parsed
 
         clean = " ".join(cls.normalize_text(text).casefold().strip().rstrip(".!?").split())
+        clean = clean.replace('\u2019', "'")
         clean = re.sub(r"^(?:(?:hey|ok|okay)\s+)?jarvis[,\s]+", "", clean)
         clean = re.sub(r"^(?:please\s+)", "", clean)
         clean = re.sub(r'^(?:(?:can|could|would|will) you )?(?:please )?', '', clean)
+        if re.fullmatch(r'(?:stop looking|stop sharing my screen|turn off (?:the )?camera)', clean):
+            return 'control_vision_mode', {'mode': 'off', 'action': 'stop'}
+        if clean in ("what's the battery level", 'what is the battery level'):
+            return 'system_query', {'topic': 'battery'}
+        if clean == 'open my default browser':
+            return 'launch_app', {'app': 'browser'}
         if clean in ('dns', 'dns server', 'dns servers', 'network dns', 'network dns servers'):
             return 'capability_run', {'capability': 'network.dns'}
         if not text.strip().endswith('?'):
@@ -997,11 +1096,22 @@ class NLUEngine:
             }.get(match[1])
             if capability:
                 return 'capability_run', {'capability': capability}
-        if re.fullmatch(
-                r"(?:what(?:\s+is|'s)?(?:\s+the)?\s+)?time(?:\s+is\s+it)?(?:\s+now)?"
-                r"(?:\s+in\s+asia/kolkata)?",
+        if match := re.fullmatch(
+                r"(?:what(?:\s+is|'s)?(?:\s+the)?\s+)?time(?:\s+is\s+it)?(?:\s+now)?\s+in\s+([a-z][a-z ]*)",
                 clean,
         ):
+            city = match[1].strip().replace(' ', '_')
+            zones = [zone for zone in _timezone_names().values()
+                     if zone.casefold().endswith('/' + city)]
+            return ('system_query', {'topic': 'time', 'time_zone': zones[0]}) if len(zones) == 1 else None
+        if match := re.fullmatch(
+                r"(?:what(?:\s+is|'s)?(?:\s+the)?\s+)?time(?:\s+is\s+it)?(?:\s+now)?"
+                r"(?:\s+in\s+(utc|[a-z_+-]+(?:/[a-z0-9_+-]+)+))?",
+                clean,
+        ):
+            if match[1]:
+                zone = _timezone_names().get(match[1])
+                return ('system_query', {'topic': 'time', 'time_zone': zone}) if zone else None
             return 'system_query', {'topic': 'time'}
 
         # Volume & mute

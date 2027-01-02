@@ -787,19 +787,13 @@ def report(voice, control, fix: bool = False, temp_only: bool = False, long_only
         for executable in ("bwrap", "systemd-run"):
             check(f"tasks: {executable}", shutil.which(executable), executable)
         task_provider = getattr(control, "tasks_provider", "")
-        if task_provider == "codex" or (task_provider == "responses" and
-                                       not os.environ.get(getattr(control, "api_key_env", "OPENAI_API_KEY")) and
-                                       shutil.which("codex")):
+        if task_provider == "codex":
             check("tasks: codex", shutil.which("codex"), "Codex CLI")
         else:
             task_key_env = ("NVIDIA_NIM_API_KEY" if task_provider == "nim" else
                             getattr(control, "api_key_env", "OPENAI_API_KEY"))
-            if task_key_env == "OPENAI_API_KEY" and not os.environ.get(task_key_env):
-                gemini_env = getattr(control, "gemini_api_key_env", "GEMINI_API_KEY")
-                if os.environ.get(gemini_env):
-                    task_key_env = gemini_env
-                elif os.environ.get("GROQ_API_KEY"):
-                    task_key_env = "GROQ_API_KEY"
+            if task_provider == "nim":
+                check("task model", control.tasks_nim_model.strip(), "control.tasks.nim_model")
             key = os.environ.get(task_key_env, "")
             check("task credential", key and not key.startswith("PASTE_"), task_key_env)
 
@@ -810,7 +804,13 @@ def report(voice, control, fix: bool = False, temp_only: bool = False, long_only
             camera = settings(control)
             for executable in ("ffmpeg", "ffplay"):
                 check(f"vision: {executable}", shutil.which(executable), executable)
-            check("camera device", Path(camera["device"]).exists(), camera["device"])
+            from foundation.camera import resolve_camera
+            try:
+                device = resolve_camera(camera["device"])
+            except RuntimeError as error:
+                check("camera device", False, str(error))
+            else:
+                check("camera device", True, device)
             if camera.get("api_key_env"):
                 check("vision credential", os.environ.get(camera["api_key_env"]), camera["api_key_env"])
         except (ImportError, AttributeError, KeyError, OSError, TypeError, ValueError) as exc:

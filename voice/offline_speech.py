@@ -18,6 +18,10 @@ def result_text(name, arguments, outcome, *, result=None):
         return 'That action requires confirmation. Say confirm or cancel.'
     if not outcome.completed:
         return 'I could not verify that the local command completed.'
+    if name == 'system_query' and arguments.get('topic') in ('time', 'battery') and isinstance(result, str):
+        return result[:240]
+    if name == 'control_vision_mode' and arguments.get('action') == 'stop':
+        return 'Vision sharing is off.'
     if name == 'system_control' and arguments.get('action', '').endswith('_get') and isinstance(result, str):
         return result[:240]
     if name in ('capability_run', 'hypr_query') and result:

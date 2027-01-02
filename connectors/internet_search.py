@@ -27,7 +27,30 @@ class SearchProviderError(Exception):
 
 
 class SearchBudgetError(SearchProviderError):
-    """Local denials must not put newly approved routes on provider cooldown."""
+    """A local budget check denied the route before any remote request."""
+
+    def __init__(self, provider: str, model: str, reason: str):
+        self.provider = provider
+        self.model = model
+        self.reason = reason
+        super().__init__('search route denied by the zero-cost budget', retryable=False)
+
+
+def budget_failure(provider: str, reason: str = 'route') -> str:
+    labels = {'gemini-grounding': 'Google Search', 'duckduckgo': 'DuckDuckGo',
+              'bing': 'Bing', 'brave': 'Brave Search', 'wikipedia': 'Wikipedia'}
+    if reason == 'daily':
+        if provider == 'auto':
+            return 'The daily zero-cost search limit has been reached. Try again tomorrow or choose another approved search engine.'
+        return (f"The daily zero-cost limit for {labels.get(provider, 'search')} has been reached. "
+                "Try again tomorrow or choose another approved search engine.")
+    if reason == 'unavailable':
+        return 'Search budget could not be checked safely. Ask an administrator to check the zero-cost budget setup.'
+    if provider == 'auto':
+        return ('No approved zero-cost search route is available. Ask an administrator to approve a search route, '
+                'or choose an approved search engine.')
+    return (f"{labels.get(provider, 'Search')} is not approved for zero-cost use. "
+            "Ask an administrator to approve that search route or choose an approved search engine.")
 
 
 async def reserve_search(provider: str, model: str = 'search') -> None:
@@ -35,7 +58,9 @@ async def reserve_search(provider: str, model: str = 'search') -> None:
     try:
         await asyncio.to_thread(reserve, provider, model)
     except PermissionError as error:
-        raise SearchBudgetError(str(error), retryable=False) from None
+        reason = ('route' if str(error) == 'Route not approved for zero-INR use.' else
+                  'daily' if str(error) == 'Daily zero-INR call limit reached.' else 'unavailable')
+        raise SearchBudgetError(provider, model, reason) from None
 
 
 async def run_provider(provider, query: str, cooldowns: dict, deadline: float, *, name: str) -> dict:
@@ -55,6 +80,15 @@ async def run_provider(provider, query: str, cooldowns: dict, deadline: float, *
     except (SearchProviderError, TimeoutError) as error:
         cooldowns[name] = time.monotonic() + (300 if not getattr(error, 'retryable', True) else 60)
         raise SearchProviderError('search provider unavailable: ' + name) from error
+
+
+async def selected_search(query: str, engine: str, keys: list[str], cooldowns: dict) -> dict:
+    deadline = time.monotonic() + 12
+    if engine == 'duckduckgo':
+        return await run_provider(duckduckgo_lite_search, query, cooldowns, deadline, name=engine)
+    if engine == 'google':
+        return await gemini_search(query, keys, cooldowns, deadline)
+    raise SearchProviderError('Unknown search engine', retryable=False)
 
 
 async def gemini_search(query: str, keys: list[str], cooldowns: dict, deadline: float) -> dict:

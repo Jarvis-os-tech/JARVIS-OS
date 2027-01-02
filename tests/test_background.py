@@ -18,6 +18,7 @@ from voice.playback import Playback
 @pytest.fixture(autouse=True)
 def _isolate_proactive_env(tmp_path, monkeypatch):
     monkeypatch.setenv('JARVIS_PROACTIVE_ROOT', str(tmp_path / 'proactive'))
+    monkeypatch.setenv('OWNER_TIMEZONE', 'UTC')
     monkeypatch.delenv('RESOURCE_PROFILE', raising=False)
     monkeypatch.delenv('JARVIS_PROACTIVE_QUIET_HOURS', raising=False)
 
@@ -56,6 +57,21 @@ def test_proactive_admission_respects_owner_activity_and_controls(
     if control == 'personal_time':
         runtime.routine(personal_time='10:00-12:00', owner_timezone='UTC')
     assert background._can_interrupt(datetime(2026, 1, 1, 11, tzinfo=UTC)) is expected
+
+
+def test_proactive_voice_uses_owner_timezone_until_explicitly_overridden(monkeypatch):
+    from datetime import datetime
+
+    from memory.proactive.runtime import ProactiveRuntime
+    from voice.background import _can_interrupt
+
+    runtime = ProactiveRuntime()
+    runtime.activity('work')
+    now = datetime(2026, 1, 1, 5, tzinfo=UTC)
+    monkeypatch.setenv('OWNER_TIMEZONE', 'Asia/Tokyo')
+    assert not _can_interrupt(now)
+    runtime.routine(owner_timezone='UTC')
+    assert _can_interrupt(now)
 
 
 @pytest.mark.asyncio

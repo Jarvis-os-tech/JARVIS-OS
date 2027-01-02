@@ -1,0 +1,27 @@
+[Unit]
+Description=JARVIS Proactive Daemon — event-driven proactive assistant
+After=graphical-session.target pipewire.service wireplumber.service
+PartOf=graphical-session.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=%h/.local/share/jarvis-runtime/current/bin/jarvis-proactive run
+WorkingDirectory=%h/.local/share/jarvis-runtime/current
+Environment=PYTHONPATH=%h/.local/share/jarvis-runtime/current
+Environment=XDG_RUNTIME_DIR=%t
+Restart=always
+RestartSec=2
+RestartPreventExitStatus=78 75
+KillMode=control-group
+TimeoutStopSec=10
+SendSIGKILL=yes
+UMask=0077
+NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+Alias=jarvis-proactive.service
+WantedBy=graphical-session.target

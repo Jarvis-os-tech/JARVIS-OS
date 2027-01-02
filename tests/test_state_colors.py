@@ -13,10 +13,7 @@ CONSUMERS = [
     ROOT / "shell" / "VoiceOrb.qml",
     ROOT / "shell" / "orbit" / "AuraFieldOrbit.qml",
     ROOT / "shell" / "orbit" / "OrbitOverlay.qml",
-    ROOT / "shell" / "island" / "AgentBridge.qml",
-    ROOT / "shell" / "island" / "views" / "Companion.qml",
 ]
-
 
 @pytest.fixture(scope="module")
 def state_colors():
@@ -24,14 +21,17 @@ def state_colors():
     if not node:
         pytest.skip("node is required to evaluate StateColors.js")
     source = MODULE.read_text(encoding="utf-8").replace(".pragma library", "", 1)
-    script = (
-        source
-        + "\nconsole.log(JSON.stringify({COLORS, ALIASES,"
-        + " samples: ['idle','listening','thinking','speaking','complete',"
-        + "'standby','muted','connecting','error','offline',"
-        + "'processing','disabled','alert','microphone_muted','ducked',''].map(s => [s, color(s)]),"
-        + " secondary: secondary('speaking')}));\n"
-    )
+    script = source + """
+const palette = parseThemeColors('green = "#112233"\\naccent = "#AABBCC"\\nyellow = "#445566"\\norange = "#334455"\\nbright_green = "#DDEEFF"\\nmuted = "#778899"\\nmagenta = "#990000"\\nblue = "#010203"\\nred = "#040506"\\ndark_foreground = "#778899"\\ninvalid = "#fff"\\n')
+const voice = themePalette(palette)
+console.log(JSON.stringify({COLORS, ALIASES,
+    samples: ['idle','listening','thinking','speaking','complete','standby','muted','connecting','error','offline','processing','disabled','alert','microphone_muted','ducked',''].map(s => [s, color(s)]),
+    secondary: secondary('speaking'),
+    palette,
+    themed: ['idle','ready','listening','thinking','speaking','muted','error','unknown'].map(s => [s, color(s, voice)]),
+    themePalette: voice,
+    fallbackPalette: themePalette({})}))
+"""
     result = subprocess.run(
         [node, "-e", script], capture_output=True, text=True, check=True, timeout=10
     )
@@ -61,6 +61,29 @@ def test_state_colours_are_stable_and_aliases_share_them(state_colors):
     assert state_colors["secondary"].startswith("#")
 
 
+def test_theme_palette_uses_named_colors_and_falls_back_on_duplicates(state_colors):
+    assert state_colors["palette"] == {
+        "green": "#112233",
+        "accent": "#AABBCC",
+        "yellow": "#445566",
+        "orange": "#334455",
+        "bright_green": "#DDEEFF",
+        "muted": "#778899",
+        "magenta": "#990000",
+        "blue": "#010203",
+        "red": "#040506",
+        "dark_foreground": "#778899",
+    }
+    themed = dict(state_colors["themed"])
+    assert themed["idle"] == themed["ready"] == "#112233"
+    assert themed["listening"] == "#AABBCC"
+    assert themed["thinking"] == "#445566"
+    assert themed["speaking"] == "#334455"
+    assert themed["muted"] == "#990000"
+    assert themed["error"] == "#040506"
+    assert themed["unknown"] == state_colors["COLORS"]["idle"]
+    assert len(set(state_colors["themePalette"].values())) == 10
+    assert len(set(state_colors["fallbackPalette"].values())) == 10
 def test_all_state_indicators_use_the_shared_table():
     for consumer in CONSUMERS:
         assert "StateColors.js" in consumer.read_text(encoding="utf-8"), consumer

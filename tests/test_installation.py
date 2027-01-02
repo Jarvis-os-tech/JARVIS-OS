@@ -60,6 +60,7 @@ def test_installed_commands_and_distributed_config(tmp_path):
     assert '%h/.local/share/jarvis-runtime/current' in service
 
     exposed = destination / '.local/bin'
+    assert 'usage:' in run(str(exposed / 'jarvis-proactive'), '--help')
     assert 'usage:' in run(str(exposed / 'jarvis-voice'), '--help')
     assert 'PASS:' in run(str(exposed / 'jarvis-voice'), '--check')
     help_text = run(str(exposed / 'jarvis'), '--help')
@@ -83,7 +84,7 @@ def test_installer_preserves_existing_runtime_pointer_and_release(tmp_path):
     current = runtime / 'current'
     release = runtime / 'releases/existing'
     release.mkdir(parents=True)
-    for package in ('voice', 'harness', 'contracts', 'learning', 'config', 'kernel'):
+    for package in ('voice', 'harness', 'contracts', 'learning', 'config', 'kernel', 'foundation'):
         target_pkg = 'voice_layer' if package == 'voice' else ('orchestration' if package == 'harness' else ('configs' if package == 'config' else ('core' if package == 'kernel' else package)))
         src = root / package if (root / package).exists() else root / target_pkg
         shutil.copytree(src, release / target_pkg, symlinks=True, ignore_dangling_symlinks=True)
@@ -156,7 +157,13 @@ def test_reinstall_preserves_checkout_launchers_and_service(tmp_path):
                    env=dict(env, HOME=str(home), XDG_CONFIG_HOME=str(home / '.config'),
                             XDG_DATA_HOME=str(home / '.local/share')), check=True)
     assert (config.parent / 'plugins/jarvis.widgets/widgets/Widgets.qml').is_file()
+    island = config.parent / 'plugins/omarchy-dynamic-island'
+    assert (island / 'Island.qml').read_bytes() == (current / 'shell/island/Island.qml').read_bytes()
+    style = config.parent / 'plugins/jarvis.widgets/shell/style'
+    assert (style / 'Style.qml').is_file() and (style / 'qmldir').is_file()
+    assert (style / 'ThemeFile.qml').is_file()
     state = json.loads(config.read_text())
+    next(item for item in state['plugins'] if item['id'] == 'omarchy-dynamic-island')['style'] = 'notch'
     state['idle'] = {'lock': 300}
     config.write_text(json.dumps(state))
     subprocess.run(['bash', str(root / 'scripts/uninstall.sh')], cwd=tmp_path, env=env, check=True)
@@ -166,8 +173,73 @@ def test_reinstall_preserves_checkout_launchers_and_service(tmp_path):
     assert not (home / '.local/bin/jarvis-widgets').is_symlink()
     assert not (home / '.config/systemd/user/jarvis-statusd.service').exists()
     assert not (config.parent / 'plugins/jarvis.widgets').exists()
+    assert not island.exists()
     assert not (config.parent / 'themes/jarvis').is_symlink()
     assert json.loads(config.read_text()) == {'version': 1, 'plugins': [{'id': 'host.clock'}], 'idle': {'lock': 300}}
+
+
+def test_setup_on_first_login_without_shell_settings(tmp_path):
+    from scripts.install_widget_plugin import install
+
+    install(tmp_path)
+    base = tmp_path / 'omarchy'
+    settings = json.loads((base / 'shell.json').read_text())
+    assert {p['id'] for p in settings['plugins']} >= {'jarvis.widgets', 'omarchy-dynamic-island'}
+    assert (base / 'plugins/omarchy-dynamic-island/views/QuickControlsView.qml').is_file()
+
+
+def test_stock_clock_moves_clear_of_notch_but_custom_layout_survives(tmp_path, monkeypatch):
+    from scripts.install_widget_plugin import install
+
+    stock = tmp_path / 'stock'
+    (stock / 'shell').mkdir(parents=True)
+    (stock / 'shell/shell.qml').touch()
+    defaults = stock / 'config/omarchy/shell.json'
+    defaults.parent.mkdir(parents=True)
+    clock = {'id': 'omarchy.clock'}
+    layout = {'left': [], 'centerBegin': [], 'center': [clock], 'centerEnd': [], 'right': []}
+    config = {'version': 1, 'bar': {'position': 'top', 'layout': layout}, 'plugins': []}
+    defaults.write_text(json.dumps(config))
+    monkeypatch.setenv('OMARCHY_PATH', str(stock))
+    install(tmp_path)
+    settings = tmp_path / 'omarchy/shell.json'
+    placed = json.loads(settings.read_text())['bar']['layout']
+    assert placed['center'] == [] and placed['left'] == [clock]
+    layout['center'] = [{'id': 'custom.clock'}]
+    settings.write_text(json.dumps(config))
+    install(tmp_path)
+    assert json.loads(settings.read_text())['bar']['layout'] == layout
+
+
+def test_setup_preserves_independently_installed_island(tmp_path):
+    from scripts.install_widget_plugin import install
+
+    base = tmp_path / 'omarchy'
+    island = base / 'plugins/omarchy-dynamic-island'
+    island.mkdir(parents=True)
+    (island / 'Island.qml').write_text('custom')
+    settings = base / 'shell.json'
+    entry = {'id': 'omarchy-dynamic-island', 'style': 'island'}
+    settings.write_text(json.dumps({'version': 1, 'plugins': [entry]}))
+    install(tmp_path)
+    assert (island / 'Island.qml').read_text() == 'custom'
+    assert json.loads(settings.read_text())['plugins'] == [entry, {'id': 'jarvis.widgets'}]
+    assert not (base / 'backups/jarvis-island.json').exists()
+
+
+def test_panel_only_upgrade_adds_island_without_resetting_other_settings(tmp_path):
+    from scripts.install_widget_plugin import install
+
+    base = tmp_path / 'omarchy'
+    base.mkdir()
+    settings = base / 'shell.json'
+    initial = {'version': 1, 'plugins': [{'id': 'jarvis.widgets'}], 'idle': {'lock': 321}}
+    settings.write_text(json.dumps(initial))
+    install(tmp_path, refresh=True)
+    install(tmp_path, refresh=True)
+    assert json.loads(settings.read_text()) == {
+        **initial, 'plugins': [*initial['plugins'], {'id': 'omarchy-dynamic-island'}]}
+    assert (base / 'plugins/omarchy-dynamic-island/Island.qml').is_file()
 
 
 def test_installer_rejects_incomplete_existing_runtime_without_repointing(tmp_path):

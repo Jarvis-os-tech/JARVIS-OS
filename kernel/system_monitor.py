@@ -1209,7 +1209,7 @@ class JarvisVoiceSpeaker:
             candidates = [
                 runtime_dir / "jarvis" / "control.sock",
                 runtime_dir / "jarvis.sock",
-                Path.home() / ".local/state/jarvis" / "control.sock",
+                Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "jarvis/control.sock",
             ]
             self.socket_path = candidates[0]
             for cand in candidates:

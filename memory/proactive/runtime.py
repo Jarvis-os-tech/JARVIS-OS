@@ -22,8 +22,24 @@ from .attention import QuietHours
 from .calendar import normalize_events, parse_instant, utc_iso
 from .policy import Decision, classify_calendar, classify_checkpoint, classify_explicit
 from .prep import PrepResult, prepare
-from .routine import ACTIVITIES, DEFAULTS, PROTECTED, Routine, priority
-from .sources import SourceRevoked, calendar_records, checkpoint_records, read_feed
+from .routine import (
+    ACTIVITIES,
+    DEFAULTS,
+    PROTECTED,
+    Routine,
+    priority,
+    routine_settings,
+)
+from .sources import (
+    SourceRevoked,
+    battery_records,
+    calendar_records,
+    checkpoint_records,
+    read_feed,
+    reminders_records,
+    schedule_records,
+    study_records,
+)
 from .store import Store
 
 _ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
@@ -193,11 +209,12 @@ class ProactiveRuntime:
         """Read or atomically edit the owner's schedule; the worker reloads it each tick."""
         with self.store.connect(write=bool(changes)) as db:
             row = db.execute("SELECT * FROM routine WHERE id=1").fetchone()
-            current = {**DEFAULTS, **json.loads(row["settings"])}
+            saved = json.loads(row["settings"])
+            current = routine_settings(saved)
             settings = {**current, **changes}
             schedule = Routine.parse(settings)
-            if settings != current:
-                db.execute("UPDATE routine SET settings=? WHERE id=1", (json.dumps(settings),))
+            if settings != current or ("owner_timezone" in changes and "owner_timezone" not in saved):
+                db.execute("UPDATE routine SET settings=? WHERE id=1", (json.dumps({**saved, **changes}),))
                 self._withdraw_focus(db, self.clock())
                 if any(settings[k] != current[k] for k in DEFAULTS if k != "discipline_mode"):
                     db.execute("UPDATE cards SET status='superseded', updated_at=? "
@@ -489,14 +506,16 @@ class ProactiveRuntime:
     # ---- sources -----------------------------------------------------------
     def source_add(self, source_id: str, kind: str, path: str, *, scope: dict | None = None, enabled: bool = False, now=None) -> dict:
         source_id = _identifier(source_id, "source ID")
-        if kind not in ("calendar", "checkpoint"):
-            raise ValueError("source kind must be calendar or checkpoint")
+        if kind not in ("calendar", "checkpoint", "battery", "reminders", "schedule", "study"):
+            raise ValueError("source kind must be calendar, checkpoint, battery, reminders, schedule, or study")
         path = _text(path, "path", 4096, required=True)
         path = str(Path(path).expanduser().absolute())
         scope = {} if scope is None else scope
         if not isinstance(scope, dict):
             raise TypeError("scope must be a JSON object")
         allowed_scope = {"calendar_id"} if kind == "calendar" else {"goal_id"}
+        if kind in ("battery", "reminders", "schedule", "study"):
+            allowed_scope = set()
         if set(scope) - allowed_scope:
             raise ValueError(f"scope may only contain {sorted(allowed_scope)}")
         for key, value in scope.items():
@@ -597,6 +616,18 @@ class ProactiveRuntime:
             if source["kind"] == "calendar":
                 records = normalize_events(calendar_records(payload, source["scope"]))
                 return self._ingest_calendar(source, records, payload, instant_dt, instant)
+            if source["kind"] == "battery":
+                records = battery_records(payload, source["scope"])
+                return self._ingest_battery(source, records, payload, instant_dt, instant)
+            if source["kind"] == "reminders":
+                records = reminders_records(payload, source["scope"])
+                return self._ingest_reminders(source, records, payload, instant_dt, instant)
+            if source["kind"] == "schedule":
+                records = schedule_records(payload, source["scope"])
+                return self._ingest_schedule(source, records, payload, instant_dt, instant)
+            if source["kind"] == "study":
+                records = study_records(payload, source["scope"])
+                return self._ingest_study(source, records, payload, instant_dt, instant)
             records = checkpoint_records(payload, source["scope"])
             return self._ingest_checkpoints(source, records, payload, instant)
         except ValueError as error:
@@ -769,6 +800,228 @@ class ProactiveRuntime:
             self.store.ledger(db, "source_observed", f"checkpoints_updated={updated}", source_id=source_id)
         return {"status": "ok", "source_id": source_id, "updated": updated}
 
+    def _ingest_battery(self, source, records, payload, now_dt, instant) -> dict:
+        from proactive_daemon.config import load_config as load_alerts
+        alerts = load_alerts()
+        source_id = source["source_id"]
+        created = updated = 0
+        with self.store.connect(write=True) as db:
+            current = self._source_row(db, source_id)
+            if not self._can_run(db):
+                return {"status": "paused", "source_id": source_id}
+            for record in records:
+                percent = record.get("percent")
+                status = record.get("status", "Unknown")
+                charging = record.get("charging", False)
+                if percent is None:
+                    continue
+                entity_id = f"battery-{percent}-{status}"
+                occurrence = f"battery:{_digest([source_id, str(percent), status])[:32]}"
+                card_row = db.execute("SELECT * FROM cards WHERE occurrence_key=?", (occurrence,)).fetchone()
+                is_low = percent <= alerts.battery_low_threshold and not charging
+                is_critical = percent <= alerts.battery_critical_threshold and not charging
+                is_full = charging and percent >= 100
+                if not (is_low or is_critical or is_full):
+                    continue
+                if is_critical:
+                    title = f"Battery critically low: {percent}%"
+                    what = f"Battery at {percent}% and not charging. Connect charger immediately."
+                    urgency = "high"
+                    alert_kind = "battery_critical"
+                elif is_low:
+                    title = f"Battery low: {percent}%"
+                    what = f"Battery at {percent}% and discharging. Consider connecting charger."
+                    urgency = "normal"
+                    alert_kind = "battery_low"
+                else:  # is_full
+                    title = "Battery fully charged"
+                    what = "Battery reached 100%. You may unplug the charger."
+                    urgency = "low"
+                    alert_kind = "battery_full"
+                why = "System battery monitor triggered proactive alert."
+                citations = json.dumps([{"source_id": source_id, "path": current["path"], "percent": percent, "status": status, "charging": charging}])
+                decision = Decision("notify", urgency, "high", "low", why)
+                prep = PrepResult("not_applicable")
+                if card_row is None:
+                    self._insert_card(
+                        db, occurrence_key=occurrence, goal_id=None, source_id=source_id,
+                        kind=alert_kind, title=title, what_changed=what, why_it_matters=why,
+                        prep=prep, due=instant, expires=instant + 3600, decision=decision, instant=instant,
+                        entity_id=entity_id,
+                    )
+                    created += 1
+                    self.store.ledger(db, "battery_alert", title, occurrence_key=occurrence, source_id=source_id)
+                elif card_row["status"] in ("pending", "ready"):
+                    db.execute(
+                        "UPDATE cards SET expires_at=?, title=?, what_changed=?, why_it_matters=?, citations=?, updated_at=? WHERE id=?",
+                        (instant + 3600, title, what, why, citations, instant, card_row["id"]),
+                    )
+                    updated += 1
+            cursor = _digest(payload)
+            db.execute(
+                "UPDATE sources SET outage=0, last_error=NULL, last_success=?, cursor=?, updated_at=? WHERE source_id=?",
+                (instant, cursor, instant, source_id),
+            )
+            self.store.ledger(db, "source_observed", f"battery_alerts_created={created} updated={updated}", source_id=source_id)
+        return {"status": "ok", "source_id": source_id, "created": created, "updated": updated}
+
+    def _ingest_reminders(self, source, records, payload, now_dt, instant) -> dict:
+        source_id = source["source_id"]
+        created = updated = 0
+        with self.store.connect(write=True) as db:
+            current = self._source_row(db, source_id)
+            if not self._can_run(db):
+                return {"status": "paused", "source_id": source_id}
+            for record in records:
+                reminder_id = record.get("id")
+                title = record.get("title")
+                due_at_str = record.get("due_at")
+                message = record.get("message", "")
+                if not reminder_id or not title or not due_at_str:
+                    continue
+                try:
+                    due_at = parse_instant(due_at_str)
+                except (ValueError, TypeError):
+                    continue
+                occurrence = f"reminder:{_digest([source_id, reminder_id])[:32]}"
+                seconds = (due_at - now_dt).total_seconds()
+                if seconds < -3600:  # More than 1 hour overdue
+                    continue
+                card_row = db.execute("SELECT * FROM cards WHERE occurrence_key=?", (occurrence,)).fetchone()
+                what = f"Reminder: {title}" + (f" — {message}" if message else "")
+                why = f"Scheduled reminder from {record.get('source', 'system')}."
+                citations = json.dumps([{"source_id": source_id, "path": current["path"], "reminder_id": reminder_id, "due_at": due_at_str}])
+                decision = Decision("notify", "high" if seconds < 300 else "normal", "high", "low", why)
+                prep = PrepResult("not_applicable")
+                expires = _stamp(due_at) + 3600
+                if card_row is None:
+                    self._insert_card(
+                        db, occurrence_key=occurrence, goal_id=None, source_id=source_id,
+                        kind="reminder", title=title, what_changed=what, why_it_matters=why,
+                        prep=prep, due=_stamp(due_at), expires=expires, decision=decision, instant=instant,
+                        entity_id=reminder_id,
+                    )
+                    created += 1
+                    self.store.ledger(db, "reminder_due", title, occurrence_key=occurrence, source_id=source_id)
+                elif card_row["status"] in ("pending", "ready"):
+                    db.execute(
+                        "UPDATE cards SET expires_at=?, title=?, what_changed=?, why_it_matters=?, citations=?, updated_at=? WHERE id=?",
+                        (expires, title, what, why, citations, instant, card_row["id"]),
+                    )
+                    updated += 1
+            cursor = _digest(payload)
+            db.execute(
+                "UPDATE sources SET outage=0, last_error=NULL, last_success=?, cursor=?, updated_at=? WHERE source_id=?",
+                (instant, cursor, instant, source_id),
+            )
+            self.store.ledger(db, "source_observed", f"reminders_created={created} updated={updated}", source_id=source_id)
+        return {"status": "ok", "source_id": source_id, "created": created, "updated": updated}
+
+    def _ingest_schedule(self, source, records, payload, now_dt, instant) -> dict:
+        source_id = source["source_id"]
+        created = updated = 0
+        with self.store.connect(write=True) as db:
+            current = self._source_row(db, source_id)
+            if not self._can_run(db):
+                return {"status": "paused", "source_id": source_id}
+            for record in records:
+                event_id = record.get("id")
+                title = record.get("title")
+                start_str = record.get("start")
+                end_str = record.get("end")
+                event_type = record.get("type", "event")
+                if not event_id or not title or not start_str:
+                    continue
+                try:
+                    start = parse_instant(start_str)
+                    end = parse_instant(end_str) if end_str else None
+                except (ValueError, TypeError):
+                    continue
+                occurrence = f"schedule:{_digest([source_id, event_id])[:32]}"
+                seconds = (start - now_dt).total_seconds()
+                if seconds < -3600:  # More than 1 hour past
+                    continue
+                card_row = db.execute("SELECT * FROM cards WHERE occurrence_key=?", (occurrence,)).fetchone()
+                local_start = start.astimezone(now_dt.tzinfo or UTC).strftime("%H:%M")
+                what = f"Upcoming {event_type}: {title} at {local_start}."
+                if end:
+                    local_end = end.astimezone(now_dt.tzinfo or UTC).strftime("%H:%M")
+                    what += f" Ends at {local_end}."
+                why = f"Scheduled {event_type} from proactive routine."
+                citations = json.dumps([{"source_id": source_id, "path": current["path"], "event_id": event_id, "start": utc_iso(start)}])
+                decision = Decision("notify", "high" if seconds < 600 else "normal", "high", "low", why)
+                prep = PrepResult("not_applicable")
+                expires = _stamp(start) + 3600
+                if card_row is None:
+                    self._insert_card(
+                        db, occurrence_key=occurrence, goal_id=None, source_id=source_id,
+                        kind="schedule", title=title, what_changed=what, why_it_matters=why,
+                        prep=prep, due=_stamp(start), expires=expires, decision=decision, instant=instant,
+                        entity_id=event_id,
+                    )
+                    created += 1
+                    self.store.ledger(db, "schedule_event", title, occurrence_key=occurrence, source_id=source_id)
+                elif card_row["status"] in ("pending", "ready"):
+                    db.execute(
+                        "UPDATE cards SET expires_at=?, title=?, what_changed=?, why_it_matters=?, citations=?, updated_at=? WHERE id=?",
+                        (expires, title, what, why, citations, instant, card_row["id"]),
+                    )
+                    updated += 1
+            cursor = _digest(payload)
+            db.execute(
+                "UPDATE sources SET outage=0, last_error=NULL, last_success=?, cursor=?, updated_at=? WHERE source_id=?",
+                (instant, cursor, instant, source_id),
+            )
+            self.store.ledger(db, "source_observed", f"schedule_created={created} updated={updated}", source_id=source_id)
+        return {"status": "ok", "source_id": source_id, "created": created, "updated": updated}
+
+    def _ingest_study(self, source, records, payload, now_dt, instant) -> dict:
+        source_id = source["source_id"]
+        created = updated = 0
+        with self.store.connect(write=True) as db:
+            current = self._source_row(db, source_id)
+            if not self._can_run(db):
+                return {"status": "paused", "source_id": source_id}
+            for record in records:
+                goal_id = record.get("goal_id")
+                topic = record.get("topic")
+                progress = record.get("progress", "")
+                if not goal_id or not topic:
+                    continue
+                goal_row = db.execute("SELECT * FROM goals WHERE id=? AND status='open'", (goal_id,)).fetchone()
+                if not goal_row:
+                    continue
+                goal = self._goal(goal_row)
+                occurrence = f"study:{_digest([source_id, goal_id, topic])[:32]}"
+                card_row = db.execute("SELECT * FROM cards WHERE occurrence_key=?", (occurrence,)).fetchone()
+                what = f"Study session: {topic} for goal “{goal['title']}”." + (f" Progress: {progress}" if progress else "")
+                why = "Track study progress against open goal."
+                citations = json.dumps([{"source_id": source_id, "path": current["path"], "goal_id": goal_id, "topic": topic}])
+                decision = Decision("notify", "normal", "high", "low", why)
+                prep = PrepResult("not_applicable")
+                if card_row is None:
+                    self._insert_card(
+                        db, occurrence_key=occurrence, goal_id=goal_id, source_id=source_id,
+                        kind="study_progress", title=f"Study: {topic}", what_changed=what, why_it_matters=why,
+                        prep=prep, due=instant, expires=instant + 86400, decision=decision, instant=instant,
+                        entity_id=topic,
+                    )
+                    created += 1
+                    self.store.ledger(db, "study_progress", topic, occurrence_key=occurrence, source_id=source_id, goal_id=goal_id)
+                elif card_row["status"] in ("pending", "ready"):
+                    db.execute(
+                        "UPDATE cards SET expires_at=?, title=?, what_changed=?, why_it_matters=?, citations=?, updated_at=? WHERE id=?",
+                        (instant + 86400, f"Study: {topic}", what, why, citations, instant, card_row["id"]),
+                    )
+                    updated += 1
+            cursor = _digest(payload)
+            db.execute(
+                "UPDATE sources SET outage=0, last_error=NULL, last_success=?, cursor=?, updated_at=? WHERE source_id=?",
+                (instant, cursor, instant, source_id),
+            )
+            self.store.ledger(db, "source_observed", f"study_created={created} updated={updated}", source_id=source_id)
+        return {"status": "ok", "source_id": source_id, "created": created, "updated": updated}
+
     def _related_goal(self, db, record):
         goal_id = record.get("goal_id")
         if isinstance(goal_id, str) and goal_id:
@@ -865,7 +1118,7 @@ class ProactiveRuntime:
                        "AND kind IN ('daily_briefing','focus_review') AND expires_at<=?", (instant, instant))
             if self._can_run(db) and not (quiet and quiet.contains(now_dt)):
                 activity = db.execute("SELECT * FROM routine WHERE id=1").fetchone()
-                schedule = Routine.parse({**DEFAULTS, **json.loads(activity["settings"])})
+                schedule = Routine.parse(routine_settings(json.loads(activity["settings"])))
                 local = now_dt.astimezone(schedule.personal.zone)
                 if activity["activity"] not in PROTECTED:
                     personal = schedule.personal.contains(local)

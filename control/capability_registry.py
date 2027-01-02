@@ -103,13 +103,93 @@ def checked_request(capability, target='local', params=None):
     return spec
 
 
+_FALLBACK_READ_ONLY = frozenset({
+    "audio.state", "audio.active", "battery.state", "display.brightness_state",
+    "desktop.state", "desktop.displays", "desktop.workspaces", "system.uptime",
+})
+
+_QUERY_MAX_CHARS = 4000
+_SUGGEST_SCORE_THRESHOLD = 3.0
+_STOP_WORDS = frozenset({
+    "a", "an", "the", "to", "for", "of", "in", "on", "is", "are", "was", "were",
+    "be", "me", "my", "our", "your", "i", "we", "you", "it", "this", "that",
+    "these", "those", "with", "from", "by", "at", "as", "and", "or", "but",
+    "if", "can", "could", "would", "should", "will", "please", "kindly", "hey",
+    "jarvis", "hi", "hello", "how", "what", "when", "where", "why", "who",
+    "which", "do", "does", "did", "have", "has", "had", "about", "into", "some",
+    "any",
+})
+_WEAK_WORDS = frozenset({
+    "set", "get", "list", "show", "tell", "check", "find", "make", "give",
+    "put", "run", "use", "switch", "toggle", "change", "turn", "start", "stop",
+    "enable", "disable", "open", "close", "apply", "current", "active", "local",
+    "system", "state", "status", "info",
+})
+_SYNONYM_GROUPS = (
+    ("theme", "palette", "colorscheme", "appearance", "skin"),
+    ("wallpaper", "background"),
+    ("wifi", "wireless", "network", "wlan", "internet"),
+    ("sound", "audio", "volume", "speaker"),
+    ("mic", "microphone"),
+    ("screen", "display", "monitor", "backlight", "brightness"),
+    ("bt", "bluetooth"),
+    ("workspace", "space"),
+    ("shortcut", "keybinding", "hotkey", "binding"),
+    ("app", "application", "program"),
+    ("file", "folder", "directory"),
+    ("notification", "notif", "alert", "dnd"),
+    ("power", "shutdown", "poweroff", "reboot", "restart", "sleep", "suspend"),
+    ("bar", "topbar", "panel", "waybar"),
+    ("battery", "charge", "charging"),
+    ("camera", "webcam"),
+    ("screenshot", "capture"),
+    ("dns", "nameserver", "resolver"),
+)
+_SYNONYMS: dict[str, frozenset[str]] = {
+    word: frozenset(w for w in group if w != word)
+    for group in _SYNONYM_GROUPS
+    for word in group
+}
+
+
+def _light_stem(token: str) -> str:
+    if len(token) > 4 and token.endswith("ies"):
+        return token[:-3] + "y"
+    if len(token) > 4 and token.endswith(("ses", "xes", "zes", "ches", "shes")):
+        return token[:-2]
+    if len(token) > 3 and token.endswith("s") and not token.endswith(("ss", "us", "is")):
+        return token[:-1]
+    return token
+
+
+def _tokenize_text(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", text.casefold())
+
+
+def _capability_backend(spec: CapabilitySpec) -> str:
+    module = handlers().get(spec.name)
+    if module is not None:
+        return module.__name__.rsplit(".", 1)[-1]
+    if not spec.hard_deny:
+        mapped = map_to_executor_call(spec.name, "local", dict.fromkeys(spec.params, 0))
+        if mapped is not None:
+            return mapped[0]
+    return "unmapped"
+
+
+def _capability_readonly(spec: CapabilitySpec) -> bool:
+    module = handlers().get(spec.name)
+    if module is not None:
+        return spec.name in module.READ_ONLY
+    return spec.name in _FALLBACK_READ_ONLY
+
+
 def needs_review(capability):
     if not isinstance(capability, str):
         return True
     module = handlers().get(capability)
     if module is None:
-        return capability not in {'audio.state', 'audio.active', 'battery.state', 'display.brightness_state',
-                                  'desktop.state', 'desktop.displays', 'desktop.workspaces', 'system.uptime'}
+        return capability not in _FALLBACK_READ_ONLY
     return (capability not in module.READ_ONLY
             or capability in {'window.vision', 'window.controls', 'window.ui', 'notification.history',
                               'system.errors', 'network.firewall', 'account.logins', 'security.login_history'})
@@ -244,6 +324,124 @@ def summary() -> dict[str, Any]:
         },
         "domains": dict(sorted(domains.items())),
     }
+
+
+@cache
+def _suggestion_index() -> tuple[dict[str, Any], ...]:
+    entries: list[dict[str, Any]] = []
+    for name in sorted(ALL_CAPABILITIES):
+        spec = ALL_CAPABILITIES[name]
+        backend = _capability_backend(spec)
+        readonly = _capability_readonly(spec)
+        id_parts = _tokenize_text(name)
+        desc_parts = _tokenize_text(spec.description)
+        backend_parts = _tokenize_text(backend)
+        param_parts = [tok for key in spec.params for tok in _tokenize_text(key)]
+        entries.append({
+            "spec": spec,
+            "backend": backend,
+            "readonly": readonly,
+            "id_segments": frozenset(name.casefold().split(".")),
+            "id_raw": frozenset(id_parts),
+            "id_stem": frozenset(_light_stem(t) for t in id_parts),
+            "param_raw": frozenset(param_parts),
+            "param_stem": frozenset(_light_stem(t) for t in param_parts),
+            "desc_raw": frozenset(desc_parts),
+            "desc_stem": frozenset(_light_stem(t) for t in desc_parts),
+            "backend_raw": frozenset(backend_parts),
+            "backend_stem": frozenset(_light_stem(t) for t in backend_parts),
+        })
+    return tuple(entries)
+
+
+def _token_field_score(
+    token: str,
+    stem: str,
+    syns: frozenset[str],
+    raw_terms: frozenset[str],
+    stem_terms: frozenset[str],
+    weights: tuple[float, float, float],
+    *,
+    allow_prefix: bool = False,
+) -> float:
+    exact_w, stem_w, syn_w = weights
+    if token in raw_terms:
+        return exact_w
+    if stem in stem_terms:
+        return stem_w
+    if syns and (syns & raw_terms or syns & stem_terms):
+        return syn_w
+    if allow_prefix and len(token) >= 4 and any(
+            w.startswith(token) or (len(w) >= 4 and token.startswith(w)) for w in raw_terms):
+        return 2.5
+    return 0.0
+
+
+def suggest_capabilities(query: str, limit: int = 5) -> list[dict[str, Any]]:
+    """Return top matching capabilities scored dynamically across the registry.
+
+    Handles empty, non-string, and overly long queries safely without raising.
+    """
+    if not isinstance(query, str):
+        return []
+    clipped = query[:_QUERY_MAX_CHARS].strip()
+    if not clipped:
+        return []
+    try:
+        clamped_limit = 5 if isinstance(limit, bool) else max(1, min(int(limit), 20))
+    except (TypeError, ValueError):
+        clamped_limit = 5
+
+    tokens: list[str] = []
+    seen: set[str] = set()
+    for tok in _tokenize_text(clipped):
+        if tok in _STOP_WORDS or (len(tok) < 2 and not tok.isdigit()) or tok in seen:
+            continue
+        seen.add(tok)
+        tokens.append(tok)
+    if not tokens:
+        return []
+
+    scored: list[tuple[float, str, dict[str, Any]]] = []
+    for entry in _suggestion_index():
+        total = 0.0
+        has_strong_hit = False
+        for tok in tokens:
+            stem = _light_stem(tok)
+            syns = _SYNONYMS.get(tok, frozenset()) | _SYNONYMS.get(stem, frozenset())
+            best = max(
+                _token_field_score(tok, stem, syns, entry["id_raw"], entry["id_stem"], (6.0, 5.0, 3.5), allow_prefix=True),
+                _token_field_score(tok, stem, syns, entry["param_raw"], entry["param_stem"], (3.0, 2.5, 1.5)),
+                _token_field_score(tok, stem, syns, entry["desc_raw"], entry["desc_stem"], (2.0, 1.5, 1.0)),
+                _token_field_score(tok, stem, syns, entry["backend_raw"], entry["backend_stem"], (1.5, 1.2, 0.75)),
+            )
+            if best <= 0.0:
+                continue
+            if tok in _WEAK_WORDS:
+                total += best * 0.25
+            else:
+                total += best
+                if tok in entry["id_segments"]:
+                    total += 0.5
+                has_strong_hit = True
+        if has_strong_hit and total >= _SUGGEST_SCORE_THRESHOLD:
+            spec: CapabilitySpec = entry["spec"]
+            scored.append((
+                total,
+                spec.name,
+                {
+                    "id": spec.name,
+                    "description": spec.description,
+                    "tier": spec.tier,
+                    "backend": entry["backend"],
+                    "readonly": entry["readonly"],
+                    "params": {k: dict(v) for k, v in spec.params.items()},
+                    "score": round(total, 2),
+                },
+            ))
+
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [row for _, _, row in scored[:clamped_limit]]
 
 
 def catalog(

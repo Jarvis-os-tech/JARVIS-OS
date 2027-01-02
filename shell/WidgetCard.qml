@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "style" as Theme
 
 Rectangle {
     id: card
@@ -11,7 +12,7 @@ Rectangle {
     property var readings: ({})
     property string feedback: ""
     readonly property var widgetData: widget.data || ({})
-    readonly property color accent: widget.pinned ? "#d1baff" : "#59ede3"
+    readonly property color accent: widget.pinned ? Theme.Style.secondary : Theme.Style.accent
     signal raised()
     signal moved(real x, real y)
     signal dismissRequested()
@@ -34,7 +35,7 @@ Rectangle {
     }
 
     radius: 16
-    color: "#06151e"
+    color: Theme.Style.surface
     border.color: Qt.alpha(accent, hovered ? 0.66 : 0.35)
     implicitWidth: compact ? 220 : 420
     implicitHeight: compact ? 92 : 66 + body.implicitHeight
@@ -68,7 +69,7 @@ Rectangle {
                         model: 6
                         Rectangle {
                             width: 3; height: 3; radius: 1.5
-                            color: grip.containsMouse ? card.accent : "#658c97"
+                            color: grip.containsMouse ? card.accent : Theme.Style.mutedText
                         }
                     }
                 }
@@ -80,7 +81,7 @@ Rectangle {
                     text: card.widget.title || "JARVIS"
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
-                    color: grip.containsMouse ? card.accent : "#e5f7f3"
+                    color: grip.containsMouse ? card.accent : Theme.Style.foreground
                     font.family: "Inter"
                     font.pixelSize: 15
                     font.weight: Font.DemiBold
@@ -154,7 +155,7 @@ Rectangle {
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 maximumLineCount: 1
-                color: "#c5dce4"
+                color: Theme.Style.mutedText
                 font.family: "Inter"
                 font.pixelSize: 12
             }
@@ -212,7 +213,7 @@ Rectangle {
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 lineHeight: 1.3
-                color: "#e5f7f3"
+                color: Theme.Style.foreground
                 font.family: "Inter"
                 font.pixelSize: 14
             }
@@ -245,7 +246,7 @@ Rectangle {
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         width: table.cellWidth
-                        color: "#91fff6"
+                        color: Theme.Style.accent
                         font.family: "monospace"
                         font.pixelSize: 11
                         font.bold: true
@@ -266,7 +267,7 @@ Rectangle {
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                             width: table.cellWidth
-                            color: "#e5f7f3"
+                            color: Theme.Style.foreground
                             font.family: "monospace"
                             font.pixelSize: 11
                         }
@@ -293,7 +294,7 @@ Rectangle {
                         Layout.preferredHeight: Math.max(4, 130 * Number(modelData) / chart.maxValue)
                         Layout.alignment: Qt.AlignBottom
                         radius: 4
-                        color: "#59ede3"
+                            color: Theme.Style.accent
                     }
                 }
             }
@@ -305,7 +306,7 @@ Rectangle {
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 maximumLineCount: 1
-                color: "#c5dce4"
+                color: Theme.Style.mutedText
                 font.pixelSize: 10
             }
         }
@@ -320,7 +321,7 @@ Rectangle {
                 text: String(card.widgetData.text || "")
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
-                color: "#e5f7f3"
+                color: Theme.Style.foreground
                 font.pixelSize: 13
             }
             Rectangle {
@@ -331,7 +332,7 @@ Rectangle {
                 Rectangle {
                     height: parent.height
                     radius: parent.radius
-                    color: "#59ede3"
+                    color: Theme.Style.accent
                     width: parent.width * Math.max(0, Math.min(1, Number(card.widgetData.value || 0) / Math.max(1, Number(card.widgetData.maximum || 100))))
                 }
             }
@@ -355,7 +356,7 @@ Rectangle {
                 wrapMode: Text.Wrap
                 text: String(card.widgetData.caption || "")
                 textFormat: Text.PlainText
-                color: "#c5dce4"
+                color: Theme.Style.mutedText
                 font.pixelSize: 12
             }
         }

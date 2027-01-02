@@ -90,6 +90,7 @@ def test_task_resume_and_typed_request_use_shared_config(config_file, monkeypatc
 [control.tasks]
 provider = "responses"
 model = "synthetic-worker-model"
+nim_model = "synthetic/worker"
 ''')
     task = Mock(return_value=0)
     say = Mock(return_value=0)
@@ -100,7 +101,7 @@ model = "synthetic-worker-model"
     assert args.guidance == 'continue checks' and config.dry_run
     assert config.tasks_model == 'synthetic-worker-model'
     assert config.tasks_provider == 'responses'
-    assert not hasattr(config, 'tasks_nim_model')
+    assert config.tasks_nim_model == 'synthetic/worker'
     assert cli.main(['say', '--dry-run', 'open', 'a', 'terminal']) == 0
     args, config = say.call_args.args
     assert args.text == ['open', 'a', 'terminal'] and config.dry_run
@@ -162,6 +163,7 @@ provider = "nim"
     assert 'synthetic-nim-secret' not in output
     report = json.loads(output)
     assert report['checks']['task credential'] == {'ok': True, 'detail': 'NVIDIA_NIM_API_KEY'}
+    assert not report['checks']['task model']['ok']
 
 
 def test_browser_command_cleans_up_prepared_pid_on_success_and_error(config_file, monkeypatch, capsys):
@@ -307,3 +309,14 @@ def test_unresponsive_provider_is_not_success_or_missing_credentials(monkeypatch
         planner.httpx.post.assert_called_once()
         assert 'timed out' in turn.error
     assert turn.error and 'unavailable' in turn.reply
+
+
+def test_time_query_default_and_explicit_zone(monkeypatch):
+    from control.config import Config
+    from control.tools import Executor
+    monkeypatch.setenv('OWNER_TIMEZONE', 'Pacific/Auckland')
+    executor = Executor(Config())
+    assert 'Pacific/Auckland' in executor.call('system_query', {'topic': 'time'}).output
+    result = executor.call('system_query', {'topic': 'time', 'time_zone': 'America/New_York'})
+    assert result.ok and 'America/New_York' in result.output
+    assert not executor.call('system_query', {'topic': 'time', 'time_zone': 'Mars/Space'}).ok

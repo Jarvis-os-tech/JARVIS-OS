@@ -14,7 +14,6 @@ Item {
   property color tone: "white"
   property real level: 0.3          // 0..1 brightness
   property real progress: -1        // 0..1, or -1 for a glow
-  property bool reducedMotion: false
   property bool pulse: false        // breathe (recording, playing)
   property real pulsePeriod: 1400
   property int sweepKey: 0          // change it to run one sweep
@@ -25,7 +24,7 @@ Item {
   readonly property real shown: level * (pulse ? breath : 1)
 
   SequentialAnimation on breath {
-    running: edge.pulse && edge.visible && !edge.reducedMotion
+    running: edge.pulse && edge.visible
     loops: Animation.Infinite
     NumberAnimation { to: 0.45; duration: edge.pulsePeriod / 2; easing.type: Easing.InOutSine }
     NumberAnimation { to: 1; duration: edge.pulsePeriod / 2; easing.type: Easing.InOutSine }
@@ -93,7 +92,7 @@ Item {
     }
   }
 
-  onSweepKeyChanged: if (!edge.reducedMotion) sweep.restart()
+  onSweepKeyChanged: sweep.restart()
 
   SequentialAnimation {
     id: sweep

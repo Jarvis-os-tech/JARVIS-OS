@@ -9,6 +9,18 @@ from pathlib import Path
 SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "system_monitor.py"
 
 
+def test_monitor_uses_proactive_battery_settings_unless_config_explicit(tmp_path, monkeypatch):
+    from scripts.system_monitor import load_config
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    (tmp_path / "jarvis").mkdir()
+    (tmp_path / "jarvis/proactive.toml").write_text("battery_low_threshold = 16\nbattery_critical_threshold = 6\n")
+    resources = load_config()["resources"]
+    assert (resources["battery_low_percent"], resources["battery_critical_percent"]) == (16, 6)
+    config = tmp_path / "monitor.json"
+    config.write_text('{"resources":{"battery_low_percent":30}}')
+    assert load_config(str(config))["resources"]["battery_low_percent"] == 30
+
+
 def test_cli_help():
     res = subprocess.run(
         [sys.executable, str(SCRIPT_PATH), "--help"],

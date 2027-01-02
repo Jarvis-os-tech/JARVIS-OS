@@ -409,7 +409,6 @@ if not os.environ.get('DISPLAY') and not os.environ.get('WAYLAND_DISPLAY'):
     (root / "scripts/prepare_persona_release.py").write_text("# copies voice/ harness/ control/\n", encoding="utf-8")
     (root / "contracts/task-event-v1.json").write_text('{"$schema": "https://json-schema.org/draft/2020-12/schema"}\n', encoding="utf-8")
 
-    (root / "shell/island/ReactiveModel.js").write_text("// reactive\n", encoding="utf-8")
     for directory, plugin_id, panel in (
         ("widgets", "jarvis.widgets", "Widgets.qml"),
         ("shell/island", "omarchy-dynamic-island", "Island.qml"),

@@ -25,6 +25,10 @@ local.properties
 *.db
 *.sqlite
 *.sqlite3
+*.db-wal
+*.db-shm
+*.sqlite*-wal
+*.sqlite*-shm
 memory/data/
 graphify-out/
 *.bak
@@ -35,6 +39,13 @@ graphify-out/
 /control/native/hypr/target/
 
 # Local verification worktrees, screenshots and reports
+/.voice.*/
+/.draft-qa.*/
+/.publish-*/
+/.deploy-*/
+/.qa-*/
+/.ci-*/
+/memory-eval.json
 /.ci-verify/
 /.p0-check.*/
 /.release-test-home.*/

@@ -66,7 +66,7 @@ def calendar_records(payload, scope: dict | None = None) -> list[dict]:
 
 
 def checkpoint_records(payload, scope: dict | None = None) -> list[dict]:
-    """Accept a list or {"checkpoints": [...]}; apply optional goal scope."""
+    """Accept a list or {"checkpoints": [...]}, apply optional goal scope."""
     if isinstance(payload, dict):
         payload = payload.get("checkpoints", payload.get("events"))
     if not isinstance(payload, list):
@@ -77,6 +77,80 @@ def checkpoint_records(payload, scope: dict | None = None) -> list[dict]:
         if not isinstance(record, dict):
             continue
         if wanted and record.get("goal_id") != wanted:
+            continue
+        records.append(record)
+    return records
+
+
+def battery_records(payload, scope: dict | None = None) -> list[dict]:
+    """Accept battery status payload: {percent, status, charging, timestamp}."""
+    if isinstance(payload, dict):
+        payload = [payload]
+    if not isinstance(payload, list):
+        raise TypeError("battery feed must contain a list of battery status objects")
+    records = []
+    for record in payload:
+        if not isinstance(record, dict):
+            continue
+        # Validate required fields
+        if "percent" not in record or "status" not in record:
+            continue
+        records.append(record)
+    return records
+
+
+def reminders_records(payload, scope: dict | None = None) -> list[dict]:
+    """Accept reminders payload: list of {id, title, due_at, source, message}."""
+    if isinstance(payload, dict):
+        payload = payload.get("reminders", payload.get("events"))
+    if not isinstance(payload, list):
+        raise TypeError("reminders feed must contain a reminders list")
+    wanted_source = (scope or {}).get("source")
+    records = []
+    for record in payload:
+        if not isinstance(record, dict):
+            continue
+        if wanted_source and record.get("source") != wanted_source:
+            continue
+        if "id" not in record or "title" not in record or "due_at" not in record:
+            continue
+        records.append(record)
+    return records
+
+
+def schedule_records(payload, scope: dict | None = None) -> list[dict]:
+    """Accept schedule payload: list of {id, title, start, end, type, source}."""
+    if isinstance(payload, dict):
+        payload = payload.get("schedule", payload.get("events"))
+    if not isinstance(payload, list):
+        raise TypeError("schedule feed must contain a schedule list")
+    wanted_type = (scope or {}).get("type")
+    records = []
+    for record in payload:
+        if not isinstance(record, dict):
+            continue
+        if wanted_type and record.get("type") != wanted_type:
+            continue
+        if "id" not in record or "title" not in record or "start" not in record:
+            continue
+        records.append(record)
+    return records
+
+
+def study_records(payload, scope: dict | None = None) -> list[dict]:
+    """Accept study tracking payload: list of {goal_id, session_start, session_end, topic, progress}."""
+    if isinstance(payload, dict):
+        payload = payload.get("sessions", payload.get("events"))
+    if not isinstance(payload, list):
+        raise TypeError("study feed must contain a sessions list")
+    wanted_goal = (scope or {}).get("goal_id")
+    records = []
+    for record in payload:
+        if not isinstance(record, dict):
+            continue
+        if wanted_goal and record.get("goal_id") != wanted_goal:
+            continue
+        if "goal_id" not in record or "topic" not in record:
             continue
         records.append(record)
     return records

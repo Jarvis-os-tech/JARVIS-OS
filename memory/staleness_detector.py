@@ -22,6 +22,9 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, ClassVar
+from zoneinfo import ZoneInfo
+
+from foundation.timezones import default_timezone
 
 from .paths import get_config_dir
 from .store import Fact, LocalFactStore
@@ -194,7 +197,7 @@ class TtlDetector:
             # Anchor to created_at day
             if not (0 <= hour <= 23 and 0 <= minute <= 59):
                 return None
-            dt_created = datetime.fromtimestamp(created_at)
+            dt_created = datetime.fromtimestamp(created_at, ZoneInfo(default_timezone()))
             dt_expire = dt_created.replace(hour=hour, minute=minute, second=0, microsecond=0)
             return dt_expire.timestamp()
 
@@ -203,7 +206,7 @@ class TtlDetector:
         if m_date:
             try:
                 dt = datetime.strptime(m_date.group(1), "%Y-%m-%d").replace(
-                    hour=23, minute=59, second=59
+                    hour=23, minute=59, second=59, tzinfo=ZoneInfo(default_timezone())
                 )
                 return dt.timestamp()
             except ValueError:
@@ -216,14 +219,14 @@ class TtlDetector:
             if y < 100:
                 y += 2000
             try:
-                dt = datetime(y, m, d, 23, 59, 59)
+                dt = datetime(y, m, d, 23, 59, 59, tzinfo=ZoneInfo(default_timezone()))
                 return dt.timestamp()
             except ValueError:
                 pass
 
         # 4. "today only"
         if cls._RE_TODAY_ONLY.search(text):
-            dt_created = datetime.fromtimestamp(created_at)
+            dt_created = datetime.fromtimestamp(created_at, ZoneInfo(default_timezone()))
             dt_expire = dt_created.replace(hour=23, minute=59, second=59)
             return dt_expire.timestamp()
 
@@ -255,7 +258,7 @@ class TtlDetector:
 
         # Check explicit valid_to field first
         if fact.valid_to is not None and fact.valid_to <= current_time:
-            exp_str = datetime.fromtimestamp(fact.valid_to).strftime("%Y-%m-%d %H:%M:%S")
+            exp_str = datetime.fromtimestamp(fact.valid_to, ZoneInfo(default_timezone())).strftime("%Y-%m-%d %H:%M:%S")
             return StalenessIssue(
                 fact_index=index,
                 fact_text=fact.text,
@@ -269,7 +272,7 @@ class TtlDetector:
         # Parse text for temporal expiration markers
         ttl = cls.parse_ttl(fact.text, fact.created_at)
         if ttl is not None and ttl <= current_time:
-            exp_str = datetime.fromtimestamp(ttl).strftime("%Y-%m-%d %H:%M:%S")
+            exp_str = datetime.fromtimestamp(ttl, ZoneInfo(default_timezone())).strftime("%Y-%m-%d %H:%M:%S")
             return StalenessIssue(
                 fact_index=index,
                 fact_text=fact.text,

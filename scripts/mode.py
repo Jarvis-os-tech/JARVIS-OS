@@ -39,7 +39,7 @@ BIN_DIR = _base_home() / '.local/bin'
 SHARE_VOICE = PRODUCTION_ROOT.parent.parent / 'jarvis-voice'
 LOCK_FILE = PRODUCTION_ROOT.parent / 'mode.lock'
 SERVICES = ('jarvis-voice.service',)
-MODES = {'production': ('JARVIS-OS', PRODUCTION_ROOT), 'test': ('workspace', TEST_ROOT)}
+MODES = {'production': ('starting-phase', PRODUCTION_ROOT), 'test': ('starting-phase', TEST_ROOT)}
 
 
 def _normalize(mode: str) -> str:

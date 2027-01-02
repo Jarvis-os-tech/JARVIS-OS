@@ -99,7 +99,7 @@ class WorkspaceDomain:
 
     async def _adapter_google_calendar_create_event(self, summary, start_datetime, end_datetime,
                                                     description='', location='', attendees=None,
-                                                    calendar_id='primary', time_zone='Asia/Kolkata', recurrence_rule=None, reminder_minutes=None, attachments=None):
+                                                    calendar_id='primary', time_zone=None, recurrence_rule=None, reminder_minutes=None, attachments=None):
         return await self._google('calendar_create_event', {
             'summary': summary, 'start_datetime': start_datetime, 'end_datetime': end_datetime,
             'description': description, 'location': location,
@@ -123,7 +123,7 @@ class WorkspaceDomain:
     async def _adapter_google_calendar_list_calendars(self):
         return await self._google('calendar_list_calendars', {})
 
-    async def _adapter_google_calendar_create_calendar(self, summary, description='', location='', time_zone='Asia/Kolkata'):
+    async def _adapter_google_calendar_create_calendar(self, summary, description='', location='', time_zone=None):
         return await self._google('calendar_create_calendar', {'summary': summary, 'description': description,
                                                                'location': location, 'time_zone': time_zone})
 

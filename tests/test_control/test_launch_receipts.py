@@ -85,3 +85,16 @@ def test_command_launch_requires_permission_and_does_not_prove_a_window(executor
     executor.config.allow_shell = True
     result = executor.call('launch_app', args)
     assert classify_result(result.as_tool_result()).status == 'unverified'
+
+
+def test_browser_uses_installed_default_without_overriding_explicit_app(executor, monkeypatch):
+    from control.tools import resolve_app_name
+    monkeypatch.setattr('control.discovery.subprocess.check_output', lambda *a, **kw: 'fixture.desktop\n')
+    assert resolve_app_name('browser') == ('fixture', '', '')
+    assert resolve_app_name('chrome') == ('google-chrome', '', '')
+
+
+def test_invalid_default_browser_is_not_a_command(monkeypatch):
+    from control.discovery import default_desktop_id
+    monkeypatch.setattr('control.discovery.subprocess.check_output', lambda *a, **kw: 'firefox --argument.desktop')
+    assert not default_desktop_id('x-scheme-handler/https')

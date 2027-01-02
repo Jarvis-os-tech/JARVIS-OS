@@ -87,7 +87,7 @@
     },
     {
       "name": "open_input_bar",
-      "description": "Open the JARVIS textbar / multimodal input bar HUD when the user asks to open the textbar, input bar, or type, paste, attach, upload, or send text or files to JARVIS.",
+      "description": "Open the JARVIS multimodal input bar only when explicitly asked to open it or attach files for JARVIS. To insert text in the user's focused field, use type_text instead.",
       "adapter": "input_bar.open",
       "parameters_json_schema": {
         "type": "object",
@@ -134,7 +134,7 @@
     {
       "name": "parse_command_values",
       "adapter": "parsing.values",
-      "description": "Read-only English number/date/duration values with original offsets. Pass the user's verbatim words. Use before scheduling; report the resolved timestamp and explicit timezone (default Asia/Kolkata). If requires_clarification, ask before acting. candidate_only means nothing was scheduled. Bare times need AM/PM; quotes, paths and IDs are data. Temporal parsing needs optional dependencies; errors are not no-match results.",
+      "description": "Read-only English number/date/duration values with original offsets. Pass the user's verbatim words. Use before scheduling; report the resolved timestamp and explicit timezone (configured owner timezone, then system timezone, then UTC). If requires_clarification, ask before acting. candidate_only means nothing was scheduled. Bare times need AM/PM; quotes, paths and IDs are data. Temporal parsing needs optional dependencies; errors are not no-match results.",
       "parameters_json_schema": {
         "type": "object",
         "properties": {
@@ -156,7 +156,7 @@
           },
           "time_zone": {
             "type": "string",
-            "default": "Asia/Kolkata",
+            "default": null,
             "description": "Explicit IANA timezone. Do not guess ambiguous abbreviations."
           }
         },

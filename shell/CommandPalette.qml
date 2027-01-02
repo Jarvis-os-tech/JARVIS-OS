@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
+import "style" as Theme
 
 PanelWindow {
     id: root
@@ -67,14 +68,14 @@ PanelWindow {
     Rectangle {
         anchors.fill: parent
         radius: 8
-        color: "#FA0C1626"
-        border.color: "#00E5FF"
+        color: Theme.Style.surface
+        border.color: Theme.Style.accent
 
         Rectangle {
             x: 18
             width: 38
             height: 2
-            color: "#82CFEA"
+            color: Theme.Style.info
         }
 
         ColumnLayout {
@@ -90,7 +91,7 @@ PanelWindow {
                 Text {
                     Layout.fillWidth: true
                     text: qsTr("HUD commands")
-                    color: "#F5F9FF"
+                    color: Theme.Style.foreground
                     font.pixelSize: 19
                     font.weight: Font.DemiBold
                     Accessible.role: Accessible.Heading
@@ -119,9 +120,9 @@ PanelWindow {
                     readOnly: root.busy
                     selectByMouse: true
                     placeholderText: qsTr("Open an app, show windows, or ask JARVIS")
-                    color: "#F5F9FF"
-                    placeholderTextColor: "#ACBED0"
-                    selectionColor: "#235B91"
+                    color: Theme.Style.foreground
+                    placeholderTextColor: Theme.Style.mutedText
+                    selectionColor: Theme.Style.accent
                     font.pixelSize: 15
                     Accessible.name: qsTr("HUD command")
                     onAccepted: root.submit()
@@ -130,8 +131,8 @@ PanelWindow {
 
                     background: Rectangle {
                         radius: 5
-                        color: "#08101C"
-                        border.color: command.activeFocus ? "#00E5FF" : "#405C78"
+                        color: Theme.Style.background
+                        border.color: command.activeFocus ? Theme.Style.accent : Theme.Style.outline
                     }
                 }
 
@@ -208,7 +209,7 @@ PanelWindow {
                 wrapMode: Text.Wrap
                 maximumLineCount: 3
                 elide: Text.ElideRight
-                color: "#D2E5F4"
+                color: Theme.Style.foreground
                 font.pixelSize: 13
             }
         }
