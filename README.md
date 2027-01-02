@@ -110,6 +110,33 @@ Drag the orbit to reposition it. Click it to toggle microphone capture without c
 
 Changing themes does not change microphone consent. The installer uses `config/config.toml.example` for new voice configurations, and the root example is for the separate kernel agent. Run `scripts/uninstall.sh` to remove unchanged installer-owned files; settings, user data and modified files stay in place.
 
+### Remove JARVIS
+
+To uninstall JARVIS while keeping your settings and data:
+
+```bash
+./scripts/uninstall.sh
+```
+
+This removes the panel, widgets, Dynamic Island, systemd services and CLI launchers.
+Your settings, memory and connector credentials are preserved.
+Re-run the install steps to restore the desktop components.
+
+### Remove JARVIS with an AI agent
+
+Paste this into a coding agent that can run terminal commands **on the machine where JARVIS is installed**:
+
+```text
+Remove JARVIS-OS from this machine completely.
+
+Run the uninstall script at ./scripts/uninstall.sh from the JARVIS-OS checkout.
+This removes the panel, widgets, Dynamic Island, systemd services and CLI launchers.
+My settings, memory and connector credentials must be preserved.
+Do not delete my data, voice credentials or connector tokens.
+Re-run the install steps from the README if I want to restore it.
+Confirm the panel and Dynamic Island are gone. Report what was removed.
+```
+
 ### Upgrading a machine that shows an older desktop
 
 From a current `starting-phase` checkout, use the installed runtime's interpreter. The update checks the new release before switching, then restarts running JARVIS services. Keep at least one JARVIS service running. These steps do not start the microphone.
